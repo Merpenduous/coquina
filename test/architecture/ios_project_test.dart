@@ -213,7 +213,13 @@ void main() {
       expect(RegExp(r'CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension\.entitlements;').allMatches(pbx),
           hasLength(3));
       expect(RegExp(r'INFOPLIST_FILE = ShareExtension/Info\.plist;').allMatches(pbx), hasLength(3));
-      expect(RegExp(r'APPLICATION_EXTENSION_API_ONLY = NO;').allMatches(pbx), hasLength(3));
+      // Xcode refuses to archive an extension built with NO (first Codemagic archive, 2026-11-25).
+      expect(RegExp(r'APPLICATION_EXTENSION_API_ONLY = YES;').allMatches(pbx), hasLength(3));
+      expect(pbx, isNot(contains('APPLICATION_EXTENSION_API_ONLY = NO;')));
+      // So the extension opens the app by selector, never through the extension-unavailable `UIApplication.open`.
+      expect(shareSwift, contains('NSSelectorFromString("openURL:options:completionHandler:")'));
+      expect(shareSwift, isNot(contains('.open(link')));
+      expect(shareSwift, isNot(contains('UIApplication.shared')));
       expect(RegExp(r'PRODUCT_BUNDLE_IDENTIFIER = digital\.bluegrass\.coquina;').allMatches(pbx), hasLength(3));
     });
 

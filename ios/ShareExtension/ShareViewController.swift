@@ -179,14 +179,21 @@ final class ShareViewController: UIViewController {
   // MARK: - opening the app
 
   /// Share extensions have no supported way to open their app; walking the responder chain to UIApplication is what
-  /// share extensions do in practice (the target sets APPLICATION_EXTENSION_API_ONLY = NO so `open` compiles; iOS 18
-  /// ignores the old `openURL:`). If iOS refuses, the share still waits in the inbox for the next open/resume.
+  /// share extensions do in practice. Xcode requires APPLICATION_EXTENSION_API_ONLY = YES for an extension, so
+  /// `UIApplication.open` does not compile here: the same method is looked up by selector and called through its
+  /// implementation (iOS 18 ignores the old one-argument `openURL:`). Only UIApplication in the chain responds to it.
+  /// If iOS refuses, the share still waits in the inbox for the next open/resume.
+  private typealias OpenURL = @convention(c) (AnyObject, Selector, NSURL, NSDictionary,
+                                              (@convention(block) (Bool) -> Void)?) -> Void
+
   private func openApp(entry: String) {
     guard let link = URL(string: "coquina://share/\(entry)") else { return }
+    let selector = NSSelectorFromString("openURL:options:completionHandler:")
     var responder: UIResponder? = self
     while let r = responder {
-      if let app = r as? UIApplication {
-        app.open(link, options: [:], completionHandler: nil)
+      if r.responds(to: selector), let imp = r.method(for: selector) {
+        let open = unsafeBitCast(imp, to: OpenURL.self)
+        open(r, selector, link as NSURL, NSDictionary(), nil)
         return
       }
       responder = r.next

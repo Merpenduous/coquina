@@ -284,7 +284,8 @@ and a resume hook. Kotlin's WorkManager cancel and `canScheduleExact` paths are 
 ### 5. Share Extension (`ios\ShareExtension\`) and the iOS intake (`lib\features\common\ios_intake.dart`)
 
 - Target `ShareExtension` (`digital.bluegrass.coquina.ShareExtension`, app-extension, iOS 15, same version / build as
-  the app through the Flutter xcconfigs, `APPLICATION_EXTENSION_API_ONLY = NO` so it may call `UIApplication.open`).
+  the app through the Flutter xcconfigs, `APPLICATION_EXTENSION_API_ONLY = YES`: Xcode refused to archive with NO on the first Codemagic build, 2026-11-25,
+  so the app is opened by calling `openURL:options:completionHandler:` by selector on the responder chain).
   `Info.plist` activation rule: a web link, plain text, or a file of the same types (+ xml and html, as Android's SEND
   filter). `ShareViewController.swift`: copies the first file (250 MB cap) / the link / the text into
   `<App Group>/ShareInbox/<millis>-<uuid>/` (`share.json` + the file; written as `.tmp-*` then renamed), then tries
