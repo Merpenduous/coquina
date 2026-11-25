@@ -1354,33 +1354,37 @@ Needs Todd:
 | 5 | Screens | 5a (design system, shell, Library, search), 5b (recipe page, Cook mode, add a recipe), 5c (import from a file, Recipe Keeper, Plan), 5d (Pantry, List + Shop the list, Groups, Cook Together) and 5e (meal trains, Tidy up, Settings, Feedback, Welcome, Plus) **ported 2026-11-24**: no placeholder screen left; see "Phase 5a" to "Phase 5e" and "Phase 5 must-dos" |
 | 6 | Android cutover | Typed OK for the upload. Kotlin freeze: done 2026-11-24 |
 | 7 | iPhone | **Code written 2026-11-25** (see "Phase 7 (iPhone code)"); Apple, Firebase iOS app, Codemagic: Todd's |
-| 8 | Billing | **Pricing decided 2026-11-25** (see "Phase 8 pricing"): $9.99 unlock + $4.99 AI credit packs. Not built |
+| 8 | Billing | **Pricing decided 2026-11-25** (see "Phase 8 pricing"): free app + AI action packs $4.99/75, $9.99/175, $19.99/400. Not built |
 | 9 | Store launch | |
 
-## Phase 8 pricing (Todd, 2026-11-25)
+## Phase 8 pricing (Todd, 2026-11-25, final: "run with your numbers")
 
-Replaces FLUTTER-HANDOVER section 5's leaning (no $3.99/mo subscription, no $10 30-day pass).
+Replaces FLUTTER-HANDOVER section 5 and two earlier same-day drafts ($9.99 unlock; $2 of AI expiring in 2 weeks).
+**The app is free; only AI is sold**, as packs of "AI actions" (never dollars of credit on screen).
 
-| Product | Price | Play | App Store |
-|---|---|---|---|
-| Unlock Coquina | $9.99 once ("one time payment of $10") | one-time product on the free listing | non-consumable + Restore Purchases |
-| AI credit pack | $4.99, re-buyable ("$5 AI credit re-up, $1 worth of AI") | consumable | consumable |
+| | Price | AI actions | Model cost (est.) | Kept after 15% |
+|---|---|---|---|---|
+| Free app, every non-AI feature | free | 15 once, on first sign-in (per person: identity-keyed) | ~$0.21 | - |
+| Small pack | $4.99 | 75 | ~$1.05 | ~$3.20 |
+| Medium pack | $9.99 | 175 | ~$2.45 | ~$6.05 |
+| Large pack ("best value") | $19.99 | 400 | ~$5.60 | ~$11.40 |
 
-- A pack carries about **$1 of model cost**; the store keeps 15% (small-business), so ~$3.25 margin per pack. Show it as
-  credits, not as "$1 of AI". Balance per Firebase account on our server (clients never write it), shared across
-  Android and iPhone.
+- 1 action = one tidied recipe, one small help (simplify, ask, substitute, tags, remix, cleanup, meal ideas); filing
+  (organize) = 3 actions per 20 recipes; scan a handwritten card (not built yet) = 2 (estimate ~3c with the image).
+- Packs: consumable on Play and the App Store; actions **never expire** (App Store 3.1.1). Buying needs sign-in; the
+  balance lives per Firebase account on our server (clients never write it), so it follows the person across Android,
+  iPhone and new phones (no Restore button needed). Family allowlist keeps unlimited AI.
 - **Measured cost on Opus 5.5** (Todd's own box, Cloud Logging `jsonPayload.event="aiModel"`, 2026-11-24/25, 46 calls,
-  none failed, no cache hits): organize 3.5¢ per call of 20 recipes (~0.17¢/recipe; ~640 recipes for $1.11), tidy
-  1.4¢ per recipe (10-recipe sample), simplify 1.3¢. So $1 ≈ 75 tidies, ~80 small helps, or filing ~575 recipes.
-- **The unlock includes $2.00 of AI that expires 2 weeks after purchase** (Todd, 2026-11-25). Present it as "2 weeks
-  of AI help, up to $2 worth" (a trial bundled with the unlock), not as expiring credits: App Store guideline 3.1.1
-  says purchased credits may not expire. **Pack credits never expire.** Worst case per unlock: ~$8.50 kept - $2 AI.
-- **Still open for Todd before building:** the credit unit (e.g. 100 credits per pack and what each kind costs); what
-  a free, not-unlocked user gets; whether family-allowlist
-  accounts keep unlimited AI. Server work: credit ledger + debit per call in `aiRequest`, a RevenueCat (or store)
-  webhook that adds credits, and `AI_LIMITS.globalPerMonth` (2000) scaled with packs sold so a few buyers cannot
-  switch AI off for everyone. Needs Todd: Play payments profile, Apple Paid Apps agreement + tax/bank + Small Business
-  Program, RevenueCat account, deploy OKs.
+  none failed, no cache hits): organize 3.5c per call of 20 recipes (~0.17c/recipe; ~640 recipes for $1.11), tidy
+  1.4c per recipe (10-recipe sample), simplify 1.3c. A whole-box cleanup of ~640 recipes ~ 740 actions.
+- **Interim protection, written 2026-11-25** (`Recipe\Claudeirebaseunctions`, not in git; deploy pending Todd's OK):
+  free accounts 15 helps a month (was 30) and an app-wide free pool `AI_LIMITS.freeGlobalPerMonth` = 300 a month
+  (`usage/_global_free_YYYY-MM`), so all free people together cost at most ~$5-10 a month; Plus/family never count
+  in it. 16 unit + 135 emulator + 45 functions tests pass. Phase 8 replaces the monthly free 15 with the one-time
+  starter and the action ledger.
+- To build: action ledger + per-kind debit in `aiRequest`; a RevenueCat (or store) webhook that credits packs;
+  `globalPerMonth` scaled with packs sold. Needs Todd: Play payments profile, Apple Paid Apps agreement + tax/bank +
+  Small Business Program, RevenueCat account, deploy OKs.
 
 ## Decisions taken by Todd, 2026-11-24 (before Phase 6)
 
