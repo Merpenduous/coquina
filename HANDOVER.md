@@ -1354,8 +1354,30 @@ Needs Todd:
 | 5 | Screens | 5a (design system, shell, Library, search), 5b (recipe page, Cook mode, add a recipe), 5c (import from a file, Recipe Keeper, Plan), 5d (Pantry, List + Shop the list, Groups, Cook Together) and 5e (meal trains, Tidy up, Settings, Feedback, Welcome, Plus) **ported 2026-11-24**: no placeholder screen left; see "Phase 5a" to "Phase 5e" and "Phase 5 must-dos" |
 | 6 | Android cutover | Typed OK for the upload. Kotlin freeze: done 2026-11-24 |
 | 7 | iPhone | **Code written 2026-11-25** (see "Phase 7 (iPhone code)"); Apple, Firebase iOS app, Codemagic: Todd's |
-| 8 | Billing | Confirm pricing first |
+| 8 | Billing | **Pricing decided 2026-11-25** (see "Phase 8 pricing"): $9.99 unlock + $4.99 AI credit packs. Not built |
 | 9 | Store launch | |
+
+## Phase 8 pricing (Todd, 2026-11-25)
+
+Replaces FLUTTER-HANDOVER section 5's leaning (no $3.99/mo subscription, no $10 30-day pass).
+
+| Product | Price | Play | App Store |
+|---|---|---|---|
+| Unlock Coquina | $9.99 once ("one time payment of $10") | one-time product on the free listing | non-consumable + Restore Purchases |
+| AI credit pack | $4.99, re-buyable ("$5 AI credit re-up, $1 worth of AI") | consumable | consumable |
+
+- A pack carries about **$1 of model cost**; the store keeps 15% (small-business), so ~$3.25 margin per pack. Show it as
+  credits, not as "$1 of AI". Balance per Firebase account on our server (clients never write it), shared across
+  Android and iPhone.
+- **Measured cost on Opus 5.5** (Todd's own box, Cloud Logging `jsonPayload.event="aiModel"`, 2026-11-24/25, 46 calls,
+  none failed, no cache hits): organize 3.5¢ per call of 20 recipes (~0.17¢/recipe; ~640 recipes for $1.11), tidy
+  1.4¢ per recipe (10-recipe sample), simplify 1.3¢. So $1 ≈ 75 tidies, ~80 small helps, or filing ~575 recipes.
+- **Still open for Todd before building:** the credit unit (e.g. 100 credits per pack and what each kind costs); what
+  the unlock includes (any free AI each month?) and what a free, not-unlocked user gets; whether family-allowlist
+  accounts keep unlimited AI. Server work: credit ledger + debit per call in `aiRequest`, a RevenueCat (or store)
+  webhook that adds credits, and `AI_LIMITS.globalPerMonth` (2000) scaled with packs sold so a few buyers cannot
+  switch AI off for everyone. Needs Todd: Play payments profile, Apple Paid Apps agreement + tax/bank + Small Business
+  Program, RevenueCat account, deploy OKs.
 
 ## Decisions taken by Todd, 2026-11-24 (before Phase 6)
 
