@@ -323,6 +323,13 @@ the Kotlin parity / freeze tests skip by themselves without the Kotlin tree, emu
 last whether or not pubspec moved; the version name is pubspec's (1.0.1). `android-tests` (Linux): analyze + the same
 tests, no build, no Play. Flutter pinned to 3.47.7 (this PC's).
 
+**`tools\codemagic.ps1`** (2026-11-25) drives it over the Codemagic API (app id `6b06e819f858137d0b73625c`; token in
+DPAPI `codemagic-api-token`): no switch lists the last builds; `-Show latest|<id>` prints every step's status and the
+failing step's log tail; `-Start -Confirm ios-testflight [-Branch main]` starts a build of what GitHub has on that branch.
+**Todd: ask him first which iPhone build to start, every time** (each costs ~45-60 of 500 free Mac minutes/month).
+Order of work: fix, test on Windows, commit + push, ask, start, then `-Show <id>` when it is done (no polling loops).
+List and Show were verified 2026-11-25; Start has not been run yet.
+
 ### 8. Ignore rules
 
 `.gitignore` already had `GoogleService-Info.plist` (non-anchored, so `ios/Runner/` is covered); added `*.p8 *.p12
