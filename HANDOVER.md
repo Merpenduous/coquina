@@ -1377,7 +1377,11 @@ Replaces FLUTTER-HANDOVER section 5 and two earlier same-day drafts ($9.99 unloc
 - **Measured cost on Opus 5.5** (Todd's own box, Cloud Logging `jsonPayload.event="aiModel"`, 2026-11-24/25, 46 calls,
   none failed, no cache hits): organize 3.5c per call of 20 recipes (~0.17c/recipe; ~640 recipes for $1.11), tidy
   1.4c per recipe (10-recipe sample), simplify 1.3c. A whole-box cleanup of ~640 recipes ~ 740 actions.
-- **Interim protection, written 2026-11-25** (`Recipe/Claude/firebase/functions`, not in git; deploy pending Todd's OK):
+- **$50 a month for ALL AI, live 2026-11-25** (deployed with Todd's OK, aiRequest updated 20:43 UTC):
+  `AI_LIMITS.monthlySpendDollars` = 50; each real call's token cost (`MODEL_PRICES`, dearest row for fallbacks or unknown
+  models) is added to `usage/_global_YYYY-MM.spentMicros`, refused answers included; at $50 every help (family too)
+  gets the "taking a rest" message until the 1st. Started at $0 (November's earlier ~$1.30 not counted).
+- **Interim protection, live 2026-11-25** (`Recipe/Claude/firebase/functions`, not in git; deployed with Todd's OK):
   free accounts 15 helps a month (was 30) and an app-wide free pool `AI_LIMITS.freeGlobalPerMonth` = 300 a month
   (`usage/_global_free_YYYY-MM`), so all free people together cost at most ~$5-10 a month; Plus/family never count
   in it. 16 unit + 135 emulator + 45 functions tests pass. Phase 8 replaces the monthly free 15 with the one-time
