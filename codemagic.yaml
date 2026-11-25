@@ -37,6 +37,25 @@ workflows:
         # upload is higher than the last, whether or not pubspec was bumped. The version name (CFBundleShortVersion
         # String) is pubspec's (1.0.1). Android keeps using pubspec's versionCode as it is.
     scripts:
+      # Tests run BEFORE the two plist steps below: ios_project_test checks the committed Info.plist (one URL
+      # scheme, no REVERSED_CLIENT_ID), and the Google step adds a second one.
+      - name: Get packages
+        script: flutter pub get
+
+      - name: Flutter analyze
+        script: flutter analyze
+
+      - name: Flutter test (goldens excluded on macOS)
+        script: |
+          set -euo pipefail
+          # Golden images are generated and compared on Windows only (HANDOVER "Build and test"): fonts rasterise
+          # differently on macOS, so the files that compare goldens are left out here. The Kotlin parity / freeze
+          # tests skip by themselves (the Kotlin tree is not in this repo); emulator tests skip without
+          # COQUINA_EMULATORS. Everything still runs on Windows before a commit.
+          TESTS=$(grep -rLE "matchesGoldenFile|shot\(tester" --include='*_test.dart' test | sort)
+          echo "$TESTS" | wc -l | xargs echo "test files:"
+          flutter test $TESTS
+
       - name: GoogleService-Info.plist from the coquina_ios group
         script: |
           set -euo pipefail
@@ -70,23 +89,6 @@ workflows:
           /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes array" "$INFO"
           /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes:0 string $REVERSED" "$INFO"
           plutil -lint "$INFO"
-
-      - name: Get packages
-        script: flutter pub get
-
-      - name: Flutter analyze
-        script: flutter analyze
-
-      - name: Flutter test (goldens excluded on macOS)
-        script: |
-          set -euo pipefail
-          # Golden images are generated and compared on Windows only (HANDOVER "Build and test"): fonts rasterise
-          # differently on macOS, so the files that compare goldens are left out here. The Kotlin parity / freeze
-          # tests skip by themselves (the Kotlin tree is not in this repo); emulator tests skip without
-          # COQUINA_EMULATORS. Everything still runs on Windows before a commit.
-          TESTS=$(grep -rLE "matchesGoldenFile|shot\(tester" --include='*_test.dart' test | sort)
-          echo "$TESTS" | wc -l | xargs echo "test files:"
-          flutter test $TESTS
 
       - name: Set up code signing settings on Xcode project
         script: xcode-project use-profiles

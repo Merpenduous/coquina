@@ -26,6 +26,8 @@ import 'package:coquina/domain/sync/field_merge.dart';
 import 'package:coquina/services/sync/firestore_field_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../design/kotlin_source.dart';
+
 final String _root = Directory.current.path;
 
 Map<String, Object?> _fixture() => jsonDecode(File('$_root/test/services/sync/fixtures/sync_wire_parity.json').readAsStringSync())
@@ -141,9 +143,12 @@ void main() {
   });
 
   group('meal-train payloads carry the Kotlin key lists (MealTrainRepository.kt)', () {
-    final String kotlin = File('$_root/../android/core/src/main/java/digital/bluegrass/coquina/core/data/MealTrainRepository.kt')
-        .readAsStringSync()
-        .replaceAll('\r', '');
+    // Read only when the frozen Kotlin tree is beside this project; a standalone checkout (Codemagic) skips the group.
+    final String kotlin = kotlinTreePresent()
+        ? File('$_root/../android/core/src/main/java/digital/bluegrass/coquina/core/data/MealTrainRepository.kt')
+            .readAsStringSync()
+            .replaceAll('\r', '')
+        : '';
 
     List<String> keysOf(String function, int which) {
       final int start = kotlin.indexOf('private suspend fun $function(');
@@ -207,5 +212,5 @@ void main() {
       expect(f['takeoutOk'], JsonPrimitive(false));
       expect(f['isDeleted'], JsonPrimitive(false));
     });
-  });
+  }, skip: kotlinSkip());
 }
