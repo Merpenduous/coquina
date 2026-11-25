@@ -1,0 +1,714 @@
+// Port of ui/library/LibraryScreen.kt.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/colors.dart';
+import '../../design/components.dart';
+import '../../design/spacing.dart';
+import '../../design/sync_badge.dart';
+import '../../design/type.dart';
+import '../../domain/cloud_contracts.dart';
+import '../../domain/groups/groups.dart';
+import '../../domain/model/models.dart';
+import '../../domain/search/recipe_search.dart';
+import '../../services/cloud_services.dart';
+import '../common/state_flow_builder.dart';
+import '../groups/group_vote_row.dart';
+import '../search/recipe_search_panel.dart';
+import '../shell/providers.dart';
+import 'library_controller.dart';
+
+/// Test keys (Kotlin testTags).
+abstract final class LibraryKeys {
+  static const Key grid = ValueKey<String>('library-grid');
+}
+
+class LibraryScreen extends ConsumerStatefulWidget {
+  const LibraryScreen({
+    super.key,
+    required this.onOpenRecipe,
+    required this.onImportLink,
+    required this.onWriteOwn,
+    this.onOpenAccount,
+    this.onOpenGroupRecipe,
+    this.onImportRecipeKeeper,
+    this.onImportFile,
+    this.onOpenTidyUp,
+    this.work,
+  });
+
+  final ValueChanged<String> onOpenRecipe;
+  final VoidCallback onImportLink;
+  final VoidCallback onWriteOwn;
+  final VoidCallback? onOpenAccount;
+
+  /// M2-groups: a recipe in a group box (groupId, recipeId).
+  final void Function(String groupId, String recipeId)? onOpenGroupRecipe;
+
+  /// The + sheet's "Import from Recipe Keeper (.zip)": the picked zip's uri string.
+  final ValueChanged<String>? onImportRecipeKeeper;
+
+  /// The + sheet's "Import from another app".
+  final VoidCallback? onImportFile;
+  final VoidCallback? onOpenTidyUp;
+
+  /// Kotlin LibraryViewModel's `work` dispatcher (tests only).
+  final LibraryWork? work;
+
+  @override
+  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  late final CloudServices _cloud = ref.read(cloudServicesProvider);
+  late final LibraryController _vm = LibraryController(_cloud, ref.read(recipeSearchIndexProvider), work: widget.work);
+
+  /// The field's own text: what is typed shows at once and is never replaced by an older answer from the list.
+  final TextEditingController _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _vm.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openAddSheet() async {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VoidCallback? action = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useRootNavigator: true,
+      backgroundColor: scheme.surfaceContainerLow,
+      // Compose BottomSheetDefaults.ScrimColor: scrim at 32% (Flutter's default is darker).
+      barrierColor: scheme.scrim.withValues(alpha: 0.32),
+      shape: const RoundedRectangleBorder(borderRadius: Radii.sheet),
+      builder: (BuildContext ctx) => _AddRecipeSheet(
+        onImportLink: widget.onImportLink,
+        onWriteOwn: widget.onWriteOwn,
+        onImportRecipeKeeper: _pickZip,
+        onImportFile: widget.onImportFile ?? () {},
+      ),
+    );
+    action?.call();
+  }
+
+  Future<void> _pickZip() async {
+    final Future<String?> Function()? picker = ref.read(zipPickerProvider);
+    if (picker == null) return;
+    try {
+      final String? uri = await picker();
+      if (uri != null) widget.onImportRecipeKeeper?.call(uri);
+    } on Object {
+      // Kotlin: runCatching { pickZip.launch(...) }: no picker app, nothing happens.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surface,
+      child: Stack(
+        children: <Widget>[
+          Column(
+            children: <Widget>[
+              BrandTopBar(
+                'Recipes',
+                actions: <Widget>[
+                  // Settings (= the Account screen): where "Delete account" lives, as the privacy policy says.
+                  IconButton(
+                    onPressed: widget.onOpenAccount ?? () {},
+                    icon: const Icon(Icons.settings_outlined, semanticLabel: 'Settings'),
+                  ),
+                  StateFlowBuilder<AuthUser?>(
+                    flow: _cloud.auth.signedInUser,
+                    builder: (BuildContext context, AuthUser? user) =>
+                        _Avatar(name: user?.displayName ?? user?.email, onPressed: widget.onOpenAccount ?? () {}),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: StateFlowBuilder<SyncStatus>(
+                  flow: _cloud.sync.status,
+                  builder: (BuildContext context, SyncStatus sync) => ValueListenableBuilder<LibraryUiState>(
+                    valueListenable: _vm.state,
+                    builder: (BuildContext context, LibraryUiState state, Widget? _) => LibraryContent(
+                      state: state,
+                      search: _search,
+                      onSelectBox: _vm.selectBox,
+                      onQuery: _vm.setQuery,
+                      onToggle: _vm.toggle,
+                      onToggleField: _vm.toggleField,
+                      onClearSearch: () {
+                        _search.clear();
+                        _vm.clearSearch();
+                      },
+                      onOpenRecipe: widget.onOpenRecipe,
+                      onImportLink: widget.onImportLink,
+                      onWriteOwn: widget.onWriteOwn,
+                      syncStatus: sync,
+                      onOpenGroupRecipe: widget.onOpenGroupRecipe ?? (String g, String r) {},
+                      onVote: _vm.vote,
+                      onOpenTidyUp: widget.onOpenTidyUp ?? () {},
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          PositionedDirectional(
+            end: Spacing.lg,
+            bottom: Spacing.lg,
+            child: SizedBox(
+              width: 56,
+              height: 56,
+              child: FloatingActionButton(
+                heroTag: null,
+                onPressed: _openAddSheet,
+                shape: const RoundedRectangleBorder(borderRadius: Radii.fab),
+                backgroundColor: scheme.primary,
+                foregroundColor: scheme.onPrimary,
+                child: const Icon(Icons.add_rounded, semanticLabel: 'Add a recipe'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The account circle: a 48dp IconButton (a button) around a 30dp circle.
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.name, required this.onPressed});
+
+  final String? name;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final CoquinaColors colors = CoquinaColors.of(context);
+    final String? trimmed = name?.trim();
+    final String? initial = (trimmed == null || trimmed.isEmpty) ? null : trimmed.substring(0, 1).toUpperCase();
+    return Semantics(
+      label: name != null ? 'Signed in as $name' : 'Not signed in',
+      button: true,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: IconButton(
+        onPressed: onPressed,
+        icon: Container(
+          width: 30,
+          height: 30,
+          alignment: Alignment.center,
+          // Fable-pass fix: Kotlin's white-22% circle left the white initial at 2.8:1 on tomato. Black at 20% over the
+          // brand red gives the white initial / icon 5.4:1 (WCAG AA for text).
+          decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.black.withValues(alpha: 0.20)),
+          child: initial != null
+              ? Text(initial, style: Theme.of(context).textTheme.labelMedium!.copyWith(color: colors.onBrand))
+              : Icon(Icons.person_rounded, color: colors.onBrand, size: 18),
+        ),
+      ),
+    );
+  }
+}
+
+/// The search panel and the grid under the top bar.
+class LibraryContent extends StatefulWidget {
+  const LibraryContent({
+    super.key,
+    required this.state,
+    required this.search,
+    required this.onSelectBox,
+    required this.onQuery,
+    required this.onToggle,
+    required this.onToggleField,
+    required this.onClearSearch,
+    required this.onOpenRecipe,
+    required this.onImportLink,
+    required this.onWriteOwn,
+    this.syncStatus = const SyncStatusSignedOut(),
+    required this.onOpenGroupRecipe,
+    required this.onVote,
+    required this.onOpenTidyUp,
+  });
+
+  final LibraryUiState state;
+  final TextEditingController search;
+  final ValueChanged<int> onSelectBox;
+  final ValueChanged<String> onQuery;
+  final ValueChanged<RecipeFilter> onToggle;
+  final ValueChanged<SearchField> onToggleField;
+  final VoidCallback onClearSearch;
+  final ValueChanged<String> onOpenRecipe;
+  final VoidCallback onImportLink;
+  final VoidCallback onWriteOwn;
+  final SyncStatus syncStatus;
+  final void Function(String groupId, String recipeId) onOpenGroupRecipe;
+  final void Function(String groupId, String recipeId, int stars) onVote;
+  final VoidCallback onOpenTidyUp;
+
+  @override
+  State<LibraryContent> createState() => _LibraryContentState();
+}
+
+class _LibraryContentState extends State<LibraryContent> {
+  final ScrollController _grid = ScrollController();
+  final ScrollToTopOnChange _scrollToTop = ScrollToTopOnChange();
+
+  /// Not drawn until the box has been read once: an empty grid would forget where it was.
+  bool _everRead = false;
+
+  @override
+  void dispose() {
+    _grid.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final LibraryUiState state = widget.state;
+    _scrollToTop.check(state.listKey, ready: state.boxRecipes != null, scrollToTop: () {
+      if (_grid.hasClients) _grid.jumpTo(0);
+    });
+    if (state.boxRecipes != null) _everRead = true;
+    final List<Widget> items = <Widget>[_header(context), ..._body(context)];
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) => Column(
+        children: <Widget>[
+          RecipeSearchPanel(
+            result: state.search,
+            controller: widget.search,
+            onSearchText: widget.onQuery,
+            onToggle: widget.onToggle,
+            onToggleField: widget.onToggleField,
+            maxHeight: c.maxHeight * searchPanelShare,
+            padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
+          ),
+          if (_everRead)
+            Expanded(
+              child: CustomScrollView(
+                key: LibraryKeys.grid,
+                controller: _grid,
+                slivers: <Widget>[
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(Spacing.lg, Spacing.sm, Spacing.lg, Spacing.fabClearance),
+                    sliver: SliverList.separated(
+                      itemCount: items.length,
+                      itemBuilder: (BuildContext context, int i) => items[i],
+                      separatorBuilder: (BuildContext context, int i) => const SizedBox(height: Spacing.lg),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context) {
+    final LibraryUiState state = widget.state;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Column(
+      key: const ValueKey<String>('boxes'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (state.boxes.length > 1) ...<Widget>[
+          Segmented(
+            options: <String>[for (final Box b in state.boxes) b.name],
+            selected: state.selectedBox,
+            onSelect: widget.onSelectBox,
+          ),
+          const SizedBox(height: Spacing.xs),
+        ],
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                // M2-sync: quiet indicator.
+                child: widget.syncStatus is SyncStatusSignedOut ? null : SyncBadge(widget.syncStatus),
+              ),
+            ),
+            if (state.currentBox?.isGroup != true)
+              TextButton(
+                onPressed: widget.onOpenTidyUp,
+                style: TextButton.styleFrom(
+                  foregroundColor: scheme.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  minimumSize: const Size(58, 40),
+                  textStyle: Theme.of(context).textTheme.labelLarge,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const Icon(Icons.auto_fix_high_rounded, size: 18),
+                    const SizedBox(width: 6),
+                    Text('Tidy up', style: Theme.of(context).textTheme.labelLarge!.copyWith(color: scheme.primary)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _body(BuildContext context) {
+    final LibraryUiState state = widget.state;
+    switch (state.empty) {
+      case LibraryEmpty.none:
+        final List<Widget> cards = <Widget>[for (final Recipe r in state.visible) _card(r)];
+        return <Widget>[
+          for (int i = 0; i < cards.length; i += 2)
+            Row(
+              key: ValueKey<String>('row-${state.visible[i].id}'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(child: cards[i]),
+                const SizedBox(width: Spacing.md),
+                Expanded(child: i + 1 < cards.length ? cards[i + 1] : const SizedBox.shrink()),
+              ],
+            ),
+        ];
+      case LibraryEmpty.emptyBox:
+        return <Widget>[
+          _EmptyState(
+            key: const ValueKey<String>('empty'),
+            title: 'Your box is empty',
+            text: 'Paste a recipe link to get started.',
+            buttons: <Widget>[
+              PrimaryPillButton('Import from link', onPressed: widget.onImportLink, icon: Icons.link_rounded),
+              OutlinePillButton('Write my own', onPressed: widget.onWriteOwn, icon: Icons.edit_note_rounded),
+            ],
+          ),
+        ];
+      case LibraryEmpty.groupBox:
+        final String name = state.currentBox?.name ?? 'your group';
+        return <Widget>[
+          _EmptyState(
+            key: const ValueKey<String>('group'),
+            title: 'Nothing shared yet',
+            text: 'Recipes shared with $name show up here. Open one of yours and tap Share with a group.',
+          ),
+        ];
+      case LibraryEmpty.noMatches:
+        final String q = state.query.trim();
+        return <Widget>[
+          _EmptyState(
+            key: const ValueKey<String>('nomatch'),
+            title: 'Nothing found',
+            text: q.isNotEmpty ? 'No recipes match “$q”.' : 'No recipes match these filters.',
+            buttons: <Widget>[
+              OutlinePillButton(q.isNotEmpty ? 'Clear search' : 'Clear filters', onPressed: widget.onClearSearch),
+            ],
+          ),
+        ];
+    }
+  }
+
+  Widget _card(Recipe recipe) {
+    final LibraryUiState state = widget.state;
+    final Box? box = state.currentBox;
+    final GroupRecipe? shared = state.groupRecipes[recipe.id];
+    if (box != null && box.isGroup && shared != null) {
+      // M2-groups: group box card = your vote as stars (tap one to vote) + the group average on its own line
+      // (Phase 5d Fable-pass fix, see GroupVoteRow).
+      return Column(
+        key: ValueKey<String>(recipe.id),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          _RecipeCard(recipe: recipe, onPressed: () => widget.onOpenGroupRecipe(box.id, recipe.id)),
+          GroupVoteRow(
+            recipe: shared,
+            myUid: state.myUid,
+            onVote: (int stars) => widget.onVote(box.id, recipe.id, stars),
+          ),
+        ],
+      );
+    }
+    return _RecipeCard(key: ValueKey<String>(recipe.id), recipe: recipe, onPressed: () => widget.onOpenRecipe(recipe.id));
+  }
+}
+
+class _RecipeCard extends StatelessWidget {
+  const _RecipeCard({super.key, required this.recipe, required this.onPressed});
+
+  final Recipe recipe;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final String meta = metaLine(recipe);
+    final int? rating = recipe.rating;
+    return Semantics(
+      button: true,
+      onTapHint: 'Open recipe',
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: Radii.card,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Stack(
+                children: <Widget>[
+                  AspectRatio(
+                    aspectRatio: 1,
+                    child: RecipeImage(photo: recipe.photo, photoRef: recipe.photoRef, title: recipe.title),
+                  ),
+                  if (rating != null)
+                    PositionedDirectional(
+                      start: 0,
+                      bottom: 0,
+                      child: Padding(padding: const EdgeInsets.all(Spacing.sm), child: _RatingBadge(rating)),
+                    ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: Spacing.sm),
+                child: Text(
+                  recipe.title,
+                  style: cardTitle.copyWith(color: scheme.onSurface),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (meta.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: Spacing.xxs),
+                  child: Text(
+                    meta,
+                    style: Theme.of(context).textTheme.labelSmall!.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RatingBadge extends StatelessWidget {
+  const _RatingBadge(this.rating);
+
+  final int rating;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      label: 'Rated $rating out of 5',
+      excludeSemantics: true,
+      child: Container(
+        height: 22,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        decoration: BoxDecoration(
+          color: scheme.surface.withValues(alpha: 0.92),
+          borderRadius: const BorderRadius.all(Radius.circular(11)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(Icons.star_rounded, color: scheme.primary, size: 14),
+            const SizedBox(width: 3),
+            Text('$rating', style: Theme.of(context).textTheme.labelSmall!.copyWith(color: scheme.onSurface)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({super.key, required this.title, required this.text, this.buttons = const <Widget>[]});
+
+  final String title;
+  final String text;
+  final List<Widget> buttons;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Spacing.md, vertical: Spacing.xxl),
+      child: Column(
+        children: <Widget>[
+          Semantics(
+            header: true,
+            child: Text(title, style: t.titleLarge!.copyWith(color: scheme.onSurface), textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: Spacing.md),
+          Text(text, style: t.bodyMedium!.copyWith(color: scheme.onSurfaceVariant), textAlign: TextAlign.center),
+          const SizedBox(height: Spacing.md),
+          Column(
+            children: <Widget>[
+              for (int i = 0; i < buttons.length; i++) ...<Widget>[
+                if (i > 0) const SizedBox(height: Spacing.sm),
+                buttons[i],
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AddOption {
+  const _AddOption(this.icon, this.label, this.subtitle, this.onPressed);
+
+  final IconData icon;
+  final String label;
+  final String subtitle;
+
+  /// Null = coming soon (shown dimmed with a "Soon" tag).
+  final VoidCallback? onPressed;
+}
+
+/// The + sheet. Picking an option closes the sheet first, then runs the option (the sheet pops with it).
+class _AddRecipeSheet extends StatelessWidget {
+  const _AddRecipeSheet({
+    required this.onImportLink,
+    required this.onWriteOwn,
+    required this.onImportRecipeKeeper,
+    required this.onImportFile,
+  });
+
+  final VoidCallback onImportLink;
+  final VoidCallback onWriteOwn;
+  final VoidCallback onImportRecipeKeeper;
+  final VoidCallback onImportFile;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<_AddOption> options = <_AddOption>[
+      _AddOption(Icons.link_rounded, 'Import from a recipe site', 'Paste a link, or tap Share in Chrome', onImportLink),
+      const _AddOption(Icons.photo_camera_rounded, 'Snap a cookbook page', 'AI reads the page for you', null),
+      const _AddOption(Icons.draw_rounded, 'Scan a handwritten card', 'Keeps a photo of the original, too', null),
+      _AddOption(Icons.edit_note_rounded, 'Write my own', 'Type it in, or paste the whole recipe', onWriteOwn),
+      _AddOption(Icons.move_to_inbox_rounded, 'Import from Recipe Keeper (.zip)',
+          'Pick the export zip; you choose which come in', onImportRecipeKeeper),
+      _AddOption(Icons.move_to_inbox_rounded, 'Import from another app',
+          'Any export file: Coquina works out which app', onImportFile),
+    ];
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: Spacing.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Spacing.xl, Spacing.xs, Spacing.xl, Spacing.sm),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Add a recipe',
+                  style: Theme.of(context).textTheme.titleLarge!.copyWith(color: scheme.onSurface),
+                ),
+              ),
+            ),
+            for (final _AddOption o in options)
+              _AddOptionRow(
+                option: o,
+                onPressed: o.onPressed == null ? null : () => Navigator.of(context).pop(o.onPressed),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddOptionRow extends StatelessWidget {
+  const _AddOptionRow({required this.option, required this.onPressed});
+
+  final _AddOption option;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme t = Theme.of(context).textTheme;
+    final bool enabled = onPressed != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: enabled ? null : '${option.label}, coming soon. ${option.subtitle}',
+      excludeSemantics: !enabled,
+      child: InkWell(
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Spacing.xl, vertical: 9),
+            child: Opacity(
+              opacity: enabled ? 1 : 0.6,
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.primaryContainer),
+                    child: Icon(option.icon, color: scheme.onPrimaryContainer, size: 24),
+                  ),
+                  const SizedBox(width: Spacing.lg),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                option.label,
+                                style: t.bodyLarge!.copyWith(fontWeight: FontWeight.w700, color: scheme.onSurface),
+                              ),
+                            ),
+                            if (!enabled) ...<Widget>[const SizedBox(width: 6), const _SoonTag()],
+                          ],
+                        ),
+                        Text(option.subtitle, style: t.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SoonTag extends StatelessWidget {
+  const _SoonTag();
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        borderRadius: const BorderRadius.all(Radius.circular(5)),
+      ),
+      child: Text(
+        'Soon',
+        style: Theme.of(context).textTheme.labelSmall!.copyWith(fontWeight: FontWeight.w700, color: scheme.primary),
+      ),
+    );
+  }
+}

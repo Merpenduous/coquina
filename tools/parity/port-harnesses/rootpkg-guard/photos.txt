@@ -1,0 +1,42 @@
+# one photo string per line; escapes \n \r \t \\ \uXXXX
+/data/user/0/app/files/recipe-photos/gone.jpg
+  /data/x.jpg
+/data//x.jpg
+/data/x.jpg/
+/
+file:///data/gone.jpg
+FILE:///data/gone.jpg
+File:/data/x.jpg
+file:/data/x.jpg
+file://host/data/x.jpg
+file://
+file:
+file:data/x.jpg
+file:///data/a%20b.jpg
+file:///data/a b.jpg
+file:///data/x.jpg?q=1
+file:///data/x.jpg#frag
+file:///data/%E2%82%AC.jpg
+file:///data/%zz.jpg
+file:///data/€.jpg
+file:///data/a\u00a0b.jpg
+file:///data/x[1].jpg
+file:///data/x.jpg/
+file:///C:/Users/x.jpg
+file:/C:/Users/x.jpg
+file:////server/share/x.jpg
+f\u0131le:/data/x.jpg
+content://media/external/images/1
+CONTENT://x
+C:\\photos\\x.jpg
+c:/photos/x.jpg
+C:photos
+C:\\photos\nx.jpg
+1:/x.jpg
+https://a.com/x.jpg
+android.resource://p/drawable/x
+\u3000/data/x.jpg
+\u00a0/data/x.jpg
+\u0085/data/x.jpg
+\u001f/data/x.jpg
+filex:/data

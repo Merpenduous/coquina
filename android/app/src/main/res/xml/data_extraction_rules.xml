@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto Backup and device-to-device transfer rules for Android 12+ (android:dataExtractionRules). Android 11
+     and below read backup_rules.xml instead; keep the two the same.
+
+     Todd, 2026-11-24: Auto Backup stays on. Same as the Kotlin app's default (allowBackup="true", no rules: everything
+     but cache/, code_cache/ and no_backup/), minus the one-time copy of the Kotlin database (databases/kotlin-backup,
+     and its takeover staging / clean-up folders). Only <exclude> rules, so everything else stays included. Pinned by
+     test/architecture/android_manifest_test.dart. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="kotlin-backup" />
+        <exclude domain="database" path="kotlin-backup.tmp" />
+        <exclude domain="database" path="kotlin-backup.deleting" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="kotlin-backup" />
+        <exclude domain="database" path="kotlin-backup.tmp" />
+        <exclude domain="database" path="kotlin-backup.deleting" />
+    </device-transfer>
+</data-extraction-rules>

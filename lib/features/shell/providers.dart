@@ -1,0 +1,129 @@
+// Riverpod wiring for the screens: Kotlin's `AppContainer`, passed to every screen as `container`, is
+// [cloudServicesProvider] here (CloudServices carries the DataContainer as `.data`). main.dart and tests override it.
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app_version.dart';
+import '../../data/data_container.dart';
+import '../../domain/account_deletion.dart';
+import '../../domain/feedback/feedback.dart';
+import '../../domain/search/recipe_search.dart';
+import '../../domain/model/models.dart';
+import '../../importer/impl.dart';
+import '../../importer/recipe_importer.dart';
+import '../../services/auth/sign_in_diagnostics.dart';
+import '../../services/cloud_services.dart';
+import '../common/notifications.dart' show NoNotificationPermission, NotificationPermission;
+import '../common/platform_actions.dart';
+import '../cooking/timers.dart';
+import '../feedback/feedback_button.dart';
+import '../groups/group_parts.dart' show ShareToGroupButton;
+import '../mealtrain/meal_train_reminders.dart';
+
+/// The whole app container. Never read before main.dart (or a test) overrides it.
+final Provider<CloudServices> cloudServicesProvider = Provider<CloudServices>(
+  (Ref ref) => throw StateError('cloudServicesProvider must be overridden (main.dart opens CloudServices)'),
+);
+
+/// The local half: database, settings, repositories.
+final Provider<DataContainer> dataProvider = Provider<DataContainer>((Ref ref) => ref.watch(cloudServicesProvider).data);
+
+/// Kotlin `container.recipeSearch`: one search index for the recipe box and the plan's add-meal picker, so the text
+/// worked out for one is reused by the other.
+final Provider<RecipeSearchIndex> recipeSearchIndexProvider = Provider<RecipeSearchIndex>((Ref ref) {
+  ref.watch(cloudServicesProvider);
+  return RecipeSearchIndex();
+});
+
+/// Kotlin `Chrome(container, screen)`'s FeedbackButton: what every top bar draws at its far right, given the screen's
+/// FeedbackScreens name. Phase 5e: the labelled FeedbackButton (null = no button, e.g. a test that wants bare bars).
+final Provider<Widget Function(BuildContext context, String screen)?> topBarTrailingProvider =
+    Provider<Widget Function(BuildContext context, String screen)?>(
+  (Ref ref) => (BuildContext context, String screen) => FeedbackButton(screen: screen),
+);
+
+/// Kotlin `LocalFeedbackSender ?: container.firebase?.let { FirestoreFeedbackSender(it) } ?: NotConfiguredFeedbackSender`:
+/// CloudServices already holds the right one (Firestore with Firebase, NotConfigured without). Tests override it with a
+/// FakeFeedbackSender.
+final Provider<FeedbackSender> feedbackSenderProvider =
+    Provider<FeedbackSender>((Ref ref) => ref.watch(cloudServicesProvider).feedback);
+
+/// Kotlin `currentDeviceInfo()`: what the phone says about itself (auto-filled into feedback, never typed). Read from
+/// the diagnostics channel's phone facts; tests override it with a fixed phone (Robolectric's Build values).
+final Provider<Future<DeviceInfo> Function()> deviceInfoProvider = Provider<Future<DeviceInfo> Function()>(
+  (Ref ref) => () async {
+    final PhoneFacts facts = await SignInDiagnostics.readPhoneFacts();
+    final String device = facts.device.trim().isEmpty ? 'unknown' : facts.device;
+    return DeviceInfo(appVersion, device, facts.android);
+  },
+);
+
+/// Kotlin `LocalAccountDeletion ?: FunctionsAccountDeletion ?: UnavailableAccountDeletion`: CloudServices holds the
+/// right one. Tests override it with a FakeAccountDeletion.
+final Provider<AccountDeletion> accountDeletionProvider =
+    Provider<AccountDeletion>((Ref ref) => ref.watch(cloudServicesProvider).accountDeletion);
+
+/// Where Sign-in details reads the last sign-in attempt and the last crash (Kotlin: the no-backup files in
+/// `context`). main.dart passes AppPaths' files; null = nothing recorded (tests pass their own files).
+final class DiagnosticsFiles {
+  const DiagnosticsFiles({this.signIn, this.crash});
+
+  final File? signIn;
+  final File? crash;
+}
+
+final Provider<DiagnosticsFiles> diagnosticsFilesProvider =
+    Provider<DiagnosticsFiles>((Ref ref) => const DiagnosticsFiles());
+
+/// Kotlin `MealTrainReminders` (WorkManager): the day-before and morning-of reminders for a claimed day. Recorded in
+/// process by default (tests); Phase 6: main.dart overrides it on Android with ChannelMealTrainReminders (WorkManager).
+final Provider<MealTrainReminders> mealTrainRemindersProvider =
+    Provider<MealTrainReminders>((Ref ref) => InProcessMealTrainReminders());
+
+/// Kotlin's POST_NOTIFICATIONS prompt (cook mode's first timer, a meal-train claim). Nothing to ask by default (tests);
+/// Phase 6: main.dart overrides it on Android with ChannelNotificationPermission.
+final Provider<NotificationPermission> notificationPermissionProvider =
+    Provider<NotificationPermission>((Ref ref) => const NoNotificationPermission());
+
+/// The + sheet's "Import from Recipe Keeper (.zip)" picker (Kotlin ZipIntake.OpenZipDocument): answers the picked zip
+/// as a readable path, or null when cancelled. Phase 5c: through [PlatformActions.pickFile] with Kotlin's
+/// ZipIntake.PICKER_TYPES.
+final Provider<Future<String?> Function()?> zipPickerProvider = Provider<Future<String?> Function()?>((Ref ref) {
+  final PlatformActions platform = ref.watch(platformActionsProvider);
+  return () => platform.pickFile(zipPickerTypes);
+});
+
+/// Kotlin `ZipIntake.PICKER_TYPES`: the OpenDocument filter for a Recipe Keeper zip.
+const List<String> zipPickerTypes = <String>['application/zip', 'application/x-zip-compressed', 'application/octet-stream'];
+
+/// The wall clock the Plan reads "today" from (Kotlin `LocalDate.now()`). Tests pin it so goldens do not move with the
+/// date.
+final Provider<DateTime Function()> clockProvider = Provider<DateTime Function()>((Ref ref) => DateTime.now);
+
+/// Kotlin `context.cacheDir`: where a picked or shared file is copied before it is read (`file-import\`). main.dart
+/// overrides it with AppPaths.cacheDir; null (tests that do not pass one) = the system temp folder.
+final Provider<Directory?> appCacheDirProvider = Provider<Directory?>((Ref ref) => null);
+
+/// Kotlin `container.importer`: the web importer the Import screen uses. Tests override it with a canned page (the
+/// harness's FakeImporter, Kotlin's TestRecipeApp), so no test reaches the network.
+final Provider<RecipeImporter> recipeImporterProvider = Provider<RecipeImporter>((Ref ref) => WebRecipeImporter());
+
+/// Share, open a link, pick a photo, keep the screen on, read the clipboard. Tests override it with a recorder.
+final Provider<PlatformActions> platformActionsProvider =
+    Provider<PlatformActions>((Ref ref) => const DevicePlatformActions());
+
+/// Kotlin `context.filesDir`: where the cook's photos (`cook-photos\`) and edited recipe photos (`recipe-photos\`)
+/// are copied. main.dart overrides it with AppPaths.filesDir; null (tests) = the system temp folder.
+final Provider<Directory?> appFilesDirProvider = Provider<Directory?>((Ref ref) => null);
+
+/// Kotlin `object TimerManager`: the process-wide cook timers. Tests override it with one on fake alarms.
+final Provider<TimerManager> timerManagerProvider = Provider<TimerManager>((Ref ref) => TimerManager.instance);
+
+/// M2-groups "Share with a group" on the recipe page (Kotlin ShareToGroupButton; Phase 5d). It draws nothing while
+/// signed out or without groups. Tests may override it with null.
+final Provider<Widget Function(BuildContext context, Recipe recipe)?> shareToGroupProvider =
+    Provider<Widget Function(BuildContext context, Recipe recipe)?>(
+  (Ref ref) => (BuildContext context, Recipe recipe) => ShareToGroupButton(recipe: recipe),
+);

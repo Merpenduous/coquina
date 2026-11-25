@@ -1,0 +1,151 @@
+  ('Cr\u00E8me Br\u00FBl\u00E9e Soup', 'creme brulee soup'),
+  ('Stra\u00DFe-\u0152uf', 'strasse oeuf'),
+  ('\u0130stanbul', 'istanbul'),
+  ('jalape\u00F1o', 'jalapeno'),
+  ('saut\u00E9', 'saute'),
+  ('\u00C6\u00D8\u00C5 \u00E6\u00F8\u00E5', 'aeoa aeoa'),
+  ('\u0141\u00F3d\u017A', 'lodz'),
+  ('\u0110or\u0111e', 'dorde'),
+  ('\u0131i', 'ii'),
+  ('\uFB01sh', '\uFB01sh'),
+  ('\u1E9E', 'ss'),
+  ('\u01C4', '\u01C6'),
+  ('\u01C5', '\u01C6'),
+  ('\u03A9', '\u03C9'),
+  ('\u0386\u03A3 \u039F\u0394\u039F\u03A3', '\u03B1\u03C3 \u03BF\u03B4\u03BF\u03C3'),
+  ('\u216B', ''),
+  ('\u00BD', ''),
+  ('\u0663', '\u0663'),
+  ('\uFF11\uFF12\uFF13', '\uFF11\uFF12\uFF13'),
+  ('\uFF23\uFF41\uFF46\u00E9', '\uFF43\uFF41\uFF46e'),
+  ('\uD83C\uDF72 soup', 'soup'),
+  ('\uD835\uDC00bc', 'bc'),
+  ('a\u0301', 'a'),
+  ('e\u20DD', 'e'),
+  ('n\u0303', 'n'),
+  ('\u00A0nbsp\u2009thin', 'nbsp thin'),
+  ('tab\u0009new\u000Aline', 'tab new line'),
+  ('rock \'n\' roll', 'rock n roll'),
+  ('don`t', 'dont'),
+  ('it\u02BCs', 'its'),
+  ('a\u2018b\u2019c', 'abc'),
+  ('C++ & C#', 'c c'),
+  ('  lead trail  ', 'lead trail'),
+  ('---', ''),
+  ('', ''),
+  ('\u01F1', '\u01F3'),
+  ('\u0149', '\u0149'),
+  ('\u0202', 'a'),
+  ('\u24B6', ''),
+  ('\u13A0', '\uAB70'),
+  ('\u1C90', '\u10D0'),
+  ('\u01F0', 'j'),
+  ('\u212B', 'a'),
+  ('\u212A', 'k'),
+  ('\uFB00', '\uFB00'),
+  ('\u01C8', '\u01C9'),
+  ('\u03AA\u0301', '\u03B9'),
+  ('Ph\u1EDF', 'pho'),
+  ('Ti\u1EBFng Vi\u1EC7t', 'tieng viet'),
+  ('\uD55C\uAD6D\uC5B4', '\u1112\u1161\u11AB\u1100\u116E\u11A8\u110B\u1165'),
+  ('\u304C\u304E', '\u304B\u304D'),
+  ('\u0928\u092E\u0938\u094D\u0924\u0947', '\u0928\u092E\u0938\u0924'),
+  ('\u0E20\u0E32\u0E29\u0E32\u0E44\u0E17\u0E22', '\u0E20\u0E32\u0E29\u0E32\u0E44\u0E17\u0E22'),
+  ('\u0645\u064E\u0631\u0652\u062D\u064E\u0628\u064B\u0627', '\u0645\u0631\u062D\u0628\u0627'),
+  ('\u05E9\u05B8\u05C1\u05DC\u05D5\u05B9\u05DD', '\u05E9\u05DC\u05D5\u05DD'),
+  ('\u02BC', ''),
+  ('\u013F', '\u0140'),
+  ('\u00D8\u0308', 'o'),
+  ('\u0419\u043E\u0433\u0443\u0440\u0442', '\u0438\u043E\u0433\u0443\u0440\u0442'),
+  ('\u0401\u043B\u043A\u0430', '\u0435\u043B\u043A\u0430'),
+  ('\u011E', 'g'),
+  ('\u00F0', '\u00F0'),
+  ('\u00DE', '\u00FE'),
+  ('\u014B', '\u014B'),
+  ('\uD800x', 'x'),
+  ('x\uDC00', 'x'),
+  ('ABC def', 'abc def'),
+  ('Grandma\'s favourite', 'grandmas favourite'),
+  ('1/2 cup', '1 2 cup'),
+  ('100% Whole-Wheat', '100 whole wheat'),
+  ('Mac \'n\' Cheese', 'mac n cheese'),
+  ('PI\u00D1A COLADA', 'pina colada'),
+  ('\u00D1and\u00FA', 'nandu'),
+  ('Cr\u00EApes Suzette', 'crepes suzette'),
+  ('Sm\u00F6rg\u00E5sbord', 'smorgasbord'),
+  ('\u0152ufs \u00E0 la neige', 'oeufs a la neige'),
+  ('\u00C6r\u00F8sk\u00F8bing', 'aeroskobing'),
+  ('B\u00E1nh m\u00EC', 'banh mi'),
+  ('K\u00E4sesp\u00E4tzle', 'kasespatzle'),
+  ('\u0000\u0007bell', 'bell'),
+  ('a\u0085b', 'a b'),
+  ('a\uFEFFb', 'a b'),
+  ('a\u200Bb', 'a b'),
+  ('a\u00ADb', 'a b'),
+  ('a\u0300\u0301', 'a'),
+  ('\u0301lead', 'lead'),
+  ('\u01C5ungla', '\u01C6ungla'),
+  ('\u0132SSEL', '\u0133ssel'),
+  ('\uA779', '\uA77A'),
+  ('\u10A0', '\u2D00'),
+  ('\u01C9', '\u01C9'),
+  ('\u1E9E\u00DF', 'ssss'),
+  ('\u0390', '\u03B9'),
+  ('\uFB03', '\uFB03'),
+  ('\u13E3', '\uABB3'),
+  ('\uAB70', '\uAB70'),
+WORDS [creme, brulee][][grandmas, best]
+KEY [creme, brulee][INGREDIENTS, NAME][ByCourse(course=LUNCH), Favorites, Tag(name=Winter), Under30]
+STR RecipeSearchQuery(text= Crème  BRULEE crème , fields=[NAME, INGREDIENTS], filters=[Under30, Tag(name=Winter), ByCourse(course=LUNCH), Favorites])
+OFF RecipeSearchQuery(text= Crème  BRULEE crème , fields=[INGREDIENTS], filters=[Tag(name=Winter), ByCourse(course=LUNCH), Favorites])
+EMPTYKEY [][][]
+CHIPS [Favorites:false, Quick:true, Soup:false, apple:false, Banana:false, cherry:false, Date:false, winter:true, Fig:true, Under 30:false]
+COURSECHIPS [FilterChipUi(filter=ByCourse(course=BREAKFAST), label=Breakfast, selected=false), FilterChipUi(filter=ByCourse(course=LUNCH), label=Lunch, selected=false), FilterChipUi(filter=ByCourse(course=DINNER), label=Dinner, selected=false), FilterChipUi(filter=ByCourse(course=SNACKS), label=Snacks, selected=false)]
+VISIBLE []
+NULL null 2
+DRAFT favorites picks=[0:lately, 1:four, 2:heart] spare=[] open=7 short=4
+DRAFT somethingNew picks=[0:n2, 1:n1, 2:otherPhone, 3:old, 4:recent] spare=[] open=7 short=2
+DRAFT neverRepeats picks=[0:a2, 1:a4, 2:a0, 3:copy, 4:a3] spare=[] open=7 short=2
+DRAFT swapBase picks=[1:a2, 2:a1, 3:a3] spare=[a0] open=3 short=0
+DRAFT swapped picks=[1:a2, 2:a0, 3:a3] spare=[a1] open=3 short=0
+DRAFT swap9 picks=[1:a1, 2:a3, 3:a0] spare=[a2] open=3 short=0
+DRAFT removed picks=[1:a2, 3:a3] spare=[a0, a1] open=3 short=0
+DRAFT nothing picks=[] spare=[] open=7 short=7
+DRAFT knownDinners picks=[0:d2, 1:d1, 2:plain6, 3:plain24, 4:plain12, 5:plain18, 6:plain3] spare=[plain29, plain23, plain7, plain26, plain0, plain11, plain21, plain15, plain5, plain1, plain19, plain2, plain14, plain13, plain9, plain10, plain20, plain27, plain28, plain8, plain25, plain17, plain22, plain16, plain4, cooked] open=7 short=0
+DRAFT fav20/42 picks=[0:f15, 1:f0, 2:f6, 3:f16, 4:f3, 5:f8, 6:f11] spare=[f19, f18, f2, f10, f1, f17, f9, f12, f4, f14, f5, f7, f13] open=7 short=0
+DRAFT new20/42 picks=[0:n15, 1:n0, 2:n6, 3:n3, 4:n18, 5:n9, 6:n12] spare=[n16, n8, n11, n19, n2, n10, n1, n17, n4, n14, n5, n7, n13, c1, c3, c2, c0] open=7 short=0
+DRAFT fav20/0 picks=[0:f1, 1:f11, 2:f15, 3:f7, 4:f17, 5:f12, 6:f0] spare=[f4, f19, f8, f9, f6, f16, f13, f2, f18, f5, f3, f10, f14] open=7 short=0
+DRAFT new20/0 picks=[0:n15, 1:n12, 2:n0, 3:n9, 4:n6, 5:n18, 6:n3] spare=[n1, n11, n7, n17, n4, n19, n8, n16, n13, n2, n5, n10, n14, c1, c3, c2, c0] open=7 short=0
+DRAFT fav20/-1 picks=[0:f15, 1:f0, 2:f3, 3:f2, 4:f19, 5:f7, 6:f4] spare=[f12, f1, f18, f11, f8, f10, f13, f17, f16, f5, f9, f14, f6] open=7 short=0
+DRAFT new20/-1 picks=[0:n15, 1:n0, 2:n3, 3:n12, 4:n18, 5:n9, 6:n6] spare=[n2, n19, n7, n4, n1, n11, n8, n10, n13, n17, n16, n5, n14, c1, c3, c2, c0] open=7 short=0
+DRAFT fav20/123456789 picks=[0:f16, 1:f15, 2:f8, 3:f19, 4:f5, 5:f2, 6:f7] spare=[f11, f17, f9, f1, f13, f0, f12, f18, f3, f6, f14, f4, f10] open=7 short=0
+DRAFT new20/123456789 picks=[0:n15, 1:n9, 2:n0, 3:n12, 4:n18, 5:n3, 6:n6] spare=[n16, n8, n19, n5, n2, n7, n11, n17, n1, n13, n14, n4, n10, c1, c3, c2, c0] open=7 short=0
+DRAFT fav20/-2147483648 picks=[0:f10, 1:f7, 2:f14, 3:f17, 4:f5, 5:f9, 6:f11] spare=[f1, f6, f18, f2, f16, f8, f0, f4, f3, f15, f19, f12, f13] open=7 short=0
+DRAFT new20/-2147483648 picks=[0:n9, 1:n6, 2:n18, 3:n0, 4:n3, 5:n15, 6:n12] spare=[n10, n7, n14, n17, n5, n11, n1, n2, n16, n8, n4, n19, n13, c1, c3, c2, c0] open=7 short=0
+OPEN [12, 15, 16]
+TOSTRING WeekDraft(style=SOMETHING_NEW, picks=[WeekPick(epochDay=1, recipe=Recipe(id=a2, title=T, description=, photo=null, photoRef=null, prepMinutes=null, cookMinutes=null, totalMinutes=null, servings=null, yieldText=null, sourceUrl=null, sourceName=null, ingredients=[], steps=[], simplifiedSteps=null, tags=[], courses=[], favorite=false, rating=null, notes=, boxId=my-box, cookedCount=0, createdAt=0, updatedAt=0))], spare=[], openNights=3, short=0)
+ISDINNER title='Ice Cream Sandwich' false
+ISDINNER title='Pie Crust Pizza' true
+ISDINNER title='Pickled Herring with Rice' true
+ISDINNER title='Sweet Rolls' false
+ISDINNER title='Roast and Gravy' true
+ISDINNER title='Shepherd\'s Pie' true
+ISDINNER title='Banana Bread Pudding' false
+ISDINNER title='Pickled' false
+ISDINNER title='Ice' true
+ISDINNER title='crust' true
+ISDINNER title='Chocolate Ice  Cream!' false
+ISDINNER title='Cr\u00E8me Br\u00FBl\u00E9e' true
+ISDINNER title='Pot Roast' true
+ISDINNER title='Sloppy Joes' true
+ISDINNER title='Dinner Rolls' false
+ISDINNER title='Main Rolls' false
+ISDINNER tag='Main course' true
+ISDINNER tag='Entr\u00E9es' true
+ISDINNER tag='Side Dish' false
+ISDINNER tag='ice-cream' false
+ISDINNER tag='Ice Cream Cake' false
+ISDINNER tag='SUPPER CLUB' true
+ISDINNER tag='Dess\u00E9rt' false
+ISDINNER tag='Drinks & More' false
+ISDINNER tag='Holiday' true

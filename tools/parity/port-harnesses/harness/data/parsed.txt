@@ -1,0 +1,22 @@
+3 lb ripe tomatoes, halved	{"raw":"3 lb ripe tomatoes, halved","amount":{"min":3.0,"max":null},"unit":"LB","unitText":null,"name":"ripe tomatoes","note":"halved","section":null}
+6 cloves garlic, peeled	{"raw":"6 cloves garlic, peeled","amount":{"min":6.0,"max":null},"unit":null,"unitText":"cloves","name":"garlic","note":"peeled","section":null}
+½ cup heavy cream	{"raw":"½ cup heavy cream","amount":{"min":0.5,"max":null},"unit":"CUP","unitText":null,"name":"heavy cream","note":null,"section":null}
+6 eggs	{"raw":"6 eggs","amount":{"min":6.0,"max":null},"unit":null,"unitText":null,"name":"eggs","note":null,"section":null}
+2 cans crushed tomatoes	{"raw":"2 cans crushed tomatoes","amount":{"min":2.0,"max":null},"unit":null,"unitText":"cans","name":"crushed tomatoes","note":null,"section":null}
+1 can crushed tomatoes	{"raw":"1 can crushed tomatoes","amount":{"min":1.0,"max":null},"unit":null,"unitText":"can","name":"crushed tomatoes","note":null,"section":null}
+2 cloves garlic	{"raw":"2 cloves garlic","amount":{"min":2.0,"max":null},"unit":null,"unitText":"cloves","name":"garlic","note":null,"section":null}
+1 pinch salt	{"raw":"1 pinch salt","amount":{"min":1.0,"max":null},"unit":null,"unitText":"pinch","name":"salt","note":null,"section":null}
+Kosher salt, to taste	{"raw":"Kosher salt, to taste","amount":null,"unit":null,"unitText":null,"name":"Kosher salt","note":"to taste","section":null}
+1 cup flour	{"raw":"1 cup flour","amount":{"min":1.0,"max":null},"unit":"CUP","unitText":null,"name":"flour","note":null,"section":null}
+2-3 tbsp olive oil	{"raw":"2-3 tbsp olive oil","amount":{"min":2.0,"max":3.0},"unit":"TBSP","unitText":null,"name":"olive oil","note":null,"section":null}
+2 to 3 tbsp olive oil	{"raw":"2 to 3 tbsp olive oil","amount":{"min":2.0,"max":3.0},"unit":"TBSP","unitText":null,"name":"olive oil","note":null,"section":null}
+1 tsp salt	{"raw":"1 tsp salt","amount":{"min":1.0,"max":null},"unit":"TSP","unitText":null,"name":"salt","note":null,"section":null}
+1 tsp vanilla	{"raw":"1 tsp vanilla","amount":{"min":1.0,"max":null},"unit":"TSP","unitText":null,"name":"vanilla","note":null,"section":null}
+4 tbsp butter	{"raw":"4 tbsp butter","amount":{"min":4.0,"max":null},"unit":"TBSP","unitText":null,"name":"butter","note":null,"section":null}
+2 tbsp butter	{"raw":"2 tbsp butter","amount":{"min":2.0,"max":null},"unit":"TBSP","unitText":null,"name":"butter","note":null,"section":null}
+5 tbsp water	{"raw":"5 tbsp water","amount":{"min":5.0,"max":null},"unit":"TBSP","unitText":null,"name":"water","note":null,"section":null}
+3 lb ripe tomatoes	{"raw":"3 lb ripe tomatoes","amount":{"min":3.0,"max":null},"unit":"LB","unitText":null,"name":"ripe tomatoes","note":null,"section":null}
+6 cloves garlic	{"raw":"6 cloves garlic","amount":{"min":6.0,"max":null},"unit":null,"unitText":"cloves","name":"garlic","note":null,"section":null}
+200 g flour	{"raw":"200 g flour","amount":{"min":200.0,"max":null},"unit":"G","unitText":null,"name":"flour","note":null,"section":null}
+100 g flour	{"raw":"100 g flour","amount":{"min":100.0,"max":null},"unit":"G","unitText":null,"name":"flour","note":null,"section":null}
+240 ml milk	{"raw":"240 ml milk","amount":{"min":240.0,"max":null},"unit":"ML","unitText":null,"name":"milk","note":null,"section":null}

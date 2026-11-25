@@ -1,0 +1,256 @@
+# one text per line; escapes \n \r \t \\ \uXXXX
+1/2 c. flour
+½ cup flour
+0.5 cup
+1 1/2 cups
+1½ cups
+1-1/2 cups sugar
+1 and 1/2 cups sugar
+1 & ½ cup
+1 &amp; 1/2 cup
+2 ½ cups
+2-½ cups
+2 and ½ cups
+&frac12; cup
+&FRAC12; cup
+&amp;frac12; cup
+&#189; cup milk
+&#xBD; cup milk
+&#X00bd; cup milk
+&#1114112; x
+&#1114111; x
+&#xD800; x
+&#55357;&#56832; x
+&#0; 3 cups
+&#x110000; 2 cups
+&nbsp;3&nbsp;cups
+&deg;F 350
+350&deg;F
+350&deg;C
+&lt;3 cups&gt;
+<b>3</b> cups
+<p style="x:1">2 eggs</p>
+<span style="font-size:12px">2 cups flour</span>
+<3 cups
+a < b > c 4
+<A HREF="x">5 g</A>
+&lt;b&gt;7 g&lt;/b&gt;
+1⁄2 cup milk
+−5 °C
+350˚F
+350ºF
+350 °F
+1 ½ cup
+1 ½ cup
+1 / 2 cup
+2　cups
+10 -18
+freeze at -18 C
+Freeze at -18°C.
+- 2 cups flour
+x -\n5 g
+x -\r\n5 g
+x - 5 g
+x -\n\n5 g
+x -\r5 g
+x -\u00855 g
+x -5
+x\t-\t5
+one third cup
+a third cup
+a fourth cup
+one eighth cup
+2 thirds
+two-thirds cup
+TWO THIRDS
+Two Thirds Cup
+two thirds of the batter
+two of the batter
+ONE egg
+sixteen eggs
+sixteenth
+Simmer ninety minutes
+Simmer nineteen minutes
+a dozen eggs
+12 eggs
+half a cup of milk
+an egg
+of of of 3 cups
+2 of a cup
+3 halves
+oné cup
+éone cup
+café 2 cups
+2 cupś
+350 deǵ F
+350 deg. C
+350 deg C
+350degF
+350 °farenheight
+350 fahrenhiet
+350 ° xyz
+350°celcius
+350 degrees F
+350 degree
+350 degrees Farenheit
+350 degrees Celcius
+350 degreesF
+165 internal degrees F
+165 internal degrees C
+180 c
+20 c
+-5 c
+5 C
+5 T sugar
+5 t salt
+5 F
+350 (F)
+350 (C)
+9" pan
+9 " pan
+9”pan
+9″ pan
+9 in pan
+9-inch pan
+use a 9x13 in pan
+Use a 9 x 13-inch pan.
+50 %
+50%
+50 percent
+2 cupſ
+1 Kg
+2 tbſp
+1 KG beef
+1 kg beef
+1000 g beef
+1,000 g flour
+1, 000 g flour
+123,456,789.5 g
+1,23 g
+12,345,6 g
+.5 cup milk
+5. cup
+1.2.3
+10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 g
+1/0 cup
+0/0 cup
+1 1/0 cup
+99999999999999999999 g
+don't overmix, 2 min.
+Don't overmix, 2 minutes.
+don’t stir 3 mins
+2 Cups
+2 TBSP
+2 Tbsp
+1 heaping tablespoon salt
+1 heaping teaspoon salt
+2 level tsp baking soda
+2 heaping tabelspoons
+1 scant cup
+1 scant quart
+Cook 5 more minutes
+20 (minutes)
+20 (hours)
+bake at 180 c for 20 mins
+Bake at 180°C for 20 minutes
+bake 180C 1 hr 30 mins
+Bake at 180°C for 1 hour 30 minutes.
+1. bake at 350 F for 20 min
+Step 1: bake at 350 degrees F
+2-3 cups stock
+2–3 cups stock
+2 to 3 cups stock
+1 (14 oz) can tomatos
+1 (14-ounce) can tomatoes
+two egs
+2 eggs
+1 T oil
+1 t salt
+0.33 cup oil
+⅓ cup oil
+0.67 cup oil
+⅔ cup oil
+5 minute cake
+5 Minute Cake
+
+
+vegan
+VEGAN
+Vegan 5 Minute Cake
+İVEGAN
+VEGANİ x
+İvegan
+glutenfree
+GLUTEN-FREE flour
+gluten‐free flour
+gluten‑free flour
+gluten–free flour
+gluten—free flour
+gluten free
+gluten free
+gluten\tfree
+gluten  free
+keto-friendly
+ketoé
+ketoé
+free of nuts
+free of
+low-carb
+Low  Sodium
+allergy
+allergies and allergens
+nut free
+nuts free
+peanut-free, egg free, soy free
+paleo, whole30, halal, kosher
+celiac coeliac diabetic hypoallergenic fodmap
+low calorie low sugar low fat
+pescatarian vegetarian
+fat free milk
+sugar free
+salt-free
+{"id":"r1","title":"Vegan chili","tags":["Quick"]}
+["Vegan","Gluten-Free"]
+This is now nut-free.
+dairy&nbsp;free
+dairy&#45;free
+dairy<br>free
+vegan<b>x</b>
+ﬁ 2 cups
+ǅ 3
+ß 2 cups
+# Kotlin IGNORE_CASE = CASE_INSENSITIVE | UNICODE_CASE: s~U+017F, k~U+212A, i~U+0130/U+0131
+f\u0131ve eggs
+F\u0130VE eggs
+FIVE eggs
+2 th\u0131rds cup
+2 TH\u0130RDS cup
+n\u0131ne
+\u017Fix eggs
+x \u017Fix eggs
+six\u017F
+third\u017F cup
+2 third\u017F cup
+350 degree\u017F F
+350 DEGREE\u017F F
+350 de\u0262 F
+350 \u212A
+<\u017Fpan>3</\u017Fpan> cups
+<\u0130>4</\u0131> g
+&t\u0130mes; &time\u017F; &nb\u017Fp; &\u212Aelvin;
+&FRAC12; &Frac12; &frac\u0031\u0032;
+1 \u212Ag flour
+2 \u212AG
+3 cup\u017F
+3 CUP\u017F
+2 ta\u0131lespoons
+1 \u0131n pan
+2 tb\u017Fp
+10 m\u0130n
+1 1/2 cup\u017F
+1 \u0130 2
+1 AND 1/2 cups
+1 And ½ cups
+1 an\u0111 ½ cups
+TWO THIRDS CUP
+Two Halves

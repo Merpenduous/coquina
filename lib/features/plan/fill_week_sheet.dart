@@ -1,0 +1,258 @@
+// Port of ui/plan/FillWeekSheet.kt: "Fill my week", first what kind of meals, then a preview to change. Nothing is
+// saved before "Add to plan".
+import 'package:flutter/material.dart';
+
+import '../../design/components.dart';
+import '../../design/spacing.dart';
+import '../../design/type.dart';
+import '../../domain/kotlin_compat.dart';
+import '../../domain/plan/week_fill.dart';
+import 'plan_controller.dart';
+
+/// The sheet's content (the caller shows it in a modal bottom sheet, as Kotlin's ModalBottomSheet). Follows
+/// [PlanController.fill]; it is only built while that is open.
+class FillWeekSheet extends StatelessWidget {
+  const FillWeekSheet({
+    super.key,
+    required this.fill,
+    required this.onStyle,
+    required this.onSwap,
+    required this.onRemove,
+    required this.onBack,
+    required this.onSave,
+  });
+
+  final FillUi fill;
+  final ValueChanged<FillStyle> onStyle;
+  final ValueChanged<int> onSwap;
+  final ValueChanged<int> onRemove;
+  final VoidCallback onBack;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final WeekDraft? draft = fill.draft;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: Spacing.lg, end: Spacing.lg, bottom: Spacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Semantics(
+              header: true,
+              child: Text(upper('Fill my week'), style: Theme.of(context).textTheme.headlineSmall),
+            ),
+            const SizedBox(height: Spacing.sm),
+            if (draft == null)
+              Flexible(child: SingleChildScrollView(child: _Choose(fill: fill, onStyle: onStyle)))
+            else
+              Flexible(
+                child: _Preview(draft: draft, onSwap: onSwap, onRemove: onRemove, onBack: onBack, onSave: onSave),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+List<Widget> _spaced(List<Widget> children, double gap) => <Widget>[
+      for (int i = 0; i < children.length; i++) ...<Widget>[
+        if (i > 0) SizedBox(height: gap),
+        children[i],
+      ],
+    ];
+
+class _Choose extends StatelessWidget {
+  const _Choose({required this.fill, required this.onStyle});
+
+  final FillUi fill;
+  final ValueChanged<FillStyle> onStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final int nights = fill.nights.length;
+    final String? problem = fill.problem;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: _spaced(<Widget>[
+        Text(
+          'Pick dinners for $nights empty night${nights == 1 ? '' : 's'}. You see them before anything is added.',
+          style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        if (problem != null)
+          Text(problem, style: text.bodyMedium!.copyWith(fontWeight: FontWeight.w600, color: scheme.onSurface)),
+        _StyleOption(icon: Icons.favorite_rounded, style: FillStyle.recentFavorites, enabled: !fill.working, onStyle: onStyle),
+        _StyleOption(icon: Icons.new_releases_rounded, style: FillStyle.somethingNew, enabled: !fill.working, onStyle: onStyle),
+      ], Spacing.sm),
+    );
+  }
+}
+
+class _StyleOption extends StatelessWidget {
+  const _StyleOption({required this.icon, required this.style, required this.enabled, required this.onStyle});
+
+  final IconData icon;
+  final FillStyle style;
+  final bool enabled;
+  final ValueChanged<FillStyle> onStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    return Semantics(
+      container: true,
+      button: true,
+      child: InkWell(
+        onTap: enabled ? () => onStyle(style) : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
+            child: Row(
+              children: <Widget>[
+                Icon(icon, color: scheme.primary),
+                const SizedBox(width: Spacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(style.label, style: text.bodyLarge!.copyWith(fontWeight: FontWeight.w600)),
+                      Text(style.help, style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Preview extends StatelessWidget {
+  const _Preview({
+    required this.draft,
+    required this.onSwap,
+    required this.onRemove,
+    required this.onBack,
+    required this.onSave,
+  });
+
+  final WeekDraft draft;
+  final ValueChanged<int> onSwap;
+  final ValueChanged<int> onRemove;
+  final VoidCallback onBack;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final int found = draft.openNights - draft.short;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(draft.style.label, style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
+        const SizedBox(height: Spacing.sm),
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (draft.short > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Spacing.xs),
+                    child: Text(
+                      'Only $found recipe${found == 1 ? ' fits' : 's fit'}, so ${draft.short} '
+                      'night${draft.short == 1 ? ' stays' : 's stay'} empty.',
+                      style: text.bodyMedium!.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                for (final WeekPick pick in draft.picks) _PickRow(pick: pick, canSwap: draft.canSwap, onSwap: onSwap, onRemove: onRemove),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: Spacing.sm),
+          child: Row(
+            children: <Widget>[
+              Expanded(child: OutlinePillButton('Back', onPressed: onBack)),
+              const SizedBox(width: Spacing.sm),
+              Expanded(child: PrimaryPillButton('Add to plan', onPressed: onSave, enabled: draft.picks.isNotEmpty)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PickRow extends StatelessWidget {
+  const _PickRow({required this.pick, required this.canSwap, required this.onSwap, required this.onRemove});
+
+  final WeekPick pick;
+  final bool canSwap;
+  final ValueChanged<int> onSwap;
+  final ValueChanged<int> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final LocalDate date = LocalDate.ofEpochDay(pick.epochDay);
+    final String day = date.dayOfWeek.fullName;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
+      child: Row(
+        children: <Widget>[
+          SizedBox(
+            width: 40,
+            height: 40,
+            child: RecipeImage(
+              photo: pick.recipe.photo,
+              title: pick.recipe.title,
+              borderRadius: Radii.thumb,
+              photoRef: pick.recipe.photoRef,
+            ),
+          ),
+          const SizedBox(width: Spacing.sm),
+          Expanded(
+            child: MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text('$day ${date.dayOfMonth}', style: text.labelSmall!.copyWith(color: scheme.onSurfaceVariant)),
+                  Text(
+                    pick.recipe.title,
+                    style: text.bodyMedium!.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: Spacing.sm),
+          IconButton(
+            onPressed: canSwap ? () => onSwap(pick.epochDay) : null,
+            icon: Icon(Icons.refresh_rounded, semanticLabel: "Swap $day's dinner"),
+          ),
+          const SizedBox(width: Spacing.sm),
+          IconButton(
+            onPressed: () => onRemove(pick.epochDay),
+            icon: Icon(Icons.close_rounded, semanticLabel: 'Leave $day empty'),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,437 @@
+// The graph half of ui/Nav.kt's RecipeNavHost, as a GoRouter. Each Kotlin `composable<Route>` is one GoRoute here,
+// wrapped in [Chrome] with its FeedbackScreens name, and its callbacks wired to navigation as Nav.kt wires them. A
+// later chunk replaced its placeholder builder with its screen and kept the wiring here (the screen file never
+// navigates by itself). Phase 5e: every route builds its real screen; no placeholder is left.
+import 'package:flutter/widgets.dart';
+import 'package:go_router/go_router.dart';
+
+import '../account/account_screen.dart';
+import '../add/check_screen.dart';
+import '../add/drafts.dart';
+import '../add/import_link_screen.dart';
+import '../add/write_own_screen.dart';
+import '../cooking/cooking_screen.dart';
+import '../cooktogether/cook_together_cook_screen.dart';
+import '../cooktogether/cook_together_host_screen.dart';
+import '../detail/detail_screen.dart';
+import '../firstrun/welcome_screen.dart';
+import '../../domain/model/models.dart';
+import '../grocery/grocery_screen.dart';
+import '../grocery/shop_mode_screen.dart';
+import '../groups/group_detail_screen.dart';
+import '../groups/group_recipe_screen.dart';
+import '../groups/groups_screen.dart';
+import '../importfile/import_file_screen.dart';
+import '../importfile/recipe_keeper_screen.dart';
+import '../library/library_screen.dart';
+import '../mealtrain/meal_train_create_screen.dart';
+import '../mealtrain/meal_train_detail_screen.dart';
+import '../mealtrain/meal_train_list_screen.dart';
+import '../mealtrain/meal_train_summary_screen.dart';
+import '../pantry/pantry_screen.dart';
+import '../pantry/starter_screen.dart';
+import '../plan/plan_screen.dart';
+import '../plus/plus_screen.dart';
+import '../tidy/ai_tidy_screen.dart';
+import '../tidy/local_tidy_screen.dart';
+import '../tidy/tidy_up_screen.dart';
+import 'chrome.dart';
+import 'routes.dart';
+import 'tab_scaffold.dart';
+
+/// The start destination decided once at launch (Kotlin: decided once and kept so the graph's start never changes
+/// under the back stack): [Routes.library] once first run is done, otherwise [Routes.firstRun].
+String startLocation({required bool firstRunDone}) => firstRunDone ? Routes.library : Routes.firstRun;
+
+/// Builds the app's router starting at [initialLocation] (tests pass any route, as Kotlin tests pass
+/// `startDestination`).
+GoRouter buildRouter({required String initialLocation}) => GoRouter(
+      initialLocation: initialLocation,
+      routes: <RouteBase>[
+        StatefulShellRoute.indexedStack(
+          builder: (BuildContext context, GoRouterState state, StatefulNavigationShell shell) =>
+              TabScaffold(shell: shell),
+          branches: <StatefulShellBranch>[
+            StatefulShellBranch(
+              routes: <RouteBase>[
+                GoRoute(
+                  path: Routes.library,
+                  builder: (BuildContext context, GoRouterState state) => Chrome(
+                    screen: FeedbackScreens.recipes,
+                    child: LibraryScreen(
+                      onOpenRecipe: (String id) => context.push(Routes.detail(id)),
+                      onImportLink: () => context.push(Routes.importLink()),
+                      onWriteOwn: () => context.push(Routes.writeOwn),
+                      onOpenAccount: () => context.push(Routes.account),
+                      onOpenGroupRecipe: (String g, String r) => context.push(Routes.groupRecipe(g, r)),
+                      onImportRecipeKeeper: (String uri) => context.push(Routes.importRecipeKeeper(uri)),
+                      onImportFile: () => pushSingleTop(context, Routes.importFile()),
+                      onOpenTidyUp: () => context.push(Routes.tidyUp),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: <RouteBase>[
+                GoRoute(
+                  path: Routes.plan,
+                  builder: (BuildContext context, GoRouterState state) => Chrome(
+                    screen: FeedbackScreens.plan,
+                    child: PlanScreen(
+                      onOpenRecipe: (String id) => context.push(Routes.detail(id)),
+                      onOpenList: () => StatefulNavigationShell.of(context).goBranch(Routes.tabs.indexOf(Routes.grocery)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            _tabRoute(
+              Routes.pantry,
+              (BuildContext context, GoRouterState state) => Chrome(
+                screen: FeedbackScreens.pantry,
+                child: PantryScreen(onOpenStarter: () => context.push(Routes.starter)),
+              ),
+            ),
+            _tabRoute(
+              Routes.grocery,
+              (BuildContext context, GoRouterState state) => Chrome(
+                screen: FeedbackScreens.list,
+                child: GroceryScreen(onShopMode: () => context.push(Routes.shopMode)),
+              ),
+            ),
+            _tabRoute(
+              Routes.groups,
+              (BuildContext context, GoRouterState state) => Chrome(
+                screen: FeedbackScreens.groups,
+                child: GroupsScreen(
+                  onOpenMealTrains: () => context.push(Routes.mealTrains),
+                  onOpenAccount: () => context.push(Routes.account),
+                  onOpenGroup: (String id) => context.push(Routes.groupDetail(id)),
+                ),
+              ),
+            ),
+          ],
+        ),
+        GoRoute(
+          path: '/cook-together/:groupId/:sessionId/host',
+          builder: (BuildContext context, GoRouterState state) {
+            final String g = state.pathParameters['groupId']!;
+            final String s = state.pathParameters['sessionId']!;
+            return Chrome(
+              screen: FeedbackScreens.cookTogetherHost,
+              child: CookTogetherHostScreen(
+                key: ValueKey<String>('ct-host-$g-$s'),
+                groupId: g,
+                sessionId: s,
+                onBack: () => popBack(context),
+                onCookAlong: (String g, String s) => context.push(Routes.cookTogetherCook(g, s)),
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/cook-together/:groupId/:sessionId/cook',
+          builder: (BuildContext context, GoRouterState state) {
+            final String g = state.pathParameters['groupId']!;
+            final String s = state.pathParameters['sessionId']!;
+            return Chrome(
+              screen: FeedbackScreens.cookTogetherCook,
+              child: CookTogetherCookScreen(
+                key: ValueKey<String>('ct-cook-$g-$s'),
+                groupId: g,
+                sessionId: s,
+                onClose: () => popBack(context),
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/group/:groupId',
+          builder: (BuildContext context, GoRouterState state) {
+            final String g = state.pathParameters['groupId']!;
+            return Chrome(
+              screen: FeedbackScreens.group,
+              child: GroupDetailScreen(
+                key: ValueKey<String>('group-$g'),
+                groupId: g,
+                onBack: () => popBack(context),
+                onOpenCookHost: (String g, String s) => context.push(Routes.cookTogetherHost(g, s)),
+                onJoinCooking: (String g, String s) => context.push(Routes.cookTogetherCook(g, s)),
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/group/:groupId/recipe/:recipeId',
+          builder: (BuildContext context, GoRouterState state) {
+            final String g = state.pathParameters['groupId']!;
+            final String r = state.pathParameters['recipeId']!;
+            return Chrome(
+              screen: FeedbackScreens.groupRecipe,
+              child: GroupRecipeScreen(
+                key: ValueKey<String>('group-recipe-$g-$r'),
+                groupId: g,
+                recipeId: r,
+                onBack: () => popBack(context),
+                onOpenOwn: (String id) => context.pushReplacement(Routes.detail(id)),
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/import-link',
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.importLink,
+            child: ImportLinkScreen(
+              key: ValueKey<String>('import-${state.uri.queryParameters['url'] ?? ''}'),
+              initialUrl: state.uri.queryParameters['url'],
+              onClose: () => popBack(context),
+              onImported: (String key) => context.pushReplacement(Routes.check(key)),
+              onWriteOwn: () => context.pushReplacement(Routes.writeOwn),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: Routes.writeOwn,
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.writeOwn,
+            child: WriteOwnScreen(
+              // Fable-pass fix: text shared in with no link arrives here pre-filled (Routes.writeOwnText).
+              initialText: state.uri.queryParameters['text'],
+              onClose: () => popBack(context),
+              onNext: (String key) => context.pushReplacement(Routes.check(key)),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/check/:draftKey',
+          builder: (BuildContext context, GoRouterState state) {
+            final bool editing = state.uri.queryParameters['editing'] == 'true';
+            return Chrome(
+              screen: editing ? FeedbackScreens.editRecipe : FeedbackScreens.checkRecipe,
+              child: CheckScreen(
+                draftKey: state.pathParameters['draftKey']!,
+                onClose: () => popBack(context),
+                onSaved: (String id) => editing ? popBack(context) : context.pushReplacement(Routes.detail(id)),
+                onOpenExisting: (String id) => context.pushReplacement(Routes.detail(id)),
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/recipe/:id',
+          builder: (BuildContext context, GoRouterState state) {
+            final String id = state.pathParameters['id']!;
+            return Chrome(
+              screen: FeedbackScreens.recipe,
+              child: DetailScreen(
+                key: ValueKey<String>('detail-$id'),
+                recipeId: id,
+                onBack: () => popBack(context),
+                onStartCooking: (int servings) => context.push(Routes.cooking(id, servings: servings)),
+                onOpenPlus: () => context.push(Routes.plus), // M2-plus: quota line at the limit
+                onEdit: (Recipe recipe) {
+                  final String key =
+                      DraftStore.put(PendingRecipe(recipe, DraftOrigin.written, editingId: recipe.id));
+                  context.push(Routes.check(key, editing: true));
+                },
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/cook/:id',
+          builder: (BuildContext context, GoRouterState state) {
+            final String id = state.pathParameters['id']!;
+            final int servings = int.tryParse(state.uri.queryParameters['servings'] ?? '') ?? 0;
+            return Chrome(
+              screen: FeedbackScreens.cookMode,
+              child: CookingScreen(
+                key: ValueKey<String>('cooking-$id-$servings'),
+                recipeId: id,
+                servings: servings,
+                onClose: () => popBack(context),
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: Routes.starter,
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.pantryStarter,
+            child: StarterScreen(onDone: () => popBack(context)),
+          ),
+        ),
+        GoRoute(
+          path: Routes.firstRun,
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.welcome,
+            // firstRunDone is saved before onDone runs; the recipe box replaces the whole first-run stack.
+            child: WelcomeScreen(onDone: () => context.go(Routes.library)),
+          ),
+        ),
+        GoRoute(
+          path: Routes.account,
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.settings,
+            child: AccountScreen(
+              onBack: () => popBack(context),
+              onOpenPlus: () => context.push(Routes.plus),
+              onImportRecipeKeeper: (String uri) => context.push(Routes.importRecipeKeeper(uri)),
+              onImportFile: () => pushSingleTop(context, Routes.importFile()),
+              onOpenTidyUp: () => context.push(Routes.tidyUp),
+              // M2-cooking/account: after deletion the app is a fresh install; clear the stack, show Welcome.
+              onAccountDeleted: () => context.go(Routes.firstRun),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: Routes.plus,
+          builder: (BuildContext context, GoRouterState state) =>
+              Chrome(screen: FeedbackScreens.plus, child: PlusScreen(onBack: () => popBack(context))),
+        ),
+        GoRoute(
+          path: Routes.mealTrains,
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.mealTrains,
+            child: MealTrainListScreen(
+              onBack: () => popBack(context),
+              onOpenTrain: (String id) => context.push(Routes.mealTrainDetail(id)),
+              onCreate: (String? groupId) => context.push(Routes.mealTrainCreate(groupId)),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/meal-trains/:trainId',
+          builder: (BuildContext context, GoRouterState state) {
+            final String id = state.pathParameters['trainId']!;
+            return Chrome(
+              screen: FeedbackScreens.mealTrain,
+              child: MealTrainDetailScreen(
+                key: ValueKey<String>('meal-train-$id'),
+                trainId: id,
+                onBack: () => popBack(context),
+                onOpenSummary: (String t) => context.push(Routes.mealTrainSummary(t)),
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/meal-train-new',
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.newMealTrain,
+            child: MealTrainCreateScreen(
+              groupId: state.uri.queryParameters['groupId'],
+              onBack: () => popBack(context),
+              onCreated: (String id) => context.pushReplacement(Routes.mealTrainDetail(id)),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/meal-trains/:trainId/summary',
+          builder: (BuildContext context, GoRouterState state) {
+            final String id = state.pathParameters['trainId']!;
+            return Chrome(
+              screen: FeedbackScreens.mealTrainSummary,
+              child: MealTrainSummaryScreen(
+                key: ValueKey<String>('meal-train-summary-$id'),
+                trainId: id,
+                onBack: () => popBack(context),
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/import-recipe-keeper',
+          builder: (BuildContext context, GoRouterState state) {
+            final String? uri = state.uri.queryParameters['uri'];
+            return Chrome(
+              screen: FeedbackScreens.recipeKeeper,
+              child: ImportRecipeKeeperScreen(
+                key: ValueKey<String>('recipekeeper-${uri ?? ''}'),
+                zipUri: uri,
+                onClose: () => popBack(context),
+                // Recipes are saved already; land on the Recipes tab so the imports are in view (Kotlin toRecipes():
+                // pop back to Library, dropping Import and Settings).
+                onDone: (int count) => count > 0 ? toRecipes(context) : popBack(context),
+                onTryFileImport: (String u) => context.pushReplacement(Routes.importFile(u)),
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/import-file',
+          builder: (BuildContext context, GoRouterState state) {
+            final String? uri = state.uri.queryParameters['uri'];
+            return Chrome(
+              screen: FeedbackScreens.importFile,
+              child: ImportFileScreen(
+                key: ValueKey<String>('import-file-${uri ?? ''}'),
+                uri: uri,
+                onClose: () => popBack(context),
+                onDone: (int count) => count > 0 ? toRecipes(context) : popBack(context),
+                onOpenTidy: () => context.pushReplacement(Routes.tidyUpTool('CLEAN_UP')),
+              ),
+            );
+          },
+        ),
+        GoRoute(
+          path: Routes.tidyUp,
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.tidyUp,
+            child: TidyUpScreen(
+              onBack: () => popBack(context),
+              onOpen: (TidyTool tool) => context.push(Routes.tidyUpTool(tool.wire)),
+              onRestorePhotos: (String uri) => context.push(Routes.importRecipeKeeper(uri)),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/tidy-up/:tool',
+          builder: (BuildContext context, GoRouterState state) {
+            void back() => popBack(context);
+            void openAccount() => context.push(Routes.account);
+            return switch (tidyToolOf(state.pathParameters['tool']) ?? TidyTool.pantry) {
+              TidyTool.organize => Chrome(
+                  screen: FeedbackScreens.tidyOrganize,
+                  child: OrganizeScreen(onBack: back, onSignIn: openAccount),
+                ),
+              TidyTool.cleanUp => Chrome(
+                  screen: FeedbackScreens.tidyClean,
+                  child: CleanUpScreen(onBack: back, onSignIn: openAccount),
+                ),
+              TidyTool.duplicates =>
+                Chrome(screen: FeedbackScreens.tidyDuplicates, child: DuplicatesScreen(onBack: back)),
+              TidyTool.pantry => Chrome(screen: FeedbackScreens.tidyPantry, child: PantryTidyScreen(onBack: back)),
+            };
+          },
+        ),
+        GoRoute(
+          path: Routes.shopMode,
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.shopMode,
+            child: ShopModeScreen(onBack: () => popBack(context)),
+          ),
+        ),
+      ],
+    );
+
+StatefulShellBranch _tabRoute(String path, GoRouterWidgetBuilder builder) => StatefulShellBranch(
+      routes: <RouteBase>[GoRoute(path: path, builder: builder)],
+    );
+
+/// Kotlin `navController.popBackStack()`: back one screen; nothing happens when this is the only one.
+void popBack(BuildContext context) {
+  if (context.canPop()) context.pop();
+}
+
+/// Kotlin `NavHostController.toRecipes()`: back to the recipe box, with everything above it gone.
+void toRecipes(BuildContext context) => context.go(Routes.library);
+
+/// Kotlin `navigate(route) { launchSingleTop = true }`: no second copy when that screen is already on top.
+void pushSingleTop(BuildContext context, String location) {
+  final String top = GoRouter.of(context).routerDelegate.currentConfiguration.uri.path;
+  if (top == Uri.parse(location).path) return;
+  context.push(location);
+}

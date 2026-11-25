@@ -1,0 +1,1 @@
+C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-serialization-compiler-plugin-embeddable/2.4.21/9acb303a42ba82c44e4777cfd6f3ec611cbb11a1/kotlin-serialization-compiler-plugin-embeddable-2.4.21.jar

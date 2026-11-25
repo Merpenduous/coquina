@@ -1,0 +1,10 @@
+-no-stdlib
+-no-reflect
+-jvm-target
+21
+-Xplugin=C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-serialization-compiler-plugin-embeddable/2.4.21/9acb303a42ba82c44e4777cfd6f3ec611cbb11a1/kotlin-serialization-compiler-plugin-embeddable-2.4.21.jar
+-classpath
+"C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.4.21/c343e135bd1e7dd94b7ed76b4159068d888d09db/kotlin-stdlib-2.4.21.jar;C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-serialization-core-jvm/1.13.0/cc5dbade7ca684dbd2cf8d19926ea054bd36b429/kotlinx-serialization-core-jvm-1.13.0.jar;C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-serialization-json-jvm/1.13.0/a7ce65c3e758a382e0b7e0394521746a18a81123/kotlinx-serialization-json-jvm-1.13.0.jar;C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.11.0/3d57dc678bd8d72a60e7adf0eca5c54e3f4f4b79/kotlinx-coroutines-core-jvm-1.11.0.jar;<scratchpad>/harness/out"
+-d
+"<scratchpad>/fw/out"
+"<scratchpad>/fw/WireProbe.kt"

@@ -1,0 +1,321 @@
+// Port of ui/groups/GroupsScreen.kt: the Groups tab. Signed out: what groups are, "Continue with Google", a waiting
+// invite. Signed in: create / join with a code, your groups (with a "Cooking now" badge), meal trains.
+//
+// Fable-pass fix (Todd: "fix all leftovers"): the copy uses the app's US spelling ("favorites", "Organize"); Kotlin
+// mixed in "favourites" and "Organise".
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/components.dart';
+import '../../design/spacing.dart';
+import '../../design/type.dart';
+import '../../domain/cloud_contracts.dart';
+import '../../domain/groups/groups.dart';
+import '../../domain/mealtrain/meal_train.dart';
+import '../../services/cloud_services.dart';
+import '../common/google_sign_in_button.dart';
+import '../common/state_flow_builder.dart';
+import '../cooktogether/cook_together_parts.dart';
+import '../shell/providers.dart';
+import 'group_parts.dart';
+
+class GroupsScreen extends ConsumerStatefulWidget {
+  const GroupsScreen({super.key, this.onOpenMealTrains, this.onOpenAccount, this.onOpenGroup});
+
+  /// Meal train list (start one, see who's bringing what).
+  final VoidCallback? onOpenMealTrains;
+
+  /// The account icon in the top bar.
+  final VoidCallback? onOpenAccount;
+
+  /// One group's page (invite, members, rename, leave).
+  final ValueChanged<String>? onOpenGroup;
+
+  @override
+  ConsumerState<GroupsScreen> createState() => _GroupsScreenState();
+}
+
+class _GroupsScreenState extends ConsumerState<GroupsScreen> {
+  late final CloudServices _cloud = ref.read(cloudServicesProvider);
+  final List<StreamSubscription<Object?>> _subs = <StreamSubscription<Object?>>[];
+
+  bool _creating = false;
+  bool _joining = false;
+  String _joinInitial = '';
+  int _formSerial = 0;
+  bool _busy = false;
+  String? _dialogError;
+  String? _message;
+
+  @override
+  void initState() {
+    super.initState();
+    // An invite link opened the app: offer to join with its code. Signed out: the code waits until they sign in here.
+    _subs.add(_cloud.groups.pendingJoinCode.stream.listen((_) => _takeJoinCode()));
+    _subs.add(_cloud.auth.signedInUser.stream.listen((_) => _takeJoinCode()));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _takeJoinCode());
+  }
+
+  void _takeJoinCode() {
+    if (!mounted || _cloud.groups.pendingJoinCode.value == null || _cloud.auth.signedInUser.value == null) return;
+    final String? code = _cloud.groups.consumeJoinCode();
+    if (code == null) return;
+    setState(() {
+      _joinInitial = InviteCodes.display(code);
+      _formSerial++;
+      _dialogError = null;
+      _creating = false;
+      _joining = true;
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final StreamSubscription<Object?> s in _subs) {
+      unawaited(s.cancel());
+    }
+    super.dispose();
+  }
+
+  void _openJoin() => setState(() {
+        _dialogError = null;
+        _joinInitial = '';
+        _formSerial++;
+        _creating = false;
+        _joining = true;
+      });
+
+  Future<void> _create(String name) async {
+    setState(() => _busy = true);
+    final GroupResult r = await _cloud.groups.create(name);
+    if (!mounted) return;
+    setState(() {
+      switch (r) {
+        case GroupResultOk(:final Group? group, :final String? message):
+          _creating = false;
+          _message = message;
+          if (group != null) widget.onOpenGroup?.call(group.id);
+        case GroupResultFailed(:final String message):
+          _dialogError = message;
+        case GroupResultNeedsSignIn():
+          _dialogError = GroupResult.signInMessage;
+      }
+      _busy = false;
+    });
+  }
+
+  Future<void> _join(String code) async {
+    setState(() => _busy = true);
+    final GroupResult r = await _cloud.groups.join(code);
+    if (!mounted) return;
+    setState(() {
+      switch (r) {
+        case GroupResultOk(:final String? message):
+          _joining = false;
+          _message = message;
+        case GroupResultFailed(:final String message):
+          _dialogError = message;
+        case GroupResultNeedsSignIn():
+          _dialogError = GroupResult.signInMessage;
+      }
+      _busy = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return StateFlowBuilder<AuthUser?>(
+      flow: _cloud.auth.signedInUser,
+      builder: (BuildContext context, AuthUser? user) => StateFlowBuilder<List<Group>>(
+        flow: _cloud.groups.groups,
+        builder: (BuildContext context, List<Group> groups) => StateFlowBuilder<String?>(
+          flow: _cloud.groups.pendingJoinCode,
+          builder: (BuildContext context, String? pendingJoin) => Material(
+            color: scheme.surface,
+            child: Column(
+              children: <Widget>[
+                BrandTopBar(
+                  'Groups',
+                  actions: <Widget>[
+                    if (user != null)
+                      IconButton(
+                        onPressed: _openJoin,
+                        icon: const Icon(Icons.key_rounded, semanticLabel: 'Join with a code'),
+                      ),
+                    IconButton(
+                      onPressed: widget.onOpenAccount ?? () {},
+                      icon: const Icon(Icons.account_circle_rounded, semanticLabel: 'Account'),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(Spacing.lg, Spacing.xl, Spacing.lg, Spacing.xl),
+                    children: <Widget>[
+                      _intro(context, user, pendingJoin),
+                      if (user != null) ..._signedIn(context, user, groups),
+                      _mealTrains(context),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _intro(BuildContext context, AuthUser? user, String? pendingJoin) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final List<Widget> items = <Widget>[
+      Center(
+        child: Container(
+          width: 88,
+          height: 88,
+          decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle),
+          child: Icon(Icons.groups_rounded, color: scheme.primary, size: 48),
+        ),
+      ),
+      Semantics(
+        header: true,
+        child: Text(upper('Cook together'), style: text.headlineMedium!.copyWith(color: scheme.onSurface), textAlign: TextAlign.center),
+      ),
+      Text(
+        user == null
+            ? 'Share a recipe box with family or friends and vote on favorites. '
+                'Groups need you to sign in, so everyone sees the same box. Everything else works without it.'
+            : 'Share a recipe box with family or friends and vote on favorites.',
+        style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+        textAlign: TextAlign.center,
+      ),
+      if (user == null && pendingJoin != null)
+        NoteCard(
+          icon: Icons.key_rounded,
+          bold: 'Sign in to join ${InviteCodes.display(pendingJoin)}.',
+          text: 'Your invite is waiting.',
+          trailing: TextButton(onPressed: () => _cloud.groups.consumeJoinCode(), child: const Text('Dismiss')),
+        ),
+      if (user == null) const GoogleSignInButton(primary: true, showLastProblem: false),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Spacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          for (int i = 0; i < items.length; i++) ...<Widget>[if (i > 0) const SizedBox(height: Spacing.md), items[i]],
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _signedIn(BuildContext context, AuthUser user, List<Group> groups) => <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(bottom: Spacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (_message != null) ...<Widget>[
+                NoteCard(icon: Icons.groups_rounded, bold: '', text: _message!),
+                const SizedBox(height: Spacing.sm),
+              ],
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: PrimaryPillButton(
+                      'Create a group',
+                      onPressed: () => setState(() {
+                        _dialogError = null;
+                        _joining = false;
+                        _creating = true;
+                        _formSerial++;
+                      }),
+                      icon: Icons.add_rounded,
+                    ),
+                  ),
+                  const SizedBox(width: Spacing.sm),
+                  Expanded(child: OutlinePillButton('Join with a code', onPressed: _openJoin)),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (_creating)
+          TextFieldForm(
+            key: ValueKey<String>('create-$_formSerial'),
+            title: 'New group',
+            label: 'Group name',
+            confirm: 'Create',
+            help: 'Like "Family" or "Supper Club". You can rename it later.',
+            error: _dialogError,
+            busy: _busy,
+            onConfirm: (String name) => unawaited(_create(name)),
+            onDismiss: () => setState(() => _creating = false),
+          ),
+        if (_joining)
+          TextFieldForm(
+            key: ValueKey<String>('join-$_formSerial'),
+            title: 'Join a group',
+            label: 'Invite code',
+            confirm: 'Join',
+            initial: _joinInitial,
+            help: 'Type the 8-character code from the invite, like ABCD 2345.',
+            error: _dialogError,
+            busy: _busy,
+            capitalization: TextCapitalization.characters,
+            onConfirm: (String code) => unawaited(_join(code)),
+            onDismiss: () => setState(() => _joining = false),
+          ),
+        if (groups.isNotEmpty) ...<Widget>[
+          Semantics(header: true, child: const CategoryHeading('Your groups')),
+          // Cook Together lives in the group (group > Cook Together > recipe). The card only says one is running.
+          for (final Group group in groups)
+            GroupRow(
+              key: ValueKey<String>('group-${group.id}'),
+              group: group,
+              myUid: user.uid,
+              onPressed: () => widget.onOpenGroup?.call(group.id),
+              badge: CookingNowBadge(cloud: _cloud, group: group),
+            ),
+          const SizedBox(height: Spacing.md),
+        ],
+      ];
+
+  Widget _mealTrains(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    return StreamValue<List<MealTrain>>(
+      stream: () => _cloud.data.mealTrains.observeAll(),
+      initial: const <MealTrain>[],
+      builder: (BuildContext context, List<MealTrain> trains) => Padding(
+        padding: const EdgeInsets.only(bottom: Spacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Semantics(header: true, child: const CategoryHeading('Meal trains')),
+            const SizedBox(height: Spacing.sm),
+            Text(
+              switch (trains.length) {
+                0 => 'Organize dinners for someone who needs a hand. Sign in and pick a group to share it; otherwise it '
+                    'stays on this phone.',
+                1 => '1 meal train: ${trains.first.recipientName}',
+                _ => '${trains.length} meal trains: ${trains.take(3).map((MealTrain it) => it.recipientName).join(', ')}',
+              },
+              style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: Spacing.sm),
+            PrimaryPillButton(
+              trains.isEmpty ? 'Start a meal train' : 'Meal trains',
+              onPressed: widget.onOpenMealTrains ?? () {},
+              icon: Icons.restaurant_rounded,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

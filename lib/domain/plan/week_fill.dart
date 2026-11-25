@@ -1,0 +1,298 @@
+// Port of domain/plan/WeekFill.kt.
+//
+// Epoch days and epoch milliseconds are Kotlin Longs, Dart ints. `WeekFill.draft`'s Kotlin default
+// `random: Random = Random.Default` is the named `random:` (null = [KotlinRandom.defaultRandom]); pass
+// `KotlinRandom(seed)` for Kotlin's `Random(seed)`. The shuffle is Kotlin's (kotlinShuffled over the XorWowRandom
+// port), so a seeded Dart draft picks the same order as Kotlin: test/domain/plan/week_fill_test.dart pins the JVM's
+// orders for seeds 1, 42, 0, -1, 123456789 and Int.MIN_VALUE.
+import 'package:collection/collection.dart';
+import 'package:meta/meta.dart';
+
+import '../kotlin_compat.dart';
+import '../model/course.dart';
+import '../model/meal_slot.dart';
+import '../model/models.dart';
+import '../search/recipe_search.dart';
+
+/// What "Fill my week" picks from.
+enum FillStyle {
+  recentFavorites(
+    'RECENT_FAVORITES',
+    'Recent favorites',
+    'Favorites, rated 4 or 5 stars, or cooked lately',
+    'No favorite dinners to pick from. Heart or rate a few, or try Something new.',
+  ),
+  somethingNew(
+    'SOMETHING_NEW',
+    'Something new',
+    'Never cooked first, then the longest ago',
+    'No other dinners to pick from. Add more recipes to your box first.',
+  );
+
+  const FillStyle(this.wire, this.label, this.help, this.none);
+
+  /// The Kotlin enum name (what Kotlin's `toString()` prints).
+  final String wire;
+  final String label;
+  final String help;
+  final String none;
+
+  /// Exact Kotlin enum name; null for anything else.
+  static FillStyle? fromWire(String wire) {
+    for (final FillStyle s in values) {
+      if (s.wire == wire) return s;
+    }
+    return null;
+  }
+
+  @override
+  String toString() => wire;
+}
+
+/// One night of the preview.
+@immutable
+final class WeekPick {
+  const WeekPick(this.epochDay, this.recipe);
+
+  final int epochDay;
+  final Recipe recipe;
+
+  WeekPick copyWith({int? epochDay, Recipe? recipe}) => WeekPick(epochDay ?? this.epochDay, recipe ?? this.recipe);
+
+  @override
+  bool operator ==(Object other) => other is WeekPick && other.epochDay == epochDay && other.recipe == recipe;
+
+  @override
+  int get hashCode => Object.hash(epochDay, recipe);
+
+  @override
+  String toString() => 'WeekPick(epochDay=$epochDay, recipe=$recipe)';
+}
+
+/// The preview: nothing is saved until the person says so.
+@immutable
+final class WeekDraft {
+  /// [short] defaults to `openNights - picks.length`, as in Kotlin. [copyWith] keeps it unless given (Kotlin `copy`),
+  /// so [swap] and [remove] never change it. (Not const: the default needs `picks.length`.)
+  WeekDraft(this.style, this.picks, this.spare, this.openNights, {int? short})
+      : short = short ?? _defaultShort(openNights, picks);
+
+  static int _defaultShort(int openNights, List<WeekPick> picks) => openNights - picks.length;
+
+  final FillStyle style;
+  final List<WeekPick> picks;
+
+  /// Next ones to swap in, best first. Never holds a recipe that is in [picks].
+  final List<Recipe> spare;
+
+  /// Nights that had no dinner when this was made.
+  final int openNights;
+
+  /// Nights there was no recipe for.
+  final int short;
+
+  bool get canSwap => spare.isNotEmpty;
+
+  /// Another recipe for that night; the one it had goes to the back of the line.
+  WeekDraft swap(int epochDay) {
+    final Recipe? next = spare.firstOrNull;
+    if (next == null) return this;
+    final WeekPick? old = picks.firstWhereOrNull((WeekPick p) => p.epochDay == epochDay);
+    if (old == null) return this;
+    return copyWith(
+      picks: List<WeekPick>.unmodifiable(<WeekPick>[
+        for (final WeekPick p in picks) p.epochDay == epochDay ? p.copyWith(recipe: next) : p,
+      ]),
+      spare: List<Recipe>.unmodifiable(<Recipe>[...spare.skip(1), old.recipe]),
+    );
+  }
+
+  /// Leaves that night empty.
+  WeekDraft remove(int epochDay) {
+    final WeekPick? old = picks.firstWhereOrNull((WeekPick p) => p.epochDay == epochDay);
+    if (old == null) return this;
+    // Kotlin `picks - old`: without the first pick equal to it.
+    final List<WeekPick> rest = List<WeekPick>.of(picks)..remove(old);
+    return copyWith(
+      picks: List<WeekPick>.unmodifiable(rest),
+      spare: List<Recipe>.unmodifiable(<Recipe>[...spare, old.recipe]),
+    );
+  }
+
+  WeekDraft copyWith({
+    FillStyle? style,
+    List<WeekPick>? picks,
+    List<Recipe>? spare,
+    int? openNights,
+    int? short,
+  }) =>
+      WeekDraft(
+        style ?? this.style,
+        picks ?? this.picks,
+        spare ?? this.spare,
+        openNights ?? this.openNights,
+        short: short ?? this.short,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is WeekDraft &&
+      other.style == style &&
+      const ListEquality<WeekPick>().equals(other.picks, picks) &&
+      const ListEquality<Recipe>().equals(other.spare, spare) &&
+      other.openNights == openNights &&
+      other.short == short;
+
+  @override
+  int get hashCode => Object.hash(
+        style,
+        const ListEquality<WeekPick>().hash(picks),
+        const ListEquality<Recipe>().hash(spare),
+        openNights,
+        short,
+      );
+
+  @override
+  String toString() => 'WeekDraft(style=$style, picks=${kotlinToString(picks)}, spare=${kotlinToString(spare)}, '
+      'openNights=$openNights, short=$short)';
+}
+
+/// "Fill my week" (0.2.12): on the phone, no AI. It fills the Dinner slot of nights that have no dinner (a note or
+/// leftovers there count as a dinner), from today on, and never uses a recipe twice in the week.
+abstract final class WeekFill {
+  /// Kotlin `RECENT_DAYS`.
+  static const int recentDays = 60;
+  static const int _dayMs = 86400000;
+
+  /// The week's nights from [today] on with nothing in the Dinner slot.
+  static List<int> openNights(int weekStart, int today, List<PlanEntry> entries) {
+    final Set<int> taken = <int>{
+      for (final PlanEntry e in entries)
+        if ((e.course ?? MealSlot.defaultSlot) == MealSlot.dinner) e.epochDay,
+    };
+    return List<int>.unmodifiable(<int>[
+      for (int d = weekStart; d <= weekStart + 6; d++)
+        if (d >= today && !taken.contains(d)) d,
+    ]);
+  }
+
+  /// [lastCooked]: recipe id -> when it was last cooked (epoch ms), from this phone's cook history. A recipe cooked on
+  /// another phone has only a count: it is not new, and counts as cooked longest ago.
+  static WeekDraft draft(
+    FillStyle style,
+    List<int> nights,
+    List<Recipe> recipes,
+    List<PlanEntry> weekEntries,
+    Map<String, int> lastCooked,
+    int now, {
+    KotlinRandom? random,
+  }) {
+    final KotlinRandom rnd = random ?? KotlinRandom.defaultRandom;
+    final Set<String> usedIds = <String>{
+      for (final PlanEntry e in weekEntries)
+        if (e.recipeId != null) e.recipeId!,
+    };
+    final Set<String> seenTitles = <String>{for (final PlanEntry e in weekEntries) SearchText.fold(e.title)};
+    final List<Recipe> line = <Recipe>[
+      for (final Recipe r in _ordered(
+        style,
+        <Recipe>[
+          for (final Recipe r in recipes)
+            if (!usedIds.contains(r.id) && isDinner(r)) r,
+        ],
+        lastCooked,
+        now,
+        rnd,
+      ))
+        // Two copies of one recipe would look like a repeat.
+        if (seenTitles.add(SearchText.fold(r.title))) r,
+    ];
+    final int n = nights.length < line.length ? nights.length : line.length;
+    final List<WeekPick> picks = List<WeekPick>.unmodifiable(<WeekPick>[
+      for (int i = 0; i < n; i++) WeekPick(nights[i], line[i]),
+    ]);
+    return WeekDraft(style, picks, List<Recipe>.unmodifiable(line.skip(picks.length)), nights.length);
+  }
+
+  static List<Recipe> _ordered(
+    FillStyle style,
+    List<Recipe> pool,
+    Map<String, int> lastCooked,
+    int now,
+    KotlinRandom random,
+  ) {
+    switch (style) {
+      case FillStyle.recentFavorites:
+        return kotlinShuffled(
+          pool.where((Recipe r) {
+            final int? cooked = lastCooked[r.id];
+            return r.favorite || (r.rating ?? 0) >= 4 || (cooked != null && now - cooked <= recentDays * _dayMs);
+          }),
+          random,
+        );
+      case FillStyle.somethingNew:
+        final List<Recipe> fresh = <Recipe>[];
+        final List<Recipe> cooked = <Recipe>[];
+        for (final Recipe r in pool) {
+          (r.cookedCount <= 0 && !lastCooked.containsKey(r.id) ? fresh : cooked).add(r);
+        }
+        final List<Recipe> sure = <Recipe>[];
+        final List<Recipe> maybe = <Recipe>[];
+        for (final Recipe r in kotlinShuffled(fresh, random)) {
+          (_saysDinner(r) ? sure : maybe).add(r);
+        }
+        return <Recipe>[...sure, ...maybe, ...sortedBy(cooked, (Recipe r) => lastCooked[r.id] ?? 0)];
+    }
+  }
+
+  static bool _saysDinner(Recipe r) =>
+      r.courses.contains(Course.dinner) ||
+      r.tags.any((String t) => SearchText.words(t).any(_dinner.contains));
+
+  /// Dinner is one of its courses (or tags); or it has no course and neither a tag nor its name says it is clearly
+  /// not one.
+  static bool isDinner(Recipe r) {
+    if (r.courses.isNotEmpty) return r.courses.contains(Course.dinner);
+    if (_saysDinner(r)) return true;
+    return !r.tags.any((String t) {
+          final List<String> w = SearchText.words(t);
+          return w.any(_notDinner.contains) || _iceCream(w);
+        }) &&
+        !_namesNoDinner(r.title);
+  }
+
+  /// What a name ends in is what it is: "Garlic Bread", not "Steak with Garlic Bread".
+  static bool _namesNoDinner(String title) {
+    final List<String> w = SearchText.words(title);
+    if (w.any(_joiners.contains)) return false;
+    return (w.isNotEmpty && _notDinnerNames.contains(w.last)) ||
+        _iceCream(w) ||
+        w.firstOrNull == 'pickled' ||
+        const ListEquality<String>().equals(w.takeLast(2), const <String>['pie', 'crust']);
+  }
+
+  static bool _iceCream(List<String> w) {
+    for (int i = 0; i + 1 < w.length; i++) {
+      if (w[i] == 'ice' && w[i + 1] == 'cream') return true;
+    }
+    return false;
+  }
+
+  static const Set<String> _dinner = <String>{'dinner', 'dinners', 'supper', 'main', 'mains', 'entree', 'entrees'};
+  static const Set<String> _joiners = <String>{'with', 'and', 'in', 'on', 'over'};
+  static const Set<String> _notDinnerNames = <String>{
+    'bread', 'breads', 'muffins', 'biscuits', 'rolls', 'cookies', 'brownies', 'cupcakes', 'cheesecake', 'fudge',
+    'pudding', 'frosting', 'icing', 'dressing', 'vinaigrette', 'marinade', 'rub', 'seasoning', 'jam', 'jelly',
+    'preserves', 'syrup', 'pickles', 'granola', 'oatmeal', 'pancakes', 'waffles', 'smoothie', 'cocktail',
+    'lemonade', 'coffee', 'latte', 'margarita',
+  };
+
+  static const Set<String> _notDinner = <String>{
+    'dessert', 'desserts', 'cake', 'cakes', 'cookie', 'cookies', 'candy', 'drink', 'drinks', 'beverage',
+    'beverages', 'cocktail', 'cocktails', 'smoothie', 'smoothies', 'sauce', 'sauces', 'dressing', 'dressings',
+    'condiment', 'condiments', 'breakfast', 'brunch', 'snack', 'snacks', 'dip', 'dips', 'side', 'sides', 'bread',
+    'breads', 'appetizer', 'appetizers', 'starter', 'starters', 'salad', 'salads', 'baking', 'pie', 'pies', 'jam',
+    'jams', 'preserves', 'marinade', 'marinades', 'rub', 'rubs', 'seasoning', 'seasonings', 'coffee', 'icing',
+    'frosting',
+  };
+}

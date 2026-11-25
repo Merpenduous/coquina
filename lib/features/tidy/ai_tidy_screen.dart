@@ -1,0 +1,394 @@
+// The screen half of ui/tidy/AiTidyScreens.kt: Organize and Clean up.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/components.dart';
+import '../../design/spacing.dart';
+import '../../domain/model/course.dart';
+import '../../domain/model/models.dart';
+import '../../domain/tidy/clean_up.dart';
+import '../../domain/tidy/organize.dart';
+import '../../services/ai/functions_ai_gateway.dart';
+import '../common/discard_guard.dart';
+import '../shell/providers.dart';
+import 'ai_tidy_controller.dart';
+import 'tidy_parts.dart';
+
+class OrganizeScreen extends ConsumerStatefulWidget {
+  const OrganizeScreen({super.key, required this.onBack, required this.onSignIn});
+
+  final VoidCallback onBack;
+  final VoidCallback onSignIn;
+
+  @override
+  ConsumerState<OrganizeScreen> createState() => _OrganizeScreenState();
+}
+
+class _OrganizeScreenState extends ConsumerState<OrganizeScreen> {
+  late final OrganizeController _vm = OrganizeController(ref.read(cloudServicesProvider));
+
+  @override
+  void dispose() {
+    _vm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    return ValueListenableBuilder<AiTidyState<OrganizeSuggestion>>(
+      valueListenable: _vm.state,
+      builder: (BuildContext context, AiTidyState<OrganizeSuggestion> s, _) {
+        final List<Recipe> missing = s.recipes.where(OrganizeLogic.needsOrganizing).toList();
+        Set<String> ids(List<Recipe> l) => <String>{for (final Recipe r in l) r.id};
+        bool sameSet(Set<String> a, Set<String> b) => a.length == b.length && a.containsAll(b);
+        return _AiFrame<OrganizeSuggestion>(
+          title: 'Organize',
+          vm: _vm,
+          s: s,
+          onBack: widget.onBack,
+          content: switch (s.stage) {
+            AiStage.pick => _pickList(
+                context,
+                _vm,
+                s,
+                widget.onSignIn,
+                button: 'Suggest for ${recipeCount(s.selected.length)}',
+                header: <Widget>[
+                  Text('Suggests courses, tags and cuisine (saved as a tag). 20 recipes per AI help.',
+                      style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
+                  Segmented(
+                    options: <String>['Missing details (${missing.length})', 'All (${s.recipes.length})'],
+                    selected: sameSet(s.selected, ids(missing))
+                        ? 0
+                        : sameSet(s.selected, ids(s.recipes))
+                            ? 1
+                            : -1,
+                    onSelect: (int i) => _vm.selectOnly(i == 0 ? missing : s.recipes),
+                  ),
+                ],
+              ),
+            AiStage.review => _review<OrganizeSuggestion>(
+                context,
+                _vm,
+                s,
+                button: 'Apply to ${recipeCount(_vm.toApply(s).length)}',
+                header: <Widget>[
+                  MergeSemantics(
+                    child: InkWell(
+                      onTap: () => _vm.setReplace(!s.replace),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text("Replace what's there", style: text.labelLarge!.copyWith(color: scheme.onSurface)),
+                                const Muted('Off: only adds. On: the new courses and tags take the place of the old ones.'),
+                              ],
+                            ),
+                          ),
+                          Switch(value: s.replace, onChanged: _vm.setReplace),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                row: (AiRow<OrganizeSuggestion> row) {
+                  final Recipe next = OrganizeLogic.apply(row.recipe, row.value, s.replace);
+                  return <Widget>[
+                    Semantics(
+                      checked: row.accepted == true,
+                      child: InkWell(
+                        onTap: () => _vm.setAccepted(row.recipe.id, row.accepted != true),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Row(
+                            children: <Widget>[
+                              CoquinaCheckbox(checked: row.accepted == true),
+                              const SizedBox(width: Spacing.sm),
+                              Expanded(
+                                child: Text(row.recipe.title, style: text.titleMedium!.copyWith(color: scheme.onSurface)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (next == row.recipe)
+                      const Muted('Already organized.')
+                    else
+                      BeforeAfter(before: _labels(row.recipe), after: _labels(next)),
+                  ];
+                },
+              ),
+            _ => const <Widget>[],
+          },
+        );
+      },
+    );
+  }
+}
+
+String _labels(Recipe r) => <String>[for (final Course c in r.courses) c.label, ...r.tags].join(' · ');
+
+class CleanUpScreen extends ConsumerStatefulWidget {
+  const CleanUpScreen({super.key, required this.onBack, required this.onSignIn});
+
+  final VoidCallback onBack;
+  final VoidCallback onSignIn;
+
+  @override
+  ConsumerState<CleanUpScreen> createState() => _CleanUpScreenState();
+}
+
+class _CleanUpScreenState extends ConsumerState<CleanUpScreen> {
+  late final CleanUpController _vm = CleanUpController(ref.read(cloudServicesProvider));
+
+  @override
+  void dispose() {
+    _vm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    return ValueListenableBuilder<AiTidyState<CleanedText>>(
+      valueListenable: _vm.state,
+      builder: (BuildContext context, AiTidyState<CleanedText> s, _) => _AiFrame<CleanedText>(
+        title: 'Clean up',
+        vm: _vm,
+        s: s,
+        onBack: widget.onBack,
+        content: switch (s.stage) {
+          AiStage.pick => _pickList(
+              context,
+              _vm,
+              s,
+              widget.onSignIn,
+              button: 'Clean up ${recipeCount(s.selected.length)}',
+              header: <Widget>[
+                Text('Pick recipes to clean up. 1 AI help per recipe.', style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => _vm.selectOnly(s.selected.isEmpty ? s.recipes : const <Recipe>[]),
+                    child: Text(s.selected.isEmpty ? 'Select all' : 'Select none'),
+                  ),
+                ),
+              ],
+            ),
+          AiStage.review => _review<CleanedText>(
+              context,
+              _vm,
+              s,
+              button: 'Save ${recipeCount(s.rows.where((AiRow<CleanedText> r) => r.accepted == true).length)}',
+              header: const <Widget>[],
+              row: (AiRow<CleanedText> row) => <Widget>[
+                Text(row.recipe.title, style: text.titleMedium!.copyWith(color: scheme.onSurface)),
+                for (final String c in row.value.changes) Muted(c),
+                for (final LineChange c in CleanUpLogic.diff(row.recipe, row.value)) BeforeAfter(before: c.before, after: c.after),
+                Wrap(
+                  spacing: Spacing.sm,
+                  children: <Widget>[
+                    TogglePill(text: 'Accept', selected: row.accepted == true, onPressed: () => _vm.setAccepted(row.recipe.id, true)),
+                    TogglePill(text: 'Skip', selected: row.accepted == false, onPressed: () => _vm.setAccepted(row.recipe.id, false)),
+                  ],
+                ),
+              ],
+            ),
+          _ => const <Widget>[],
+        },
+      ),
+    );
+  }
+}
+
+class _AiFrame<T> extends StatelessWidget {
+  const _AiFrame({required this.title, required this.vm, required this.s, required this.onBack, required this.content});
+
+  final String title;
+  final AiTidyController<T> vm;
+  final AiTidyState<T> s;
+  final VoidCallback onBack;
+  final List<Widget> content;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    return DiscardGuard(
+      dirty: s.stage == AiStage.running || (s.stage == AiStage.review && s.rows.isNotEmpty),
+      onLeave: onBack,
+      title: 'Leave without applying?',
+      text: "The suggestions aren't saved, and the AI helps they took are used.",
+      // While saving, leaving waits: the changes are being written and the next screen offers Undo.
+      builder: (BuildContext context, VoidCallback leave) => PopScope(
+        canPop: !s.busy,
+        child: TidyScaffold(
+          title: title,
+          onBack: () {
+            if (!s.busy) leave();
+          },
+          children: switch (s.stage) {
+            AiStage.running => <Widget>[
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(Spacing.lg),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: spaced(<Widget>[
+                        LinearProgressIndicator(value: s.progress.$2 == 0 ? 0 : s.progress.$1 / s.progress.$2),
+                        Text(
+                          s.progress.$2 > 1
+                              ? 'AI help ${(s.progress.$1 + 1).clamp(0, s.progress.$2)} of ${s.progress.$2}'
+                              : 'Asking AI help',
+                          style: text.bodyLarge!.copyWith(color: Theme.of(context).colorScheme.onSurface),
+                        ),
+                        const Muted(FunctionsAiGateway.workingMessage),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinePillButton(
+                            s.stopping ? 'Stopping after this one…' : 'Stop',
+                            onPressed: vm.stopRun,
+                            enabled: !s.stopping,
+                          ),
+                        ),
+                      ], Spacing.md),
+                    ),
+                  ),
+                ),
+              ],
+            AiStage.done => <Widget>[
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(Spacing.lg),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: spaced(<Widget>[
+                        if (s.result != null)
+                          AppliedCard(
+                            done: 'Changed ${recipeCount(s.result!.changed)}.',
+                            result: s.result!,
+                            undone: s.undone,
+                            onUndo: vm.undo,
+                          ),
+                        PrimaryPillButton('Done', onPressed: onBack),
+                      ], Spacing.md),
+                    ),
+                  ),
+                ),
+              ],
+            _ => content,
+          },
+        ),
+      ),
+    );
+  }
+}
+
+List<Widget> _pickList<T>(
+  BuildContext context,
+  AiTidyController<T> vm,
+  AiTidyState<T> s,
+  VoidCallback onSignIn, {
+  required String button,
+  required List<Widget> header,
+}) {
+  final ColorScheme scheme = Theme.of(context).colorScheme;
+  final TextTheme text = Theme.of(context).textTheme;
+  final int needed = vm.needed(s);
+  return <Widget>[
+    Expanded(
+      child: ListView(
+        padding: const EdgeInsets.symmetric(horizontal: Spacing.lg, vertical: Spacing.sm),
+        children: <Widget>[
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: spaced(<Widget>[
+              ...header,
+              AiCost(readiness: s.readiness, needed: needed, onRetry: vm.check, onSignIn: onSignIn),
+              if (s.loaded && s.recipes.isEmpty) const Muted('Your box is empty.'),
+            ], Spacing.md),
+          ),
+          for (final Recipe r in s.recipes)
+            Semantics(
+              key: ValueKey<String>(r.id),
+              checked: s.selected.contains(r.id),
+              child: InkWell(
+                onTap: () => vm.toggle(r.id),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Row(
+                    children: <Widget>[
+                      CoquinaCheckbox(checked: s.selected.contains(r.id)),
+                      const SizedBox(width: Spacing.md),
+                      Expanded(
+                        child: Text(
+                          r.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodyLarge!.copyWith(color: scheme.onSurface),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+    // The price stays on screen, on its own line, so a long list or large text can't hide it.
+    if (needed > 0)
+      Padding(
+        padding: const EdgeInsets.fromLTRB(Spacing.lg, Spacing.sm, Spacing.lg, 0),
+        child: Text(priceOf(s.readiness, needed), style: text.labelLarge!.copyWith(color: scheme.onSurface)),
+      ),
+    Padding(
+      padding: const EdgeInsets.all(Spacing.lg),
+      child: PrimaryPillButton(button, onPressed: vm.run, enabled: canRun(s.readiness, needed)),
+    ),
+  ];
+}
+
+List<Widget> _review<T>(
+  BuildContext context,
+  AiTidyController<T> vm,
+  AiTidyState<T> s, {
+  required String button,
+  required List<Widget> header,
+  required List<Widget> Function(AiRow<T> row) row,
+}) {
+  final ColorScheme scheme = Theme.of(context).colorScheme;
+  final TextTheme text = Theme.of(context).textTheme;
+  return <Widget>[
+    Expanded(
+      child: ListView(
+        padding: const EdgeInsets.all(Spacing.lg),
+        children: spaced(<Widget>[
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: spaced(<Widget>[
+              if (s.stopped != null) StoppedNote(stopped: s.stopped, used: s.used, results: s.rows.length),
+              Muted('Used ${uses(s.used)}. Nothing has been changed yet.'),
+              if (s.rows.isEmpty && s.stopped == null)
+                Text('Nothing to change.', style: text.bodyLarge!.copyWith(color: scheme.onSurface)),
+              if (s.rows.isNotEmpty) ...header,
+              if (s.error != null) Text(s.error!, style: text.bodyLarge!.copyWith(color: scheme.error)),
+            ], Spacing.md),
+          ),
+          for (final AiRow<T> r in s.rows) TidyCard(key: ValueKey<String>(r.recipe.id), children: row(r)),
+          if (s.skipped.isNotEmpty) SkippedList(s.skipped),
+        ], Spacing.md),
+      ),
+    ),
+    if (s.rows.isNotEmpty)
+      Padding(
+        padding: const EdgeInsets.all(Spacing.lg),
+        child: PrimaryPillButton(button, onPressed: vm.applyAccepted, enabled: !s.busy && vm.toApply(s).isNotEmpty),
+      ),
+  ];
+}

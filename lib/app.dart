@@ -1,0 +1,138 @@
+// MainActivity + RecipeTheme + the shared-link half of RecipeNavHost.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import 'design/components.dart';
+import 'design/theme.dart';
+import 'features/shell/app_router.dart';
+import 'features/shell/providers.dart';
+import 'features/shell/routes.dart';
+import 'importer/recipe_importer.dart';
+import 'services/cloud_services.dart';
+
+/// A link or file shared in (Kotlin MainActivity's `sharedUrl` / `sharedZip`), held until first run is done and then
+/// opened once. Phase 6: on Android `AppIntake` (features/common/intake.dart) feeds it from ACTION_SEND / ACTION_VIEW;
+/// iPhone's share intake is Phase 7. Kept in memory only (Kotlin also saved it in the activity's instance state, so a
+/// share pending under first run survived process death; here it does not).
+class PendingShare extends ChangeNotifier {
+  String? _url;
+  String? _zip;
+  String? _text;
+
+  String? get url => _url;
+  String? get zip => _zip;
+
+  /// Fable-pass fix: text shared in with no link in it (Kotlin dropped it: it went to the importer as a "link" and
+  /// failed). Opened in Write my own, pasted into "Paste it all".
+  String? get text => _text;
+
+  set text(String? v) {
+    _text = v;
+    notifyListeners();
+  }
+
+  /// Kotlin MainActivity `sharedLink()`: text shared in (ACTION_SEND text/*). A link in it opens the importer; text
+  /// with no link opens Write my own with the text (Fable-pass fix). The platform intake calls this.
+  void receiveText(String? shared) {
+    final String? link = SharedText.firstUrl(shared);
+    if (link != null) {
+      url = link;
+    } else if (shared != null && shared.trim().isNotEmpty) {
+      text = shared.trim();
+    }
+  }
+
+  set url(String? v) {
+    _url = v;
+    notifyListeners();
+  }
+
+  set zip(String? v) {
+    _zip = v;
+    notifyListeners();
+  }
+}
+
+final Provider<PendingShare> pendingShareProvider = Provider<PendingShare>((Ref ref) {
+  final PendingShare share = PendingShare();
+  ref.onDispose(share.dispose);
+  return share;
+});
+
+/// The Coquina app. Light and dark follow the phone, as in the Kotlin app. [initialLocation] is the start
+/// destination (see [startLocation]).
+class CoquinaApp extends ConsumerStatefulWidget {
+  const CoquinaApp({super.key, required this.initialLocation, this.themeMode = ThemeMode.system});
+
+  final String initialLocation;
+  final ThemeMode themeMode;
+
+  @override
+  ConsumerState<CoquinaApp> createState() => _CoquinaAppState();
+}
+
+class _CoquinaAppState extends ConsumerState<CoquinaApp> {
+  late final GoRouter _router = buildRouter(initialLocation: widget.initialLocation);
+  late final CloudServices _cloud = ref.read(cloudServicesProvider);
+  late final PendingShare _share = ref.read(pendingShareProvider);
+  AppLifecycleListener? _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // M2-sync: live Firestore listeners only while the app is on screen (no-op when signed out or with the fake).
+    _cloud.sync.start();
+    _lifecycle = AppLifecycleListener(onShow: _cloud.sync.start, onHide: _cloud.sync.stop);
+    _share.addListener(_openShared);
+    _router.routerDelegate.addListener(_openShared);
+  }
+
+  /// A link shared in during first run is held until first run is done, then opened: importing on top of the welcome
+  /// would skip first run and leave it under the import on the back stack.
+  void _openShared() {
+    final String top = _router.routerDelegate.currentConfiguration.uri.path;
+    if (top.isEmpty || top == Routes.firstRun) return;
+    final String? url = _share.url;
+    if (url != null) {
+      _share.url = null;
+      final String to = Routes.importLink(url);
+      top == '/import-link' ? _router.pushReplacement(to) : _router.push(to);
+    }
+    final String? text = _share.text;
+    if (text != null) {
+      _share.text = null;
+      final String to = Routes.writeOwnText(text);
+      top == Routes.writeOwn ? _router.pushReplacement(to) : _router.push(to);
+    }
+    final String? zip = _share.zip;
+    if (zip != null) {
+      _share.zip = null;
+      // A new file takes the place of one being looked at; an import already confirmed goes on by itself.
+      final String to = Routes.importFile(zip);
+      top == '/import-file' ? _router.pushReplacement(to) : _router.push(to);
+    }
+  }
+
+  @override
+  void dispose() {
+    _share.removeListener(_openShared);
+    _router.routerDelegate.removeListener(_openShared);
+    _lifecycle?.dispose();
+    _router.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp.router(
+        title: 'Coquina',
+        theme: coquinaTheme(Brightness.light),
+        darkTheme: coquinaTheme(Brightness.dark),
+        themeMode: widget.themeMode,
+        debugShowCheckedModeBanner: false,
+        routerConfig: _router,
+        builder: (BuildContext context, Widget? child) => withCoquinaTextBehavior(
+          CloudPhotosScope(photos: _cloud.cloudPhotos, child: child ?? const SizedBox.shrink()),
+        ),
+      );
+}

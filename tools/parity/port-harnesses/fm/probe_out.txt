@@ -1,0 +1,197 @@
+TOSTRING str	"Apple"
+TOSTRING empty	""
+TOSTRING quote	"a\"b"
+TOSTRING backslash	"back\\slash"
+TOSTRING controls	"line\nbreak\ttab\r\b\f"
+TOSTRING lowctl	"\u0001\u001f\u0000"
+TOSTRING raw	"/ {U+007F} {U+2028} {U+00E9} {U+D83D}{U+DE00}"
+TOSTRING lone	"{U+D800}x"
+TOSTRING int4	4
+TOSTRING long4	4
+TOSTRING longneg	-7
+TOSTRING longmax	9223372036854775807
+TOSTRING d1	1.0
+TOSTRING d1em4	1.0E-4
+TOSTRING d0001	0.001
+TOSTRING d1e7	1.0E7
+TOSTRING d9999999	9999999.0
+TOSTRING d100	100.0
+TOSTRING dneg0	-0.0
+TOSTRING d0	0.0
+TOSTRING d15	1.5
+TOSTRING d03	0.30000000000000004
+TOSTRING dmin	4.9E-324
+TOSTRING dmax	1.7976931348623157E308
+TOSTRING d1e21	1.0E21
+TOSTRING dmixed	123456.789
+TOSTRING dnan	NaN
+TOSTRING dinf	-Infinity
+TOSTRING true	true
+TOSTRING false	false
+TOSTRING null	null
+TOSTRING nullStr	null
+TOSTRING arr	["a",1,2.5,null,true]
+TOSTRING obj	{"min":1.0,"max":null}
+TOSTRING nested	{"k\"ey":[{},[]],"n":1.0E-4}
+TOSTRING emptyArr	[]
+TOSTRING emptyObj	{}
+EQ int-long	true
+EQ int-double	false
+EQ str-int	false
+EQ zero-negzero	false
+EQ nan-nan	true
+EQ null-nullStr	true
+EQ strNull-null	false
+EQ obj-order	true
+EQ arr-order	false
+EQ true-parsed	true
+EQ double-parsed	true
+EQ str-true-bool	false
+ISDELETED bool-true	true
+ISDELETED bool-false	false
+ISDELETED str-true	true
+ISDELETED str-TRUE	true
+ISDELETED str-True	true
+ISDELETED str-false-longs	false
+ISDELETED str-space-true	false
+ISDELETED str-true-space	false
+ISDELETED str-fullwidth	false
+ISDELETED str-FALSE	false
+ISDELETED str-empty	false
+ISDELETED int-1	false
+ISDELETED null	false
+ISDELETED obj	false
+ISDELETED arr	false
+BOOLEANORNULL bool-true	true
+BOOLEANORNULL bool-false	false
+BOOLEANORNULL str-true	true
+BOOLEANORNULL str-TRUE	true
+BOOLEANORNULL str-True	true
+BOOLEANORNULL str-false-longs	false
+BOOLEANORNULL str-space-true	null
+BOOLEANORNULL str-true-space	null
+BOOLEANORNULL str-fullwidth	null
+BOOLEANORNULL str-FALSE	false
+BOOLEANORNULL str-empty	null
+BOOLEANORNULL int-1	null
+BOOLEANORNULL null	null
+BOOLEANORNULL obj	null
+BOOLEANORNULL arr	null
+TIE quote-vs-bang xy	"Soup"
+TIE quote-vs-bang yx	"Soup"
+TIE quote-vs-bang commutes	true
+TIE quote-vs-space xy	"Soup"
+TIE quote-vs-space yx	"Soup"
+TIE quote-vs-space commutes	true
+TIE plain-prefix xy	"Soupy"
+TIE plain-prefix yx	"Soupy"
+TIE plain-prefix commutes	true
+TIE escquote-vs-hash xy	"a\""
+TIE escquote-vs-hash yx	"a\""
+TIE escquote-vs-hash commutes	true
+TIE ctl-vs-A xy	"\u0001"
+TIE ctl-vs-A yx	"\u0001"
+TIE ctl-vs-A commutes	true
+TIE newline-vs-bang xy	"line\nx"
+TIE newline-vs-bang yx	"line\nx"
+TIE newline-vs-bang commutes	true
+TIE tab-vs-hash xy	"a\tb"
+TIE tab-vs-hash yx	"a\tb"
+TIE tab-vs-hash commutes	true
+TIE long10-vs-9.5 xy	9.5
+TIE long10-vs-9.5 yx	9.5
+TIE long10-vs-9.5 commutes	true
+TIE long1-vs-1.0 xy	1.0
+TIE long1-vs-1.0 yx	1.0
+TIE long1-vs-1.0 commutes	true
+TIE 1em4-vs-0.001 xy	1.0E-4
+TIE 1em4-vs-0.001 yx	1.0E-4
+TIE 1em4-vs-0.001 commutes	true
+TIE 1e7-vs-1.5 xy	1.5
+TIE 1e7-vs-1.5 yx	1.5
+TIE 1e7-vs-1.5 commutes	true
+TIE 1e7-vs-9999999 xy	9999999.0
+TIE 1e7-vs-9999999 yx	9999999.0
+TIE 1e7-vs-9999999 commutes	true
+TIE negzero-vs-zero xy	0.0
+TIE negzero-vs-zero yx	0.0
+TIE negzero-vs-zero commutes	true
+TIE 0.3-vs-0.1+0.2 xy	0.30000000000000004
+TIE 0.3-vs-0.1+0.2 yx	0.30000000000000004
+TIE 0.3-vs-0.1+0.2 commutes	true
+TIE null-vs-str xy	null
+TIE null-vs-str yx	null
+TIE null-vs-str commutes	true
+TIE null-vs-emptystr xy	null
+TIE null-vs-emptystr yx	null
+TIE null-vs-emptystr commutes	true
+TIE null-vs-long xy	null
+TIE null-vs-long yx	null
+TIE null-vs-long commutes	true
+TIE null-vs-true xy	true
+TIE null-vs-true yx	true
+TIE null-vs-true commutes	true
+TIE null-vs-false xy	null
+TIE null-vs-false yx	null
+TIE null-vs-false commutes	true
+TIE null-vs-obj xy	{"a":1}
+TIE null-vs-obj yx	{"a":1}
+TIE null-vs-obj commutes	true
+TIE null-vs-arr xy	null
+TIE null-vs-arr yx	null
+TIE null-vs-arr commutes	true
+TIE true-vs-strtrue xy	true
+TIE true-vs-strtrue yx	true
+TIE true-vs-strtrue commutes	true
+TIE true-vs-false xy	true
+TIE true-vs-false yx	true
+TIE true-vs-false commutes	true
+TIE str4-vs-long4 xy	4
+TIE str4-vs-long4 yx	4
+TIE str4-vs-long4 commutes	true
+TIE ff61-vs-emoji xy	"{U+FF61}"
+TIE ff61-vs-emoji yx	"{U+FF61}"
+TIE ff61-vs-emoji commutes	true
+TIE eacute-vs-z xy	"{U+00E9}"
+TIE eacute-vs-z yx	"{U+00E9}"
+TIE eacute-vs-z commutes	true
+TIE obj-max-null-vs-2 xy	{"min":1.0,"max":null}
+TIE obj-max-null-vs-2 yx	{"min":1.0,"max":null}
+TIE obj-max-null-vs-2 commutes	true
+TIE obj-keyorder xy	{"b":2,"a":1}
+TIE obj-keyorder yx	{"b":2,"a":1}
+TIE obj-keyorder commutes	true
+TIE arr-longer xy	["a"]
+TIE arr-longer yx	["a"]
+TIE arr-longer commutes	true
+TIE arr-vs-str xy	["a"]
+TIE arr-vs-str yx	["a"]
+TIE arr-vs-str commutes	true
+TIE deleted-vs-undeleted	StampedDoc(fields={isDeleted=true}, ts={isDeleted=5})
+TIE undeleted-vs-deleted	StampedDoc(fields={isDeleted=true}, ts={isDeleted=5})
+DOC merge-ab	StampedDoc(fields={title="B", notes="x", rating=4}, ts={title=1, notes=2, rating=3})
+DOC merge-ba	StampedDoc(fields={rating=4, title="B", notes="x"}, ts={rating=3, title=1, notes=2})
+DOC stamped	StampedDoc(fields={title="x", isDeleted=true}, ts={title=5, isDeleted=5})
+DOC deleted	StampedDoc(fields={isDeleted=true}, ts={isDeleted=9})
+DOC empty	StampedDoc(fields={}, ts={})
+DOC legacy-self	StampedDoc(fields={title="Legacy", n=2.0}, ts={title=0, n=0})
+DOC legacy-self-equal	false
+DOC extraTs-lastChange	99
+DOC extraTs-self	StampedDoc(fields={title="T"}, ts={title=4})
+DOC empty-lastChange	0
+DOC neg-lastChange	-5
+REVIVE del-edit	StampedDoc(fields={title="New", isDeleted=false, notes="n", rating=3}, ts={title=30, isDeleted=40, notes=25, rating=40})
+REVIVE edit-del	StampedDoc(fields={rating=3, title="New", isDeleted=false, notes="n"}, ts={rating=40, title=30, isDeleted=40, notes=25})
+REVIVE del-alone	StampedDoc(fields={title="Soup", isDeleted=false, notes="n"}, ts={title=1, isDeleted=25, notes=25})
+REVIVE zero	StampedDoc(fields={title="x", isDeleted=true}, ts={title=0, isDeleted=0})
+REVIVE onlyDeleted	StampedDoc(fields={isDeleted=true}, ts={isDeleted=3})
+REVIVE undelete	StampedDoc(fields={title="Soup", isDeleted=false, notes="n"}, ts={title=1, isDeleted=50, notes=25})
+CHANGES typing	StampedDoc(fields={amount=1.0, s=1}, ts={amount=5, s=5})
+CHANGES stamps	StampedDoc(fields={amount=1, new=null}, ts={amount=6, new=0})
+DIFF typed	{a=1.0, d=null, e=-0.0, c=null}
+DIFF null-to-null	{}
+APPLY order	{"a":"z","c":"3","d":1}
+COALESCE B-then-A	StampedDoc(fields={t="B"}, ts={t=1})
+COALESCE A-then-B	StampedDoc(fields={t="B"}, ts={t=1})
+COALESCE older-later	StampedDoc(fields={t="new", u="1"}, ts={t=9, u=9})
+COALESCE empty	StampedDoc(fields={}, ts={})

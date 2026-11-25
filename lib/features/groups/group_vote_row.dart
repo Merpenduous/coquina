@@ -1,0 +1,102 @@
+// Port of GroupVoteRow from ui/groups/GroupParts.kt (the Library's group box cards and the group recipe page use it).
+//
+// Fable-pass fix (Todd: "fix all leftovers"): Kotlin filled the stars from the group's average when you had not voted,
+// so the average looked like your own vote, and its 16dp stars sat right under a tappable card. Here the stars are
+// only ever YOUR vote (outlined until you vote), the average is its own line with a grey star ("Group 4.5 · 3 votes
+// · you 5"), and each star is a 48dp-high touch target as wide as the card allows (up to 48dp), set apart from the
+// card above it.
+import 'package:flutter/material.dart';
+
+import '../../design/spacing.dart';
+import '../../domain/groups/groups.dart';
+
+class GroupVoteRow extends StatelessWidget {
+  const GroupVoteRow({super.key, required this.recipe, required this.myUid, required this.onVote, this.starSize = 18});
+
+  final GroupRecipe recipe;
+  final String? myUid;
+  final ValueChanged<int> onVote;
+  final double starSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextStyle line = Theme.of(context).textTheme.labelSmall!.copyWith(color: scheme.onSurfaceVariant);
+    final int? mine = recipe.myVote(myUid);
+    final double? avg = recipe.average;
+    return Padding(
+      padding: const EdgeInsets.only(top: Spacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          YourVoteStars(vote: mine, onVote: onVote, size: starSize),
+          Semantics(
+            label: avg == null ? null : 'Group average ${Ratings.format(avg)}',
+            child: Row(
+              children: <Widget>[
+                if (avg != null) ...<Widget>[
+                  Icon(Icons.star_rounded, size: 12, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 2),
+                ],
+                Flexible(child: Text(avg == null ? Ratings.summary(recipe, myUid) : 'Group ${Ratings.summary(recipe, myUid)}', style: line)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Five stars showing [vote] only (never an average), each a 48dp-high target labelled "1 star", "2 stars", ... and
+/// as wide as the row allows, up to 48dp.
+class YourVoteStars extends StatelessWidget {
+  const YourVoteStars({super.key, required this.vote, required this.onVote, this.size = 18});
+
+  final int? vote;
+  final ValueChanged<int> onVote;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color accent = Theme.of(context).colorScheme.primary;
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        final double each = c.hasBoundedWidth ? (c.maxWidth / 5).clamp(size + 8, 48.0) : 48.0;
+        return Semantics(
+          explicitChildNodes: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              for (int i = 1; i <= 5; i++)
+                Semantics(
+                  label: '$i star${i > 1 ? 's' : ''}',
+                  button: true,
+                  selected: (vote ?? 0) >= i,
+                  excludeSemantics: true,
+                  child: SizedBox(
+                    width: each,
+                    height: 48,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => onVote(i),
+                        child: Center(
+                          child: Icon(
+                            (vote ?? 0) >= i ? Icons.star_rounded : Icons.star_border_rounded,
+                            color: accent,
+                            size: size,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

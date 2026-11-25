@@ -1,0 +1,231 @@
+// Twins of the Kotlin GroupsScreenTest (app/src/test/.../GroupsScreenTest.kt): signed-out explanation, create, join by
+// code, share from the recipe page, vote in the group box. Plus tests for the Phase 5d Fable-pass fixes (share is
+// confirmed and can be undone, the average shown apart from your vote, a missing group recipe, US spelling).
+import 'package:coquina/data/database/entities.dart';
+import 'package:coquina/domain/cloud_contracts.dart';
+import 'package:coquina/domain/fakes/cloud_fakes.dart';
+import 'package:coquina/domain/groups/fake_groups_remote.dart';
+import 'package:coquina/domain/groups/groups.dart';
+import 'package:coquina/domain/model/models.dart';
+import 'package:coquina/features/groups/group_recipe_screen.dart';
+import 'package:coquina/features/groups/group_vote_row.dart';
+import 'package:coquina/features/shell/routes.dart';
+import 'package:coquina/services/cloud_services.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/harness.dart';
+
+const AuthUser _ann = AuthUser('ann', 'ann@example.com', 'Ann', null);
+const int _forever = 9223372036854775807; // Kotlin Long.MAX_VALUE
+
+Group _family({String owner = 'ann', List<GroupMember>? members}) => Group('g1', 'Family', owner,
+    members: members ?? const <GroupMember>[GroupMember('ann', 'Ann', role: GroupRole.owner)],
+    inviteCode: 'ABCD2345',
+    inviteExpiresAt: _forever);
+
+Future<(CloudServices, FakeGroupsRemote)> _container(WidgetTester tester, AuthUser? user) async {
+  final FakeAuthService auth = FakeAuthService(initialUser: user);
+  final FakeGroupsRemote remote = FakeGroupsRemote(currentMember: () {
+    final AuthUser? u = auth.signedInUser.value;
+    return u == null ? null : GroupMember(u.uid, u.displayName ?? '?');
+  });
+  final CloudServices c = await testCloud(tester, auth: auth, groupsRemote: remote);
+  return (c, remote);
+}
+
+Future<void> _waitFor(WidgetTester tester, String text) => waitForText(tester, text, substring: true, ignoreCase: true);
+
+Future<void> _click(WidgetTester tester, String text) async {
+  final Finder f = find.text(text).first;
+  await tester.ensureVisible(f);
+  await tester.pump();
+  await tester.tap(f);
+  await tester.pump();
+}
+
+Future<List<SyncOutboxEntity>> _outbox(WidgetTester tester, CloudServices c) async =>
+    (await tester.runAsync(() => c.data.db.syncOutboxDao().next(10)))!;
+
+void main() {
+  testScreen('signedOutExplainsSignInAndKeepsMealTrains', (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, _) = await _container(tester, null);
+    await pumpApp(tester, c, start: Routes.groups);
+    await _waitFor(tester, 'Groups need you to sign in');
+    await _waitFor(tester, 'Continue with Google');
+    await _waitFor(tester, 'Start a meal train');
+    expect(shown('Create a group'), isFalse);
+  });
+
+  testScreen('createAGroupShowsTheInviteCode', (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    await pumpApp(tester, c, start: Routes.groups);
+    await _waitFor(tester, 'Create a group');
+    await _click(tester, 'Create a group');
+    await _waitFor(tester, 'New group');
+    await tester.enterText(find.byType(EditableText), 'Family');
+    await tester.pump();
+    await _click(tester, 'Create');
+    await _waitFor(tester, 'Invite code');
+    final Group g = remote.allGroups().single;
+    expect(g.name, 'Family');
+    expect(g.ownerUid, 'ann');
+    await _waitFor(tester, g.inviteCode!.substring(0, 4));
+    await _waitFor(tester, 'Share invite');
+    await _waitFor(tester, 'Ann (you)');
+    await _waitFor(tester, 'Delete group'); // owner, alone
+  });
+
+  testScreen('joinWithATypedCode', (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(const Group('g7', 'Supper Club', 'zed',
+        members: <GroupMember>[GroupMember('zed', 'Zed', role: GroupRole.owner)],
+        inviteCode: 'HJKM2345',
+        inviteExpiresAt: _forever));
+    await pumpApp(tester, c, start: Routes.groups);
+    await _waitFor(tester, 'Join with a code');
+    await _click(tester, 'Join with a code');
+    await _waitFor(tester, 'Join a group');
+    await tester.enterText(find.byType(EditableText), 'nope');
+    await tester.pump();
+    await _click(tester, 'Join');
+    await _waitFor(tester, "doesn't look right");
+    await tester.enterText(find.byType(EditableText), 'hjkm 2345');
+    await tester.pump();
+    await _click(tester, 'Join');
+    await _waitFor(tester, 'You joined "Supper Club"');
+    await _waitFor(tester, '2 members');
+    expect(remote.group('g7')!.isMember('ann'), isTrue);
+  });
+
+  testScreen('shareFromDetailThenVoteInTheGroupBox', (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family());
+    final Recipe recipe = (await tester.runAsync(() => c.data.recipes.save(const Recipe('', 'Tomato Soup'))))!;
+    await pumpApp(tester, c, start: Routes.detail(recipe.id));
+    await _waitFor(tester, 'Share with Family');
+    await _click(tester, 'Share with Family');
+    // Fable-pass fix: Kotlin shared on this one tap; the share is now confirmed in a dialog naming the group.
+    await _waitFor(tester, 'Share with Family?');
+    await _click(tester, 'Share');
+    await _waitFor(tester, 'Shared with "Family"');
+    expect((await _outbox(tester, c)).where((SyncOutboxEntity it) => it.collection == 'groups/g1/recipes').length, 1);
+
+    // Someone else votes 2 (as if their phone synced).
+    remote.putRecipe(GroupRecipe('g1', recipe.copyWith(boxId: 'g1'), 'ann',
+        ownerName: 'Ann', sharedAt: 0, votes: const <String, int>{'cat': 2}));
+  });
+
+  testScreen('groupBoxCardsShowVotesAndTapToVote', (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family());
+    remote.putRecipe(const GroupRecipe('g1', Recipe('r1', "Grandma's Pie", boxId: 'g1'), 'cat',
+        ownerName: 'Cat', sharedAt: 5, votes: <String, int>{'cat': 2}));
+    await pumpApp(tester, c, start: Routes.library);
+    await _waitFor(tester, 'Family');
+    await _click(tester, 'Family');
+    await _waitFor(tester, "Grandma's Pie");
+    // Fable-pass fix: the line reads "Group 2 · 1 vote · tap to vote" (the average, apart from your stars).
+    await _waitFor(tester, '2 · 1 vote · tap to vote');
+    await tester.tap(find.bySemanticsLabel('4 stars').first);
+    await tester.pump();
+    await _waitFor(tester, '3 · 2 votes · you 4');
+    final SyncOutboxEntity vote =
+        (await _outbox(tester, c)).singleWhere((SyncOutboxEntity it) => it.collection == 'groups/g1/recipes/r1/ratings');
+    expect(vote.docId, 'ann');
+
+    // Open it: shared by Cat, save a copy into My box.
+    await _click(tester, "Grandma's Pie");
+    await _waitFor(tester, 'Shared by Cat');
+    await _click(tester, 'Save a copy to My box');
+    await _waitFor(tester, 'Start cooking'); // opened as my own recipe
+    expect((await tester.runAsync(() => c.data.recipes.all()))!.any((Recipe it) => it.title == "Grandma's Pie"), isTrue);
+  });
+
+  // ------------------------------------------------------------------------------- Phase 5d Fable-pass fixes
+
+  testScreen('Fable-pass fix: a shared recipe can be taken out of the group again', (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family());
+    final Recipe recipe = (await tester.runAsync(() => c.data.recipes.save(const Recipe('', 'Tomato Soup'))))!;
+    await pumpApp(tester, c, start: Routes.detail(recipe.id));
+    await _click(tester, 'Share with Family');
+    await _click(tester, 'Share');
+    await _waitFor(tester, 'Shared with "Family"');
+
+    await _click(tester, 'Share with Family');
+    await _waitFor(tester, 'Already in Family');
+    expect(find.text('Take out'), findsOneWidget);
+    await _click(tester, 'Take out');
+    await _waitFor(tester, 'Took "Tomato Soup" out of "Family".');
+    expect((await tester.runAsync(() => c.groups.recipes('g1').first))!, isEmpty);
+    expect(
+        (await _outbox(tester, c))
+            .where((SyncOutboxEntity it) => it.collection == 'groups/g1/recipes' && it.fieldsJson.contains('"isDeleted":true')),
+        hasLength(1));
+  });
+
+  testScreen('Fable-pass fix: cancelling the share dialog shares nothing', (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family());
+    final Recipe recipe = (await tester.runAsync(() => c.data.recipes.save(const Recipe('', 'Tomato Soup'))))!;
+    await pumpApp(tester, c, start: Routes.detail(recipe.id));
+    await _click(tester, 'Share with Family');
+    await _waitFor(tester, 'Share with Family?');
+    await _click(tester, 'Cancel');
+    await tester.pumpAndSettle();
+    expect(shown('Shared with "Family"', substring: true), isFalse);
+    expect((await _outbox(tester, c)).where((SyncOutboxEntity it) => it.collection.startsWith('groups/')), isEmpty);
+  });
+
+  testScreen('Fable-pass fix: the stars are your vote only; the average is its own line', (WidgetTester tester) async {
+    phone(tester);
+    final CloudServices c = await testCloud(tester);
+    const GroupRecipe gr = GroupRecipe('g1', Recipe('r1', 'Pie'), 'cat', votes: <String, int>{'cat': 4, 'dan': 5});
+    await pumpScreen(tester, c, Scaffold(body: GroupVoteRow(recipe: gr, myUid: 'ann', onVote: (_) {})));
+    // Not voted: no star is filled, although the group's average is 4.5.
+    expect(find.byIcon(Icons.star_border_rounded), findsNWidgets(5));
+    expect(shown('Group 4.5 · 2 votes · tap to vote'), isTrue);
+    expect(find.bySemanticsLabel(RegExp('^Group average 4.5')), findsOneWidget);
+    // Each star is a 48dp-high target.
+    expect(tester.getSize(find.bySemanticsLabel('1 star')).height, greaterThanOrEqualTo(48));
+  });
+
+  testScreen('Fable-pass fix: a missing group recipe says so instead of Loading forever', (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family());
+    remote.putRecipe(const GroupRecipe('g1', Recipe('r1', 'Pie', boxId: 'g1'), 'ann', ownerName: 'Ann', sharedAt: 5));
+    await pumpApp(tester, c, start: Routes.groupRecipe('g1', 'gone'));
+    await _waitFor(tester, groupRecipeGone);
+    expect(shown('Loading…'), isFalse);
+    expect(find.text('Back'), findsOneWidget);
+  });
+
+  testScreen('Fable-pass fix: in an empty group box, a missing recipe says so after a short wait', (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family());
+    await pumpApp(tester, c, start: Routes.groupRecipe('g1', 'gone'));
+    await _waitFor(tester, 'Loading…');
+    await tester.pump(const Duration(seconds: 3));
+    await _waitFor(tester, groupRecipeGone);
+  });
+
+  testScreen('Fable-pass fix: the Groups copy uses US spelling', (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, _) = await _container(tester, null);
+    await pumpApp(tester, c, start: Routes.groups);
+    await _waitFor(tester, 'vote on favorites');
+    await _waitFor(tester, 'Organize dinners');
+    expect(shown('favourites', substring: true), isFalse);
+    expect(shown('Organise', substring: true), isFalse);
+  });
+}

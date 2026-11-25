@@ -1,0 +1,186 @@
+// Port of core/src/test/.../ai/FunctionsAiGatewayTest.kt: mapping of callable answers and failures, with a fake callable.
+// Callable answers arrive as cloud_functions gives them: ints, doubles, strings, maps.
+import 'package:coquina/domain/ai/fake_recipe_ai.dart';
+import 'package:coquina/domain/cloud_contracts.dart';
+import 'package:coquina/domain/kotlin_compat.dart';
+import 'package:coquina/domain/model/models.dart';
+import 'package:coquina/services/ai/ai_backed_recipe_ai.dart';
+import 'package:coquina/services/ai/ai_callable.dart';
+import 'package:coquina/services/ai/functions_ai_gateway.dart';
+import 'package:test/test.dart';
+
+class _FakeCallable {
+  _FakeCallable(this.answer);
+
+  Object? Function(String name, Map<String, Object?>? data) answer;
+  final List<(String, Map<String, Object?>?)> calls = <(String, Map<String, Object?>?)>[];
+
+  Future<Object?> call(String name, Map<String, Object?>? data, int timeoutSeconds) async {
+    calls.add((name, data));
+    return answer(name, data);
+  }
+}
+
+(_FakeCallable, FunctionsAiGateway) gateway(Object? Function(String, Map<String, Object?>?) answer, {bool signedIn = true}) {
+  final _FakeCallable c = _FakeCallable(answer);
+  return (c, FunctionsAiGateway(callable: c.call, signedIn: () => signedIn));
+}
+
+void main() {
+  test('okAnswerMapsTextAndRemaining', () async {
+    final (_FakeCallable callable, FunctionsAiGateway gw) = gateway((String _, Map<String, Object?>? _) =>
+        <String, Object?>{'ok': true, 'text': '{"steps":[]}', 'remaining': 18, 'resetsOn': '2026-12-01'});
+    final AiResult result = await gw.ask(AiKind.simplify, '{"title":"Soup"}');
+    expect(result, const AiResultOk('{"steps":[]}', 18));
+    expect(callable.calls.single.$1, FunctionsAiGateway.aiRequest);
+    expect(callable.calls.single.$2, <String, Object?>{'kind': 'simplify', 'payload': '{"title":"Soup"}'});
+  });
+
+  test('limitAnswerKeepsServerMessageAndResetDate', () async {
+    const String msg = "You've used all 30 AI helps for November. They reset on December 1.";
+    final (_, FunctionsAiGateway gw) = gateway((String _, Map<String, Object?>? _) => <String, Object?>{
+          'ok': false,
+          'reason': 'limit',
+          'message': msg,
+          'remaining': 0,
+          'resetsOn': '2026-12-01',
+        });
+    expect(await gw.ask(AiKind.ask, '{}'), AiResultLimitReached(msg, LocalDate.of(2026, 12, 1)));
+  });
+
+  test('globalCapIsALimitToo', () async {
+    final (_, FunctionsAiGateway gw) = gateway((String _, Map<String, Object?>? _) =>
+        <String, Object?>{'ok': false, 'reason': 'global', 'message': 'Resting', 'resetsOn': 'bad-date'});
+    expect(await gw.ask(AiKind.ask, '{}'), const AiResultLimitReached('Resting', null));
+  });
+
+  test('dailyCapIsALimitWithoutTheMonthlyResetDate', () async {
+    const String msg = "That's all 15 AI helps for today. More tomorrow.";
+    final (_, FunctionsAiGateway gw) = gateway((String _, Map<String, Object?>? _) => <String, Object?>{
+          'ok': false,
+          'reason': 'daily',
+          'message': msg,
+          'remaining': 10,
+          'resetsOn': '2026-12-01',
+        });
+    expect(await gw.ask(AiKind.ask, '{}'), const AiResultLimitReached(msg, null));
+  });
+
+  test('signedOutNeverCallsTheServer', () async {
+    final (_FakeCallable callable, FunctionsAiGateway gw) =
+        gateway((String _, Map<String, Object?>? _) => throw StateError('must not be called'), signedIn: false);
+    expect(await gw.ask(AiKind.simplify, '{}'), const AiResultError(FunctionsAiGateway.signInMessage));
+    expect(await gw.remaining(), isNull);
+    expect(callable.calls, isEmpty);
+  });
+
+  test('errorsBecomeFriendlyMessages', () async {
+    final Map<AiCallError, AiResult> cases = <AiCallError, AiResult>{
+      AiCallError.unauthenticated: const AiResultError(FunctionsAiGateway.signInMessage),
+      AiCallError.unavailable: const AiResultError(FunctionsAiGateway.offlineMessage),
+      AiCallError.permissionDenied: const AiResultError(FunctionsAiGateway.verifyMessage),
+      AiCallError.resourceExhausted: const AiResultLimitReached(FunctionsAiGateway.limitFallbackMessage, null),
+      AiCallError.invalidArgument: const AiResultError(FunctionsAiGateway.genericMessage),
+      AiCallError.other: const AiResultError(FunctionsAiGateway.genericMessage),
+    };
+    for (final MapEntry<AiCallError, AiResult> e in cases.entries) {
+      final (_, FunctionsAiGateway gw) = gateway((String _, Map<String, Object?>? _) => throw AiCallException(e.key));
+      expect(await gw.ask(AiKind.ask, '{}'), e.value, reason: e.key.wire);
+    }
+    final (_, FunctionsAiGateway crash) =
+        gateway((String _, Map<String, Object?>? _) => throw StateError('token=secret')); // Kotlin IllegalStateException
+    expect(await crash.ask(AiKind.ask, '{}'), const AiResultError(FunctionsAiGateway.genericMessage));
+  });
+
+  test('functionsNotDeployedSaysNotReadyAndSimplifyFallsBackOffline', () async {
+    bool deployed = false;
+    final (_, FunctionsAiGateway gw) = gateway((String name, Map<String, Object?>? _) {
+      if (!deployed) throw AiCallException(AiCallError.notDeployed);
+      if (name == FunctionsAiGateway.getQuota) return <String, Object?>{'used': 1, 'limit': 30, 'plus': false};
+      return <String, Object?>{'ok': true, 'text': '{"stub":true}'};
+    });
+    expect(await gw.remaining(), isNull);
+    expect(gw.serverMissing, isTrue);
+    expect(await gw.ask(AiKind.simplify, '{}'), const AiResultError(FunctionsAiGateway.notReadyMessage));
+    // The screens' RecipeAi still simplifies with the offline rules.
+    const Recipe recipe =
+        Recipe('r1', 'Soup', steps: <Step>[Step('Simmer the tomatoes for 20 minutes, then blend until smooth.')]);
+    final List<Step> offline = await FakeRecipeAi().simplify(recipe);
+    expect(await AiBackedRecipeAi(gw).simplify(recipe), offline);
+    deployed = true;
+    expect((await gw.remaining())?.limit, 30);
+    expect(!gw.serverMissing, isTrue);
+  });
+
+  test('malformedAnswersAreGenericErrors', () async {
+    for (final Object? bad in <Object?>[
+      null,
+      'text',
+      <String, Object?>{'ok': true},
+      <String, Object?>{'ok': 'yes'},
+      <String, Object?>{'ok': false, 'reason': 'weird'},
+    ]) {
+      final (_, FunctionsAiGateway gw) = gateway((String _, Map<String, Object?>? _) => bad);
+      expect(await gw.ask(AiKind.ask, '{}'), isA<AiResultError>(), reason: '$bad');
+    }
+  });
+
+  test('quotaMapsNumbersOfAnyType', () async {
+    final (_FakeCallable callable, FunctionsAiGateway gw) = gateway((String _, Map<String, Object?>? _) =>
+        <String, Object?>{'used': 12, 'limit': 30, 'remaining': 18.0, 'plus': false, 'resetsOn': '2026-12-01'});
+    final AiQuota? q = await gw.remaining();
+    expect(q, AiQuota(12, 30, LocalDate.of(2026, 12, 1), false, plusSource: EntitlementSource.none));
+    expect(q!.remaining, 18);
+    expect(callable.calls.single.$1, FunctionsAiGateway.getQuota);
+  });
+
+  test('quotaMapsTheDailyCapWhenBothNumbersArePresent', () {
+    final AiQuota q = AiResponses.toQuota(
+        <String, Object?>{'used': 4, 'limit': 30, 'plus': false, 'usedToday': 4, 'dailyLimit': 15.0})!;
+    expect(q.usedToday, 4);
+    expect(q.dailyLimit, 15);
+    expect(q.remainingToday, 11);
+    // An older server (no daily fields) or only one of them: no daily numbers at all.
+    final AiQuota old = AiResponses.toQuota(<String, Object?>{'used': 4, 'limit': 30, 'plus': false})!;
+    expect(old.usedToday, null);
+    expect(old.dailyLimit, null);
+    final AiQuota half = AiResponses.toQuota(<String, Object?>{'used': 4, 'limit': 30, 'plus': false, 'usedToday': 4})!;
+    expect(half.usedToday, null);
+    expect(half.dailyLimit, null);
+  });
+
+  test('dailyReasonKeepsTheServersMessage', () {
+    final AiResult r = AiResponses.toResult(
+        <String, Object?>{'ok': false, 'reason': 'daily', 'message': "That's 15 for today. More tomorrow."});
+    expect(r, const AiResultLimitReached("That's 15 for today. More tomorrow.", null));
+    expect(AiResponses.toResult(<String, Object?>{'ok': false, 'reason': 'daily'}),
+        const AiResultLimitReached(FunctionsAiGateway.limitFallbackMessage, null));
+  });
+
+  test('quotaMapsPlusSource', () {
+    AiQuota? quota(bool plus, Object? source) => AiResponses.toQuota(
+        <String, Object?>{'used': 1, 'limit': plus ? 300 : 30, 'plus': plus, 'source': source});
+    expect(quota(true, 'family')!.plusSource, EntitlementSource.family);
+    expect(quota(true, 'play')!.plusSource, EntitlementSource.play);
+    expect(quota(true, null)!.plusSource, null);
+    expect(quota(false, null)!.plusSource, EntitlementSource.none);
+    expect(quota(true, 'family')!.limit, 300);
+  });
+
+  test('quotaUnknownOnFailure', () async {
+    final (_, FunctionsAiGateway gw) =
+        gateway((String _, Map<String, Object?>? _) => throw AiCallException(AiCallError.unavailable));
+    expect(await gw.remaining(), isNull);
+    final (_, FunctionsAiGateway gw2) = gateway((String _, Map<String, Object?>? _) => <String, Object?>{'limit': 30});
+    expect(await gw2.remaining(), isNull);
+  });
+
+  test('everyAppKindHasAServerKind', () {
+    const Set<String> server = <String>{
+      'simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain', 'organize', 'tidy', //
+    };
+    for (final AiKind it in AiKind.values) {
+      expect(server.contains(FunctionsAiGateway.serverKind(it)), isTrue, reason: it.wire);
+    }
+  });
+}

@@ -1,0 +1,278 @@
+// Port of core/data/Settings.kt: SettingsStore, DataStoreSettings (over the SAME files/datastore/settings.preferences_pb
+// the Kotlin app wrote) and InMemorySettings. Keys, types and defaults are Kotlin's; Flows are Streams.
+import '../../domain/cloud_contracts.dart';
+import '../../domain/kotlin_compat.dart';
+import '../../domain/model/models.dart';
+import 'preferences_file.dart';
+import 'preferences_proto.dart';
+
+/// Small app settings. Abstract so tests can use [InMemorySettings].
+abstract class SettingsStore {
+  Stream<UnitSystem> get unitSystem;
+
+  /// Herb & spice starter finished or skipped.
+  Stream<bool> get starterDone;
+
+  Future<void> setUnitSystem(UnitSystem system);
+
+  Future<void> setStarterDone(bool done);
+
+  /// Sample recipes are seeded once, on first launch only.
+  Future<bool> isSeeded();
+
+  Future<void> setSeeded();
+
+  /// The Welcome / first-run flow finished or was skipped.
+  Stream<bool> get firstRunDone;
+
+  Future<void> setFirstRunDone(bool done);
+
+  /// Where the person shops. Default KROGER.
+  Stream<GroceryStorePreference> get storePreference;
+
+  Future<void> setStorePreference(GroceryStorePreference store);
+
+  /// Epoch millis of the last successful sync, or null if never.
+  Stream<int?> get lastSyncAt;
+
+  Future<void> setLastSyncAt(int? epochMillis);
+
+  /// The account the synced local data belongs to; null = nothing synced on this phone yet.
+  Future<String?> syncOwnerUid();
+
+  Future<void> setSyncOwnerUid(String? uid);
+
+  /// Photo backup (0.2.12): on unless switched off; waits for an unmetered network unless [photoBackupAnyNetwork].
+  Stream<bool> get photoBackupOn;
+
+  Future<void> setPhotoBackupOn(bool on);
+
+  Stream<bool> get photoBackupAnyNetwork;
+
+  Future<void> setPhotoBackupAnyNetwork(bool any);
+
+  /// The person has been told about photo backup (or used its switch): nothing is uploaded before that.
+  Stream<bool> get photoBackupTold;
+
+  Future<void> setPhotoBackupTold(bool told);
+
+  /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
+  Future<void> clearAll();
+}
+
+/// The DataStore keys (`stringPreferencesKey("units")` and so on), with their protobuf kinds.
+abstract final class SettingsKeys {
+  static const String units = 'units';
+  static const String starterDone = 'starter_done';
+  static const String seeded = 'seeded';
+  static const String firstRunDone = 'first_run_done';
+  static const String storePreference = 'store_preference';
+  static const String lastSyncAt = 'last_sync_at';
+  static const String syncOwnerUid = 'sync_owner_uid';
+  static const String photoBackupOn = 'photo_backup_on';
+  static const String photoBackupAnyNetwork = 'photo_backup_any_network';
+  static const String photoBackupTold = 'photo_backup_told';
+}
+
+/// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
+/// hand it on unchecked and fail where it is used; it never writes one).
+extension PreferencesRead on Map<String, PreferenceValue> {
+  bool? boolean(String key) => switch (this[key]) { BoolPreference(:final bool value) => value, _ => null };
+
+  String? string(String key) => switch (this[key]) { StringPreference(:final String value) => value, _ => null };
+
+  int? long(String key) => switch (this[key]) { LongPreference(:final int value) => value, _ => null };
+
+  int? integer(String key) => switch (this[key]) { IntPreference(:final int value) => value, _ => null };
+}
+
+class DataStoreSettings implements SettingsStore {
+  /// [store] is `<filesDir>/datastore/settings.preferences_pb` ([PreferencesFile]).
+  DataStoreSettings(this.store);
+
+  final PreferencesFile store;
+
+  Stream<T> _map<T>(T Function(Map<String, PreferenceValue>) f) => store.data.map(f);
+
+  Future<void> _put(String key, PreferenceValue? value) =>
+      store.edit((Map<String, PreferenceValue> p) => value == null ? p.remove(key) : p[key] = value);
+
+  @override
+  Stream<UnitSystem> get unitSystem => _map((Map<String, PreferenceValue> p) {
+        final String? s = p.string(SettingsKeys.units);
+        return (s == null ? null : UnitSystem.fromWire(s)) ?? UnitSystem.us;
+      });
+
+  @override
+  Stream<bool> get starterDone => _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.starterDone) ?? false);
+
+  /// Never written before milestone 2: a milestone-1 install already went through its own first launch (samples
+  /// seeded, or the herb & spice starter done), so it skips the new Welcome flow.
+  @override
+  Stream<bool> get firstRunDone => _map((Map<String, PreferenceValue> p) =>
+      p.boolean(SettingsKeys.firstRunDone) ??
+      ((p.boolean(SettingsKeys.seeded) ?? false) || (p.boolean(SettingsKeys.starterDone) ?? false)));
+
+  @override
+  Stream<GroceryStorePreference> get storePreference => _map((Map<String, PreferenceValue> p) {
+        final String? s = p.string(SettingsKeys.storePreference);
+        return (s == null ? null : GroceryStorePreference.fromWire(s)) ?? GroceryStorePreference.kroger;
+      });
+
+  @override
+  Stream<int?> get lastSyncAt => _map((Map<String, PreferenceValue> p) => p.long(SettingsKeys.lastSyncAt));
+
+  @override
+  Future<void> setUnitSystem(UnitSystem system) => _put(SettingsKeys.units, StringPreference(system.wire));
+
+  @override
+  Future<void> setStarterDone(bool done) => _put(SettingsKeys.starterDone, BoolPreference(done));
+
+  @override
+  Future<bool> isSeeded() async => (await store.current()).boolean(SettingsKeys.seeded) ?? false;
+
+  @override
+  Future<void> setSeeded() => _put(SettingsKeys.seeded, const BoolPreference(true));
+
+  @override
+  Future<void> setFirstRunDone(bool done) => _put(SettingsKeys.firstRunDone, BoolPreference(done));
+
+  @override
+  Future<void> setStorePreference(GroceryStorePreference store) =>
+      _put(SettingsKeys.storePreference, StringPreference(store.wire));
+
+  @override
+  Future<void> setLastSyncAt(int? epochMillis) =>
+      _put(SettingsKeys.lastSyncAt, epochMillis == null ? null : LongPreference(epochMillis));
+
+  @override
+  Future<String?> syncOwnerUid() async => (await store.current()).string(SettingsKeys.syncOwnerUid);
+
+  @override
+  Future<void> setSyncOwnerUid(String? uid) =>
+      _put(SettingsKeys.syncOwnerUid, uid == null ? null : StringPreference(uid));
+
+  @override
+  Stream<bool> get photoBackupOn => _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.photoBackupOn) ?? true);
+
+  @override
+  Future<void> setPhotoBackupOn(bool on) => _put(SettingsKeys.photoBackupOn, BoolPreference(on));
+
+  @override
+  Stream<bool> get photoBackupAnyNetwork =>
+      _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.photoBackupAnyNetwork) ?? false);
+
+  @override
+  Future<void> setPhotoBackupAnyNetwork(bool any) => _put(SettingsKeys.photoBackupAnyNetwork, BoolPreference(any));
+
+  @override
+  Stream<bool> get photoBackupTold =>
+      _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.photoBackupTold) ?? false);
+
+  @override
+  Future<void> setPhotoBackupTold(bool told) => _put(SettingsKeys.photoBackupTold, BoolPreference(told));
+
+  @override
+  Future<void> clearAll() => store.edit((Map<String, PreferenceValue> p) => p.clear());
+}
+
+class InMemorySettings implements SettingsStore {
+  InMemorySettings({
+    UnitSystem units = UnitSystem.us,
+    bool starterDone = false,
+    this._seeded = false,
+    bool firstRunDone = false,
+    GroceryStorePreference storePreference = GroceryStorePreference.kroger,
+    int? lastSyncAt,
+    this._syncOwner,
+  })  : _units = MutableStateFlow<UnitSystem>(units),
+        _starter = MutableStateFlow<bool>(starterDone),
+        _firstRun = MutableStateFlow<bool>(firstRunDone),
+        _storePref = MutableStateFlow<GroceryStorePreference>(storePreference),
+        _lastSync = MutableStateFlow<int?>(lastSyncAt);
+
+  final MutableStateFlow<UnitSystem> _units;
+  final MutableStateFlow<bool> _starter;
+  bool _seeded;
+  final MutableStateFlow<bool> _firstRun;
+  final MutableStateFlow<GroceryStorePreference> _storePref;
+  final MutableStateFlow<int?> _lastSync;
+  String? _syncOwner;
+  final MutableStateFlow<bool> _photoBackup = MutableStateFlow<bool>(true);
+  final MutableStateFlow<bool> _photoNetwork = MutableStateFlow<bool>(false);
+  final MutableStateFlow<bool> _photoTold = MutableStateFlow<bool>(false);
+
+  @override
+  Stream<UnitSystem> get unitSystem => _units.stream;
+
+  @override
+  Stream<bool> get starterDone => _starter.stream;
+
+  @override
+  Stream<bool> get firstRunDone => _firstRun.stream;
+
+  @override
+  Stream<GroceryStorePreference> get storePreference => _storePref.stream;
+
+  @override
+  Stream<int?> get lastSyncAt => _lastSync.stream;
+
+  @override
+  Future<void> setUnitSystem(UnitSystem system) async => _units.value = system;
+
+  @override
+  Future<void> setStarterDone(bool done) async => _starter.value = done;
+
+  @override
+  Future<bool> isSeeded() async => _seeded;
+
+  @override
+  Future<void> setSeeded() async => _seeded = true;
+
+  @override
+  Future<void> setFirstRunDone(bool done) async => _firstRun.value = done;
+
+  @override
+  Future<void> setStorePreference(GroceryStorePreference store) async => _storePref.value = store;
+
+  @override
+  Future<void> setLastSyncAt(int? epochMillis) async => _lastSync.value = epochMillis;
+
+  @override
+  Future<String?> syncOwnerUid() async => _syncOwner;
+
+  @override
+  Future<void> setSyncOwnerUid(String? uid) async => _syncOwner = uid;
+
+  @override
+  Stream<bool> get photoBackupOn => _photoBackup.stream;
+
+  @override
+  Future<void> setPhotoBackupOn(bool on) async => _photoBackup.value = on;
+
+  @override
+  Stream<bool> get photoBackupAnyNetwork => _photoNetwork.stream;
+
+  @override
+  Future<void> setPhotoBackupAnyNetwork(bool any) async => _photoNetwork.value = any;
+
+  @override
+  Stream<bool> get photoBackupTold => _photoTold.stream;
+
+  @override
+  Future<void> setPhotoBackupTold(bool told) async => _photoTold.value = told;
+
+  @override
+  Future<void> clearAll() async {
+    _photoBackup.value = true;
+    _photoNetwork.value = false;
+    _photoTold.value = false;
+    _syncOwner = null;
+    _units.value = UnitSystem.us;
+    _starter.value = false;
+    _seeded = false;
+    _firstRun.value = false;
+    _storePref.value = GroceryStorePreference.kroger;
+    _lastSync.value = null;
+  }
+}

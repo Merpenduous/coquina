@@ -1,0 +1,241 @@
+// Port of core/auth/FirebaseAuthService.kt: Google sign-in = Credential Manager (Google id token) -> Google credential
+// -> Firebase Auth. The logic is here; the plugins sit behind three small seams so it is tested on the host:
+//   [AuthBackend]          Firebase Auth (firebase_auth_backend.dart over package:firebase_auth)
+//   [CredentialRequester]  Credential Manager (credential_manager_android.dart over google_sign_in_android)
+//   [AuthPrefsStore]       shared_prefs/coquina_auth.xml, the Kotlin app's own file (LegacyAuthPrefs)
+//
+// Optional by design: with no web client id or no Firebase it stays signed out, googleSignInAvailable is false and
+// sign-in returns AuthResultNotConfigured. Nothing here ever throws to the UI, and no token is ever logged.
+import 'dart:async';
+import 'dart:io';
+
+import '../../data/legacy_auth_prefs.dart';
+import '../../domain/cloud_contracts.dart';
+import '../../domain/kotlin_compat.dart';
+import 'auth_messages.dart';
+import 'credential_types.dart';
+import 'google_credential_flow.dart';
+import 'sign_in_diagnostics.dart';
+
+/// Firebase Auth as the service needs it. Failures are thrown as [AuthBackendException] (or anything else = generic).
+abstract interface class AuthBackend {
+  /// The persisted session's user, read once at start.
+  Future<AuthUser?> currentUser();
+
+  /// Every later change (Kotlin AuthStateListener).
+  Stream<AuthUser?> userChanges();
+
+  Future<AuthUser?> signInWithGoogleIdToken(String idToken);
+
+  Future<void> signOut();
+}
+
+/// Credential Manager: one request, and "forget the remembered account".
+abstract interface class CredentialRequester {
+  Future<PlatformCredential> getCredential(CredentialOption option);
+
+  Future<void> clearCredentialState();
+}
+
+/// `coquina_auth` preferences.
+abstract interface class AuthPrefsStore {
+  LegacyAuthPrefs read();
+
+  void write(LegacyAuthPrefs prefs);
+}
+
+/// The Kotlin app's XML file, read and written in place.
+final class FileAuthPrefsStore implements AuthPrefsStore {
+  FileAuthPrefsStore(this.file);
+
+  final File file;
+
+  @override
+  LegacyAuthPrefs read() => LegacyAuthPrefs.read(file);
+
+  @override
+  void write(LegacyAuthPrefs prefs) => LegacyAuthPrefs.write(file, prefs);
+}
+
+final class InMemoryAuthPrefsStore implements AuthPrefsStore {
+  LegacyAuthPrefs value = const LegacyAuthPrefs();
+
+  @override
+  LegacyAuthPrefs read() => value;
+
+  @override
+  void write(LegacyAuthPrefs prefs) => value = prefs;
+}
+
+/// The app on screen (Kotlin ActivityUiHost): the plugins find the current activity themselves.
+final class FlutterUiHost implements UiHost {
+  const FlutterUiHost();
+
+  static const FlutterUiHost instance = FlutterUiHost();
+}
+
+class FirebaseAuthService with AuthService {
+  FirebaseAuthService({
+    this._backend,
+    this._webClientId = '',
+    this._credentials,
+    this._diagnostics,
+    AuthPrefsStore? prefs,
+    int Function()? wallClock,
+    Future<bool> Function()? isOnline,
+  })  : _prefs = prefs ?? InMemoryAuthPrefsStore(),
+        _wallClock = wallClock ?? (() => DateTime.now().millisecondsSinceEpoch),
+        _isOnline = isOnline ?? (() async => true) {
+    _ready = _init();
+  }
+
+  final AuthBackend? _backend;
+  final String _webClientId;
+  final CredentialRequester? _credentials;
+  final SignInDiagnosticsStore? _diagnostics;
+  final AuthPrefsStore _prefs;
+  final int Function() _wallClock;
+  final Future<bool> Function() _isOnline;
+  late final Future<void> _ready;
+  StreamSubscription<AuthUser?>? _sub;
+
+  final MutableStateFlow<AuthUser?> _user = MutableStateFlow<AuthUser?>(null);
+  final MutableStateFlow<String?> _problem = MutableStateFlow<String?>(null);
+
+  @override
+  late final StateFlow<AuthUser?> signedInUser = _user.asStateFlow();
+
+  @override
+  late final StateFlow<String?> lastSignInProblem = _problem.asStateFlow();
+
+  /// Completes once the persisted session and the last problem have been read (tests).
+  Future<void> get ready => _ready;
+
+  @override
+  bool get googleSignInAvailable => _webClientId.kotlinIsNotBlank && _backend != null;
+
+  Future<void> _init() async {
+    try {
+      _problem.value ??= _prefs.read().lastSignInProblem;
+    } on Object {
+      // Kotlin runCatching.
+    }
+    final AuthBackend? b = _backend;
+    if (b == null) return;
+    try {
+      _user.value = await b.currentUser();
+      _sub = b.userChanges().listen((AuthUser? u) => _user.value = u, onError: (Object _) {});
+    } on Object {
+      // Kotlin: "Auth state unavailable".
+    }
+  }
+
+  Future<void> dispose() async => _sub?.cancel();
+
+  @override
+  Future<AuthResult> signInWithGoogle(UiHost host) async {
+    // Every attempt (success too) is written for the "Sign-in details" sheet. Observes only.
+    final SignInRecorder recorder = SignInRecorder(_diagnostics, _wallClock());
+    String outcome = 'Interrupted';
+    try {
+      final AuthResult r = await _signInWithGoogle(host, recorder);
+      outcome = SignInDiagnostics.outcomeOf(r);
+      return r;
+    } finally {
+      recorder.finish(outcome);
+    }
+  }
+
+  Future<AuthResult> _signInWithGoogle(UiHost host, SignInRecorder recorder) async {
+    if (!googleSignInAvailable) return const AuthResultNotConfigured();
+    final CredentialRequester? cm = _credentials;
+    if (host is! FlutterUiHost || cm == null) return const AuthResultError(AuthMessages.noActivity);
+    if (!await _isOnline()) return const AuthResultError(AuthMessages.offline);
+
+    final GoogleCredentialFlow flow = GoogleCredentialFlow(
+      webClientId: _webClientId,
+      getCredential: cm.getCredential,
+      onProblem: _recordProblem,
+      onStep: recorder.step,
+    );
+    final CredentialOutcome outcome = await flow.run(signedInBefore: _prefs.read().signedInBefore);
+    final PlatformCredential credential;
+    switch (outcome) {
+      case CredentialOutcomeGot():
+        credential = outcome.credential;
+      case CredentialOutcomeFailed():
+        return outcome.result;
+    }
+    final String? idToken = credential.idToken;
+    if (credential.type != PlatformCredential.googleIdTokenType || idToken == null) {
+      _recordProblem('Unexpected credential (${GoogleCredentialFlow.sanitize(credential.type)})');
+      return const AuthResultError(AuthMessages.wrongType);
+    }
+    return _firebaseSignIn(idToken, recorder);
+  }
+
+  /// Keeps the last failure (memory + prefs, so it survives a restart) for the muted line under the button.
+  void _recordProblem(String? text) {
+    _problem.value = text;
+    try {
+      final LegacyAuthPrefs p = _prefs.read();
+      _prefs.write(LegacyAuthPrefs(signedInBefore: p.signedInBefore, lastSignInProblem: text));
+    } on Object {
+      // Kotlin runCatching.
+    }
+  }
+
+  @override
+  Future<AuthResult> signInWithGoogleIdToken(String idToken) => _firebaseSignIn(idToken, null);
+
+  /// Kotlin FIREBASE_STEP.
+  static const String firebaseStep = 'firebase signInWithCredential';
+
+  Future<AuthResult> _firebaseSignIn(String idToken, SignInRecorder? recorder) async {
+    final AuthBackend? fb = _backend;
+    if (fb == null) return const AuthResultNotConfigured();
+    final Stopwatch started = Stopwatch()..start();
+    try {
+      final AuthUser? signedIn = await fb.signInWithGoogleIdToken(idToken);
+      recorder?.step(SignInDiagnostics.ok(firebaseStep, started.elapsedMilliseconds));
+      if (signedIn == null) return const AuthResultError(AuthMessages.generic);
+      try {
+        final LegacyAuthPrefs p = _prefs.read();
+        _prefs.write(LegacyAuthPrefs(signedInBefore: true, lastSignInProblem: p.lastSignInProblem));
+      } on Object {
+        // Kotlin's apply() never throws to the caller.
+      }
+      _user.value = signedIn;
+      _recordProblem(null);
+      return AuthResultSuccess(signedIn);
+    } on Object catch (e) {
+      if (recorder != null) {
+        try {
+          recorder.step(SignInDiagnostics.failed(firebaseStep, e, started.elapsedMilliseconds));
+        } on Object {
+          // Kotlin runCatching.
+        }
+      }
+      _recordProblem('Firebase: ${GoogleCredentialFlow.shortCode(e)}');
+      return AuthMessages.forFirebaseException(e);
+    }
+  }
+
+  static const Duration _clearTimeout = Duration(milliseconds: 3000);
+
+  @override
+  Future<void> signOut() async {
+    try {
+      await _backend?.signOut();
+    } on Object {
+      // Kotlin runCatching.
+    }
+    _user.value = null;
+    // Clears Credential Manager's remembered account so the next sign-in shows the picker again. Bounded.
+    try {
+      await _credentials?.clearCredentialState().timeout(_clearTimeout);
+    } on Object {
+      // Kotlin logs "clearCredentialState: ..." (a timeout included).
+    }
+  }
+}

@@ -1,0 +1,334 @@
+// Port of ui/account/AccountScreen.kt. Account (titled "Settings": the privacy policy tells people to go to
+// Settings > Delete account), reached from the Library avatar / gear and from Groups.
+// Signed out: what sign-in unlocks + Continue with Google (everything keeps working without it).
+// Signed in: initial, name, email, sync status, Plus status, Sign out.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/components.dart';
+import '../../design/spacing.dart';
+import '../../design/sync_badge.dart';
+import '../../design/type.dart';
+import '../../domain/cloud_contracts.dart';
+import '../../services/cloud_services.dart';
+import '../common/google_sign_in_button.dart';
+import '../common/state_flow_builder.dart';
+import '../shell/providers.dart';
+import 'account_parts.dart';
+import 'delete_account.dart';
+import 'photo_backup_section.dart';
+import 'sign_in_details.dart';
+
+const String fileImportLabel = 'From another app or a file';
+const String recipeKeeperImportLabel = 'From Recipe Keeper (.zip)';
+
+class AccountScreen extends ConsumerStatefulWidget {
+  const AccountScreen({
+    super.key,
+    required this.onBack,
+    required this.onOpenPlus,
+    this.onAccountDeleted,
+    this.onImportRecipeKeeper,
+    this.onImportFile,
+    this.onOpenTidyUp,
+  });
+
+  final VoidCallback onBack;
+  final VoidCallback onOpenPlus;
+
+  /// After "Delete account" / "Delete data on this phone": the app is a fresh install, show the welcome.
+  final VoidCallback? onAccountDeleted;
+
+  /// Import > From Recipe Keeper: the zip the person picked (a readable path).
+  final ValueChanged<String>? onImportRecipeKeeper;
+  final VoidCallback? onImportFile;
+  final VoidCallback? onOpenTidyUp;
+
+  @override
+  ConsumerState<AccountScreen> createState() => _AccountScreenState();
+}
+
+class _AccountScreenState extends ConsumerState<AccountScreen> {
+  late final CloudServices _cloud = ref.read(cloudServicesProvider);
+  late final Stream<int?> _lastSync = _cloud.data.settings.lastSyncAt;
+  bool _signingOut = false;
+
+  Future<void> _signOut() async {
+    setState(() => _signingOut = true);
+    try {
+      await _cloud.auth.signOut();
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
+    }
+  }
+
+  Future<void> _askSignOut(int n) async {
+    final TextTheme t = Theme.of(context).textTheme;
+    final bool? go = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text("$n change${n == 1 ? '' : 's'} haven't uploaded yet", style: t.headlineSmall),
+        content: Text(
+          // Phase 6 prep, Fable-pass fix (Kotlin P2): another account signing in no longer loses them.
+          'They upload the next time you sign in on this phone. If someone else signs in here first, they wait on '
+          "this phone for you and are never sent to that person's account. Sign out anyway?",
+          style: t.bodyMedium,
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Stay signed in')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Sign out')),
+        ],
+      ),
+    );
+    if ((go ?? false) && mounted) await _signOut();
+  }
+
+  Future<void> _pickRecipeKeeper() async {
+    final Future<String?> Function()? pick = ref.read(zipPickerProvider);
+    if (pick == null) return;
+    String? path;
+    try {
+      path = await pick();
+    } on Object {
+      path = null;
+    }
+    if (path != null && mounted) widget.onImportRecipeKeeper?.call(path);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    return DeletionWorkingBuilder(
+      builder: (BuildContext context, bool deleting) => StateFlowBuilder<AuthUser?>(
+        flow: _cloud.auth.signedInUser,
+        builder: (BuildContext context, AuthUser? user) => StateFlowBuilder<SyncStatus>(
+          flow: _cloud.sync.status,
+          builder: (BuildContext context, SyncStatus sync) => StateFlowBuilder<Entitlement>(
+            flow: _cloud.entitlements.plus,
+            builder: (BuildContext context, Entitlement plus) => Material(
+              color: scheme.surface,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+                child: Column(
+                  children: <Widget>[
+                    SubTopBar(title: 'Settings', onNav: deleting ? null : widget.onBack),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(horizontal: Spacing.lg, vertical: Spacing.md),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: _gap(<Widget>[
+                            if (user == null)
+                              const _SignedOutCard()
+                            else ...<Widget>[
+                              _ProfileCard(user),
+                              Semantics(header: true, child: const CategoryHeading('Sync')),
+                              StreamBuilder<int?>(
+                                stream: _lastSync,
+                                builder: (BuildContext context, AsyncSnapshot<int?> last) => _StatusRow(
+                                  icon: sync is SyncStatusIdle ? Icons.cloud_done_rounded : Icons.phone_android_rounded,
+                                  title: syncStatusLabel(sync),
+                                  body: last.data == null
+                                      ? null
+                                      : 'Last synced ${relativeTimeSpan(last.data!, _cloud.data.clock())}',
+                                ),
+                              ),
+                              SyncBadge(sync), // M2-sync: quiet indicator
+                            ],
+                            Semantics(header: true, child: const CategoryHeading('Coquina Plus')),
+                            _StatusRow(
+                              icon: Icons.workspace_premium_rounded,
+                              title: entitlementLabel(plus),
+                              body: plus.active
+                                  ? 'Thanks for supporting Coquina.'
+                                  : "More AI help each month. Tap to see what's included.",
+                              onPressed: widget.onOpenPlus,
+                            ),
+                            if (user != null) ...<Widget>[
+                              OutlinePillButton(
+                                'Sign out',
+                                icon: Icons.logout_rounded,
+                                enabled: !_signingOut && !deleting,
+                                onPressed: () {
+                                  final int waiting = sync is SyncStatusPending ? sync.count : 0;
+                                  unawaited(waiting > 0 ? _askSignOut(waiting) : _signOut());
+                                },
+                              ),
+                              Text(
+                                'Signing out keeps your recipes on this phone. Another account signing in here replaces '
+                                'them (yours stay in your account).',
+                                style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                            ],
+                            // Settings > Import: the system file picker (no storage permission needed).
+                            Semantics(header: true, child: const CategoryHeading('Import')),
+                            _StatusRow(
+                              icon: Icons.archive_rounded,
+                              title: recipeKeeperImportLabel,
+                              body: 'Pick the export zip from Recipe Keeper. You choose which recipes come in.',
+                              onPressed: deleting ? null : () => unawaited(_pickRecipeKeeper()),
+                            ),
+                            _StatusRow(
+                              icon: Icons.archive_rounded,
+                              title: fileImportLabel,
+                              body: 'Paprika, Mealie, MasterCook and more. Coquina works out which. Recent imports can '
+                                  'be undone here.',
+                              onPressed: deleting ? null : widget.onImportFile,
+                            ),
+                            PhotoBackupSection(enabled: !deleting),
+                            Semantics(header: true, child: const CategoryHeading('Tidy up')),
+                            _StatusRow(
+                              icon: Icons.auto_fix_high_rounded,
+                              title: 'Tidy up recipes and pantry',
+                              body: 'Organize, clean up, find duplicates, restore photos. You approve every change.',
+                              onPressed: deleting ? null : widget.onOpenTidyUp,
+                            ),
+                            // Play account-deletion requirement; the privacy policy points at "Settings > Delete account".
+                            DeleteSettingsSection(
+                              signedIn: user != null,
+                              onDeleted: () => widget.onAccountDeleted?.call(),
+                            ),
+                            // Long-press opens "Sign-in details" (0.2.6 diagnostic for the Play sign-in failure).
+                            SettingsVersionLine(appCheck: () => _cloud.firebase?.appCheckSource() ?? noAppCheck),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Kotlin `verticalArrangement = Arrangement.spacedBy(Spacing.lg)`.
+  static List<Widget> _gap(List<Widget> children) => <Widget>[
+        for (int i = 0; i < children.length; i++) ...<Widget>[
+          if (i > 0) const SizedBox(height: Spacing.lg),
+          children[i],
+        ],
+      ];
+}
+
+class _SignedOutCard extends StatelessWidget {
+  const _SignedOutCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        borderRadius: Radii.card,
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      padding: const EdgeInsets.all(Spacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Semantics(
+            header: true,
+            child: Text(upper('Sign in to unlock more'), style: text.headlineSmall!.copyWith(color: scheme.primary)),
+          ),
+          const SizedBox(height: Spacing.md),
+          Text(
+            "You're not signed in. Everything works on this phone without an account.",
+            style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: Spacing.md),
+          const SignInBenefits(),
+          const SizedBox(height: Spacing.md),
+          const GoogleSignInButton(primary: true),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard(this.user);
+
+  final AuthUser user;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final String? name = user.displayName;
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        borderRadius: Radii.card,
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      padding: const EdgeInsets.all(Spacing.lg),
+      child: Row(
+        children: <Widget>[
+          UserInitialBadge(user),
+          const SizedBox(width: Spacing.lg),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  name != null && name.trim().isNotEmpty ? name : 'Signed in',
+                  style: text.titleLarge!.copyWith(color: scheme.onSurface),
+                ),
+                if (user.email != null)
+                  Text(user.email!, style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({required this.icon, required this.title, required this.body, this.onPressed});
+
+  final IconData icon;
+  final String title;
+  final String? body;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    return Material(
+      color: scheme.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(borderRadius: Radii.card, side: BorderSide(color: scheme.outlineVariant)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.all(Spacing.md),
+          child: Row(
+            children: <Widget>[
+              Icon(icon, color: scheme.primary, size: 22),
+              const SizedBox(width: Spacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(title, style: text.labelLarge!.copyWith(color: scheme.onSurface)),
+                    if (body != null) Text(body!, style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

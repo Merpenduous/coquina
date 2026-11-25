@@ -1,0 +1,10 @@
+-no-stdlib
+-no-reflect
+-jvm-target
+21
+-classpath
+"C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.4.21/c343e135bd1e7dd94b7ed76b4159068d888d09db/kotlin-stdlib-2.4.21.jar;C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-serialization-core-jvm/1.13.0/cc5dbade7ca684dbd2cf8d19926ea054bd36b429/kotlinx-serialization-core-jvm-1.13.0.jar;C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-serialization-json-jvm/1.13.0/a7ce65c3e758a382e0b7e0394521746a18a81123/kotlinx-serialization-json-jvm-1.13.0.jar;C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.11.0/3d57dc678bd8d72a60e7adf0eca5c54e3f4f4b79/kotlinx-coroutines-core-jvm-1.11.0.jar;<scratchpad>/harness/out;C:/Users/todd/.gradle/caches/modules-2/files-2.1/org.jsoup/jsoup/1.24.1/3ee34e547542332c4599725028992a3e825d70e/jsoup-1.24.1.jar;C:/Users/todd/.gradle/caches/modules-2/files-2.1/com.squareup.okhttp3/okhttp-jvm/5.5.1/1df922f9db18f897722b7e566c21bcaf0a73d484/okhttp-jvm-5.5.1.jar;C:/Users/todd/.gradle/caches/modules-2/files-2.1/com.squareup.okio/okio-jvm/3.18.1/a3a8128bb3a0157d23ecc18c17e8330d9c0ac96c/okio-jvm-3.18.1.jar;<scratchpad>/importer-web/out"
+-Xfriend-paths="<scratchpad>/harness/out,<scratchpad>/importer-web/out"
+-d
+"<scratchpad>/importer-file/out"
+"<scratchpad>/importer-file/ImporterFileHarness.kt"

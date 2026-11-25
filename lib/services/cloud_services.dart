@@ -1,0 +1,444 @@
+// The Firebase half of core/AppContainer.kt (AppContainer.create): Firebase, auth, sync, account deletion, feedback,
+// the crash log, groups, Cook Together, photo backup and cloud photos, the AI gateway, Plus, Tidy up and file imports,
+// and the Phase-4 hooks of the local data wipe and the Kotlin takeover. The data half is lib/data/data_container.dart;
+// [CloudServices.open] builds both, in Kotlin's order.
+//
+// Signed out, or with no Firebase in this build (today: no google-services wiring yet, see firebase_provider.dart),
+// every seam stays on its offline behaviour: auth answers NotConfigured, sync reports SignedOut, groups and Cook Together
+// have no remote (NO_SERVER / sign-in messages), photo backup reports NotAvailable, AI falls back to the offline rules,
+// feedback answers NotConfigured, account deletion answers "isn't available in this build yet".
+//
+// Play Billing is Phase 8: [billing] is FakeBillingGateway (Plus not on sale) and Plus comes from the family allowlist
+// through getQuota, as on a Kotlin build whose product was never set up in Play Console.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:path/path.dart' as p;
+
+import '../data/app_paths.dart';
+import '../data/data_container.dart';
+import '../data/kotlin_backup_cleanup.dart';
+import '../data/kotlin_takeover.dart';
+import '../data/local_data_wipe.dart';
+import '../data/local_photo_memory.dart';
+import '../data/repositories.dart';
+import '../domain/account_deletion.dart';
+import '../domain/cloud_contracts.dart';
+import '../domain/contracts.dart';
+import '../domain/cooktogether/cook_together.dart';
+import '../domain/fakes/cloud_fakes.dart';
+import '../domain/feedback/feedback.dart';
+import '../domain/groups/groups.dart';
+import '../domain/model/meal_slot.dart';
+import '../domain/photo_backup.dart';
+import 'account/functions_account_deletion.dart';
+import 'ai/ai_backed_recipe_ai.dart';
+import 'ai/ai_callable.dart';
+import 'ai/functions_ai_gateway.dart';
+import 'auth/credential_manager_android.dart';
+import 'auth/firebase_auth_backend.dart';
+import 'auth/firebase_auth_service.dart';
+import 'auth/sign_in_diagnostics.dart';
+import 'billing/plus_entitlement_service.dart';
+import 'cooktogether/cook_together_repository.dart';
+import 'cooktogether/firestore_cook_together_remote.dart';
+import 'diagnostics/crash_log.dart';
+import 'feedback/firestore_feedback_sender.dart';
+import 'firebase/firebase_provider.dart';
+import 'groups/firestore_groups_remote.dart';
+import 'groups/groups_cache.dart';
+import 'groups/groups_repository.dart';
+import 'importfile/file_imports.dart';
+import 'photos/cloud_photos.dart';
+import 'photos/firebase_photo_store.dart';
+import 'photos/photo_backup.dart';
+import 'photos/photo_backup_scheduler.dart';
+import 'photos/photo_encoder.dart';
+import 'sync/firestore_field_sync.dart';
+import 'sync/firestore_sync_service.dart';
+import 'sync/sync_scheduler.dart';
+import 'tidy/tidy_ai.dart';
+import 'tidy/tidy_repository.dart';
+
+class CloudServices {
+  CloudServices._({
+    required this.firebase,
+    required this.entitlements,
+    required this.billing,
+    required this.data,
+    required this.auth,
+    required this.sync,
+    required this.accountDeletion,
+    required this.feedback,
+    required this.takeover,
+    required this.aiGateway,
+    required this.ai,
+    required this.groups,
+    required this.boxes,
+    required this.cookTogether,
+    required this.photoBackup,
+    required this.cloudPhotos,
+    required this.tidy,
+    required this.tidyAi,
+    required this.fileImports,
+    this.scheduler,
+    this.photoScheduler,
+  });
+
+  /// Null in [CloudServices.inMemory] (Kotlin `AppContainer.inMemory`: `firebase == null`).
+  final FirebaseProvider? firebase;
+
+  /// Plus: PlusEntitlementService in [open]; whatever the test passes (FakeEntitlementService) in [inMemory].
+  final EntitlementService entitlements;
+
+  /// Phase 8: FakeBillingGateway until the real Play Billing client is written.
+  final BillingGateway billing;
+  final DataContainer data;
+  final AuthService auth;
+
+  /// The real service whenever Firebase is available; FakeSyncService (SignedOut) otherwise.
+  final SyncService sync;
+  final AccountDeletion accountDeletion;
+  final FeedbackSender feedback;
+  final TakeoverReport takeover;
+  final InProcessSyncScheduler? scheduler;
+
+  /// Server AI (quota-counted). Falls back to [ai]'s offline rules when offline / signed out; callers decide.
+  final AiGateway aiGateway;
+
+  /// The RecipeAi the screens use: server Simplify, offline fallback (AiBackedRecipeAi).
+  final RecipeAi ai;
+
+  /// Real groups (signed out = none) and the box switcher fed by them.
+  final GroupsRepository groups;
+  final BoxRepository boxes;
+  final CookTogetherRepository cookTogether;
+
+  /// Backs up the person's own photos, and [cloudPhotos] fetches backed-up ones this phone doesn't have.
+  final PhotoBackup photoBackup;
+  final CloudPhotos cloudPhotos;
+  final InProcessPhotoBackupScheduler? photoScheduler;
+
+  /// Tidy up (0.2.11): applies reviewed changes through the repositories, and undoes them; [tidyAi] runs the AI kinds.
+  final TidyRepository tidy;
+  final TidyAi tidyAi;
+
+  /// Import from a file (0.2.13): runs apart from any screen, all or nothing, with Undo.
+  final FileImports fileImports;
+
+  /// Kotlin `AppContainer.courseOffers`: "Not now" answers to the Plan's add-a-course offer, for the life of the app
+  /// process (Phase 5c).
+  final CourseOfferMemory courseOffers = CourseOfferMemory();
+
+  FirestoreSyncService? get cloudSync => sync is FirestoreSyncService ? sync as FirestoreSyncService : null;
+
+  /// The app: crash log, Firebase, takeover (cancelling the Kotlin WorkManager jobs on Android), data, then cloud.
+  static Future<CloudServices> open(
+    AppPaths paths, {
+    required String version,
+    FirebaseProvider? firebase,
+    String fallbackPackage = 'digital.bluegrass.coquina',
+  }) async {
+    CrashLog.install(paths.crashLogFile, version);
+    final FirebaseProvider fb = firebase ?? FirebaseProvider();
+    await fb.init();
+    final AuthService auth = firebaseAuthServiceFor(
+      fb,
+      credentials: Platform.isAndroid ? AndroidCredentialRequester() : null,
+      diagnostics: SignInDiagnosticsStore(paths.signInDiagnosticsFile),
+      prefs: FileAuthPrefsStore(paths.authPrefsFile),
+    );
+
+    FirestoreSyncService? cloudSync;
+    final (DataContainer data, TakeoverReport report) = await DataContainer.open(
+      paths,
+      auth: auth,
+      cancelLegacyWork: Platform.isAndroid ? LegacyWorkCanceller.cancelKotlinJobs : null,
+      accountPulledForSeeding: (String uid) async => await cloudSync?.pullBeforeSeeding(uid) ?? true,
+    );
+    InProcessSyncScheduler? scheduler;
+    if (fb.isAvailable) {
+      scheduler = InProcessSyncScheduler(() async => await cloudSync?.drainOnce() ?? true);
+      cloudSync = FirestoreSyncService(
+        db: data.db,
+        settings: data.settings,
+        auth: auth,
+        remote: () => FirestoreFieldSync(() => fb.firestore),
+        scheduler: scheduler,
+        photoMemory: LocalPhotoMemory(paths.photoMemoryFile),
+      );
+    }
+    final SyncService sync = cloudSync ?? FakeSyncService();
+    final FirestoreGroupsRemote groupsRemote = FirestoreGroupsRemote(fb);
+    final FirestoreCookTogetherRemote cookRemote = FirestoreCookTogetherRemote(fb);
+    final FirebasePhotoStore photoStore = FirebasePhotoStore(() => fb.storage!);
+    final FunctionsAiGateway aiGateway = FunctionsAiGateway.of(fb, auth);
+    final FakeBillingGateway billing = FakeBillingGateway();
+    final PlusEntitlementService plus = PlusEntitlementService(billing: billing, cache: data.entitlementCache);
+
+    final CloudServices c = _build(
+      firebase: fb,
+      data: data,
+      auth: auth,
+      sync: sync,
+      scheduler: scheduler,
+      accountDeletion: fb.isAvailable
+          ? FunctionsAccountDeletion(
+              callable: FirebaseAiCallable(fb).call,
+              isOnline: () async => true, // Kotlin asked ConnectivityManager; a failed call is mapped instead.
+              isSignedIn: () => auth.signedInUser.value != null && fb.isAvailable,
+            )
+          : const UnavailableAccountDeletion(),
+      feedback: fb.isAvailable ? FirestoreFeedbackSender.of(fb) : const NotConfiguredFeedbackSender(),
+      takeover: report,
+      aiGateway: aiGateway,
+      billing: billing,
+      entitlements: plus,
+      groupsRemote: () => fb.isAvailable ? groupsRemote : null,
+      groupsCache: FileGroupsCache(paths.filesDir),
+      cookTogetherRemote: () => fb.isAvailable ? cookRemote : null,
+      photoStore: () => (fb.isAvailable && fb.storage != null) ? photoStore : null,
+      filesDir: paths.filesDir,
+      cacheDir: paths.cacheDir,
+      importJournal: paths.fileImportsJournal,
+      encoder: const IsolatePhotoEncoder(),
+      network: ConnectivityPhotoNetwork(),
+    );
+    // M2-plus: the entitlement check needs the final auth + AI seams, so it is attached after construction.
+    plus.attach(c.auth, c.aiGateway);
+    plus.start();
+    // Settles an import the app was closed in the middle of (drops its photos).
+    unawaited(c.fileImports.load().then((_) {}, onError: (Object _) {}));
+    c.photoBackup.start();
+    // M2-sync: after each sign-in, meal-train rows still waiting to sync are queued again for that account.
+    c.cloudSync?.setSignedInHook((String uid) => c.data.mealTrains.requeuePending(uid));
+    // Phase 6 prep (Todd): the one-time databases/kotlin-backup copy goes after the first successful sync.
+    final KotlinBackupCleanup kotlinBackup = KotlinBackupCleanup(paths);
+    c.cloudSync?.setSyncSucceededHook((String _) async {
+      await kotlinBackup.afterSuccessfulSync();
+    });
+    return c;
+  }
+
+  static CloudServices _build({
+    required FirebaseProvider? firebase,
+    required DataContainer data,
+    required AuthService auth,
+    required SyncService sync,
+    InProcessSyncScheduler? scheduler,
+    required AccountDeletion accountDeletion,
+    required FeedbackSender feedback,
+    required TakeoverReport takeover,
+    required AiGateway aiGateway,
+    RecipeAi? ai,
+    required BillingGateway billing,
+    required EntitlementService entitlements,
+    required GroupsRemote? Function() groupsRemote,
+    required GroupsCache groupsCache,
+    required CookTogetherRemote? Function() cookTogetherRemote,
+    required PhotoStore? Function() photoStore,
+    Directory? filesDir,
+    Directory? cacheDir,
+    File? importJournal,
+    PhotoEncoder encoder = const IsolatePhotoEncoder(),
+    PhotoNetwork? network,
+    PhotoBattery? battery,
+  }) {
+    final FirestoreSyncService? cloudSync = sync is FirestoreSyncService ? sync : null;
+    final PhotoBackup photoBackup = PhotoBackup(
+      db: data.db,
+      recipes: data.recipes,
+      settings: data.settings,
+      auth: auth,
+      outbox: data.syncOutbox,
+      filesDir: filesDir,
+      store: photoStore,
+      clock: data.clock,
+      encoder: encoder,
+      cookDocs: (String uid) async => cloudSync?.fetchOwn(uid, 'cooks'),
+      pulled: (String uid) async => await cloudSync?.pullFresh(uid) ?? true,
+    );
+    InProcessPhotoBackupScheduler? photoScheduler;
+    if (network != null) {
+      photoScheduler = InProcessPhotoBackupScheduler(
+        ({required int until, required bool Function() cancelled}) async {
+          // Kotlin's worker waits up to 5 s for auth to restore the session.
+          if (auth.signedInUser.value == null) {
+            try {
+              await auth.signedInUser.stream
+                  .firstWhere((AuthUser? u) => u != null)
+                  .timeout(const Duration(seconds: 5));
+            } on TimeoutException {
+              return PhotoRunOutcome.done;
+            }
+          }
+          return photoBackup.runOnce(until: until, cancelled: cancelled);
+        },
+        network: network,
+        battery: battery ?? const ChannelPhotoBattery(),
+        clock: data.clock,
+      );
+      photoBackup.scheduler = photoScheduler;
+    }
+    final GroupsRepository groups = GroupsRepository(
+      auth: auth,
+      remote: groupsRemote,
+      cache: groupsCache,
+      outbox: data.syncOutbox,
+      clock: data.clock,
+    );
+    return CloudServices._(
+      firebase: firebase,
+      entitlements: entitlements,
+      billing: billing,
+      data: data,
+      auth: auth,
+      sync: sync,
+      accountDeletion: accountDeletion,
+      feedback: feedback,
+      takeover: takeover,
+      scheduler: scheduler,
+      aiGateway: aiGateway,
+      ai: ai ?? AiBackedRecipeAi(aiGateway),
+      groups: groups,
+      boxes: BoxRepository(groups.boxes),
+      cookTogether: CookTogetherRepository(
+        auth: auth,
+        remote: cookTogetherRemote,
+        groups: groups,
+        recipes: data.recipes,
+        clock: data.clock,
+      ),
+      photoBackup: photoBackup,
+      photoScheduler: photoScheduler,
+      cloudPhotos: CloudPhotos(
+        cacheDir == null ? null : Directory(p.join(cacheDir.path, CloudPhotos.dirName)),
+        photoStore,
+        () => auth.signedInUser.value?.uid,
+        clock: data.clock,
+      ),
+      tidy: TidyRepository(
+        db: data.db,
+        recipes: data.recipes,
+        pantry: data.pantry,
+        plan: data.plan,
+        grocery: data.grocery,
+        store: data.tidyStore,
+        clock: data.clock,
+        uid: () => auth.signedInUser.value?.uid,
+      ),
+      tidyAi: TidyAi(aiGateway, () => auth.signedInUser.value != null),
+      fileImports: FileImports(
+        recipes: data.recipes,
+        filesDir: filesDir,
+        journal: importJournal,
+        cacheDir: cacheDir,
+        clock: data.clock,
+        uid: () => auth.signedInUser.value?.uid,
+      ),
+    );
+  }
+
+  /// Kotlin `AppContainer.inMemory`: in-memory data and a fake for every cloud seam (signed out, offline unless a test
+  /// passes a fake remote). Photo backup has no scheduler here (tests call runOnce).
+  factory CloudServices.inMemory({
+    DataContainer? data,
+    Clock? clock,
+    AuthService? auth,
+    SyncService? sync,
+    AiGateway? aiGateway,
+    // Phase 5b: Kotlin tests build an AppContainer with their own RecipeAi (Release026Test's slow AI).
+    RecipeAi? ai,
+    EntitlementService? entitlements,
+    BillingGateway? billing,
+    GroupsRemote? groupsRemote,
+    CookTogetherRemote? cookTogetherRemote,
+    PhotoStore? photoStore,
+    Directory? filesDir,
+    Directory? cacheDir,
+  }) {
+    final DataContainer d = data ?? DataContainer.inMemory(auth: auth ?? FakeAuthService(), clock: clock);
+    return _build(
+      firebase: null,
+      data: d,
+      auth: d.auth,
+      sync: sync ?? FakeSyncService(),
+      accountDeletion: const UnavailableAccountDeletion(),
+      feedback: const NotConfiguredFeedbackSender(),
+      takeover: const TakeoverReport(alreadyDone: true),
+      aiGateway: aiGateway ?? FakeAiGateway(),
+      ai: ai,
+      billing: billing ?? FakeBillingGateway(),
+      entitlements: entitlements ?? FakeEntitlementService(),
+      groupsRemote: () => groupsRemote,
+      groupsCache: InMemoryGroupsCache(),
+      cookTogetherRemote: () => cookTogetherRemote,
+      photoStore: () => photoStore,
+      filesDir: filesDir,
+      cacheDir: cacheDir,
+    );
+  }
+
+  /// Kotlin `LocalDataWipe.wipe(container, ...)`'s cloud steps: photo backup paused and sync halted (listeners off,
+  /// scheduled drain cancelled, drain and apply locks held) around the wipe, file imports stopped first, cloud photos
+  /// and the Plus answer cleared, then Firestore terminated + its cache cleared, and the provider reset so signing in
+  /// again syncs without a restart.
+  LocalWipeHooks get wipeHooks {
+    final LocalWipeHooks base = wipeHooksFor(sync: sync, firebase: firebase);
+    final EntitlementService e = entitlements;
+    return LocalWipeHooks(
+      whileSyncStopped: (Future<void> Function() wipe) =>
+          photoBackup.whilePaused(() => base.whileSyncStopped!(wipe)),
+      stopFileImports: fileImports.wipe,
+      clearFirestoreCache: base.clearFirestoreCache,
+      clearCloudPhotos: cloudPhotos.clear,
+      clearPlusCache: e is PlusEntitlementService ? e.clearCache : null,
+    );
+  }
+
+  static LocalWipeHooks wipeHooksFor({required SyncService sync, FirebaseProvider? firebase}) => LocalWipeHooks(
+        whileSyncStopped: (Future<void> Function() wipe) async {
+          if (sync is FirestoreSyncService) {
+            await sync.haltForWipe(wipe);
+          } else {
+            try {
+              sync.stop();
+            } on Object {
+              // Kotlin runCatching.
+            }
+            await wipe();
+          }
+        },
+        clearFirestoreCache: firebase == null || !firebase.isAvailable
+            ? null
+            : () async {
+                try {
+                  final FirebaseFirestore f = firebase.firestore;
+                  await f.terminate();
+                  await f.clearPersistence();
+                } finally {
+                  // Always, even when terminate/clear failed: a terminated client must never be handed out again.
+                  firebase.reset();
+                }
+              },
+      );
+
+  /// "Delete data on this phone".
+  Future<void> wipeLocalData() => LocalDataWipe.wipe(
+        db: data.db,
+        settings: data.settings,
+        tidyStore: data.tidyStore,
+        auth: auth,
+        entitlementCache: data.entitlementCache,
+        paths: data.paths,
+        hooks: wipeHooks,
+      );
+
+  /// Tests: stop listening and close the database.
+  Future<void> close() async {
+    await photoBackup.stop();
+    await groups.dispose();
+    await data.close();
+  }
+}

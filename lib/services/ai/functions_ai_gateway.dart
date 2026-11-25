@@ -1,0 +1,202 @@
+// Port of core/ai/FunctionsAiGateway.kt: AiGateway over the Cloud Functions callables `aiRequest` and `getQuota`
+// (Claude/firebase/functions/index.js). The server counts every help; this class only maps answers and failures to
+// AiResult with words a person can read. Signed out (or no Firebase in this build) it answers [signInMessage] without
+// touching the network, so callers can fall back to the offline rules.
+//
+// Dart difference: Kotlin's `withTimeoutOrNull(ASK_GUARD_MILLIS)` backstop cancels the call; a Dart future cannot be
+// cancelled, so the late answer (if one ever comes) is ignored. The callable's own deadline is unchanged (60 s).
+import 'dart:async';
+
+import '../../domain/cloud_contracts.dart';
+import '../../domain/kotlin_compat.dart';
+import '../firebase/firebase_provider.dart';
+import 'ai_callable.dart';
+
+class FunctionsAiGateway implements AiGateway {
+  FunctionsAiGateway({required this._callable, required this._signedIn});
+
+  /// App wiring: real callables; signed in = Firebase available and [auth] has a user (same Firebase app).
+  factory FunctionsAiGateway.of(FirebaseProvider firebase, AuthService auth) => FunctionsAiGateway(
+        callable: FirebaseAiCallable(firebase).call,
+        signedIn: () => auth.signedInUser.value != null && firebase.isAvailable,
+      );
+
+  final AiCallable _callable;
+  final bool Function() _signedIn;
+
+  /// True after a callable answered NOT_FOUND / UNIMPLEMENTED: the Cloud Functions are not deployed yet. Cleared by
+  /// the next success.
+  bool get serverMissing => _serverMissing;
+  bool _serverMissing = false;
+
+  @override
+  Future<AiResult> ask(AiKind kind, String payload) async {
+    if (!_isSignedIn()) return const AiResultError(signInMessage);
+    try {
+      final Map<String, Object?> data = <String, Object?>{'kind': serverKind(kind), 'payload': payload};
+      // The callable has its own deadline (askTimeoutSeconds); this is the backstop if it never answers.
+      final Future<Object?> call = _callable(aiRequest, data, askTimeoutSeconds);
+      final Object? answer;
+      try {
+        answer = await call.timeout(const Duration(milliseconds: askGuardMillis));
+      } on TimeoutException {
+        call.ignore();
+        return const AiResultError(timeoutMessage);
+      }
+      final AiResult result = AiResponses.toResult(answer);
+      _serverMissing = false;
+      return result;
+    } on AiCallException catch (e) {
+      if (e.error == AiCallError.notDeployed) _serverMissing = true;
+      // An older server answers a kind it doesn't know with INVALID_ARGUMENT (Tidy up keeps its payloads in limits).
+      if (_newKinds.contains(kind) && (e.error == AiCallError.invalidArgument || e.error == AiCallError.notDeployed)) {
+        return const AiResultError(notOnYetMessage);
+      }
+      return AiResponses.fromError(e.error);
+    } on Object {
+      // Kotlin `catch (e: Exception)`; IllegalStateException is a Dart StateError, so Object here.
+      return const AiResultError(genericMessage);
+    }
+  }
+
+  @override
+  Future<AiQuota?> remaining() async {
+    if (!_isSignedIn()) return null;
+    try {
+      final AiQuota? q = AiResponses.toQuota(await _callable(getQuota, null, quotaTimeoutSeconds));
+      _serverMissing = false;
+      return q;
+    } on AiCallException catch (e) {
+      if (e.error == AiCallError.notDeployed) _serverMissing = true;
+      return null;
+    } on Object {
+      return null;
+    }
+  }
+
+  bool _isSignedIn() {
+    try {
+      return _signedIn();
+    } on Object {
+      return false;
+    }
+  }
+
+  static const String aiRequest = 'aiRequest';
+  static const String getQuota = 'getQuota';
+
+  /// How long the app waits for `aiRequest` (the server calls Claude Opus, function timeout 180 s).
+  static const int askTimeoutSeconds = 60;
+
+  /// Backstop a few seconds past the callable's own deadline.
+  static const int askGuardMillis = (askTimeoutSeconds + 5) * 1000;
+  static const int quotaTimeoutSeconds = 10;
+
+  static const String signInMessage = 'Sign in to use AI help.';
+  static const String offlineMessage = "Can't reach AI help right now. Check your connection and try again.";
+  static const String verifyMessage =
+      "AI help couldn't check this copy of Coquina. Update the app from Google Play and try again.";
+  static const String timeoutMessage = 'AI help took too long this time. Try again in a minute.';
+
+  /// Shown while an AI request is in flight (it can take up to a minute).
+  static const String workingMessage = 'Working on it. AI help can take up to a minute.';
+  static const String genericMessage = "AI help didn't work this time. Try again in a minute.";
+  static const String notReadyMessage =
+      "AI help is still being switched on. Simplify uses Coquina's built-in kitchen rules for now.";
+
+  /// 0.2.11's kinds: a server from before them refuses the kind.
+  static const Set<AiKind> _newKinds = <AiKind>{AiKind.organize, AiKind.tidy};
+  static const String notOnYetMessage = "This isn't switched on yet. Nothing was changed and no AI help was used.";
+  static const String limitFallbackMessage = "You've used this month's AI helps. They come back on the 1st.";
+
+  /// App kinds onto the server's kinds (functions/config.js AI_KINDS).
+  static String serverKind(AiKind kind) => switch (kind) {
+        AiKind.cleanUp => 'cleanup',
+        AiKind.simplify => 'simplify',
+        AiKind.suggestTags => 'tags',
+        AiKind.substitute => 'substitute',
+        AiKind.fillWeek => 'mealplan',
+        AiKind.mealTrainIdeas => 'mealtrain',
+        AiKind.ask => 'ask',
+        AiKind.organize => 'organize',
+        AiKind.tidy => 'tidy',
+      };
+}
+
+/// Pure mapping of callable answers to domain types.
+abstract final class AiResponses {
+  /// Kotlin `(v as? Number)?.toInt()`.
+  static int? _int(Object? v) => v is int ? toInt32(v) : (v is double ? kotlinDoubleToInt(v) : null);
+
+  static AiResult toResult(Object? data) {
+    if (data is! Map) return const AiResultError(FunctionsAiGateway.genericMessage);
+    final Object? m = data['message'];
+    final String? message = (m is String && m.kotlinIsNotBlank) ? m : null;
+    switch (data['ok']) {
+      case true:
+        final Object? text = data['text'];
+        if (text is! String) return const AiResultError(FunctionsAiGateway.genericMessage);
+        return AiResultOk(text, _int(data['remaining']));
+      case false:
+        switch (data['reason']) {
+          case 'limit':
+          case 'global':
+            return AiResultLimitReached(message ?? FunctionsAiGateway.limitFallbackMessage, _parseDate(data['resetsOn']));
+          // The daily cap clears tomorrow; the server's resetsOn is the MONTHLY reset, so it is not passed on.
+          case 'daily':
+            return AiResultLimitReached(message ?? FunctionsAiGateway.limitFallbackMessage, null);
+          default:
+            return AiResultError(message ?? FunctionsAiGateway.genericMessage);
+        }
+      default:
+        return const AiResultError(FunctionsAiGateway.genericMessage);
+    }
+  }
+
+  static AiResult fromError(AiCallError error) => switch (error) {
+        AiCallError.unauthenticated => const AiResultError(FunctionsAiGateway.signInMessage),
+        AiCallError.permissionDenied => const AiResultError(FunctionsAiGateway.verifyMessage),
+        AiCallError.resourceExhausted => const AiResultLimitReached(FunctionsAiGateway.limitFallbackMessage, null),
+        AiCallError.unavailable => const AiResultError(FunctionsAiGateway.offlineMessage),
+        AiCallError.timeout => const AiResultError(FunctionsAiGateway.timeoutMessage),
+        AiCallError.notDeployed => const AiResultError(FunctionsAiGateway.notReadyMessage),
+        AiCallError.invalidArgument || AiCallError.other => const AiResultError(FunctionsAiGateway.genericMessage),
+      };
+
+  static AiQuota? toQuota(Object? data) {
+    if (data is! Map) return null;
+    final int? used = _int(data['used']);
+    if (used == null) return null;
+    final int? limit = _int(data['limit']);
+    if (limit == null) return null;
+    final bool plus = data['plus'] == true;
+    final Object? usedToday = data['usedToday'];
+    final Object? dailyLimit = data['dailyLimit'];
+    return AiQuota(
+      used,
+      limit,
+      _parseDate(data['resetsOn']),
+      plus,
+      plusSource: plusSource(data['source'], plus),
+      // Both or neither: one without the other can't be shown sensibly.
+      usedToday: dailyLimit is num ? _int(usedToday) : null,
+      dailyLimit: usedToday is num ? _int(dailyLimit) : null,
+    );
+  }
+
+  /// getQuota's `source`: "family" | "play" | null. Unknown or missing while Plus = null (source not known).
+  static EntitlementSource? plusSource(Object? value, bool plus) => switch (value is String ? value.kotlinLowercase() : null) {
+        'family' => EntitlementSource.family,
+        'play' => EntitlementSource.play,
+        _ => plus ? null : EntitlementSource.none,
+      };
+
+  static LocalDate? _parseDate(Object? value) {
+    if (value is! String) return null;
+    try {
+      return LocalDate.parse(value);
+    } on Object {
+      return null;
+    }
+  }
+}
