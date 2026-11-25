@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../domain/contracts.dart';
 import '../../domain/grocery/grocery.dart';
 import '../../domain/kotlin_compat.dart';
+import '../../domain/misc.dart';
 import '../../domain/model/models.dart';
 import '../../domain/pantry/pantry.dart';
 import '../../domain/pantry/pantry_index.dart';
@@ -286,7 +287,13 @@ class DetailController {
 
   void toggleFavorite() => unawaited(_cloud.data.recipes.toggleFavorite(recipeId));
 
-  void rate(int stars) => unawaited(_cloud.data.recipes.setRating(recipeId, stars));
+  /// Todd's change (1.0.2): "Give ability to remove star rating". Tapping the star you already gave clears it (stored
+  /// as no rating, which syncs as `rating: null`); Kotlin only ever set it.
+  void rate(int stars) => unawaited(
+      _cloud.data.recipes.update(recipeId, (Recipe it) => it.copyWith(rating: it.rating == stars ? null : stars)));
+
+  /// Todd's change (1.0.2): the "Clear" button beside the stars.
+  void clearRating() => unawaited(_cloud.data.recipes.setRating(recipeId, null));
 
   void _say(String msg, {bool offerAgain = false}) =>
       _update(_local.copyWith(message: msg, messageId: _local.messageId + 1, offerAddAgain: offerAgain));
@@ -319,6 +326,39 @@ class DetailController {
             ? 'Already on your list. Add again?'
             : 'Added $added item${added == 1 ? '' : 's'} to your list';
     _say(msg, offerAgain: again);
+  }
+
+  /// Todd's change (1.0.2): "Ingredient list long press should add ingredient to grocery list". Adds ingredient
+  /// [index] (at the servings shown) to the list, merging with what is there. Not tagged with the recipe's source, so
+  /// "Add to shopping list" still adds the whole recipe afterwards.
+  Future<void> addIngredientToList(int index) async {
+    final DetailUiState s = state.value;
+    final Recipe? recipe = s.recipe;
+    if (recipe == null || index < 0 || index >= recipe.ingredients.length) return;
+    final Ingredient ing = recipe.ingredients[index];
+    bool ok = true;
+    try {
+      List<GroceryItem> items = GroceryMerger.fromRecipe(recipe.copyWith(ingredients: <Ingredient>[ing]), s.factor);
+      // fromRecipe leaves out what every kitchen is assumed to have (salt, water); asked for by name, it goes on.
+      if (items.isEmpty && ing.name.kotlinIsNotBlank) {
+        items = <GroceryItem>[
+          GroceryItem(
+            Ids.newId(),
+            GroceryMerger.keyOf(ing.name),
+            ing.name.kotlinTrim(),
+            category: AisleCategorizer.categorize(ing.name),
+            fromRecipes: <String>[recipe.title],
+            manual: true,
+          ),
+        ];
+      }
+      if (items.isEmpty) return;
+      await _cloud.data.grocery.addItems(items);
+    } on Object {
+      ok = false;
+    }
+    if (_disposed) return;
+    _say(ok ? 'Added ${ing.name.kotlinTrim()} to your list' : "Couldn't add to your list");
   }
 
   void setSimplify(bool on) {

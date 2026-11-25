@@ -1,4 +1,6 @@
 // Port of ui/detail/DetailScreen.kt.
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide Step;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -228,10 +230,29 @@ class _DetailContent extends ConsumerWidget {
                 children: <Widget>[
                   StarRow(rating: recipe.rating, size: 20, onRate: vm.rate),
                   const SizedBox(width: Spacing.sm),
-                  Text(
-                    recipe.rating != null ? 'You: ${recipe.rating}' : 'Tap to rate',
-                    style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
+                  Flexible(
+                    child: Text(
+                      recipe.rating != null ? 'You: ${recipe.rating}' : 'Tap to rate',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
+                    ),
                   ),
+                  // Todd's change (1.0.2): a rating can be taken back (also by tapping the given star again).
+                  if (recipe.rating != null)
+                    TextButton(
+                      key: const ValueKey<String>('clear-rating'),
+                      onPressed: vm.clearRating,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: Spacing.sm),
+                        minimumSize: const Size(48, 48),
+                      ),
+                      child: Semantics(
+                        label: 'Clear your rating',
+                        excludeSemantics: true,
+                        child: Text('Clear', style: text.labelMedium!.copyWith(color: scheme.primary)),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -392,6 +413,7 @@ class _DetailContent extends ConsumerWidget {
           row: row,
           checked: state.checked.contains(row.index),
           onToggle: () => vm.toggleChecked(row.index),
+          onAddToList: () => unawaited(vm.addIngredientToList(row.index)),
         ),
       ));
     }
@@ -646,11 +668,14 @@ class _ServingsStepper extends StatelessWidget {
 }
 
 class _IngredientLine extends StatelessWidget {
-  const _IngredientLine({required this.row, required this.checked, required this.onToggle});
+  const _IngredientLine({required this.row, required this.checked, required this.onToggle, required this.onAddToList});
 
   final IngredientRow row;
   final bool checked;
   final VoidCallback onToggle;
+
+  /// Todd's change (1.0.2): a long press puts this one ingredient on the grocery list (a tap still ticks it off).
+  final VoidCallback onAddToList;
 
   @override
   Widget build(BuildContext context) {
@@ -660,8 +685,10 @@ class _IngredientLine extends StatelessWidget {
     final DisplayIngredient d = row.display;
     return Semantics(
       checked: checked,
+      onLongPressHint: 'Add to your shopping list',
       child: InkWell(
         onTap: onToggle,
+        onLongPress: onAddToList,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Row(

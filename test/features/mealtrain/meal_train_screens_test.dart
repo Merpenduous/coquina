@@ -8,6 +8,7 @@ import 'package:coquina/domain/cloud_contracts.dart';
 import 'package:coquina/domain/fakes/cloud_fakes.dart';
 import 'package:coquina/domain/kotlin_compat.dart';
 import 'package:coquina/domain/mealtrain/meal_train.dart';
+import 'package:coquina/features/common/feature_flags.dart';
 import 'package:coquina/features/mealtrain/meal_train_common.dart';
 import 'package:coquina/features/mealtrain/meal_train_edit_sheet.dart';
 import 'package:coquina/features/shell/routes.dart';
@@ -48,9 +49,11 @@ void main() {
   testScreen('createClaimDuplicateWarningAndSummary', (WidgetTester tester) async {
     phone(tester);
     final CloudServices c = await testCloud(tester);
-    await pumpApp(tester, c, start: Routes.groups);
+    // Todd's change (1.0.2): while meal trains are parked (kMealTrainsEnabled off) the Groups screen has no way in, so
+    // this starts on the meal-train list itself (its route is still registered); the rest is Kotlin's test unchanged.
+    await pumpApp(tester, c, start: kMealTrainsEnabled ? Routes.groups : Routes.mealTrains);
     await _wait(tester, 'Start a meal train');
-    await _tap(tester, find.text('Start a meal train').first);
+    if (kMealTrainsEnabled) await _tap(tester, find.text('Start a meal train').first);
     await _wait(tester, 'Feed a friend');
     await _tap(tester, find.text('Start a meal train').last);
 

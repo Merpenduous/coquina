@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../domain/groups/groups.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
+import '../../domain/search/library_sort.dart';
 import '../../domain/search/recipe_search.dart';
 import '../../services/cloud_services.dart';
 import '../common/minutes.dart';
@@ -24,6 +25,7 @@ class LibraryUiState {
     this.empty = LibraryEmpty.none,
     this.groupRecipes = const <String, GroupRecipe>{},
     this.myUid,
+    this.sort = LibrarySort.recent,
   });
 
   final List<Box> boxes;
@@ -37,13 +39,16 @@ class LibraryUiState {
   final Map<String, GroupRecipe> groupRecipes;
   final String? myUid;
 
+  /// Todd's change (1.0.2): the box's sort choice ([visible] is already in this order).
+  final LibrarySort sort;
+
   Box? get currentBox => selectedBox >= 0 && selectedBox < boxes.length ? boxes[selectedBox] : null;
   String get query => search.query.text;
   List<Recipe>? get boxRecipes => search.all;
   List<Recipe> get visible => search.visible;
 
   /// A different key = a different list: the grid goes back to its top.
-  String get listKey => '$selectedBox|${search.query.listKey}';
+  String get listKey => '$selectedBox|${search.query.listKey}|${sort.wire}';
 }
 
 /// Kotlin's `work` dispatcher (Dispatchers.Default): search and filters read the whole box, so they are run through
@@ -75,6 +80,11 @@ class LibraryController {
       _schedule();
     });
     _followBox();
+    _sortSub = _cloud.data.settings.librarySort.listen((LibrarySort s) {
+      if (_disposed || s == _sort) return;
+      _sort = s;
+      _schedule();
+    });
     _schedule();
   }
 
@@ -96,6 +106,8 @@ class LibraryController {
   String? _followedGroup;
   StreamSubscription<List<Box>>? _boxesSub;
   StreamSubscription<_BoxContent>? _contentSub;
+  StreamSubscription<LibrarySort>? _sortSub;
+  LibrarySort _sort = LibrarySort.recent;
   bool _running = false;
   bool _dirty = false;
   bool _disposed = false;
@@ -142,7 +154,8 @@ class LibraryController {
     final RecipeSearchQuery q = _query;
     final _BoxContent content = _content;
     final String? myUid = _cloud.groups.uid;
-    _work<LibraryUiState>(() => _compute(boxes, boxIndex, q, content, myUid)).then(
+    final LibrarySort sort = _sort;
+    _work<LibraryUiState>(() => _compute(boxes, boxIndex, q, content, myUid, sort)).then(
       (LibraryUiState s) {
         if (_disposed) return;
         state.value = s;
@@ -160,9 +173,24 @@ class LibraryController {
     }
   }
 
-  LibraryUiState _compute(List<Box> boxes, int boxIndex, RecipeSearchQuery q, _BoxContent content, String? myUid) {
+  LibraryUiState _compute(
+    List<Box> boxes,
+    int boxIndex,
+    RecipeSearchQuery q,
+    _BoxContent content,
+    String? myUid,
+    LibrarySort sort,
+  ) {
     final int index = boxIndex >= 0 && boxIndex < boxes.length ? boxIndex : 0;
-    final RecipeSearchResult search = _finder.find(content.recipes, q);
+    final RecipeSearchResult found = _finder.find(content.recipes, q);
+    // Todd's change (1.0.2): a group box sorts by the group's average, your own box by your rating.
+    final Map<String, GroupRecipe> shared = content.groupRecipes;
+    final RecipeSearchResult search = sort == LibrarySort.recent
+        ? found
+        : found.copyWith(
+            visible: sortRecipes(found.visible, sort,
+                starsOf: shared.isEmpty ? null : (Recipe r) => shared[r.id]?.average ?? r.rating?.toDouble()),
+          );
     final List<Recipe> all = content.recipes ?? const <Recipe>[];
     final bool isGroup = index < boxes.length && boxes[index].isGroup;
     return LibraryUiState(
@@ -180,6 +208,7 @@ class LibraryController {
                       : LibraryEmpty.none,
       groupRecipes: content.groupRecipes,
       myUid: myUid,
+      sort: sort,
     );
   }
 
@@ -196,6 +225,14 @@ class LibraryController {
   /// M2-groups: tap a star on a group recipe card.
   void vote(String groupId, String recipeId, int stars) {
     unawaited(_cloud.groups.vote(groupId, recipeId, stars).then((_) {}, onError: (Object _) {}));
+  }
+
+  /// Todd's change (1.0.2): remembered in settings, so the box opens the same way next time.
+  void setSort(LibrarySort sort) {
+    if (sort == _sort) return;
+    _sort = sort;
+    _schedule();
+    unawaited(_cloud.data.settings.setLibrarySort(sort).then((_) {}, onError: (Object _) {}));
   }
 
   void setQuery(String text) => _update(_query.copyWith(text: text));
@@ -215,6 +252,7 @@ class LibraryController {
     _disposed = true;
     _boxesSub?.cancel();
     _contentSub?.cancel();
+    _sortSub?.cancel();
     state.dispose();
   }
 }

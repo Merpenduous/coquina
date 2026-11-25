@@ -164,4 +164,51 @@ void main() {
       expect(IngredientParser.takeInnerParens('((((((', null), '((((((');
     });
   });
+
+  // Todd's change (1.0.2): "Can is a unit, ie 1 can of black beans should go into the step, not one bean".
+  group("Todd's change (1.0.2): a size before a container", () {
+    Ingredient p(String raw) => IngredientParser.parse(raw);
+
+    test('the container is the unit and the size a note', () {
+      expect(p('1 15-oz can black beans'),
+          const Ingredient('1 15-oz can black beans', amount: Amount(1.0), unitText: 'can', name: 'black beans', note: '15-oz'));
+      expect(p('1 15 oz can black beans, rinsed'), const Ingredient('1 15 oz can black beans, rinsed',
+          amount: Amount(1.0), unitText: 'can', name: 'black beans', note: '15 oz, rinsed'));
+      expect(p('2 14.5-ounce cans diced tomatoes').unitText, 'cans');
+      expect(p('2 14.5-ounce cans diced tomatoes').name, 'diced tomatoes');
+      expect(p('2 8 oz packages cream cheese').unitText, 'packages');
+      expect(p('2 8 oz packages cream cheese').name, 'cream cheese');
+      expect(p('1 x 400g tin chopped tomatoes').unitText, 'tin');
+      expect(p('1 x 400g tin chopped tomatoes').name, 'chopped tomatoes');
+      expect(p('1 32 oz carton chicken broth').name, 'chicken broth');
+      expect(p('1 16 oz jar salsa').unitText, 'jar');
+      expect(p('1 2 lb bag carrots').unitText, 'bag');
+    });
+
+    test('the forms Kotlin already read are unchanged', () {
+      for (final String raw in <String>[
+        '1 can black beans',
+        '2 cans black beans',
+        '1 can of black beans, drained',
+        '1 (15 oz) can black beans',
+        '1 can (15 oz) black beans',
+        '1 jar salsa',
+        '1 package cream cheese',
+        '1 bag spinach',
+        '1 box pasta',
+        '1 bottle beer',
+        '1 carton broth',
+        '1 bunch cilantro',
+        '3 cloves garlic',
+        '1 lb ground beef',
+        '2 cups flour',
+        '1 12 inch pizza crust',
+        '2 1-inch pieces ginger',
+        '1 15 oz black beans',
+      ]) {
+        expect(IngredientParser.changedFromKotlin(raw), isFalse, reason: raw);
+      }
+      expect(IngredientParser.changedFromKotlin('1 15-oz can black beans'), isTrue);
+    });
+  });
 }

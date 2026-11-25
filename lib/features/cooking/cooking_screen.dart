@@ -1,6 +1,8 @@
 // Port of ui/cooking/CookingScreen.kt, with Todd's two cook-timer changes (HANDOVER "Phase 5: changes Todd wants"):
 //  1. a -1 min button beside +1 / +5 (see TimerBook.takeTime / takePending for the 0:00 rule);
 //  2. timers show only at the bottom, above Back / Next step, not also in a row under the step text.
+// Todd's changes (1.0.2): each timer is two rows (name, then time + buttons); no timer under one minute (timersIn);
+// no "For this step" ingredient drawer at the bottom (the amounts are in the step text).
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
@@ -426,7 +428,9 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
                         ),
                       ),
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: Spacing.md),
+                      // Todd's change (1.0.2): the "For this step" drawer under these buttons is gone, so they keep
+                      // clear of the system bar themselves.
+                      padding: EdgeInsets.only(top: Spacing.md, bottom: Spacing.md + MediaQuery.paddingOf(context).bottom),
                       child: Row(
                         children: <Widget>[
                           Expanded(
@@ -451,9 +455,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
                   ],
                 ),
               ),
-              _StepDrawer(
-                items: page < steps.length ? _stepIngredients(recipe, steps[page], state) : const <DisplayIngredient>[],
-              ),
+              // Todd's change (1.0.2): "Don't put ingredients at bottom, they are in the step". Kotlin's "For this step"
+              // drawer is not drawn: the step text already carries each amount ("Whisk in 2 cups flour").
             ],
           ],
         ),
@@ -546,11 +549,6 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
     );
   }
 }
-
-List<DisplayIngredient> _stepIngredients(Recipe recipe, Step step, CookingUiState state) => <DisplayIngredient>[
-      for (final int i in step.ingredientRefs)
-        if (i >= 0 && i < recipe.ingredients.length) displayOf(recipe.ingredients[i], state.factor, state.unitSystem),
-    ];
 
 class _TopRow extends StatelessWidget {
   const _TopRow({required this.title, required this.onClose});
@@ -777,6 +775,9 @@ class _TimeButton extends StatelessWidget {
 
 /// A detected timer of the current step, not started yet (Kotlin's DetectedTimerRow, moved to the bottom and given
 /// -1 min by Todd's changes).
+///
+/// Todd's change (1.0.2): "Timer name on its own row, timer below": the name ("Roast") on the first row, the time and
+/// its buttons on the row beneath, so a long name never squeezes the controls.
 class _PendingTimerRow extends StatelessWidget {
   const _PendingTimerRow({
     required this.timer,
@@ -798,32 +799,46 @@ class _PendingTimerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
+    final TextStyle style = theme.textTheme.titleMedium!.copyWith(color: scheme.onSurface);
     return Container(
       decoration: BoxDecoration(color: scheme.surfaceContainer, borderRadius: Radii.card),
-      padding: const EdgeInsets.only(left: Spacing.md, right: Spacing.xs),
-      child: Row(
+      padding: const EdgeInsets.only(left: Spacing.md, right: Spacing.xs, top: Spacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Icon(Icons.timer_rounded, color: scheme.primary, size: 20),
-          const SizedBox(width: Spacing.sm),
-          Expanded(
-            child: Text(
-              '${timer.label} · ${duration(timer.seconds + extraSeconds)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium!.copyWith(color: scheme.onSurface),
-            ),
+          Row(
+            children: <Widget>[
+              Icon(Icons.timer_rounded, color: scheme.primary, size: 20),
+              const SizedBox(width: Spacing.sm),
+              Expanded(
+                child: Text(timer.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+              ),
+            ],
           ),
-          // Todd's change 1: -1 min beside +1 / +5.
-          _TimeButton(minutes: -1, label: timer.label, onPressed: () => onTake(60), enabled: canTake),
-          _TimeButton(minutes: 1, label: timer.label, onPressed: () => onAdd(60)),
-          _TimeButton(minutes: 5, label: timer.label, onPressed: () => onAdd(300)),
-          IconButton(
-            onPressed: onStart,
-            icon: Icon(
-              Icons.play_arrow_rounded,
-              color: scheme.primary,
-              semanticLabel: 'Start the ${timer.label.kotlinLowercase()} timer',
-            ),
+          Row(
+            children: <Widget>[
+              const SizedBox(width: 20 + Spacing.sm),
+              Expanded(
+                child: Text(
+                  duration(timer.seconds + extraSeconds),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              ),
+              // Todd's change 1: -1 min beside +1 / +5.
+              _TimeButton(minutes: -1, label: timer.label, onPressed: () => onTake(60), enabled: canTake),
+              _TimeButton(minutes: 1, label: timer.label, onPressed: () => onAdd(60)),
+              _TimeButton(minutes: 5, label: timer.label, onPressed: () => onAdd(300)),
+              IconButton(
+                onPressed: onStart,
+                icon: Icon(
+                  Icons.play_arrow_rounded,
+                  color: scheme.primary,
+                  semanticLabel: 'Start the ${timer.label.kotlinLowercase()} timer',
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -831,8 +846,11 @@ class _PendingTimerRow extends StatelessWidget {
   }
 }
 
-/// One row per started timer. A tap never cancels: the body opens a menu with Stop / Dismiss; -1 / +1 / +5 min change
-/// a running timer, and +1 / +5 restart one that rang ("needs a few more minutes").
+/// One card per started timer. A tap never cancels: the name row opens a menu with Stop / Dismiss; -1 / +1 / +5 min
+/// change a running timer, and +1 / +5 restart one that rang ("needs a few more minutes").
+///
+/// Todd's change (1.0.2): "Timer name on its own row, timer below": the name (with the menu) on the first row, the
+/// countdown and its buttons on the row beneath (Kotlin drew one pill, "Roast · 34:59 [-1] [+1] [+5]").
 class _TimerChips extends StatelessWidget {
   const _TimerChips({
     required this.timers,
@@ -867,186 +885,91 @@ class _TimerChips extends StatelessWidget {
             final bool finished = timer.isFinished(now);
             final Color bg = finished ? extra.amberContainer : scheme.primaryContainer;
             final Color fg = finished ? extra.amber : scheme.onPrimaryContainer;
-            final String label =
-                finished ? '${timer.label} · done' : '${timer.label} · ${clock(timer.remainingSeconds(now))}';
+            final String time = finished ? 'done' : clock(timer.remainingSeconds(now));
             return Container(
               key: ValueKey<String>('timer-${timer.id}'),
               decoration: ShapeDecoration(
                 color: bg,
-                shape: StadiumBorder(
+                shape: RoundedRectangleBorder(
+                  borderRadius: Radii.card,
                   side: timer.id == highlightId ? BorderSide(color: scheme.primary, width: 2) : BorderSide.none,
                 ),
               ),
               padding: const EdgeInsets.only(right: Spacing.xs),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  Expanded(
-                    child: MenuAnchor(
-                      menuChildren: <Widget>[
-                        if (finished)
-                          MenuItemButton(onPressed: () => onDismiss(timer), child: const Text('Dismiss'))
-                        else
-                          MenuItemButton(onPressed: () => onStop(timer), child: const Text('Stop timer')),
-                      ],
-                      builder: (BuildContext context, MenuController menu, Widget? child) => Semantics(
-                        button: true,
-                        onTapHint: 'Timer options',
-                        child: InkWell(
-                          customBorder: const StadiumBorder(),
-                          onTap: menu.open,
-                          onLongPress: menu.open,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 48),
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: 12, right: 4),
-                              child: Row(
-                                children: <Widget>[
-                                  Icon(Icons.timer_rounded, color: fg, size: 18),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelLarge!.copyWith(color: fg),
-                                    ),
+                  MenuAnchor(
+                    menuChildren: <Widget>[
+                      if (finished)
+                        MenuItemButton(onPressed: () => onDismiss(timer), child: const Text('Dismiss'))
+                      else
+                        MenuItemButton(onPressed: () => onStop(timer), child: const Text('Stop timer')),
+                    ],
+                    builder: (BuildContext context, MenuController menu, Widget? child) => Semantics(
+                      button: true,
+                      onTapHint: 'Timer options',
+                      child: InkWell(
+                        borderRadius: Radii.card,
+                        onTap: menu.open,
+                        onLongPress: menu.open,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 40),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 12, right: 4),
+                            child: Row(
+                              children: <Widget>[
+                                Icon(Icons.timer_rounded, color: fg, size: 18),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    timer.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelLarge!.copyWith(color: fg),
                                   ),
-                                  Icon(Icons.more_vert_rounded, color: fg, size: 18),
-                                ],
-                              ),
+                                ),
+                                Icon(Icons.more_vert_rounded, color: fg, size: 18),
+                              ],
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                  // Todd's change 1: -1 min (running only; it stops at 0:00, see TimerBook.takeTime).
-                  if (!finished) _TimeButton(minutes: -1, label: timer.label, onPressed: () => onTake(timer, 60), tint: fg),
-                  _TimeButton(minutes: 1, label: timer.label, onPressed: () => onAdd(timer, 60), tint: fg),
-                  _TimeButton(minutes: 5, label: timer.label, onPressed: () => onAdd(timer, 300), tint: fg),
-                  if (finished)
-                    IconButton(
-                      onPressed: () => onDismiss(timer),
-                      icon: Icon(
-                        Icons.close_rounded,
-                        color: fg,
-                        semanticLabel: 'Dismiss the ${timer.label.kotlinLowercase()} timer',
+                  Row(
+                    children: <Widget>[
+                      const SizedBox(width: 12 + 18 + 6),
+                      Expanded(
+                        child: Text(
+                          time,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium!.copyWith(color: fg),
+                        ),
                       ),
-                    ),
+                      // Todd's change 1: -1 min (running only; it stops at 0:00, see TimerBook.takeTime).
+                      if (!finished)
+                        _TimeButton(minutes: -1, label: timer.label, onPressed: () => onTake(timer, 60), tint: fg),
+                      _TimeButton(minutes: 1, label: timer.label, onPressed: () => onAdd(timer, 60), tint: fg),
+                      _TimeButton(minutes: 5, label: timer.label, onPressed: () => onAdd(timer, 300), tint: fg),
+                      if (finished)
+                        IconButton(
+                          onPressed: () => onDismiss(timer),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            color: fg,
+                            semanticLabel: 'Dismiss the ${timer.label.kotlinLowercase()} timer',
+                          ),
+                        ),
+                    ],
+                  ),
                 ],
               ),
             );
           }(),
         ],
       ],
-    );
-  }
-}
-
-/// "For this step": same size and contrast as the step text, one ingredient per line, amount bold.
-class _StepDrawer extends StatefulWidget {
-  const _StepDrawer({required this.items});
-
-  final List<DisplayIngredient> items;
-
-  @override
-  State<_StepDrawer> createState() => _StepDrawerState();
-}
-
-class _StepDrawerState extends State<_StepDrawer> {
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme scheme = theme.colorScheme;
-    final Color ink = scheme.onSurface;
-    final List<DisplayIngredient> items = widget.items;
-    final TextStyle body = cookingBody.copyWith(color: ink);
-    InlineSpan line(DisplayIngredient ing) => TextSpan(children: <InlineSpan>[
-          if (ing.amountText.kotlinIsNotBlank) ...<InlineSpan>[
-            TextSpan(text: ing.amountText, style: const TextStyle(fontWeight: FontWeight.w700)),
-            const TextSpan(text: ' '),
-          ],
-          TextSpan(text: ing.rest),
-        ]);
-    return Semantics(
-      button: items.isNotEmpty,
-      onTapHint: items.isEmpty ? null : (_expanded ? 'Collapse' : 'Show the ingredients for this step'),
-      child: Material(
-        color: scheme.surfaceContainer,
-        borderRadius: Radii.sheet,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: items.isEmpty ? null : () => setState(() => _expanded = !_expanded),
-          child: AnimatedSize(
-            duration: const Duration(milliseconds: 200),
-            alignment: Alignment.topCenter,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: Spacing.xl,
-                right: Spacing.xl,
-                top: Spacing.sm,
-                bottom: Spacing.sm + MediaQuery.paddingOf(context).bottom,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 32),
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text('For this step', style: theme.textTheme.labelLarge!.copyWith(color: ink)),
-                        ),
-                        Text(
-                          items.isEmpty
-                              ? 'Nothing to measure'
-                              : '${items.length} item${items.length == 1 ? '' : 's'} ${_expanded ? '⌄' : '⌃'}',
-                          style: theme.textTheme.labelSmall!.copyWith(color: scheme.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (items.isNotEmpty)
-                    if (_expanded)
-                      // Big type takes room: cap the drawer and let it scroll so the step stays visible.
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 300),
-                        child: SingleChildScrollView(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: <Widget>[
-                              for (final DisplayIngredient ing in items)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
-                                  child: Text.rich(line(ing), style: body),
-                                ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Spacing.xs),
-                        child: Text.rich(
-                          TextSpan(children: <InlineSpan>[
-                            for (int i = 0; i < items.length; i++) ...<InlineSpan>[
-                              if (i > 0) const TextSpan(text: ' · '),
-                              line(items[i]),
-                            ],
-                          ]),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: body,
-                        ),
-                      ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

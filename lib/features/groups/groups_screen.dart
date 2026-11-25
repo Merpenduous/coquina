@@ -16,6 +16,7 @@ import '../../domain/groups/groups.dart';
 import '../../domain/mealtrain/meal_train.dart';
 import '../../services/cloud_services.dart';
 import '../common/apple_sign_in_button.dart';
+import '../common/feature_flags.dart';
 import '../common/google_sign_in_button.dart';
 import '../common/state_flow_builder.dart';
 import '../cooktogether/cook_together_parts.dart';
@@ -158,7 +159,8 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
                     children: <Widget>[
                       _intro(context, user, pendingJoin),
                       if (user != null) ..._signedIn(context, user, groups),
-                      _mealTrains(context),
+                      // Todd's change (1.0.2): meal trains are parked behind one flag (feature_flags.dart).
+                      if (kMealTrainsEnabled) _mealTrains(context),
                     ],
                   ),
                 ),

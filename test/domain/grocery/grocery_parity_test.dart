@@ -87,8 +87,12 @@ void main() {
     // gives; every other row must equal Kotlin.
     bool nbsp(Map<String, Object?> r) => s(r).contains(' ');
     String plain(Map<String, Object?> r) => s(r).replaceAll(' ', ' ');
+    // Todd's change (1.0.2): a line the parser now reads as sized containers ("1 x 400g tin chopped tomatoes" ->
+    // "chopped tomatoes") is skipped: Kotlin searched for "x 400g tin chopped tomatoes".
     checkField('strings', 'queryFor',
-        (Map<String, Object?> r) => nbsp(r) ? (MeijerSearch.queryFor(s(r)) == MeijerSearch.queryFor(plain(r)) ? r['queryFor'] : 'NBSP rule broken') : MeijerSearch.queryFor(s(r)));
+        (Map<String, Object?> r) => IngredientParser.changedFromKotlin(s(r))
+            ? r['queryFor']
+            : nbsp(r) ? (MeijerSearch.queryFor(s(r)) == MeijerSearch.queryFor(plain(r)) ? r['queryFor'] : 'NBSP rule broken') : MeijerSearch.queryFor(s(r)));
     // url() encodes the item text as typed (it does not go through queryFor), so it still equals Kotlin everywhere.
     checkField('strings', 'url', (Map<String, Object?> r) => MeijerSearch.url(s(r)));
     expect(<Object?>[for (final Map<String, Object?> r in rows('strings')) if (nbsp(r)) r].length, greaterThan(0),

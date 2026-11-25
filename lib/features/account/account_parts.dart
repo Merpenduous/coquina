@@ -7,6 +7,7 @@ import '../../design/spacing.dart';
 import '../../design/type.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../domain/kotlin_compat.dart';
+import '../common/feature_flags.dart';
 
 /// What signing in unlocks. Shared by the first-run sign-in step and the signed-out Account card.
 const List<(IconData, String, String)> signInBenefits = <(IconData, String, String)>[
@@ -16,7 +17,14 @@ const List<(IconData, String, String)> signInBenefits = <(IconData, String, Stri
     'Your recipes, plans and lists on every phone you sign in on. Photos you add are backed up to your private '
         'account storage, over Wi-Fi. You can switch that off in Settings.',
   ),
-  (Icons.groups_rounded, 'Groups', 'Share a recipe box with family and plan meal trains together.'),
+  // Todd's change (1.0.2): the meal-train half of this line goes while meal trains are parked.
+  (
+    Icons.groups_rounded,
+    'Groups',
+    kMealTrainsEnabled
+        ? 'Share a recipe box with family and plan meal trains together.'
+        : 'Share a recipe box with family.',
+  ),
   (Icons.auto_awesome_rounded, 'AI help', 'Clean up imports, simplify steps and fill your week.'),
 ];
 

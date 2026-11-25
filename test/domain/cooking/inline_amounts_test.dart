@@ -375,4 +375,26 @@ void main() {
       expect(() => a.amounts.add(const InlineAmount(0, 0, 0)), throwsUnsupportedError);
     });
   });
+
+  // Todd's change (1.0.2): "Can is a unit, ie 1 can of black beans should go into the step, not one bean".
+  group("Todd's change (1.0.2): containers go into the step", () {
+    test('a can is written as a can, never as a count of the item', () {
+      const String step = 'Add the black beans.';
+      expect(_inline(step, <String>['1 can black beans']), 'Add 1 can black beans.');
+      expect(_inline(step, <String>['1 can of black beans, drained and rinsed']), 'Add 1 can black beans.');
+      expect(_inline(step, <String>['2 cans black beans']), 'Add 2 cans black beans.');
+      expect(_inline(step, <String>['1 (15 oz) can black beans']), 'Add 1 can black beans.');
+      expect(_inline(step, <String>['1 15-oz can black beans']), 'Add 1 can black beans.');
+      expect(_inline(step, <String>['1 15 oz can black beans']), 'Add 1 can black beans.');
+      expect(_inline(step, <String>['1 15-oz can black beans'], factor: 2.0), 'Add 2 cans black beans.');
+    });
+
+    test('other containers', () {
+      expect(_inline('Stir in the salsa.', <String>['1 16 oz jar salsa']), 'Stir in 1 jar salsa.');
+      expect(_inline('Beat the cream cheese.', <String>['2 8 oz packages cream cheese']), 'Beat 2 packages cream cheese.');
+      expect(_inline('Add the tomatoes.', <String>['1 x 400g tin chopped tomatoes']), 'Add 1 tin tomatoes.');
+      expect(_inline('Add the cilantro.', <String>['1 bunch cilantro']), 'Add 1 bunch cilantro.');
+      expect(_inline('Pour in the broth.', <String>['1 32 oz carton chicken broth']), 'Pour in 1 carton broth.');
+    });
+  });
 }

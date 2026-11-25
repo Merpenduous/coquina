@@ -3,6 +3,7 @@
 import '../../domain/cloud_contracts.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
+import '../../domain/search/library_sort.dart';
 import 'preferences_file.dart';
 import 'preferences_proto.dart';
 
@@ -56,6 +57,11 @@ abstract class SettingsStore {
 
   Future<void> setPhotoBackupTold(bool told);
 
+  /// Todd's change (1.0.2): how the recipe box is sorted. Default [LibrarySort.recent] (Kotlin's only order).
+  Stream<LibrarySort> get librarySort;
+
+  Future<void> setLibrarySort(LibrarySort sort);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
@@ -72,6 +78,9 @@ abstract final class SettingsKeys {
   static const String photoBackupOn = 'photo_backup_on';
   static const String photoBackupAnyNetwork = 'photo_backup_any_network';
   static const String photoBackupTold = 'photo_backup_told';
+
+  /// Todd's change (1.0.2): not a Kotlin key (Kotlin never reads it, so an older app ignores it).
+  static const String librarySort = 'library_sort';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -173,6 +182,13 @@ class DataStoreSettings implements SettingsStore {
   Future<void> setPhotoBackupTold(bool told) => _put(SettingsKeys.photoBackupTold, BoolPreference(told));
 
   @override
+  Stream<LibrarySort> get librarySort =>
+      _map((Map<String, PreferenceValue> p) => LibrarySort.fromWire(p.string(SettingsKeys.librarySort)));
+
+  @override
+  Future<void> setLibrarySort(LibrarySort sort) => _put(SettingsKeys.librarySort, StringPreference(sort.wire));
+
+  @override
   Future<void> clearAll() => store.edit((Map<String, PreferenceValue> p) => p.clear());
 }
 
@@ -201,6 +217,7 @@ class InMemorySettings implements SettingsStore {
   final MutableStateFlow<bool> _photoBackup = MutableStateFlow<bool>(true);
   final MutableStateFlow<bool> _photoNetwork = MutableStateFlow<bool>(false);
   final MutableStateFlow<bool> _photoTold = MutableStateFlow<bool>(false);
+  final MutableStateFlow<LibrarySort> _sort = MutableStateFlow<LibrarySort>(LibrarySort.recent);
 
   @override
   Stream<UnitSystem> get unitSystem => _units.stream;
@@ -263,7 +280,14 @@ class InMemorySettings implements SettingsStore {
   Future<void> setPhotoBackupTold(bool told) async => _photoTold.value = told;
 
   @override
+  Stream<LibrarySort> get librarySort => _sort.stream;
+
+  @override
+  Future<void> setLibrarySort(LibrarySort sort) async => _sort.value = sort;
+
+  @override
   Future<void> clearAll() async {
+    _sort.value = LibrarySort.recent;
     _photoBackup.value = true;
     _photoNetwork.value = false;
     _photoTold.value = false;

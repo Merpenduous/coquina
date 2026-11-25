@@ -74,7 +74,11 @@ void main() {
 
   test('IngredientParser.parse matches Kotlin', () {
     checkStrings('parse', (String s) {
-      final Ingredient i = IngredientParser.parse(s);
+      // Todd's change (1.0.2): "1 15-oz can beans" / "1 x 400g tin tomatoes" count containers now, so Kotlin's answer
+      // for those lines is no longer the spec (ingredient_parser_test.dart pins the new one). They are still checked
+      // against Kotlin through the old path, so the rest of the parse cannot drift.
+      final Ingredient i =
+          IngredientParser.changedFromKotlin(s) ? IngredientParser.parseAsKotlin(s) : IngredientParser.parse(s);
       final Amount? a = i.amount;
       return <String, Object?>{
         'raw': i.raw,

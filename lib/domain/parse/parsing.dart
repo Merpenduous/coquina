@@ -62,9 +62,20 @@ abstract final class IngredientParser {
 
   /// Handles unicode fractions, "1 1/2", "2-3", "2 to 3", "1 (14 oz) can", "salt to taste", "Juice of 1 lemon". Never
   /// throws.
-  static Ingredient parse(String raw, [String? section]) {
+  static Ingredient parse(String raw, [String? section]) => _parse(raw, section, sizedContainers: true);
+
+  /// Kotlin's parse, without Todd's change (1.0.2) ([sizedContainer]). Only the Kotlin parity sweeps call it: they
+  /// skip a line whose [parse] differs from this, since Kotlin's answer for it is no longer the spec.
+  @visibleForTesting
+  static Ingredient parseAsKotlin(String raw, [String? section]) => _parse(raw, section, sizedContainers: false);
+
+  /// True when Todd's change (1.0.2) parses [raw] differently from Kotlin (for the parity sweeps).
+  @visibleForTesting
+  static bool changedFromKotlin(String raw) => parse(raw) != parseAsKotlin(raw);
+
+  static Ingredient _parse(String raw, String? section, {required bool sizedContainers}) {
     try {
-      return _parseInternal(raw, section);
+      return _parseInternal(raw, section, sizedContainers);
     } on Object {
       return Ingredient(raw, name: raw.kotlinTrim(), section: section);
     }
@@ -91,7 +102,7 @@ abstract final class IngredientParser {
     }
   }
 
-  static Ingredient _parseInternal(String raw, String? section) {
+  static Ingredient _parseInternal(String raw, String? section, bool sizedContainers) {
     String s = raw.replaceAll('\u00A0', ' ').replaceAll(_bulletRx, '').replaceAll(_spacesRx, ' ').kotlinTrim();
     if (s.isEmpty) return Ingredient(raw, name: '', section: section);
     final String prefix = _prefixRx.firstMatch(s)?.group(0) ?? '';
@@ -116,9 +127,20 @@ abstract final class IngredientParser {
     String? unitText;
     if (amount != null) {
       rest = _takeParen(rest, notes);
-      final String? two = _twoWordRx.firstMatch(rest)?.group(1);
+      // Todd's change (1.0.2): "1 15-oz can black beans" / "2 8 oz packages cream cheese" / "1 x 400g tin tomatoes"
+      // count containers, like "1 (15 oz) can" already did: the size becomes a note and the container the unit.
+      // Kotlin left "15-oz can black beans" as the name, so cook mode wrote "1 black bean" into the step.
+      final ({String size, String container, int end})? sized = sizedContainers ? sizedContainer(rest) : null;
+      if (sized != null) {
+        notes.add(sized.size);
+        unitText = sized.container;
+        rest = rest.substring(sized.end);
+      }
+      final String? two = sized != null ? null : _twoWordRx.firstMatch(rest)?.group(1);
       final MeasureUnit? twoUnit = two == null ? null : UnitConverter.parseUnit(two);
-      if (two != null && twoUnit != null) {
+      if (sized != null) {
+        // The container is the unit (taken above).
+      } else if (two != null && twoUnit != null) {
         unit = twoUnit;
         rest = rest.substring(two.length);
       } else {
@@ -164,6 +186,31 @@ abstract final class IngredientParser {
         .join(', ');
     final String? note = joined.isNotEmpty ? joined : null;
     return Ingredient(raw, amount: amount, unit: unit, unitText: unitText, name: name, note: note, section: section);
+  }
+
+  /// "15-oz can ...", "15 oz cans ...", "14.5 ounce can ...", "x 400g tin ...": groups 1 = size number, 2 = size
+  /// unit, 3 = container word.
+  static final RegExp _sizedContainerRx = RegExp(
+    '^(?:[xX]$_ws+)?(\\d+(?:\\.\\d+)?)$_ws*-?$_ws*([A-Za-z]+\\.?)$_ws+([A-Za-z]+\\.?)(?=$_ws|$_dollar|,|\\()',
+  );
+
+  /// Sizes that say how big a container is (weight or volume; never inches).
+  static const Set<MeasureUnit> _sizeUnits = <MeasureUnit>{
+    MeasureUnit.oz, MeasureUnit.lb, MeasureUnit.g, MeasureUnit.kg, MeasureUnit.ml, MeasureUnit.l, MeasureUnit.flOz,
+  };
+
+  /// Todd's change (1.0.2): a size then a container word at the start of [rest] (what follows the amount), e.g.
+  /// "15-oz can black beans" -> size "15-oz", container "can", end = where "black beans" starts. Null otherwise.
+  static ({String size, String container, int end})? sizedContainer(String rest) {
+    final RegExpMatch? m = _sizedContainerRx.firstMatch(rest);
+    if (m == null) return null;
+    final MeasureUnit? size = UnitConverter.parseUnit(m.group(2)!);
+    if (size == null || !_sizeUnits.contains(size) || !FreeUnits.isFreeUnit(m.group(3)!)) return null;
+    final String full = m.group(0)!;
+    final int from = full.indexOf(m.group(1)!);
+    final int to = full.indexOf(m.group(2)!, from + m.group(1)!.length) + m.group(2)!.length;
+    final String sizeText = full.substring(from, to).replaceAll(_spacesRx, ' ');
+    return (size: sizeText, container: m.group(3)!.kotlinLowercase().trimEndChars('.'), end: m.end);
   }
 
   static String _takeParen(String text, List<String> notes) {

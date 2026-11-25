@@ -10,6 +10,7 @@ import '../add/check_screen.dart';
 import '../add/drafts.dart';
 import '../add/import_link_screen.dart';
 import '../add/write_own_screen.dart';
+import '../common/feature_flags.dart';
 import '../cooking/cooking_screen.dart';
 import '../cooktogether/cook_together_cook_screen.dart';
 import '../cooktogether/cook_together_host_screen.dart';
@@ -105,7 +106,8 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               (BuildContext context, GoRouterState state) => Chrome(
                 screen: FeedbackScreens.groups,
                 child: GroupsScreen(
-                  onOpenMealTrains: () => context.push(Routes.mealTrains),
+                  // Todd's change (1.0.2): no way in while meal trains are parked (the routes stay registered).
+                  onOpenMealTrains: kMealTrainsEnabled ? () => context.push(Routes.mealTrains) : null,
                   onOpenAccount: () => context.push(Routes.account),
                   onOpenGroup: (String id) => context.push(Routes.groupDetail(id)),
                 ),

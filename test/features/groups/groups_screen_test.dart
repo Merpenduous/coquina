@@ -7,6 +7,7 @@ import 'package:coquina/domain/fakes/cloud_fakes.dart';
 import 'package:coquina/domain/groups/fake_groups_remote.dart';
 import 'package:coquina/domain/groups/groups.dart';
 import 'package:coquina/domain/model/models.dart';
+import 'package:coquina/features/common/feature_flags.dart';
 import 'package:coquina/features/groups/group_recipe_screen.dart';
 import 'package:coquina/features/groups/group_vote_row.dart';
 import 'package:coquina/features/shell/routes.dart';
@@ -54,7 +55,14 @@ void main() {
     await pumpApp(tester, c, start: Routes.groups);
     await _waitFor(tester, 'Groups need you to sign in');
     await _waitFor(tester, 'Continue with Google');
-    await _waitFor(tester, 'Start a meal train');
+    // Todd's change (1.0.2): "Drop meal train for now". With kMealTrainsEnabled off the Groups screen offers no meal
+    // train (Kotlin's twin waited for "Start a meal train"); with it back on, this is Kotlin's expectation again.
+    if (kMealTrainsEnabled) {
+      await _waitFor(tester, 'Start a meal train');
+    } else {
+      expect(shown('Start a meal train'), isFalse);
+      expect(shown('Meal trains'), isFalse);
+    }
     expect(shown('Create a group'), isFalse);
   });
 
@@ -224,7 +232,8 @@ void main() {
     final (CloudServices c, _) = await _container(tester, null);
     await pumpApp(tester, c, start: Routes.groups);
     await _waitFor(tester, 'vote on favorites');
-    await _waitFor(tester, 'Organize dinners');
+    // Todd's change (1.0.2): the "Organize dinners" line belongs to the meal-train section, parked with it.
+    if (kMealTrainsEnabled) await _waitFor(tester, 'Organize dinners');
     expect(shown('favourites', substring: true), isFalse);
     expect(shown('Organise', substring: true), isFalse);
   });

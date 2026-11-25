@@ -55,8 +55,14 @@ List<DetectedTimer> timersIn(String text) {
   }
   return found
       .where((DetectedTimer it) => it.start >= 0 && it.endExclusive <= text.length && it.endExclusive > it.start)
+      // Todd's change (1.0.2): "Don't offer a timer for under 1 minute". "Stir for 30 seconds" is neither a link nor a
+      // timer row; a range counts by its upper end, as TimerDetector does ("45-60 seconds" still offers one minute).
+      .where((DetectedTimer it) => it.seconds >= minTimerSeconds)
       .toList();
 }
+
+/// Todd's change (1.0.2): the shortest time phrase Cook mode offers as a timer.
+const int minTimerSeconds = 60;
 
 /// One run of step text with the same look: [highlight] (a Step.highlights phrase or a timer), [timer] (a detected
 /// time phrase: a link in Cook mode) and [amount] (a written-in "2 cups flour").

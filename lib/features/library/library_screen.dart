@@ -10,6 +10,7 @@ import '../../design/type.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../domain/groups/groups.dart';
 import '../../domain/model/models.dart';
+import '../../domain/search/library_sort.dart';
 import '../../domain/search/recipe_search.dart';
 import '../../services/cloud_services.dart';
 import '../common/state_flow_builder.dart';
@@ -152,6 +153,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       onOpenGroupRecipe: widget.onOpenGroupRecipe ?? (String g, String r) {},
                       onVote: _vm.vote,
                       onOpenTidyUp: widget.onOpenTidyUp ?? () {},
+                      onSort: _vm.setSort,
                     ),
                   ),
                 ),
@@ -233,6 +235,7 @@ class LibraryContent extends StatefulWidget {
     required this.onOpenGroupRecipe,
     required this.onVote,
     required this.onOpenTidyUp,
+    this.onSort,
   });
 
   final LibraryUiState state;
@@ -249,6 +252,9 @@ class LibraryContent extends StatefulWidget {
   final void Function(String groupId, String recipeId) onOpenGroupRecipe;
   final void Function(String groupId, String recipeId, int stars) onVote;
   final VoidCallback onOpenTidyUp;
+
+  /// Todd's change (1.0.2): the sort menu; null hides it.
+  final ValueChanged<LibrarySort>? onSort;
 
   @override
   State<LibraryContent> createState() => _LibraryContentState();
@@ -333,6 +339,7 @@ class _LibraryContentState extends State<LibraryContent> {
                 child: widget.syncStatus is SyncStatusSignedOut ? null : SyncBadge(widget.syncStatus),
               ),
             ),
+            if (widget.onSort != null) _SortMenu(sort: state.sort, onSort: widget.onSort!),
             if (state.currentBox?.isGroup != true)
               TextButton(
                 onPressed: widget.onOpenTidyUp,
@@ -431,6 +438,63 @@ class _LibraryContentState extends State<LibraryContent> {
       );
     }
     return _RecipeCard(key: ValueKey<String>(recipe.id), recipe: recipe, onPressed: () => widget.onOpenRecipe(recipe.id));
+  }
+}
+
+/// Todd's change (1.0.2): "Give ability to sort by stars or cook time or alphabetical". A small "Sort" button beside
+/// Tidy up; its menu ticks the current choice.
+class _SortMenu extends StatelessWidget {
+  const _SortMenu({required this.sort, required this.onSort});
+
+  final LibrarySort sort;
+  final ValueChanged<LibrarySort> onSort;
+
+  static String _short(LibrarySort s) => switch (s) {
+        LibrarySort.recent => 'Sort',
+        LibrarySort.alphabetical => 'A–Z',
+        LibrarySort.stars => 'Stars',
+        LibrarySort.cookTime => 'Time',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextStyle label = Theme.of(context).textTheme.labelLarge!.copyWith(color: scheme.primary);
+    return MenuAnchor(
+      menuChildren: <Widget>[
+        for (final LibrarySort s in LibrarySort.values)
+          MenuItemButton(
+            key: ValueKey<String>('sort-${s.wire}'),
+            onPressed: () => onSort(s),
+            leadingIcon: Icon(s == sort ? Icons.check_rounded : null, size: 18),
+            child: Text(s.label, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+      ],
+      builder: (BuildContext context, MenuController menu, Widget? child) => Semantics(
+        label: 'Sort recipes: ${sort.label}',
+        button: true,
+        excludeSemantics: true,
+        onTap: () => menu.isOpen ? menu.close() : menu.open(),
+        child: TextButton(
+          key: const ValueKey<String>('library-sort'),
+          onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+          style: TextButton.styleFrom(
+            foregroundColor: scheme.primary,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            minimumSize: const Size(58, 40),
+            textStyle: Theme.of(context).textTheme.labelLarge,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Icon(Icons.sort_rounded, size: 18),
+              const SizedBox(width: 6),
+              Text(_short(sort), style: label),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

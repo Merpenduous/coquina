@@ -33,6 +33,10 @@ void tapFirstLink(WidgetTester tester, String text) {
   (link! as TapGestureRecognizer).onTap!();
 }
 
+/// The name row of the running timer [id] (Todd's change 1.0.2: name on its own row, countdown below).
+Finder chipName(String id, String name) =>
+    find.descendant(of: find.byKey(ValueKey<String>('timer-$id')), matching: find.text(name));
+
 Future<void> tapLabel(WidgetTester tester, String label) async {
   await tester.tap(find.bySemanticsLabel(label).first);
   await tester.pump();
@@ -84,8 +88,9 @@ void main() {
     await tapLabel(tester, 'Add 5 minutes to the roast timer');
     expect(timers.timers.value.single.endsAtMillis, first.endsAtMillis + 5 * 60000);
 
-    // A tap on the chip never cancels: it opens a menu.
-    await tester.tap(textOnScreen('Roast ·', substring: true).last);
+    // A tap on the chip never cancels: it opens a menu. Todd's change (1.0.2): the chip's name is on its own row
+    // ("Roast", where Kotlin's pill read "Roast · 34:59"), so the tap goes to that name.
+    await tester.tap(chipName(first.id, 'Roast'));
     await waitForText(tester, 'Stop timer');
     expect(timers.timers.value.length, 1);
     await tester.tap(find.text('Stop timer'));
@@ -106,13 +111,14 @@ void main() {
     expect(timers.timers.value.single.totalSeconds, 36 * 60);
   });
 
+  // Todd's change (1.0.2): "Don't put ingredients at bottom, they are in the step". Kotlin's drawer (and its
+  // 06b-cooking-drawer shot) is gone; this twin now checks that it stays gone and the amounts are in the step text.
   testScreen('expandedDrawerUsesStepSizedIngredients', (WidgetTester tester) async {
     await show(tester);
     await waitForText(tester, 'Heat the oven', substring: true);
-    await tester.tap(find.text('For this step'));
-    await waitForText(tester, 'ripe tomatoes', substring: true);
     await tester.pumpAndSettle();
-    await shot(tester, '06b-cooking-drawer');
+    expect(shown('For this step'), isFalse);
+    expect(shown('Nothing to measure'), isFalse);
   });
 
   testScreen('swipingPastTheLastStepOpensMadeIt_backReturnsToTheLastStep_saveLogsTheCook', (WidgetTester tester) async {
@@ -173,10 +179,10 @@ void main() {
   testScreen('bigStepTextShowsTheAmountsInline', (WidgetTester tester) async {
     await showBaking(tester);
     await waitForText(tester, 'Whisk in 2 cups flour and ½ cup sugar.', substring: true);
-    // The old wording is gone from the big text (the drawer below still lists the ingredients).
+    // The old wording is gone from the big text. Todd's change (1.0.2): there is no drawer to open any more (Kotlin
+    // tapped "For this step" before the shot), so the shot shows the step with nothing under Back / Next step.
     expect(shown('Whisk in the flour', substring: true), isFalse);
-    await tester.tap(find.text('For this step'));
-    await waitForText(tester, 'all-purpose flour', substring: true);
+    expect(shown('For this step'), isFalse);
     await tester.pumpAndSettle();
     await shot(tester, '06d-cooking-inline-amounts');
   });
@@ -229,7 +235,7 @@ void main() {
     await tester.pump();
     // Started: one chip at the bottom, and no second (inline) countdown.
     expect(find.bySemanticsLabel('Start the roast timer'), findsNothing);
-    expect(textOnScreen('Roast ·', substring: true), findsOneWidget);
+    expect(chipName(timers.timers.value.single.id, 'Roast'), findsOneWidget);
     expect(find.bySemanticsLabel('Add 5 minutes to the roast timer'), findsOneWidget);
   });
 
@@ -258,5 +264,65 @@ void main() {
     expect(platform.screenOn, <bool>[true]);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(platform.screenOn, <bool>[true, false]);
+  });
+
+  // ------------------------------------------------------------------ Todd's changes (1.0.2)
+
+  Future<void> showSteps(WidgetTester tester, List<String> steps) async {
+    phone(tester);
+    final CloudServices c = await testCloud(tester, seed: true);
+    final List<Ingredient> ingredients = <String>['1 15-oz can black beans', '1 cup rice'].map(IngredientParser.parse).toList();
+    await tester.runAsync(() => c.data.recipes.save(Recipe(
+          'beans',
+          'Beans and Rice',
+          servings: 4,
+          ingredients: ingredients,
+          steps: StepLinker.link(ingredients, steps.map(Step.new).toList()),
+        )));
+    await pumpApp(tester, c, start: Routes.cooking('beans'), timers: timers);
+  }
+
+  testScreen("Todd's change (1.0.2): the timer name is on its own row, the time and buttons below it",
+      (WidgetTester tester) async {
+    await show(tester);
+    await waitForText(tester, 'Heat the oven', substring: true);
+    await next(tester);
+    await waitForText(tester, 'Step 2 of 5', substring: true);
+    await tester.pumpAndSettle();
+    // Not started: "Roast" on one row, "35 min [-1] [+1] [+5] [Start]" beneath it.
+    final Rect name = tester.getRect(find.text('Roast'));
+    final Rect time = tester.getRect(find.text('35 min'));
+    final Rect start = tester.getRect(find.bySemanticsLabel('Start the roast timer'));
+    expect(time.top >= name.bottom, isTrue, reason: 'the time is below the name');
+    expect(start.top < time.bottom && start.bottom > time.top, isTrue, reason: 'Start sits on the time row');
+    await tapLabel(tester, 'Start the roast timer');
+    await waitUntil(tester, () => timers.timers.value.length == 1);
+    await tester.pump();
+    // Running: the name row, then the countdown with -1 / +1 / +5.
+    final String id = timers.timers.value.single.id;
+    final Rect chipTitle = tester.getRect(chipName(id, 'Roast'));
+    final Finder countdown =
+        find.descendant(of: find.byKey(ValueKey<String>('timer-$id')), matching: find.textContaining(':'));
+    expect(countdown, findsOneWidget);
+    expect(tester.getRect(countdown).top >= chipTitle.bottom, isTrue, reason: 'the countdown is below the name');
+    final Rect plus = tester.getRect(find.bySemanticsLabel('Add 5 minutes to the roast timer'));
+    expect(plus.top >= chipTitle.bottom, isTrue, reason: 'the buttons are on the countdown row');
+  });
+
+  testScreen("Todd's change (1.0.2): no timer for a time under a minute", (WidgetTester tester) async {
+    await showSteps(tester, <String>['Stir the rice for 30 seconds, then simmer 1 minute.']);
+    await waitForText(tester, 'Stir', substring: true);
+    await tester.pumpAndSettle();
+    // "30 seconds" is neither a timer row nor a link; "1 minute" still is.
+    expect(find.bySemanticsLabel(RegExp('^Start the .* timer\$')), findsOneWidget);
+    expect(find.bySemanticsLabel('Start the simmer timer'), findsOneWidget);
+    expect(find.text('30 sec'), findsNothing);
+  });
+
+  testScreen("Todd's change (1.0.2): a can goes into the step as a can, and no ingredient drawer at the bottom",
+      (WidgetTester tester) async {
+    await showSteps(tester, <String>['Add the black beans and the rice.']);
+    await waitForText(tester, 'Add 1 can black beans and 1 cup rice.', substring: true);
+    expect(shown('For this step'), isFalse);
   });
 }

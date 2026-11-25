@@ -245,6 +245,9 @@ void main() {
     expect(rows.length, specs.length);
     for (int k = 0; k < specs.length; k++) {
       final Map<String, Object?> s = specs[k];
+      // Todd's change (1.0.2): a recipe holding a line the parser now reads as sized containers ("1 x 400g tin ...")
+      // is skipped; Kotlin read it as an item named "x 400g tin ...".
+      if (strs(s['lines']).any(IngredientParser.changedFromKotlin)) continue;
       final Recipe recipe = Recipe('r', 'R', ingredients: strs(s['lines']).map(IngredientParser.parse).toList());
       final List<PantryItem> pantry = pantries[s['pantry']! as int];
       final double f = _num(s['factor'])!;
