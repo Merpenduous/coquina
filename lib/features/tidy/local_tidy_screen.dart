@@ -51,6 +51,14 @@ class _DuplicatesScreenState extends ConsumerState<DuplicatesScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: spaced(<Widget>[
+                      // Todd, 2026-11-25 (not in the Kotlin app): merge every group at once, one Undo.
+                      if (s.loaded && s.groups.isNotEmpty)
+                        PrimaryPillButton(
+                          key: const ValueKey<String>('mergeAllDuplicates'),
+                          s.groups.length == 1 ? 'Merge all (1 group)' : 'Merge all (${s.groups.length} groups)',
+                          onPressed: _vm.mergeAll,
+                          enabled: !s.busy,
+                        ),
                       if (s.last != null)
                         AppliedCard(done: s.last!.text, result: s.last!.result, undone: s.last!.undone, onUndo: _vm.undo),
                       Text(

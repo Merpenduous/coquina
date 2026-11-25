@@ -254,6 +254,31 @@ void main() {
     expect(await tester.runAsync(c.data.recipes.count), 2);
   });
 
+  // Flutter addition (Todd, 2026-11-25): "Merge all" at the top merges every group into its chosen copy; one Undo puts
+  // every group back.
+  testScreen('duplicates_mergeAll_mergesEveryGroup_andOneUndoRestoresThemAll', (WidgetTester tester) async {
+    final CloudServices c = await _container(tester, ai: _Script(null), signedIn: false);
+    await _add(tester, c, 'a', 'Chili', <String>['1 lb beef', '1 onion']);
+    await _add(tester, c, 'b', 'chili', <String>['1 lb beef'], (Recipe r) => r.copyWith(favorite: true));
+    await _add(tester, c, 'c', 'Banana Bread', <String>['3 bananas', '2 cups flour']);
+    await _add(tester, c, 'd', 'banana bread', <String>['3 bananas']);
+    await _add(tester, c, 'e', 'Pancakes', <String>['1 cup flour']);
+    await _show(tester, c, _tool(TidyTool.duplicates));
+    await _wait(tester, 'Merge all (2 groups)');
+    expect(tester.getTopLeft(find.byKey(const ValueKey<String>('mergeAllDuplicates'))).dy,
+        lessThan(tester.getTopLeft(find.text('Same name').first).dy),
+        reason: 'Merge all sits at the top, above the groups');
+    await _tap(tester, find.text('Merge all (2 groups)'));
+    await _wait(tester, 'Merged 2 groups of duplicates.');
+    await _wait(tester, 'No duplicates found.');
+    expect(find.byKey(const ValueKey<String>('mergeAllDuplicates')), findsNothing);
+    expect(await tester.runAsync(c.data.recipes.count), 3);
+    expect((await tester.runAsync(c.data.recipes.all))!.firstWhere((Recipe r) => r.title == 'Chili').favorite, isTrue);
+    await _tap(tester, find.text('Undo all of it'));
+    await _wait(tester, 'Merge all (2 groups)');
+    expect(await tester.runAsync(c.data.recipes.count), 5);
+  });
+
   testScreen('pantry_reviewMergeUndo', (WidgetTester tester) async {
     final CloudServices c = await _container(tester, ai: _Script(null), signedIn: false);
     await tester.runAsync(() => c.data.pantry.upsert(<PantryItem>[

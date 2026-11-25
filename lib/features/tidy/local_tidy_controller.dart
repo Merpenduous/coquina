@@ -12,13 +12,17 @@ import '../../services/tidy/tidy_repository.dart';
 /// The last thing done on a screen, with its Undo.
 @immutable
 final class LastAction {
-  const LastAction(this.text, this.result, {this.undone});
+  const LastAction(this.text, this.result, {this.undone, this.moreBatchIds = const <String>[]});
 
   final String text;
   final ApplyResult result;
   final UndoResult? undone;
 
-  LastAction withUndone(UndoResult? undone) => LastAction(text, result, undone: undone);
+  /// "Merge all" (a Flutter addition, Todd 2026-11-25) writes one batch per group: [result] holds the first, these the
+  /// rest, so one Undo puts every group back.
+  final List<String> moreBatchIds;
+
+  LastAction withUndone(UndoResult? undone) => LastAction(text, result, undone: undone, moreBatchIds: moreBatchIds);
 }
 
 @immutable
@@ -110,6 +114,33 @@ class DuplicatesController {
         return LastAction(r.changed > 0 ? 'Merged into ${keep.title}.' : 'Nothing was merged.', r);
       });
 
+  /// "Merge all" (Todd, 2026-11-25; not in the Kotlin app): every group on screen merged into its chosen copy (the
+  /// best copy unless the person picked another), one Undo for all of them.
+  void mergeAll() => _act(() async {
+        final List<DuplicateGroup> groups = state.value.groups;
+        if (groups.isEmpty) return null;
+        int changed = 0, merged = 0;
+        final List<String> stale = <String>[];
+        final List<String> batches = <String>[];
+        for (final DuplicateGroup group in groups) {
+          final String? keepId = state.value.keep[group.key];
+          final Recipe keep = group.recipes.where((Recipe r) => r.id == keepId).firstOrNull ?? group.recipes.first;
+          final ApplyResult r =
+              await _cloud.tidy.mergeDuplicates(keep, <Recipe>[for (final Recipe x in group.recipes) if (x != keep) x]);
+          changed += r.changed;
+          stale.addAll(r.stale);
+          if (r.changed > 0) merged++;
+          if (r.batchId != null) batches.add(r.batchId!);
+        }
+        final String text = merged == 0
+            ? 'Nothing was merged.'
+            : merged == 1
+                ? 'Merged 1 group of duplicates.'
+                : 'Merged $merged groups of duplicates.';
+        return LastAction(text, ApplyResult(changed, stale, batches.firstOrNull),
+            moreBatchIds: batches.length > 1 ? batches.sublist(1) : const <String>[]);
+      });
+
   void notDuplicates(DuplicateGroup group) => _act(() async {
         await _cloud.tidy.markNotDuplicates(group.recipes);
         return null;
@@ -124,7 +155,14 @@ class DuplicatesController {
         final LastAction? last = state.value.last;
         final String? id = last?.result.batchId;
         if (last == null || id == null) return null;
-        return last.withUndone(await _cloud.tidy.undo(id));
+        // Newest batch first, so a later merge is undone before an earlier one.
+        int restored = 0, leftAlone = 0;
+        for (final String b in <String>[id, ...last.moreBatchIds].reversed) {
+          final UndoResult u = await _cloud.tidy.undo(b);
+          restored += u.restored;
+          leftAlone += u.leftAlone;
+        }
+        return last.withUndone(UndoResult(restored, leftAlone));
       });
 
   void dispose() {
