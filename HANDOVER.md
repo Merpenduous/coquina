@@ -1372,8 +1372,11 @@ Replaces FLUTTER-HANDOVER section 5's leaning (no $3.99/mo subscription, no $10 
 - **Measured cost on Opus 5.5** (Todd's own box, Cloud Logging `jsonPayload.event="aiModel"`, 2026-11-24/25, 46 calls,
   none failed, no cache hits): organize 3.5¢ per call of 20 recipes (~0.17¢/recipe; ~640 recipes for $1.11), tidy
   1.4¢ per recipe (10-recipe sample), simplify 1.3¢. So $1 ≈ 75 tidies, ~80 small helps, or filing ~575 recipes.
+- **The unlock includes $2.00 of AI that expires 2 weeks after purchase** (Todd, 2026-11-25). Present it as "2 weeks
+  of AI help, up to $2 worth" (a trial bundled with the unlock), not as expiring credits: App Store guideline 3.1.1
+  says purchased credits may not expire. **Pack credits never expire.** Worst case per unlock: ~$8.50 kept - $2 AI.
 - **Still open for Todd before building:** the credit unit (e.g. 100 credits per pack and what each kind costs); what
-  the unlock includes (any free AI each month?) and what a free, not-unlocked user gets; whether family-allowlist
+  a free, not-unlocked user gets; whether family-allowlist
   accounts keep unlimited AI. Server work: credit ledger + debit per call in `aiRequest`, a RevenueCat (or store)
   webhook that adds credits, and `AI_LIMITS.globalPerMonth` (2000) scaled with packs sold so a few buyers cannot
   switch AI off for everyone. Needs Todd: Play payments profile, Apple Paid Apps agreement + tax/bank + Small Business
