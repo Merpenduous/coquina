@@ -267,7 +267,7 @@ void main() {
 
     test('theNamesToddSetsUp', () {
       expect(yaml, contains('  ios-testflight:'));
-      expect(yaml, contains('app_store_connect: coquina_asc'));
+      expect(yaml, contains('app_store_connect: Codemagic'));
       expect(yaml, contains('- coquina_ios'));
       expect(yaml, contains(r'$GOOGLE_SERVICE_INFO_PLIST'));
       expect(yaml, contains('ios/Runner/GoogleService-Info.plist'));

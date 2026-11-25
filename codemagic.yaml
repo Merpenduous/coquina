@@ -1,6 +1,6 @@
 # Coquina: Codemagic builds (Phase 7). See HANDOVER.md "Phase 7 (iPhone code)" for the setup and the first-build
 # checklist. Nothing secret is in this file or in the repo:
-#   - App Store Connect API key: the Codemagic team integration named `coquina_asc` (Todd adds it in Codemagic:
+#   - App Store Connect API key: the Codemagic team integration named `Codemagic` (key L8T4XQ85TP) (Todd adds it in Codemagic:
 #     Team settings > Integrations > Developer Portal). Used for automatic signing and the TestFlight upload.
 #   - GoogleService-Info.plist: the SECURE variable GOOGLE_SERVICE_INFO_PLIST (base64 of the file) in the
 #     environment variable group `coquina_ios`, decoded into ios/Runner/GoogleService-Info.plist at build time
@@ -14,7 +14,7 @@ workflows:
     max_build_duration: 90
     instance_type: mac_mini_m2
     integrations:
-      app_store_connect: coquina_asc
+      app_store_connect: Codemagic
     environment:
       groups:
         - coquina_ios
