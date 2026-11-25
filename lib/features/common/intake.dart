@@ -193,7 +193,7 @@ class ChannelIntakePlatform implements IntakePlatform {
       final Map<Object?, Object?>? m = await _channel.invokeMethod<Map<Object?, Object?>>('initial');
       return m == null ? null : IntentFacts.fromMap(m);
     } on Object {
-      return null; // no native half (iPhone until Phase 7)
+      return null; // no native half (tests; iOS uses IosIntakePlatform)
     }
   }
 

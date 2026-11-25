@@ -13,6 +13,7 @@ import '../../design/sync_badge.dart';
 import '../../design/type.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../services/cloud_services.dart';
+import '../common/apple_sign_in_button.dart';
 import '../common/google_sign_in_button.dart';
 import '../common/state_flow_builder.dart';
 import '../shell/providers.dart';
@@ -216,11 +217,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       ];
 }
 
-class _SignedOutCard extends StatelessWidget {
+class _SignedOutCard extends ConsumerWidget {
   const _SignedOutCard();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Phase 7: Sign in with Apple beside Google on iOS (never on Android: appleSignInAvailable is false there).
+    final bool apple = ref.read(cloudServicesProvider).auth.appleSignInAvailable;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
     return Container(
@@ -245,6 +248,7 @@ class _SignedOutCard extends StatelessWidget {
           const SizedBox(height: Spacing.md),
           const SignInBenefits(),
           const SizedBox(height: Spacing.md),
+          if (apple) ...<Widget>[const AppleSignInButton(), const SizedBox(height: Spacing.sm)],
           const GoogleSignInButton(primary: true),
         ],
       ),

@@ -214,6 +214,17 @@ class PhotoBackup {
     if (await refresh() || running) _scheduler?.schedule(any, replace: true);
   }
 
+  /// Phase 7 (iPhone): background work does not run on iOS (deferred by Todd), so a backup that is due is asked for
+  /// again whenever the app comes back to the front. KEEP: a job already waiting or running is left alone.
+  Future<void> kickOnResume() async {
+    try {
+      final bool any = await _settings.photoBackupAnyNetwork.first;
+      if (await refresh()) _scheduler?.schedule(any, replace: false);
+    } on Object {
+      // as start()
+    }
+  }
+
   Future<void> _refreshAndSchedule() async {
     if (await refresh()) _scheduler?.schedule(await _settings.photoBackupAnyNetwork.first, replace: true);
   }

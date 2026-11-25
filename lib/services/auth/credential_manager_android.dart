@@ -7,7 +7,7 @@
 // The failure type comes back as an enum plus the exception message; it is turned into the matching androidx class
 // (CredentialException) so the flow's messages and diagnostics are Kotlin's.
 //
-// TODO(phase 7, iOS): GoogleSignIn on iOS has no Credential Manager; use package:google_sign_in's authenticate() there.
+// iOS (Phase 7): credential_requester_ios.dart, over package:google_sign_in authenticate().
 // ignore: implementation_imports
 import 'package:google_sign_in_android/src/messages.g.dart' as pigeon;
 

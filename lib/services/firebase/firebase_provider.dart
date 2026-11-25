@@ -74,10 +74,16 @@ final class FirebaseConfig {
 }
 
 /// Kotlin's debug/release AppCheckInstaller: Debug provider in debug builds (its token must be registered in the
-/// Firebase console by Todd), Play Integrity in release (App Attest on iOS when it is registered).
+/// Firebase console by Todd), Play Integrity in release on Android, App Attest in release on iOS (Phase 7: needs the
+/// `com.apple.developer.devicecheck.appattest-environment = production` entitlement in ios/Runner/Runner.entitlements
+/// and the iOS app's App Attest registration in the Firebase console, Todd's step). Profile builds count as release.
 abstract final class AppCheckInstaller {
   /// Shown in Settings > Sign-in details.
-  static const String provider = kDebugMode ? 'Debug' : 'Play Integrity';
+  static String get provider => providerFor(debug: kDebugMode, ios: !kIsWeb && Platform.isIOS);
+
+  @visibleForTesting
+  static String providerFor({required bool debug, required bool ios}) =>
+      debug ? 'Debug' : (ios ? 'App Attest' : 'Play Integrity');
 
   /// Optional App Check debug token for .dev builds, from the gitignored android-dart-defines.json
   /// ("APP_CHECK_DEBUG_TOKEN"). Todd creates it in the Firebase console (App Check > Manage debug tokens), so a

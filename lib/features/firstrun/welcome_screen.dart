@@ -27,6 +27,7 @@ import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
 import '../../services/cloud_services.dart';
 import '../account/account_parts.dart';
+import '../common/apple_sign_in_button.dart';
 import '../common/google_sign_in_button.dart';
 import '../common/state_flow_builder.dart';
 import '../feedback/feedback_button.dart';
@@ -353,6 +354,8 @@ class _SignInStep extends ConsumerWidget {
         intro: 'Signing in is optional. Coquina works fully on this phone without it.',
         bottom: user == null
             ? <Widget>[
+                // Phase 7: Sign in with Apple first on iOS (App Review 4.8); never on Android.
+                if (cloud.auth.appleSignInAvailable) AppleSignInButton(onSignedIn: onNext),
                 GoogleSignInButton(primary: true, onSignedIn: onNext),
                 OutlinePillButton('Skip for now', onPressed: onNext),
               ]

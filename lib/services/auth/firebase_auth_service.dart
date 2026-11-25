@@ -4,6 +4,10 @@
 //   [CredentialRequester]  Credential Manager (credential_manager_android.dart over google_sign_in_android)
 //   [AuthPrefsStore]       shared_prefs/coquina_auth.xml, the Kotlin app's own file (LegacyAuthPrefs)
 //
+// Phase 7 (iPhone): Sign in with Apple is a fourth seam, [AppleSignInBackend] (firebase_auth's native Apple flow),
+// passed on iOS only; Apple requires it wherever Google sign-in is offered on iOS. On iOS the CredentialRequester is
+// credential_requester_ios.dart (package:google_sign_in's authenticate()).
+//
 // Optional by design: with no web client id or no Firebase it stays signed out, googleSignInAvailable is false and
 // sign-in returns AuthResultNotConfigured. Nothing here ever throws to the UI, and no token is ever logged.
 import 'dart:async';
@@ -28,6 +32,13 @@ abstract interface class AuthBackend {
   Future<AuthUser?> signInWithGoogleIdToken(String idToken);
 
   Future<void> signOut();
+}
+
+/// Phase 7 (iPhone): Sign in with Apple straight into Firebase Auth (firebase_auth's native Apple flow: the system
+/// sheet, the nonce and the Apple credential, with the person's name on first sign-in). Failures are thrown as
+/// [AppleSignInException] (sheet), [AuthBackendException] (Firebase) or anything else (generic).
+abstract interface class AppleSignInBackend {
+  Future<AuthUser?> signInWithApple();
 }
 
 /// Credential Manager: one request, and "forget the remembered account".
@@ -80,6 +91,8 @@ class FirebaseAuthService with AuthService {
     this._webClientId = '',
     this._credentials,
     this._diagnostics,
+    this._apple,
+    this._googleNeedsWebClientId = true,
     AuthPrefsStore? prefs,
     int Function()? wallClock,
     Future<bool> Function()? isOnline,
@@ -93,6 +106,11 @@ class FirebaseAuthService with AuthService {
   final String _webClientId;
   final CredentialRequester? _credentials;
   final SignInDiagnosticsStore? _diagnostics;
+  final AppleSignInBackend? _apple;
+
+  /// Phase 7: false on iOS, where GIDSignIn signs in with the iOS OAuth client from GoogleService-Info.plist and
+  /// Firebase accepts that id token, so no web (server) client id has to be compiled in.
+  final bool _googleNeedsWebClientId;
   final AuthPrefsStore _prefs;
   final int Function() _wallClock;
   final Future<bool> Function() _isOnline;
@@ -112,7 +130,11 @@ class FirebaseAuthService with AuthService {
   Future<void> get ready => _ready;
 
   @override
-  bool get googleSignInAvailable => _webClientId.kotlinIsNotBlank && _backend != null;
+  bool get googleSignInAvailable => (_webClientId.kotlinIsNotBlank || !_googleNeedsWebClientId) && _backend != null;
+
+  /// Phase 7: iOS builds with Firebase (the Apple backend is only passed on iOS; see cloud_services.dart).
+  @override
+  bool get appleSignInAvailable => _apple != null && _backend != null;
 
   Future<void> _init() async {
     try {
@@ -187,6 +209,53 @@ class FirebaseAuthService with AuthService {
 
   @override
   Future<AuthResult> signInWithGoogleIdToken(String idToken) => _firebaseSignIn(idToken, null);
+
+  /// Phase 7: the one step of an Apple sign-in (sheet + Firebase in one native call), as Sign-in details shows it.
+  static const String appleStep = 'apple signInWithProvider';
+
+  /// Phase 7 (iPhone): same pattern as [signInWithGoogle]: every attempt is recorded for Sign-in details, a closed
+  /// sheet says nothing, a failure leaves a short code in [lastSignInProblem] and a plain-English message.
+  @override
+  Future<AuthResult> signInWithApple(UiHost host) async {
+    final SignInRecorder recorder = SignInRecorder(_diagnostics, _wallClock());
+    String outcome = 'Interrupted';
+    try {
+      final AuthResult r = await _signInWithApple(host, recorder);
+      outcome = SignInDiagnostics.outcomeOf(r);
+      return r;
+    } finally {
+      recorder.finish(outcome);
+    }
+  }
+
+  Future<AuthResult> _signInWithApple(UiHost host, SignInRecorder recorder) async {
+    final AppleSignInBackend? apple = _apple;
+    if (!appleSignInAvailable || apple == null) {
+      return const AuthResultNotConfigured(message: AuthService.appleNotConfiguredMessage);
+    }
+    if (host is! FlutterUiHost) return const AuthResultError(AuthMessages.noActivity);
+    if (!await _isOnline()) return const AuthResultError(AuthMessages.offline);
+    final Stopwatch started = Stopwatch()..start();
+    try {
+      final AuthUser? signedIn = await apple.signInWithApple();
+      recorder.step(SignInDiagnostics.ok(appleStep, started.elapsedMilliseconds));
+      if (signedIn == null) return const AuthResultError(AuthMessages.generic);
+      // `signedInBefore` is left alone: it only steers Google's quiet "authorised account" request.
+      _user.value = signedIn;
+      _recordProblem(null);
+      return AuthResultSuccess(signedIn);
+    } on Object catch (e) {
+      try {
+        recorder.step(SignInDiagnostics.failed(appleStep, e, started.elapsedMilliseconds));
+      } on Object {
+        // Kotlin runCatching.
+      }
+      final AuthResult result = AuthMessages.forAppleException(e);
+      // A closed sheet is not a problem worth a line under the button (Google's slow cancel says nothing either).
+      if (result is! AuthResultCancelled) _recordProblem('Apple: ${GoogleCredentialFlow.shortCode(e)}');
+      return result;
+    }
+  }
 
   /// Kotlin FIREBASE_STEP.
   static const String firebaseStep = 'firebase signInWithCredential';

@@ -50,6 +50,14 @@ app.*.map.json
 # Coquina: signing, Firebase config and secrets are never committed (keystore.properties names the key, no password)
 google-services.json
 GoogleService-Info.plist
+# Phase 7 (iPhone): Apple signing material never lives in the repo (Codemagic's App Store Connect integration
+# coquina_asc holds the API key; automatic signing makes the certificate and profiles on each build)
+*.p8
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.cer
+*.certSigningRequest
 keystore.properties
 key.properties
 *.jks

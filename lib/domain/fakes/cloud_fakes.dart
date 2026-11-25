@@ -82,6 +82,37 @@ class FakeAuthService with AuthService {
     _user.value = demoUser;
     return AuthResultSuccess(demoUser);
   }
+
+  /// Phase 7: "Continue with Apple" is offered only when a test sets this (Android and the app default never show it).
+  bool appleSignInAllowed = false;
+
+  /// When set, the next Apple sign-ins answer this instead of [demoUser] (same rules as [scriptedResult]).
+  AuthResult? scriptedAppleResult;
+
+  int _appleSignInCalls = 0;
+
+  int get appleSignInCalls => _appleSignInCalls;
+
+  @override
+  bool get appleSignInAvailable => appleSignInAllowed;
+
+  @override
+  Future<AuthResult> signInWithApple(UiHost host) async {
+    _appleSignInCalls++;
+    if (!appleSignInAllowed) return const AuthResultNotConfigured(message: AuthService.appleNotConfiguredMessage);
+    final AuthResult? r = scriptedAppleResult;
+    if (r != null) {
+      if (r is AuthResultError) _problem.value = r.message;
+      if (r is AuthResultSuccess) {
+        _problem.value = null;
+        _user.value = r.user;
+      }
+      return r;
+    }
+    _problem.value = null;
+    _user.value = demoUser;
+    return AuthResultSuccess(demoUser);
+  }
 }
 
 /// No cloud: Room is the whole truth. Reports SignedOut until a test sets something else.

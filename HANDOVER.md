@@ -10,6 +10,7 @@ Update this file at every milestone. Newest status first.
 
 | Date | Phase | State |
 |---|---|---|
+| 2026-11-25 | **7 (iPhone code): Sign in with Apple, App Attest, native channels, Share Extension, resume sync, codemagic.yaml** | **Written, not built (Windows); not yet reviewed.** Info.plist / entitlements / privacy manifest, Apple + Google sign-in on iOS (no new package), CoquinaNative.swift (diagnostics, screen, battery, notifications as scheduled local notifications within the 64 limit, intake), ShareExtension target in project.pbxproj + App Group inbox, sync / photo backup on resume, `ios-testflight` workflow (TestFlight only), Team M8QF559MUV. Whole project **1872 pass, 11 skipped** (emulator only), `flutter analyze` clean (69 new tests). Also: the 1.0.1+101 pubspec bump (commit 9b7b957) left `fallbackAppVersion` at '1.0.0 (100)', so `android_build_test` theFallback_isPubspecsVersion failed at HEAD: `lib\app_version.dart` now says '1.0.1 (101)', and the two goldens that print the version (24-account-photo-backup, 25-account-delete-confirm) were regenerated; their only difference is the two version digits (diff image checked). See "Phase 7 (iPhone code)" for Todd's steps and the first-build checklist |
 | 2026-11-25 | **6 (build): Firebase, notifications, Share/Open with intake, package_info_plus, release signing, first Gradle builds** | **Done, not yet reviewed; nothing installed anywhere.** Real recipe-14bb2 via the google-services plugin + a copy of the Kotlin `google-services.json`; native timer alarms / notifications / reminders (Kotlin's code, class names and WorkManager names); intake with the Kotlin manifest's filters exactly; `appVersion` from package_info_plus; `android\keystore.properties`. Debug (216 s), profile (136 s) and release AAB (198 s) built through the lock on the first try; badging and upload-key signature (SHA-1 2B:DE:C3:AC..., same as the Kotlin release) checked. **1802** pass, 11 skipped (emulator only; the 2 intent twins un-skipped), analyze clean. See "Phase 6 (build)" |
 | 2026-11-25 | **6 prep: battery wait, backup rules, backup-copy deletion, shared-phone sync, Welcome random, queries, emulator checks** | **Done, not yet reviewed.** Photo backup waits on a low battery (own battery channel; battery_plus does not resolve); Auto Backup rules exclude `databases/kotlin-backup`; that copy is deleted after the first successful sync; Fable-pass P2: another account's unsent writes are parked for it, never deleted or sent into the account signed in; Welcome cards use KotlinRandom.ofLong; `<queries>` for https/http + Play services; emulator checks of 5d unshare and 5e Edit details passed (claims leftover harmless, no clean-up write added). **1759** pass, 13 skipped (11 emulator + 2 Android intent checks), analyze clean; emulator run 15/15. See "Phase 6 prep" |
 | 2026-11-24 | **5e: meal trains, Tidy up, Settings, Feedback, Welcome, Plus** | **Ported, not yet reviewed.** `lib\features\mealtrain\`, `tidy\`, `account\`, `feedback\`, `firstrun\`, `plus\`; every route builds its real screen (placeholders deleted); Feedback button on every top bar. Fable-pass fixes: meal-train Edit details with a slot-reconcile rule that never drops a claimed day without asking (no rules change), Welcome text on a 5.4:1 band, off days at AA contrast; must-dos 6 and 7. All in-scope Kotlin `@Test`s have running twins and every earlier skipped twin is un-skipped; 19 new goldens, 31 regenerated (Feedback button). **1732** pass, 11 skipped (9 emulator + 2 Android intent checks), analyze clean. See "Phase 5e" |
@@ -178,6 +179,234 @@ line 54 (cook mode). Port the cooking domain as is in Phase 1; these are cook-mo
 
 Not covered by that yes: the Fable-pass P2/P3 leftovers (3 P2, 14 P3, `Recipe\HANDOVER.md` "Fable-pass leftovers";
 the table dates from 0.2.3 and is partly stale). Put them to Todd one at a time as each screen is ported.
+
+## Phase 7 (iPhone code): everything before the first Codemagic build (2026-11-25)
+
+Written on Windows: **nothing iOS was built, signed or run.** No Firebase change (no iOS app registered, no console /
+CLI call), no Apple or Codemagic account action, no commit, Kotlin untouched (freeze test passes). No new package: Sign
+in with Apple is firebase_auth's own native Apple flow (`signInWithProvider(AppleAuthProvider())`), Google on iOS is
+the google_sign_in already in pubspec. No secret, key or plist is in the repo. Team ID **M8QF559MUV** (Bluegrass
+Digital Strategies LLC, supplied by Todd) is `DEVELOPMENT_TEAM` for Runner and ShareExtension and `APPLE_TEAM_ID` in
+codemagic.yaml (not a secret).
+
+### Codemagic names (Todd sets these up; codemagic.yaml uses exactly these)
+
+| What | Name |
+|---|---|
+| Workflow | `ios-testflight` (iOS to TestFlight); `android-tests` (analyze + tests only, no build, no Play) |
+| App Store Connect API key integration (Team settings > Integrations > Developer Portal) | `coquina_asc` |
+| Environment variable group | `coquina_ios` |
+| Secure variable in it | `GOOGLE_SERVICE_INFO_PLIST` = base64 of `GoogleService-Info.plist` (`base64 -i GoogleService-Info.plist` on a Mac, `[Convert]::ToBase64String([IO.File]::ReadAllBytes('GoogleService-Info.plist'))` in PowerShell) |
+| Signing | `ios_signing: distribution_type: app_store, bundle_identifier: digital.bluegrass.coquina` (automatic, through the integration) |
+| Bundle ids | `digital.bluegrass.coquina` (Sign in with Apple, App Groups, App Attest), `digital.bluegrass.coquina.ShareExtension` (App Groups) |
+| App Group | `group.digital.bluegrass.coquina` (both ids) |
+| Publishing | `app_store_connect: auth: integration, submit_to_testflight: true, submit_to_app_store: false` |
+
+Both workflows start by hand only (no triggering block). No WEB_CLIENT_ID is needed on iOS (below).
+
+### 1. Runner configuration (`ios\Runner\`)
+
+- `Info.plist`: display name Coquina; `CFBundleURLTypes` = `coquina` (invites `coquina://join/<code>` and the Share
+  Extension's `coquina://share/<entry>`). Google's `REVERSED_CLIENT_ID` scheme is **added at build time** by
+  codemagic.yaml from the decoded plist (GIDSignIn throws an Objective-C exception without it, so the build stops if
+  the plist has none). `CFBundleDocumentTypes` (rank Alternate) mirror the Android VIEW filters: zip, gzip, json, csv
+  by type, and `.paprikarecipes .paprikarecipe .mxp .mx2 .mz2 .mmf .fdx .fdxz` through `UTImportedTypeDeclarations`
+  under Coquina's own prefix (`digital.bluegrass.coquina.<format>`; the owners publish no identifiers to rely on).
+  `LSSupportsOpeningDocumentsInPlace = NO` (iOS copies an opened document into `Documents/Inbox`; no security-scoped
+  URLs). `NSPhotoLibraryUsageDescription`, `NSCameraUsageDescription` (image_picker links the camera API even though
+  the app only picks from the library). `ITSAppUsesNonExemptEncryption = NO` (HTTPS only), so TestFlight asks no export
+  question. **No `LSApplicationQueriesSchemes`**: url_launcher's `launchUrl` of https links needs none (the app never
+  calls `canLaunchUrl` with a custom scheme). No `UIBackgroundModes` (background work deferred).
+- `Runner.entitlements` (all three configs, `CODE_SIGN_ENTITLEMENTS`): `com.apple.developer.applesignin = [Default]`,
+  `com.apple.security.application-groups = [group.digital.bluegrass.coquina]`,
+  `com.apple.developer.devicecheck.appattest-environment = production`.
+- `PrivacyInfo.xcprivacy` (Runner resources): no tracking; collected, all linked to the account, all App Functionality,
+  none for tracking: email address, name, user ID (Firebase uid), photos (photo backup), other user content (recipes,
+  groups, meal trains, text sent for AI help), customer support (Feedback), other diagnostic data (Feedback's device /
+  OS / app version). The crash log never leaves the phone (Sign-in details shows it; Copy is the person's choice), so no
+  crash data. Required-reason APIs: file timestamp `C617.1` (photo / import files in the app container), system boot
+  time `35F9.1` (Stopwatch elapsed time). The Firebase, Flutter and plugin SDKs ship their own manifests. The extension
+  has an empty one.
+- Deployment target **15.0** everywhere (Runner, extension, tests): firebase_core 5.2.0's Package.swift and podspec say
+  iOS 15.0, the highest of the plugins. **No Podfile**: Flutter 3.47 builds this project with Swift Package Manager
+  (`FlutterGeneratedPluginSwiftPackage` is already in the project) and every iOS plugin here ships a Package.swift
+  (checked in the pub cache: all 15). If a later package has only a podspec, Flutter writes a Podfile itself; set its
+  `platform :ios, '15.0'` then.
+
+### 2. Sign in with Apple (`lib\services\auth\`, `lib\features\common\apple_sign_in_button.dart`)
+
+- `AuthService` gained `appleSignInAvailable` (default false) and `signInWithApple` (default "being set up"), so
+  Android, fakes and every existing screen are unchanged. `FirebaseAuthService` takes an `AppleSignInBackend`
+  (`FirebaseAuthBackend` implements it: `signInWithProvider(AppleAuthProvider()..addScope('email')..addScope('name'))`,
+  firebase_auth's native ASAuthorizationController flow with a SHA-256 nonce and the full name on first sign-in). Passed
+  on iOS only (`cloud_services.dart`).
+- Same pattern as Google: every attempt is recorded for Sign-in details (step `apple signInWithProvider`), a closed
+  sheet says nothing, failures leave `Apple: <code>` under the button and a plain message: `canceled` -> silent,
+  `operation-not-allowed` (provider not enabled in Firebase) -> "Sign in with Apple is being set up", sheet failures ->
+  "Apple couldn't finish signing you in", invalid credential -> "Apple didn't accept that sign-in", network /
+  collision / too many -> Google's messages. `signedInBefore` (Google's quiet request) is left alone.
+- "Continue with Apple" (black, white in dark mode, Apple logo, 48dp pill) sits **above** "Continue with Google" on
+  first run, Account and the signed-out Groups tab (App Review 4.8: at least as prominent). Shown only when
+  `appleSignInAvailable`.
+- **Family / Plus by uid**: nothing to build. The server already matches `config/familyAllowlist.uids` before emails
+  (`Claude\firebase\functions\lib\plus.js`). An Apple sign-in with "Hide My Email" has a privaterelay address, so Todd
+  adds those family members' **uids** (Firebase console > Authentication shows them) to `uids`.
+- Google on iOS: `credential_requester_ios.dart` answers GoogleCredentialFlow through package:google_sign_in
+  (quiet request = `attemptLightweightAuthentication`, the sheet = `authenticate()`; GoogleSignInException codes ->
+  the androidx kinds, so the flow's messages and diagnostics are Android's). **No web client id on iOS**: GIDSignIn uses
+  the iOS client `CLIENT_ID` from GoogleService-Info.plist and Firebase accepts that token
+  (`googleNeedsWebClientId: false` on iOS only). Sign-in details then reads "Server client id: (not set in this build)".
+
+### 3. App Check
+
+`firebase_provider.dart` already activated `AppleAppAttestProvider` in release and `AppleDebugProvider` in debug; the
+missing parts were native: the App Attest entitlement (above) and the label (Sign-in details now says "App Attest" on
+an iPhone release build, `AppCheckInstaller.providerFor`). TestFlight builds are release builds, so they use App Attest:
+**the iOS app must be registered for App Attest in Firebase App Check** or `joinGroup` / `deleteAccount` (enforced) are
+refused. Profile builds count as release too.
+
+### 4. Native channels (`ios\Runner\CoquinaNative.swift`, registered in `AppDelegate.swift`)
+
+One in-app plugin (`registrar(forPlugin: "CoquinaNative")`, added as a scene delegate so it gets URLs through Flutter's
+UIScene plumbing, and the `UNUserNotificationCenter` delegate). Same channel names and methods as Android:
+
+| Channel | iOS |
+|---|---|
+| diagnostics | `phoneFacts`: bundle id, version, build, installer (TestFlight = sandbox receipt / App Store / "Xcode (debug build)"), "iOS 18.x", "Apple iPhone16,1". No signing SHA-1 or Play services: Sign-in details leaves those two lines out when the OS starts "iOS ". `lastExits`: none (iOS keeps no app-readable exit records) |
+| screen | `keepOn` = `isIdleTimerDisabled` |
+| battery | `isLow`: unplugged and at or under 15 %, or unplugged in Low Power Mode; unknown = not low |
+| notifications | Cook timers = scheduled local notifications (`timer.<id>`, Kotlin's texts "<label> timer is done" / "Tap to go back to your recipe.") that fire with the app closed. While the app is in front, a due timer is handed to Dart first (`timerAlarm`, as TimerAlarmReceiver does; Dart then notifies or rings) and only shown if Dart does not take it. `notifyTimer` shows at once; `ring` = alert sound 1005 + vibration three times. Meal-train reminders = `reminder.<id>` at the 6 pm / 8 am instants Dart computes. **64 pending limit**: reminders may use 56 slots, timers always get one; when full, the reminder due last gives way (only to one due sooner), otherwise the new reminder is refused (`scheduleReminder` -> false). `state`: before the person is asked, canNotify false / needsPermission true (the Android 13 behaviour, so the same prompt points work); `canScheduleExact` always true (no "Alarms & reminders" on iOS); `openNotificationSettings` = the app's notification settings (iOS 16+) |
+| intake | `initial` (the launch URL, once), `intent` pushes (later URLs), `paths` (App Group share inbox, `Documents/Inbox`, own dirs = `Library`, all `realpath`ed to match Dart's `/private/var/...`) |
+
+`main.dart` now installs the notifications bridge on Android **and** iOS (same Dart classes), and on iOS the iOS intake
+and a resume hook. Kotlin's WorkManager cancel and `canScheduleExact` paths are Android only.
+
+### 5. Share Extension (`ios\ShareExtension\`) and the iOS intake (`lib\features\common\ios_intake.dart`)
+
+- Target `ShareExtension` (`digital.bluegrass.coquina.ShareExtension`, app-extension, iOS 15, same version / build as
+  the app through the Flutter xcconfigs, `APPLICATION_EXTENSION_API_ONLY = NO` so it may call `UIApplication.open`).
+  `Info.plist` activation rule: a web link, plain text, or a file of the same types (+ xml and html, as Android's SEND
+  filter). `ShareViewController.swift`: copies the first file (250 MB cap) / the link / the text into
+  `<App Group>/ShareInbox/<millis>-<uuid>/` (`share.json` + the file; written as `.tmp-*` then renamed), then tries
+  to open `coquina://share/<entry>` through the responder chain and closes. If iOS refuses to open the app, nothing is
+  lost: the app reads the inbox at start, on **every resume** and when that link arrives.
+- Dart: `IosShareInbox` turns each entry into the SEND intent Android would have sent (link/text as EXTRA_TEXT, first
+  file as EXTRA_STREAM) and feeds the same `AppIntake` (so a link beside a file is a link, as on Android), oldest first,
+  then deletes it. `IosIntakePlatform` copies files in Dart (`FileIntake.copy`, the Import screen's own copy, same cap)
+  and deletes the original when it was a copy made for us (share inbox or `Documents/Inbox`). URLs (invites, opened
+  documents) arrive as VIEW intents, so `offerJoinLink` sees what it sees on Android. The own-file check refuses
+  anything under `Library` (databases, settings, photos).
+- `project.pbxproj` (27 new objects, ids `C0C0A7000000000000000001`..`27`, checked unique; parsed and every reference
+  resolved by a script): Runner gained `CoquinaNative.swift`, `PrivacyInfo.xcprivacy`, `Runner.entitlements`,
+  `GoogleService-Info.plist` (Resources; the file is git-ignored and written by Codemagic, so a local build without it
+  **fails on purpose**), an **Embed Foundation Extensions** phase placed **before Thin Binary** (after it, Xcode 15+
+  reports a build cycle for Flutter apps with an extension) and a dependency on the extension; the ShareExtension
+  target has its own group, Sources / Frameworks / Resources phases and three configurations.
+
+### 6. Sync and photo backup on open / resume (background deferred by Todd)
+
+At start both run as on Android. On iOS `main.dart` adds an `AppLifecycleListener(onResume:)` that calls
+`CloudServices.onAppResumed()`: a sync drain waiting out its backoff runs now (`InProcessSyncScheduler.resume()`, which
+keeps the failure count) and a due photo backup is asked for again (`PhotoBackup.kickOnResume()`, KEEP). Nothing is
+registered with BGTaskScheduler.
+
+### 7. codemagic.yaml (repo root)
+
+`ios-testflight`: decode `GOOGLE_SERVICE_INFO_PLIST` into `ios/Runner/GoogleService-Info.plist` (fails if missing or
+for another bundle id), add its `REVERSED_CLIENT_ID` URL scheme, `flutter pub get`, `flutter analyze`, `flutter test`
+**minus the 12 golden-comparing files** (goldens are generated on Windows only; fonts rasterise differently on macOS;
+the Kotlin parity / freeze tests skip by themselves without the Kotlin tree, emulator tests without
+`COQUINA_EMULATORS`), `xcode-project use-profiles`, `flutter build ipa --release --build-number=N`, a check of the IPA
+(bundle ids, build number, plist + privacy manifest + extension present, entitlements printed), TestFlight upload.
+**Build number N = pubspec's versionCode (now 101) + Codemagic's `BUILD_NUMBER`**, so every upload is higher than the
+last whether or not pubspec moved; the version name is pubspec's (1.0.1). `android-tests` (Linux): analyze + the same
+tests, no build, no Play. Flutter pinned to 3.47.7 (this PC's).
+
+### 8. Ignore rules
+
+`.gitignore` already had `GoogleService-Info.plist` (non-anchored, so `ios/Runner/` is covered); added `*.p8 *.p12
+*.mobileprovision *.provisionprofile *.cer *.certSigningRequest`. Checked with `git -c core.excludesFile= check-ignore`
+both ways (the plist and key files ignored; the entitlements, privacy manifests, Swift files, extension Info.plist and
+codemagic.yaml tracked).
+
+### Tests (all run on Windows)
+
+New: `test\architecture\ios_project_test.dart` (Info.plist, document types against the Android manifest's patterns,
+activation rule, entitlements, privacy manifest, pbxproj targets / phases / ids / team / deployment target, every
+Android channel and notification method has a Swift half, codemagic names, ignore rules), `test\services\auth\
+apple_sign_in_test.dart`, `credential_requester_ios_test.dart`, `test\features\common\ios_intake_test.dart`,
+`apple_sign_in_button_test.dart`, `test\services\sync\sync_scheduler_resume_test.dart`. Whole project **1872 pass, 11 skipped** (emulator only), `flutter analyze` clean (69 new tests). Also: the 1.0.1+101 pubspec bump (commit 9b7b957) left `fallbackAppVersion` at '1.0.0 (100)', so `android_build_test` theFallback_isPubspecsVersion failed at HEAD: `lib\app_version.dart` now says '1.0.1 (101)', and the two goldens that print the version (24-account-photo-backup, 25-account-delete-confirm) were regenerated; their only difference is the two version digits (diff image checked).
+
+### What Todd must do (in this order)
+
+1. **Apple portal**: App IDs `digital.bluegrass.coquina` (Sign in with Apple, App Groups, App Attest) and
+   `digital.bluegrass.coquina.ShareExtension` (App Groups), both assigned `group.digital.bluegrass.coquina`. App Store
+   Connect: create the app record for `digital.bluegrass.coquina` (TestFlight needs it; no submission).
+2. **App Store Connect API key** (Users and Access > Integrations, App Manager role) -> Codemagic integration
+   `coquina_asc`. The .p8 stays in Codemagic, never in the repo or on this PC.
+3. **Firebase (typed OK, recipe-14bb2)**: register the iOS app `digital.bluegrass.coquina` (Team ID M8QF559MUV; App
+   Store id once it exists), download `GoogleService-Info.plist` (check it has `REVERSED_CLIENT_ID`; if not, the iOS
+   OAuth client is missing). Authentication > Sign-in method > **Apple**: enable (for native iOS sign-in only the
+   bundle id is needed; the Services ID / key fields are for web and Android flows). App Check > the iOS app > **App
+   Attest**: register. Add the family's Apple uids to `config/familyAllowlist.uids` after they first sign in.
+4. **Codemagic**: connect the private repo, group `coquina_ios` with Secure `GOOGLE_SERVICE_INFO_PLIST` (base64), then
+   start `ios-testflight` by hand. Delete the local plist copy after encoding it if it was put anywhere in the repo.
+
+### First Codemagic build: what to check
+
+1. **Packages resolve with Swift Package Manager** (log of `flutter build ipa`: no CocoaPods step). If a plugin falls
+   back to CocoaPods, Flutter writes `ios/Podfile`: set `platform :ios, '15.0'` and commit it.
+2. **Signing**: in "Set up code signing settings", a profile is assigned to **both** Runner and ShareExtension. If
+   only Runner gets one, add a step before it:
+   `app-store-connect fetch-signing-files "digital.bluegrass.coquina.ShareExtension" --type IOS_APP_STORE --create`
+   (or ask Codemagic support how `bundle_identifier` covers extensions on this account). A profile missing an
+   entitlement fails with "Provisioning profile ... doesn't include the ... entitlement": the App ID lacks that
+   capability (most likely App Attest or App Groups).
+3. **Compile**: `CoquinaNative.swift`, `ShareViewController.swift` and `AppDelegate.swift` have never been compiled.
+   Likely trouble spots: the `FlutterSceneLifeCycleDelegate` method signatures (copied from app_links 7.2.2, which
+   compiles), `registrar(forPlugin:)` optionality, `appStoreReceiptURL` deprecation (a warning only).
+4. **Project**: Xcode opens the project (pbxproj syntax), no "Cycle inside Runner" (embed phase is before Thin
+   Binary), the extension appears under `Runner.app/PlugIns/` (the IPA check step prints it).
+5. **Tests on macOS**: the non-golden tests have only run on Windows. A failure there that is a path or line-ending
+   assumption is a test to fix, not an iOS problem; the sqlite3 build hook downloads its macOS prebuilt for the host
+   tests (the same sha-pinned download Todd approved for device builds).
+6. **TestFlight upload** accepted (build number unique, export compliance answered by the plist, privacy manifest
+   accepted; ITMS warnings about usage strings would name a missing key).
+7. **On the iPhone (TestFlight)**: Sign in with Apple (name filled on first sign-in), Google sign-in (the reversed
+   client id scheme), App Check (Sign-in details shows "App Attest" and a token expiry; `joinGroup` works), a cook
+   timer with the app closed and one in front, the notification prompt on the first timer, a meal-train reminder,
+   Share from Safari (a recipe page opens the importer), Share a `.paprikarecipes` from Files, "Open in Coquina" from
+   Files, a `coquina://join/<code>` link from the invite page **with the app closed** (cold start relies on Flutter
+   replaying `scene:willConnectToSession:` to late-registered plugins, as app_links relies on), keep-screen-on in cook
+   mode, Feedback's device line, sync after coming back from the background.
+
+### Known risks and limits
+
+- pbxproj edited by hand (checked by a parser script and `ios_project_test`, but Xcode has never opened it).
+- Automatic signing of the extension (item 2 above).
+- Opening the app from the Share Extension uses the responder chain to `UIApplication`; iOS may refuse or App Review
+  may object. The share is never lost (read at the next open/resume); the fallback is to drop `openApp` and show
+  "Saved, open Coquina" in the sheet.
+- Imported type ids are Coquina's own: if another app (Paprika) is installed and claims `.paprikarecipes` with its own
+  identifier, iOS may not offer Coquina in "Open in" for that file (Share still works through the file-type rule).
+- More than 56 future meal-train reminders: the latest ones are not scheduled (refused or displaced); they come back
+  only when that slot is scheduled again.
+- iPad: the project keeps Flutter's `TARGETED_DEVICE_FAMILY = "1,2"`. App Store submission (not TestFlight) would then
+  need iPad screenshots; set `1` for iPhone only if Todd prefers (not decided).
+- The share extension takes one file, like Android's SEND; extra files in one share are ignored.
+
+### Files
+
+New: `codemagic.yaml`, `ios\Runner\CoquinaNative.swift`, `Runner.entitlements`, `PrivacyInfo.xcprivacy`,
+`ios\ShareExtension\ShareViewController.swift`, `Info.plist`, `ShareExtension.entitlements`, `PrivacyInfo.xcprivacy`,
+`lib\features\common\apple_sign_in_button.dart`, `ios_intake.dart`, `lib\services\auth\credential_requester_ios.dart`,
+the six tests above. Changed: `ios\Runner.xcodeproj\project.pbxproj`, `ios\Runner\AppDelegate.swift`, `Info.plist`,
+`.gitignore`, `lib\main.dart`, `lib\domain\cloud_contracts.dart`, `domain\fakes\cloud_fakes.dart`,
+`features\account\account_screen.dart`, `firstrun\welcome_screen.dart`, `groups\groups_screen.dart`,
+`services\cloud_services.dart`, `services\auth\{auth_messages,credential_types,firebase_auth_backend,
+firebase_auth_service,sign_in_diagnostics,credential_manager_android}.dart`, `services\firebase\firebase_provider.dart`,
+`services\photos\photo_backup.dart`, `photo_backup_scheduler.dart`, `services\sync\sync_scheduler.dart`, comments in
+`features\common\{intake,notifications,platform_actions}.dart`.
 
 ## Phase 6 (build): everything before the phone (2026-11-25)
 
@@ -1123,7 +1352,7 @@ Needs Todd:
 | 4 | Firebase | Part 1 (foundation) and part 2 (groups, Cook Together, photos, AI, Plus, tidy AI, file imports) **ported 2026-11-24**, not yet reviewed. Emulator `demo-coquina` only; no deploys |
 | 5 | Screens | 5a (design system, shell, Library, search), 5b (recipe page, Cook mode, add a recipe), 5c (import from a file, Recipe Keeper, Plan), 5d (Pantry, List + Shop the list, Groups, Cook Together) and 5e (meal trains, Tidy up, Settings, Feedback, Welcome, Plus) **ported 2026-11-24**: no placeholder screen left; see "Phase 5a" to "Phase 5e" and "Phase 5 must-dos" |
 | 6 | Android cutover | Typed OK for the upload. Kotlin freeze: done 2026-11-24 |
-| 7 | iPhone | Apple, Codemagic, GitHub repo: all Todd's |
+| 7 | iPhone | **Code written 2026-11-25** (see "Phase 7 (iPhone code)"); Apple, Firebase iOS app, Codemagic: Todd's |
 | 8 | Billing | Confirm pricing first |
 | 9 | Store launch | |
 

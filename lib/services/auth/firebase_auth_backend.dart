@@ -8,7 +8,7 @@ import 'credential_types.dart';
 import 'firebase_auth_service.dart';
 import 'sign_in_diagnostics.dart';
 
-class FirebaseAuthBackend implements AuthBackend {
+class FirebaseAuthBackend implements AuthBackend, AppleSignInBackend {
   FirebaseAuthBackend(this._authOf);
 
   /// Read per call (FirebaseProvider.auth).
@@ -29,6 +29,32 @@ class FirebaseAuthBackend implements AuthBackend {
       throw AuthBackendException(kindOf(e.code), e.message, null, 'FirebaseAuthException[${e.code}]');
     }
   }
+
+  /// Phase 7 (iPhone): firebase_auth's native Apple flow (ASAuthorizationController with a SHA-256 nonce, then
+  /// `OAuthProvider.appleCredential(withIDToken:rawNonce:fullName:)`, which also fills the display name on the first
+  /// sign-in). Apple gives the name and email only the first time; with "Hide My Email" the email is a
+  /// privaterelay.appleid.com address, so the server's family allowlist matches these accounts by uid.
+  @override
+  Future<AuthUser?> signInWithApple() async {
+    final AppleAuthProvider provider = AppleAuthProvider()
+      ..addScope('email')
+      ..addScope('name');
+    try {
+      final UserCredential r = await _authOf().signInWithProvider(provider);
+      return toAuthUser(r.user);
+    } on FirebaseAuthException catch (e) {
+      throw appleFailureOf(e.code, e.message);
+    }
+  }
+
+  /// The iOS plugin's codes for the Apple sheet (FLTFirebaseAuthPlugin didCompleteWithError) and Firebase's own.
+  static Object appleFailureOf(String code, String? message) => switch (code) {
+        'canceled' || 'web-context-canceled' => AppleSignInException(AppleFailureKind.cancelled, message),
+        'operation-not-allowed' => AppleSignInException(AppleFailureKind.notEnabled, message),
+        'failed' || 'invalid-response' || 'not-handled' || 'unknown' =>
+          AppleSignInException(AppleFailureKind.sheetFailed, '$code: ${message ?? ''}'),
+        _ => AuthBackendException(kindOf(code), message, null, 'FirebaseAuthException[$code]'),
+      };
 
   @override
   Future<void> signOut() => _authOf().signOut();
@@ -53,7 +79,8 @@ class FirebaseAuthBackend implements AuthBackend {
         _ => AuthFailureKind.other,
       };
 
-  /// Kotlin `FirebaseUser.toAuthUser()`: provider data fills the gaps when the Firebase profile is empty.
+  /// Kotlin `FirebaseUser.toAuthUser()`: provider data fills the gaps when the Firebase profile is empty. Phase 7:
+  /// an Apple-only account (iPhone) has no google.com entry, so apple.com fills them instead.
   static AuthUser? toAuthUser(User? u) {
     if (u == null) return null;
     UserInfo? google;
@@ -61,6 +88,14 @@ class FirebaseAuthBackend implements AuthBackend {
       if (p.providerId == 'google.com') {
         google = p;
         break;
+      }
+    }
+    if (google == null) {
+      for (final UserInfo p in u.providerData) {
+        if (p.providerId == 'apple.com') {
+          google = p;
+          break;
+        }
       }
     }
     String? nonBlank(String? s) => s == null || s.trim().isEmpty ? null : s;
@@ -74,7 +109,9 @@ class FirebaseAuthBackend implements AuthBackend {
 }
 
 /// Kotlin `FirebaseAuthService(context, firebase, webClientId, ...)`: Firebase Auth only when [firebase] is available
-/// (after FirebaseProvider.init); otherwise the service stays signed out and answers NotConfigured.
+/// (after FirebaseProvider.init); otherwise the service stays signed out and answers NotConfigured. [appleSignIn]
+/// (Phase 7): true on iOS only, where "Continue with Apple" is offered. [googleNeedsWebClientId] (Phase 7): false on
+/// iOS (Google signs in with the plist's iOS client there).
 FirebaseAuthService firebaseAuthServiceFor(
   FirebaseProvider? firebase, {
   String? webClientId,
@@ -82,12 +119,19 @@ FirebaseAuthService firebaseAuthServiceFor(
   SignInDiagnosticsStore? diagnostics,
   AuthPrefsStore? prefs,
   int Function()? wallClock,
-}) =>
-    FirebaseAuthService(
-      backend: firebase != null && firebase.isAvailable ? FirebaseAuthBackend(() => firebase.auth) : null,
+  bool appleSignIn = false,
+  bool googleNeedsWebClientId = true,
+}) {
+  final FirebaseAuthBackend? backend =
+      firebase != null && firebase.isAvailable ? FirebaseAuthBackend(() => firebase.auth) : null;
+  return FirebaseAuthService(
+      backend: backend,
+      apple: appleSignIn ? backend : null,
+      googleNeedsWebClientId: googleNeedsWebClientId,
       webClientId: webClientId ?? firebase?.config.webClientId ?? '',
       credentials: credentials,
       diagnostics: diagnostics,
       prefs: prefs,
       wallClock: wallClock,
     );
+}

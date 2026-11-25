@@ -72,8 +72,8 @@ abstract class PhotoBattery {
 }
 
 /// The phone's answer through `digital.bluegrass.coquina/battery` (android\...\BatteryChannel.kt): low = not plugged
-/// in and at or under 15 %. No answer (iPhone has no native half yet, or the phone gives no battery state) = not low,
-/// so photo backup is never held forever by a phone that cannot say.
+/// in and at or under 15 % (iOS: CoquinaNative.swift, which also counts Low Power Mode). No answer (no native half, or
+/// the phone gives no battery state) = not low, so photo backup is never held forever by a phone that cannot say.
 class ChannelPhotoBattery implements PhotoBattery {
   const ChannelPhotoBattery([this._channel = const MethodChannel(name)]);
 

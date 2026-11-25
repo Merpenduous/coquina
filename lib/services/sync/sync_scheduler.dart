@@ -82,6 +82,15 @@ class InProcessSyncScheduler extends SyncScheduler {
     _failures = 0;
   }
 
+  /// Phase 7 (iPhone): the app came back to the front. iOS suspends the process in the background (background sync is
+  /// deferred by Todd), so a drain waiting out its backoff runs now instead of at the end of it; a drain already
+  /// running is left alone, and the failure count (the next backoff) is kept. Nothing waiting: one cheap drain.
+  void resume() {
+    if (_running) return;
+    _timer?.cancel();
+    _timer = Timer(Duration.zero, _run);
+  }
+
   Future<void> _run() async {
     _timer = null;
     _running = true;

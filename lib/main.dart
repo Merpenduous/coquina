@@ -11,11 +11,16 @@ import 'app_version.dart';
 import 'data/app_paths.dart';
 import 'design/licenses.dart';
 import 'features/common/intake.dart';
+import 'features/common/ios_intake.dart';
 import 'features/common/notifications.dart';
 import 'features/cooking/timers.dart';
 import 'features/shell/app_router.dart';
 import 'features/shell/providers.dart';
 import 'services/cloud_services.dart';
+
+/// Phase 7 (iPhone): kept for the life of the app (see main).
+// ignore: unused_element
+AppLifecycleListener? _iosResume;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,11 +36,13 @@ Future<void> main() async {
   // Decided once, before the first frame (Kotlin showed a blank background while it read the setting).
   final bool firstRunDone = await cloud.data.settings.firstRunDone.first;
 
-  // Phase 6, Android: the native timer alarms / notifications, meal-train reminders, the notification prompt, and the
-  // Share / Open with / invite-link intake (iPhone: Phase 7; until then the in-process defaults stay).
+  // Phase 6 (Android) and Phase 7 (iPhone): the native timer alarms / notifications, meal-train reminders and the
+  // notification prompt answer on the same channel on both (iOS: scheduled local notifications, CoquinaNative.swift),
+  // then the Share / Open with / invite-link intake (Android: intents; iOS: URLs, documents and the Share Extension's
+  // App Group inbox, ios_intake.dart).
   final PendingShare share = PendingShare();
   final List<Override> android = <Override>[];
-  if (Platform.isAndroid) {
+  if (Platform.isAndroid || Platform.isIOS) {
     final NotificationsBridge notifications = NotificationsBridge()..start();
     TimerManager.instance =
         TimerManager(alarms: ChannelTimerAlarms(notifications), ringer: ChannelTimerRinger(notifications));
@@ -43,12 +50,19 @@ Future<void> main() async {
       mealTrainRemindersProvider.overrideWithValue(ChannelMealTrainReminders(notifications)),
       notificationPermissionProvider.overrideWithValue(ChannelNotificationPermission(notifications)),
     ]);
+  }
+  if (Platform.isAndroid) {
     unawaited(AppIntake(
       platform: ChannelIntakePlatform(),
       share: share,
       offerJoinLink: cloud.groups.offerJoinLink,
       cacheDir: paths.cacheDir,
     ).start());
+  } else if (Platform.isIOS) {
+    unawaited(IosIntake(share: share, offerJoinLink: cloud.groups.offerJoinLink, cacheDir: paths.cacheDir).start());
+    // Phase 7: nothing runs in the background on iOS (Todd deferred background work), so sync and photo backup are
+    // asked for again whenever the app comes back to the front (and at start, as on Android).
+    _iosResume = AppLifecycleListener(onResume: () => unawaited(cloud.onAppResumed()));
   }
 
   runApp(

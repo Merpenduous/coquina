@@ -37,6 +37,7 @@ import 'ai/ai_backed_recipe_ai.dart';
 import 'ai/ai_callable.dart';
 import 'ai/functions_ai_gateway.dart';
 import 'auth/credential_manager_android.dart';
+import 'auth/credential_requester_ios.dart';
 import 'auth/firebase_auth_backend.dart';
 import 'auth/firebase_auth_service.dart';
 import 'auth/sign_in_diagnostics.dart';
@@ -131,6 +132,14 @@ class CloudServices {
   /// process (Phase 5c).
   final CourseOfferMemory courseOffers = CourseOfferMemory();
 
+  /// Phase 7 (iPhone): main.dart calls this whenever the app comes back to the front on iOS, where nothing runs in the
+  /// background (Todd deferred background sync and photo backup): a waiting sync drain runs now and a due photo backup
+  /// is asked for. Android keeps its own behaviour (not called there).
+  Future<void> onAppResumed() async {
+    if (auth.signedInUser.value != null) scheduler?.resume();
+    await photoBackup.kickOnResume();
+  }
+
   FirestoreSyncService? get cloudSync => sync is FirestoreSyncService ? sync as FirestoreSyncService : null;
 
   /// The app: crash log, Firebase, takeover (cancelling the Kotlin WorkManager jobs on Android), data, then cloud.
@@ -145,7 +154,12 @@ class CloudServices {
     await fb.init();
     final AuthService auth = firebaseAuthServiceFor(
       fb,
-      credentials: Platform.isAndroid ? AndroidCredentialRequester() : null,
+      // Phase 7: iOS signs in to Google through package:google_sign_in, and offers Sign in with Apple beside it.
+      credentials: Platform.isAndroid
+          ? AndroidCredentialRequester()
+          : (Platform.isIOS ? IosCredentialRequester() : null),
+      appleSignIn: Platform.isIOS,
+      googleNeedsWebClientId: !Platform.isIOS,
       diagnostics: SignInDiagnosticsStore(paths.signInDiagnosticsFile),
       prefs: FileAuthPrefsStore(paths.authPrefsFile),
     );

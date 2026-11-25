@@ -12,5 +12,10 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // Phase 7: the app's own channels (diagnostics, screen, battery, notifications, intake), the iOS halves of the
+    // Android ones. Registered as an in-app plugin so it gets scene URL events like any plugin.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CoquinaNative") {
+      CoquinaNative.register(with: registrar)
+    }
   }
 }

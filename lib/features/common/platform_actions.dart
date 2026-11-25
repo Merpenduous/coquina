@@ -139,7 +139,7 @@ class DevicePlatformActions extends PlatformActions {
     try {
       await screenChannel.invokeMethod<void>('keepOn', on);
     } on Object {
-      // No native half (iPhone until Phase 7, tests): the screen just follows the phone's own timeout.
+      // No native half (tests): the screen just follows the phone's own timeout.
     }
   }
 

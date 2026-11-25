@@ -120,3 +120,27 @@ class AuthBackendException extends ThrowableInfo {
 
   final AuthFailureKind kind;
 }
+
+/// Phase 7 (iPhone): Sign in with Apple outcomes that are not Firebase Auth failures. The firebase_auth iOS plugin
+/// reports the Apple sheet's own errors as FirebaseAuthException codes ('canceled', 'failed', ...); the adapter
+/// (firebase_auth_backend.dart) turns them into these, so the service and its messages are tested on the host.
+enum AppleFailureKind {
+  /// ASAuthorizationError.canceled: the person closed the sheet.
+  cancelled('com.apple.AuthenticationServices.AuthorizationError.canceled'),
+
+  /// 'operation-not-allowed': the Apple provider is not enabled in the Firebase console (Todd's step).
+  notEnabled('com.google.firebase.auth.FirebaseAuthException[operation-not-allowed]'),
+
+  /// ASAuthorizationError.failed / invalidResponse / notHandled / unknown: the sheet could not finish.
+  sheetFailed('com.apple.AuthenticationServices.AuthorizationError');
+
+  const AppleFailureKind(this.className);
+
+  final String className;
+}
+
+class AppleSignInException extends ThrowableInfo {
+  AppleSignInException(this.kind, [String? message]) : super(kind.className, message, null);
+
+  final AppleFailureKind kind;
+}

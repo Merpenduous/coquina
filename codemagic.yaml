@@ -1,0 +1,147 @@
+# Coquina: Codemagic builds (Phase 7). See HANDOVER.md "Phase 7 (iPhone code)" for the setup and the first-build
+# checklist. Nothing secret is in this file or in the repo:
+#   - App Store Connect API key: the Codemagic team integration named `coquina_asc` (Todd adds it in Codemagic:
+#     Team settings > Integrations > Developer Portal). Used for automatic signing and the TestFlight upload.
+#   - GoogleService-Info.plist: the SECURE variable GOOGLE_SERVICE_INFO_PLIST (base64 of the file) in the
+#     environment variable group `coquina_ios`, decoded into ios/Runner/GoogleService-Info.plist at build time
+#     (git-ignored; the Runner target lists it, so a build without it fails, like an Android release without
+#     google-services.json).
+# Both workflows start by hand only (no triggering block), so a push never spends build minutes on its own.
+
+workflows:
+  ios-testflight:
+    name: iOS to TestFlight
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: coquina_asc
+    environment:
+      groups:
+        - coquina_ios
+      ios_signing:
+        distribution_type: app_store
+        # Codemagic fetches (or creates) the App Store profiles for this bundle id; the Share Extension's
+        # digital.bluegrass.coquina.ShareExtension needs one too (see the checklist: confirm in the log of the first
+        # build that "Set up code signing settings" assigned a profile to BOTH targets).
+        bundle_identifier: digital.bluegrass.coquina
+      flutter: 3.47.7
+      xcode: latest
+      vars:
+        BUNDLE_ID: digital.bluegrass.coquina
+        SHARE_EXTENSION_BUNDLE_ID: digital.bluegrass.coquina.ShareExtension
+        # Bluegrass Digital Strategies LLC's Apple Developer Team ID (also DEVELOPMENT_TEAM in the Xcode project for
+        # Runner and ShareExtension). Not a secret.
+        APPLE_TEAM_ID: M8QF559MUV
+        # iOS build number (CFBundleVersion) = pubspec's versionCode (the number after '+', e.g. 101) + Codemagic's
+        # build counter for this workflow (BUILD_NUMBER, 1, 2, 3 ...). Both only ever go up, so every TestFlight
+        # upload is higher than the last, whether or not pubspec was bumped. The version name (CFBundleShortVersion
+        # String) is pubspec's (1.0.1). Android keeps using pubspec's versionCode as it is.
+    scripts:
+      - name: GoogleService-Info.plist from the coquina_ios group
+        script: |
+          set -euo pipefail
+          if [ -z "${GOOGLE_SERVICE_INFO_PLIST:-}" ]; then
+            echo "GOOGLE_SERVICE_INFO_PLIST is not set: add it (base64 of GoogleService-Info.plist, Secure) to the coquina_ios group." >&2
+            exit 1
+          fi
+          PLIST="$CM_BUILD_DIR/ios/Runner/GoogleService-Info.plist"
+          echo "$GOOGLE_SERVICE_INFO_PLIST" | base64 --decode > "$PLIST"
+          plutil -lint "$PLIST"
+          FOUND_ID=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" "$PLIST")
+          if [ "$FOUND_ID" != "$BUNDLE_ID" ]; then
+            echo "GoogleService-Info.plist is for '$FOUND_ID', not $BUNDLE_ID: download the plist of the iOS app registered for $BUNDLE_ID." >&2
+            exit 1
+          fi
+          echo "GoogleService-Info.plist written (project $(/usr/libexec/PlistBuddy -c 'Print :PROJECT_ID' "$PLIST"))."
+
+      - name: Google sign-in URL scheme (REVERSED_CLIENT_ID) into Info.plist
+        script: |
+          set -euo pipefail
+          PLIST="$CM_BUILD_DIR/ios/Runner/GoogleService-Info.plist"
+          INFO="$CM_BUILD_DIR/ios/Runner/Info.plist"
+          if ! REVERSED=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" "$PLIST" 2>/dev/null); then
+            echo "GoogleService-Info.plist has no REVERSED_CLIENT_ID: enable Google sign-in for the iOS app in Firebase and download the plist again." >&2
+            exit 1
+          fi
+          # Index 1 = after the committed coquina:// entry. GIDSignIn raises an exception without this scheme.
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1 dict" "$INFO"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleTypeRole string Editor" "$INFO"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLName string google-sign-in" "$INFO"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes array" "$INFO"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes:0 string $REVERSED" "$INFO"
+          plutil -lint "$INFO"
+
+      - name: Get packages
+        script: flutter pub get
+
+      - name: Flutter analyze
+        script: flutter analyze
+
+      - name: Flutter test (goldens excluded on macOS)
+        script: |
+          set -euo pipefail
+          # Golden images are generated and compared on Windows only (HANDOVER "Build and test"): fonts rasterise
+          # differently on macOS, so the files that compare goldens are left out here. The Kotlin parity / freeze
+          # tests skip by themselves (the Kotlin tree is not in this repo); emulator tests skip without
+          # COQUINA_EMULATORS. Everything still runs on Windows before a commit.
+          TESTS=$(grep -rLE "matchesGoldenFile|shot\(tester" --include='*_test.dart' test | sort)
+          echo "$TESTS" | wc -l | xargs echo "test files:"
+          flutter test $TESTS
+
+      - name: Set up code signing settings on Xcode project
+        script: xcode-project use-profiles
+
+      - name: Build signed IPA
+        script: |
+          set -euo pipefail
+          PUBSPEC_CODE=$(sed -n 's/^version:[^+]*+\([0-9][0-9]*\).*/\1/p' pubspec.yaml | head -1)
+          if [ -z "$PUBSPEC_CODE" ]; then echo "No +versionCode in pubspec.yaml's version line" >&2; exit 1; fi
+          BUILD_NUMBER_IOS=$((PUBSPEC_CODE + BUILD_NUMBER))
+          echo "Building CFBundleVersion $BUILD_NUMBER_IOS"
+          flutter build ipa --release \
+            --build-number="$BUILD_NUMBER_IOS" \
+            --export-options-plist=/Users/builder/export_options.plist
+
+      - name: Check what was built
+        script: |
+          set -euo pipefail
+          IPA=$(ls build/ios/ipa/*.ipa | head -1)
+          rm -rf /tmp/ipa-check && mkdir -p /tmp/ipa-check && unzip -q "$IPA" -d /tmp/ipa-check
+          APP=$(ls -d /tmp/ipa-check/Payload/*.app | head -1)
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist"
+          test -f "$APP/GoogleService-Info.plist"
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          test -d "$APP/PlugIns/ShareExtension.appex"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/PlugIns/ShareExtension.appex/Info.plist"
+          codesign -d --entitlements - --xml "$APP" | plutil -p - || true
+          codesign -d --entitlements - --xml "$APP/PlugIns/ShareExtension.appex" | plutil -p - || true
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        # TestFlight only. Never an App Store submission from here.
+        submit_to_testflight: true
+        submit_to_app_store: false
+
+  android-tests:
+    name: Android tests only (no build, no Play)
+    max_build_duration: 45
+    instance_type: linux_x2
+    environment:
+      flutter: 3.47.7
+    scripts:
+      - name: Get packages
+        script: flutter pub get
+      - name: Flutter analyze
+        script: flutter analyze
+      - name: Flutter test (goldens excluded off Windows)
+        script: |
+          set -euo pipefail
+          TESTS=$(grep -rLE "matchesGoldenFile|shot\(tester" --include='*_test.dart' test | sort)
+          flutter test $TESTS

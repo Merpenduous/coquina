@@ -150,6 +150,20 @@ abstract mixin class AuthService {
   /// Signs in with a Google id token obtained elsewhere (emulator tests pass a fake unsigned token).
   Future<AuthResult> signInWithGoogleIdToken(String idToken);
 
+  /// Phase 7 (iPhone): shown while Sign in with Apple is not ready in this build (no Firebase, or the Apple provider
+  /// is not enabled in the Firebase console yet).
+  static const String appleNotConfiguredMessage =
+      'Sign in with Apple is being set up. Everything else works without an account.';
+
+  /// Phase 7 (iPhone): true when "Continue with Apple" should be offered (iOS builds with Firebase). Apple requires it
+  /// beside Google sign-in on iOS. Default false: Android, tests and fakes never show the button.
+  bool get appleSignInAvailable => false;
+
+  /// Phase 7 (iPhone): Sign in with Apple (the system sheet), then Firebase Auth with the Apple credential. Never
+  /// throws to the UI. Default: not set up.
+  Future<AuthResult> signInWithApple(UiHost host) async =>
+      const AuthResultNotConfigured(message: appleNotConfiguredMessage);
+
   Future<void> signOut();
 
   /// Short, sanitised text of the last sign-in failure (Credential Manager or Firebase), or null after a success /

@@ -35,6 +35,21 @@ abstract final class AuthMessages {
         CredentialFailureKind.unknown => const AuthResultError(generic),
       };
 
+  /// Phase 7 (iPhone): the Apple sheet could not finish (not a cancel).
+  static const String appleSheetFailed = "Apple couldn't finish signing you in. Please try again in a moment.";
+  static const String appleRejected = "Apple didn't accept that sign-in. Please try again.";
+
+  /// Phase 7: Sign in with Apple, same pattern as Google: a closed sheet says nothing, a provider that is not enabled
+  /// yet says "being set up", and Firebase failures get the same plain-English messages as Google's.
+  static AuthResult forAppleException(Object e) => switch (e) {
+        AppleSignInException(kind: AppleFailureKind.cancelled) => const AuthResultCancelled(),
+        AppleSignInException(kind: AppleFailureKind.notEnabled) =>
+          const AuthResultNotConfigured(message: AuthService.appleNotConfiguredMessage),
+        AppleSignInException(kind: AppleFailureKind.sheetFailed) => const AuthResultError(appleSheetFailed),
+        AuthBackendException(kind: AuthFailureKind.invalidCredentials) => const AuthResultError(appleRejected),
+        _ => forFirebaseException(e),
+      };
+
   /// Firebase Auth (exchanging the Google id token). Anything that is not an [AuthBackendException] is generic.
   static AuthResultError forFirebaseException(Object e) => AuthResultError(switch (e) {
         AuthBackendException(kind: AuthFailureKind.network) => offline,

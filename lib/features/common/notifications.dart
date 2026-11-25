@@ -66,7 +66,7 @@ class NotificationsBridge {
     try {
       _state = NotificationState.fromMap(await _channel.invokeMethod<Map<Object?, Object?>>('state'));
     } on Object {
-      // No native half (tests, iPhone until Phase 7) or a failure: keep what we had.
+      // No native half (tests) or a failure: keep what we had. iOS: CoquinaNative.swift (Phase 7).
     }
     return _state;
   }

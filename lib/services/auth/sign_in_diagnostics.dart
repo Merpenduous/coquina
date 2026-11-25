@@ -283,7 +283,7 @@ abstract final class SignInDiagnostics {
   /// PackageManager and Build.
   static const MethodChannel channel = MethodChannel('digital.bluegrass.coquina/diagnostics');
 
-  /// Kotlin `readPhoneFacts`. Never throws: without the native side (tests, iOS today) the facts are unknown.
+  /// Kotlin `readPhoneFacts`. Never throws: without the native side (tests) the facts are unknown. iOS: CoquinaNative.swift (Phase 7).
   static Future<PhoneFacts> readPhoneFacts({String fallbackPackage = 'digital.bluegrass.coquina'}) async {
     Map<Object?, Object?>? m;
     try {
@@ -330,12 +330,14 @@ abstract final class SignInDiagnostics {
     line();
     line('App: ${facts.packageName} ${facts.versionName} (${facts.versionCode})');
     line('Installed by: ${facts.installer ?? 'unknown (sideloaded or adb)'}');
-    if (facts.signingSha1.isEmpty) line('Signing certificate SHA-1: unknown');
+    // Phase 7: an iPhone has no APK signature and no Play services (CoquinaNative.swift answers "iOS <version>").
+    final bool ios = facts.android.startsWith('iOS ');
+    if (facts.signingSha1.isEmpty && !ios) line('Signing certificate SHA-1: unknown');
     for (final String sha in facts.signingSha1) {
       line('Signing certificate SHA-1: $sha');
     }
     line('Server client id: ${maskClientId(webClientId)}');
-    line('Google Play services: ${facts.playServicesVersion ?? 'not installed'}');
+    if (!ios) line('Google Play services: ${facts.playServicesVersion ?? 'not installed'}');
     b.write('${facts.android}, ${facts.device}');
     return b.toString();
   }
