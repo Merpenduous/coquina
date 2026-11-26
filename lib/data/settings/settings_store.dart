@@ -79,6 +79,11 @@ abstract class SettingsStore {
 
   Future<void> setAdvancedFeaturesEnabled(bool on);
 
+  /// Todd's change (1.0.16): the "Also add to grocery list" box in Add to a day, as it was last left. Default off.
+  Stream<bool> get addToDayAlsoList;
+
+  Future<void> setAddToDayAlsoList(bool on);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
@@ -107,6 +112,9 @@ abstract final class SettingsKeys {
 
   /// Todd's change (1.0.15): bool, default true. Not a Kotlin key.
   static const String advancedFeaturesEnabled = 'advanced_features_enabled';
+
+  /// Todd's change (1.0.16): bool, default false. Not a Kotlin key.
+  static const String addToDayAlsoList = 'add_to_day_also_list';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -237,6 +245,13 @@ class DataStoreSettings implements SettingsStore {
   Future<void> setAdvancedFeaturesEnabled(bool on) => _put(SettingsKeys.advancedFeaturesEnabled, BoolPreference(on));
 
   @override
+  Stream<bool> get addToDayAlsoList =>
+      _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.addToDayAlsoList) ?? false);
+
+  @override
+  Future<void> setAddToDayAlsoList(bool on) => _put(SettingsKeys.addToDayAlsoList, BoolPreference(on));
+
+  @override
   Future<void> clearAll() => store.edit((Map<String, PreferenceValue> p) => p.clear());
 }
 
@@ -357,9 +372,19 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<void> setAdvancedFeaturesEnabled(bool on) async => _advanced.value = on;
 
+  // Todd's change (1.0.16): Add to a day's "Also add to grocery list", default off.
+  final MutableStateFlow<bool> _alsoList = MutableStateFlow<bool>(false);
+
+  @override
+  Stream<bool> get addToDayAlsoList => _alsoList.stream;
+
+  @override
+  Future<void> setAddToDayAlsoList(bool on) async => _alsoList.value = on;
+
   @override
   Future<void> clearAll() async {
     _advanced.value = true;
+    _alsoList.value = false;
     _sort.value = LibrarySort.recent;
     _fillPercent.value = 50;
     _fillSlots.value = const <MealSlot>{MealSlot.dinner};

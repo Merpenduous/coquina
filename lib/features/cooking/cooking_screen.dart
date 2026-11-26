@@ -18,6 +18,7 @@ import '../../domain/cooking/inline_amounts.dart';
 import '../../domain/cooking/voice_commands.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
+import '../common/advanced_features.dart';
 import '../common/messages.dart';
 import '../common/platform_actions.dart';
 import '../detail/recipe_text.dart';
@@ -102,7 +103,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
     widget.servings,
     recipeSource: widget.together?.recipe,
     filesDir: ref.read(appFilesDirProvider),
-    simplified: widget.simplified,
+    // Todd's change (1.0.16): never the simplified steps while Advanced features are off.
+    simplified: widget.simplified && ref.read(advancedFeaturesProvider).value != false,
   );
   final PageController _pager = PageController();
   StreamSubscription<List<KitchenTimer>>? _timerSub;
@@ -376,6 +378,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool advanced = advancedFeaturesOn(ref);
     return Material(
       color: scheme.surfaceContainerLowest,
       child: ValueListenableBuilder<CookingUiState>(
@@ -398,13 +401,13 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
               ),
             );
           }
-          return _content(context, recipe, state);
+          return _content(context, recipe, state, advanced);
         },
       ),
     );
   }
 
-  Widget _content(BuildContext context, Recipe recipe, CookingUiState state) {
+  Widget _content(BuildContext context, Recipe recipe, CookingUiState state, bool advanced) {
     final List<Step> steps = state.steps;
     final int stepPages = steps.isEmpty ? 1 : steps.length;
     final int madeItPage = stepPages; // the extra last page
@@ -413,6 +416,13 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
     final bool isLast = page == stepPages - 1;
     final CookTogetherHooks? together = widget.together;
     final String prefix = state.showSimplified ? 's' : 'o';
+    // Todd's change (1.0.16): with Advanced features off there is no Original / Simplified choice and Cook mode shows
+    // the original steps (the saved simplified ones are kept for when the switch is back on).
+    if (!advanced && state.showSimplified) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ref.read(advancedFeaturesProvider).value == false) _vm.setShowSimplified(false);
+      });
+    }
 
     return PopScope<Object?>(
       // System back on the made-it page returns to the last step, not out of cooking mode.
@@ -443,7 +453,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
               padding: const EdgeInsets.symmetric(horizontal: Spacing.xl),
               child: Column(
                 children: <Widget>[
-                  if (state.hasSimplified && !onMadeIt)
+                  if (advanced && state.hasSimplified && !onMadeIt)
                     Padding(
                       padding: const EdgeInsets.only(bottom: Spacing.sm),
                       child: SizedBox(

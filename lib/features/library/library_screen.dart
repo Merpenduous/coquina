@@ -16,6 +16,7 @@ import '../../domain/search/library_sort.dart';
 import '../../domain/search/recipe_search.dart';
 import '../../services/cloud_services.dart';
 import '../common/advanced_features.dart';
+import '../common/feature_flags.dart';
 import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
 import '../groups/group_vote_row.dart';
@@ -153,10 +154,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       onSelectBox: _vm.selectBox,
                       // Todd's change (1.0.6): long-press a recipe for the shopping list or a day.
                       onHoldRecipe: (Recipe r) => unawaited(showRecipeQuickActions(context, _cloud, r)),
-                      footer: SuggestionsRow(
-                        onOpenRecipe: widget.onOpenRecipe,
-                        onOpenGroupRecipe: widget.onOpenGroupRecipe ?? (String g, String r) {},
-                      ),
+                      // Todd's change (1.0.16): the row is parked behind kYouMightAlsoLikeEnabled (off).
+                      footer: kYouMightAlsoLikeEnabled
+                          ? SuggestionsRow(
+                              onOpenRecipe: widget.onOpenRecipe,
+                              onOpenGroupRecipe: widget.onOpenGroupRecipe ?? (String g, String r) {},
+                            )
+                          : null,
                       onQuery: _vm.setQuery,
                       onToggle: _vm.toggle,
                       onToggleField: _vm.toggleField,

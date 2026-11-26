@@ -3,7 +3,6 @@ import 'package:coquina/domain/model/meal_slot.dart';
 import 'package:coquina/domain/model/models.dart';
 import 'package:coquina/domain/parse/parsing.dart';
 import 'package:coquina/services/cloud_services.dart';
-import 'package:flutter/material.dart' hide Step;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
@@ -46,18 +45,66 @@ void main() {
     await waitUntilAsync(tester, () async => (await c.data.grocery.all()).isEmpty, what: 'undone');
   });
 
-  testScreen('Add to a day: date then meal, saved on the plan', (WidgetTester tester) async {
+  // Todd's change (1.0.16): the date picker and "Which meal?" became one sheet (plan/meal_day_picker.dart; more in
+  // test/features/plan/meal_day_picker_test.dart).
+  Future<void> openDaySheet(WidgetTester tester) async {
+    await tester.tap(find.text('Add to a day'));
+    await tester.pumpAndSettle();
+    await waitForText(tester, 'Add Pancakes to');
+    await waitUntil(tester, () => find.text('Nothing planned yet.').evaluate().isNotEmpty, what: 'plan read');
+    await tester.pumpAndSettle();
+  }
+
+  testScreen('Add to a day: day and meal in one sheet, saved on the plan', (WidgetTester tester) async {
     final CloudServices c = await _box(tester);
     await pumpApp(tester, c);
     await _hold(tester);
-    await tester.tap(find.text('Add to a day'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.text('Dinner')));
+    await openDaySheet(tester);
+    await tester.tap(find.text('Add to today'));
     await waitForText(tester, 'Added to dinner on today');
     final List<PlanEntry> plan = (await tester.runAsync(() => c.data.plan.range(-1 << 40, 1 << 40)))!;
     expect(plan.single.recipeId, 'pancakes');
     expect(plan.single.course, MealSlot.dinner);
+  });
+
+  // Todd's change (1.0.16): "After long press add to day, add to grocery list as an option".
+  testScreen('Add to a day, then "Add ingredients to grocery list": the same untick sheet, and the items go on',
+      (WidgetTester tester) async {
+    final CloudServices c = await _box(tester);
+    await pumpApp(tester, c);
+    await _hold(tester);
+    await openDaySheet(tester);
+    await tester.tap(find.text('Add to today'));
+    await waitForText(tester, 'Added to dinner on today');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add ingredients to grocery list'));
+    await tester.pumpAndSettle();
+    await waitForText(tester, 'you have these at home', substring: true);
+    await waitForText(tester, 'Add 2');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add 2'));
+    await waitForText(tester, 'Added 2 items to your list');
+    final List<GroceryItem> list = (await tester.runAsync(() => c.data.grocery.all()))!;
+    expect(list.map((GroceryItem g) => g.name.toLowerCase()).toSet(), <String>{'eggs', 'milk'});
+    expect((await tester.runAsync(() => c.data.plan.range(-1 << 40, 1 << 40)))!.single.recipeId, 'pancakes');
+  });
+
+  testScreen('Also add to grocery list (remembered) opens the untick sheet straight after', (WidgetTester tester) async {
+    final CloudServices c = await _box(tester);
+    expect(await tester.runAsync(() => c.data.settings.addToDayAlsoList.first), isFalse);
+    await pumpApp(tester, c);
+    await _hold(tester);
+    await openDaySheet(tester);
+    await tester.tap(find.text('Also add to grocery list'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to today'));
+    await tester.pumpAndSettle();
+    await waitForText(tester, 'you have these at home', substring: true);
+    await waitForText(tester, 'Add 2');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add 2'));
+    await waitForText(tester, 'Added 2 items to your list');
+    expect((await tester.runAsync(() => c.data.plan.range(-1 << 40, 1 << 40)))!.single.recipeId, 'pancakes');
+    await waitUntilAsync(tester, () => c.data.settings.addToDayAlsoList.first, what: 'remembered');
   });
 }

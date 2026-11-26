@@ -84,19 +84,18 @@ void main() {
     expect(ai.asked, isEmpty);
   });
 
-  testScreen('recipe page, off: no use count, and Simplify still works with the kitchen rules', (WidgetTester tester) async {
+  // Todd's change (1.0.16): Simplify and standardize goes away with the switch off (was: kept, on the kitchen rules).
+  // More in test/features/detail/simplify_advanced_off_test.dart.
+  testScreen('recipe page, off: no use count and no Simplify card', (WidgetTester tester) async {
     phone(tester, height: 3000);
     final (CloudServices c, FakeAiGateway ai) = await _cloud(tester, on: false);
     final Recipe recipe = SampleRecipes.all().first;
     await tester.runAsync(() => c.data.recipes.saveAll(<Recipe>[recipe]));
     await pumpScreen(tester, c, DetailScreen(recipeId: recipe.id, onBack: () {}, onStartCooking: (_, _) {}));
-    await waitForText(tester, 'Simplify and standardize');
+    await waitForText(tester, 'Start cooking');
     await tester.pump(const Duration(milliseconds: 200));
     expect(shown(_quotaWords, substring: true), isFalse);
-
-    await tester.tap(find.text('Simplify and standardize'));
-    await waitUntilAsync(tester, () async => (await c.data.recipes.get(recipe.id))?.simplifiedSteps != null,
-        what: 'local simplified steps');
+    expect(find.text('Simplify and standardize', skipOffstage: false), findsNothing);
     expect(ai.asked, isEmpty);
   });
 

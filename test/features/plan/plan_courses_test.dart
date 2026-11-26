@@ -161,6 +161,9 @@ void main() {
     await tester.tap(desc('Meal: Lunch'));
     await tester.pump();
     await addOnMonday(tester);
+    // Todd's change (1.0.16): Lunch already has Tomato Soup, so the sheet asks first.
+    await tester.tap(find.text('Add alongside'));
+    await tester.pumpAndSettle();
     await waitForEntries(tester, 2);
     await tester.pump();
     expect(noText("Add Lunch to this recipe's courses?"), isTrue);

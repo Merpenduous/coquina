@@ -12,6 +12,7 @@ import '../../domain/model/models.dart';
 import '../../domain/misc.dart';
 import '../../services/cloud_services.dart';
 import '../common/messages.dart';
+import '../plan/meal_day_picker.dart';
 
 enum QuickAction { list, day }
 
@@ -146,48 +147,63 @@ class _PickLinesState extends State<_PickLines> {
   }
 }
 
+/// Todd's change (1.0.16): the date picker and the "Which meal?" dialog became one planner-aware sheet
+/// (plan/meal_day_picker.dart): days show what is planned, the slot chips say what is taken, a taken slot asks
+/// "Add alongside" / "Replace", and the default is the next empty slot. "After long press add to day, add to grocery
+/// list as an option": the confirmation offers "Add ingredients to grocery list" (the same untick sheet as Add to
+/// shopping list above), and the sheet's "Also add to grocery list" box (remembered) opens it straight away.
 Future<void> _addToDay(BuildContext context, CloudServices cloud, Recipe recipe, LocalDate today) async {
-  final DateTime first = DateTime(today.year, today.month, today.dayOfMonth);
-  final DateTime? day = await showDatePicker(
-    context: context,
-    initialDate: first,
-    firstDate: first.subtract(const Duration(days: 7)),
-    lastDate: first.add(const Duration(days: 365)),
-    helpText: 'Add ${recipe.title} to',
+  bool alsoList = false;
+  try {
+    alsoList = await cloud.data.settings.addToDayAlsoList.first;
+  } on Object {
+    // the box starts unticked
+  }
+  if (!context.mounted) return;
+  final AddToDayChoice? choice = await showAddToDaySheet(
+    context,
+    title: recipe.title,
+    preferred: PlanCourses.defaultSlot(recipe),
+    today: today,
+    watch: cloud.data.plan.observeRange,
+    alsoList: alsoList,
   );
-  if (day == null || !context.mounted) return;
-  final MealSlot? slot = await showDialog<MealSlot>(
-    context: context,
-    builder: (BuildContext ctx) => SimpleDialog(
-      title: const Text('Which meal?'),
-      children: <Widget>[
-        for (final MealSlot s in MealSlot.values)
-          SimpleDialogOption(onPressed: () => Navigator.of(ctx).pop(s), child: Text(s.label)),
-      ],
-    ),
-  );
-  if (slot == null || !context.mounted) return;
-  final LocalDate date = LocalDate.of(day.year, day.month, day.day);
+  if (choice == null || !context.mounted) return;
+  if (choice.alsoList != alsoList) unawaited(cloud.data.settings.setAddToDayAlsoList(choice.alsoList));
+  final LocalDate date = choice.date;
+  final MealSlot slot = choice.slot;
   final PlanEntry entry =
       PlanEntry(Ids.newId(), date.toEpochDay(), PlanKind.recipe, recipe.title, recipeId: recipe.id, course: slot);
+  for (final PlanEntry old in choice.replacing) {
+    await cloud.data.plan.delete(old.id);
+  }
   await cloud.data.plan.upsert(entry);
   if (!context.mounted) return;
+  if (choice.alsoList) {
+    await _addToList(context, cloud, recipe);
+    return;
+  }
   final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
-  messenger?.hideCurrentSnackBar();
-  messenger?.showSnackBar(coquinaSnackBar(
+  if (messenger == null) return;
+  final ColorScheme scheme = Theme.of(context).colorScheme;
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(coquinaSnackBar(
     context,
-    'Added to ${slot.label.toLowerCase()} on ${_dayLabel(date, today)}',
+    'Added to ${slot.label.toLowerCase()} on ${planDayLabel(date, today)}',
     actionLabel: 'Undo',
-    onAction: () => unawaited(cloud.data.plan.delete(entry.id)),
+    onAction: () => unawaited(() async {
+      await cloud.data.plan.delete(entry.id);
+      if (choice.replacing.isNotEmpty) await cloud.data.plan.upsertAll(choice.replacing);
+    }()),
     showClose: true,
+    // A snackbar has room for one action (Undo), so the list offer is a button under the text.
+    extra: TextButton(
+      onPressed: () {
+        messenger.hideCurrentSnackBar();
+        unawaited(_addToList(context, cloud, recipe));
+      },
+      style: TextButton.styleFrom(foregroundColor: scheme.inversePrimary, padding: EdgeInsets.zero),
+      child: const Text('Add ingredients to grocery list'),
+    ),
   ));
-}
-
-const List<String> _days = <String>['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const List<String> _months = <String>['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-String _dayLabel(LocalDate d, LocalDate today) {
-  if (d == today) return 'today';
-  if (d == today.plusDays(1)) return 'tomorrow';
-  return '${_days[d.dayOfWeek.value - 1]} ${_months[d.month - 1]} ${d.dayOfMonth}';
 }

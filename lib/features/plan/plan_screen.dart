@@ -23,6 +23,7 @@ import '../library/library_controller.dart' show LibraryWork;
 import '../search/recipe_search_panel.dart';
 import '../shell/providers.dart';
 import 'fill_week_sheet.dart';
+import 'meal_day_picker.dart';
 import 'plan_controller.dart';
 
 /// Test keys (Kotlin testTags).
@@ -169,6 +170,11 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       for (final PlanEntry e in _vm.state.value.recipeEntries)
         if (e.epochDay != date.toEpochDay()) e,
     ];
+    // Todd's change (1.0.16): the meal chips say what the day already has (plan/meal_day_picker.dart).
+    final List<PlanEntry> dayEntries = <PlanEntry>[
+      for (final PlanDay d in _vm.state.value.days)
+        if (d.date == date) ...d.entries,
+    ];
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -182,7 +188,9 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         date: date,
         vm: _vm,
         leftoverSources: leftovers,
-        onPickRecipe: (Recipe recipe, MealSlot slot) {
+        dayEntries: dayEntries,
+        onPickRecipe: (Recipe recipe, MealSlot slot, List<PlanEntry> replacing) {
+          replacing.forEach(_vm.remove);
           _vm.addRecipe(date, recipe, slot);
           Navigator.of(ctx).pop();
         },
@@ -190,7 +198,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
           _vm.addLeftovers(date, from);
           Navigator.of(ctx).pop();
         },
-        onNote: (String text, MealSlot slot) {
+        onNote: (String text, MealSlot slot, List<PlanEntry> replacing) {
+          replacing.forEach(_vm.remove);
           _vm.addNote(date, text, slot);
           Navigator.of(ctx).pop();
         },
@@ -726,49 +735,8 @@ class CourseOfferBar extends StatelessWidget {
   }
 }
 
-/// Breakfast / Lunch / Dinner / Snack, one selected.
-class _SlotPicker extends StatelessWidget {
-  const _SlotPicker({required this.selected, required this.onSelect});
-
-  final MealSlot selected;
-  final ValueChanged<MealSlot> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final TextStyle label = Theme.of(context).textTheme.labelLarge!;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
-      child: Wrap(
-        spacing: Spacing.xs,
-        children: <Widget>[
-          for (final MealSlot slot in MealSlot.values)
-            Semantics(
-              container: true,
-              label: 'Meal: ${slot.label}${slot == selected ? ', selected' : ''}',
-              button: true,
-              selected: slot == selected,
-              excludeSemantics: true,
-              child: FilterChip(
-                selected: slot == selected,
-                showCheckmark: false,
-                onSelected: (_) => onSelect(slot),
-                label: Text(
-                  slot.label,
-                  maxLines: 1,
-                  style: label.copyWith(color: slot == selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
-                ),
-                selectedColor: scheme.secondaryContainer,
-                backgroundColor: Colors.transparent,
-                side: slot == selected ? BorderSide.none : BorderSide(color: scheme.outlineVariant),
-                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(8))),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
+// Todd's change (1.0.16): the Breakfast / Lunch / Dinner / Snack chips moved to plan/meal_day_picker.dart
+// (PlanSlotPicker), shared with long-press > Add to a day; a taken slot names what is there.
 
 enum _SheetMode { pick, slot, leftovers, note }
 
@@ -780,14 +748,20 @@ class _AddMealSheet extends StatefulWidget {
     required this.onPickRecipe,
     required this.onPickLeftovers,
     required this.onNote,
+    this.dayEntries = const <PlanEntry>[],
   });
 
   final LocalDate date;
   final PlanController vm;
   final List<PlanEntry> leftoverSources;
-  final void Function(Recipe, MealSlot) onPickRecipe;
+
+  /// What [date] already has (for the meal chips and "Add alongside" / "Replace").
+  final List<PlanEntry> dayEntries;
+
+  /// The last list = what goes off the day first ("Replace"); empty to add alongside.
+  final void Function(Recipe, MealSlot, List<PlanEntry>) onPickRecipe;
   final ValueChanged<PlanEntry> onPickLeftovers;
-  final void Function(String, MealSlot) onNote;
+  final void Function(String, MealSlot, List<PlanEntry>) onNote;
 
   @override
   State<_AddMealSheet> createState() => _AddMealSheetState();
@@ -815,6 +789,13 @@ class _AddMealSheetState extends State<_AddMealSheet> {
   }
 
   String get _dayName => widget.date.dayOfWeek.fullName;
+
+  /// Todd's change (1.0.16): a taken slot asks "Add alongside" / "Replace" first; Cancel keeps the sheet open.
+  Future<void> _addTo(void Function(List<PlanEntry> replacing) add) async {
+    final List<PlanEntry>? replacing = await replacingFor(context, _slot, widget.dayEntries);
+    if (replacing == null || !mounted) return;
+    add(replacing);
+  }
 
   Widget _title(BuildContext context) => SizeReporter(
         onSize: (Size s) {
@@ -905,7 +886,10 @@ class _AddMealSheetState extends State<_AddMealSheet> {
         icon: Icons.notes_rounded,
         title: 'Just a note',
         subtitle: 'Like "Pizza night"',
-        onTap: () => setState(() => _mode = _SheetMode.note),
+        onTap: () => setState(() {
+          _slot = nextEmptySlot(MealSlot.defaultSlot, widget.dayEntries);
+          _mode = _SheetMode.note;
+        }),
       ),
     ];
     final List<Recipe>? all = picker.all;
@@ -944,7 +928,8 @@ class _AddMealSheetState extends State<_AddMealSheet> {
           recipe: recipe,
           onTap: () => setState(() {
             _picked = recipe;
-            _slot = PlanCourses.defaultSlot(recipe);
+            // Todd's change (1.0.16): its own slot when free, otherwise the next empty one.
+            _slot = nextEmptySlot(PlanCourses.defaultSlot(recipe), widget.dayEntries);
             _mode = _SheetMode.slot;
           }),
         ),
@@ -977,7 +962,8 @@ class _AddMealSheetState extends State<_AddMealSheet> {
               padding: const EdgeInsets.only(top: Spacing.sm),
               child: Text('Which meal?', style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
             ),
-            _SlotPicker(selected: _slot, onSelect: (MealSlot s) => setState(() => _slot = s)),
+            PlanSlotPicker(
+                selected: _slot, day: widget.dayEntries, onSelect: (MealSlot s) => setState(() => _slot = s)),
             Padding(
               padding: const EdgeInsets.only(top: Spacing.md),
               child: Row(
@@ -990,7 +976,9 @@ class _AddMealSheetState extends State<_AddMealSheet> {
                     child: PrimaryPillButton(
                       'Add to $_dayName',
                       onPressed: () {
-                        if (recipe != null) widget.onPickRecipe(recipe, _slot);
+                        if (recipe != null) {
+                          unawaited(_addTo((List<PlanEntry> replacing) => widget.onPickRecipe(recipe, _slot, replacing)));
+                        }
                       },
                       enabled: recipe != null,
                     ),
@@ -1025,7 +1013,8 @@ class _AddMealSheetState extends State<_AddMealSheet> {
             ),
           ],
         _SheetMode.note => <Widget>[
-            _SlotPicker(selected: _slot, onSelect: (MealSlot s) => setState(() => _slot = s)),
+            PlanSlotPicker(
+                selected: _slot, day: widget.dayEntries, onSelect: (MealSlot s) => setState(() => _slot = s)),
             SyncedTextField(
               value: _note,
               onChanged: (String v) => setState(() => _note = v),
@@ -1033,7 +1022,9 @@ class _AddMealSheetState extends State<_AddMealSheet> {
               placeholder: 'Pizza night',
               textInputAction: TextInputAction.done,
               onSubmitted: (_) {
-                if (_note.kotlinIsNotBlank) widget.onNote(_note, _slot);
+                if (_note.kotlinIsNotBlank) {
+                  unawaited(_addTo((List<PlanEntry> replacing) => widget.onNote(_note, _slot, replacing)));
+                }
               },
             ),
             Padding(
@@ -1047,7 +1038,8 @@ class _AddMealSheetState extends State<_AddMealSheet> {
                   Expanded(
                     child: PrimaryPillButton(
                       'Add note',
-                      onPressed: () => widget.onNote(_note, _slot),
+                      onPressed: () =>
+                          unawaited(_addTo((List<PlanEntry> replacing) => widget.onNote(_note, _slot, replacing))),
                       enabled: _note.kotlinIsNotBlank,
                     ),
                   ),

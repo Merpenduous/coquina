@@ -16,6 +16,7 @@ import '../../services/ai/functions_ai_gateway.dart';
 import '../../services/cloud_services.dart';
 import '../common/advanced_features.dart';
 import '../common/ai_quota_line.dart';
+import '../common/feature_flags.dart';
 import '../common/messages.dart';
 import '../common/minutes.dart';
 import '../common/platform_actions.dart';
@@ -109,6 +110,12 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    // Todd's change (1.0.16): "Simplify and standardize should go away with advanced features off". Switching them off
+    // while the simplified steps show goes back to the original (the saved simplified steps are kept).
+    ref.listen<AsyncValue<bool>>(advancedFeaturesProvider, (AsyncValue<bool>? before, AsyncValue<bool> now) {
+      if (now.value == false && _vm.state.value.simplifyOn) _vm.setSimplify(false);
+    });
+    final bool advanced = advancedFeaturesOn(ref);
     return ValueListenableBuilder<DetailUiState>(
       valueListenable: _vm.state,
       builder: (BuildContext context, DetailUiState state, _) {
@@ -121,7 +128,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
             heroTag: null,
             onPressed: () => widget.onStartCooking(
               state.baseCount != null ? (state.count ?? 0) : 0,
-              state.simplifyOn && recipe.simplifiedSteps != null,
+              // Todd's change (1.0.16): with Advanced features off, cooking always uses the original steps.
+              advanced && state.simplifyOn && recipe.simplifiedSteps != null,
             ),
             icon: const Icon(Icons.soup_kitchen_rounded),
             label: Text('Start cooking', style: Theme.of(context).textTheme.labelLarge!.copyWith(color: scheme.onPrimary)),
@@ -135,7 +143,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
             vm: _vm,
             onBack: widget.onBack,
             onEdit: widget.onEdit,
-            suggestions: widget.onOpenRecipe == null
+            // Todd's change (1.0.16): the row is parked behind kYouMightAlsoLikeEnabled (off).
+            suggestions: !kYouMightAlsoLikeEnabled || widget.onOpenRecipe == null
                 ? null
                 : SuggestionsRow(
                     seed: recipe,
@@ -222,8 +231,12 @@ class _DetailContent extends ConsumerWidget {
     final ColorScheme scheme = theme.colorScheme;
     final TextTheme text = theme.textTheme;
     const EdgeInsets side = EdgeInsets.symmetric(horizontal: Spacing.lg);
+    // Todd's change (1.0.16): Advanced features off = no Simplify card and only the original steps, even for a beat
+    // before the screen's listener has switched the simplified view off.
+    final bool advanced = advancedFeaturesOn(ref);
+    final bool simplifyOn = advanced && state.simplifyOn;
     final List<Step> steps =
-        state.simplifyOn && recipe.simplifiedSteps != null ? recipe.simplifiedSteps! : recipe.steps;
+        simplifyOn && recipe.simplifiedSteps != null ? recipe.simplifiedSteps! : recipe.steps;
     final PlatformActions platform = ref.read(platformActionsProvider);
     final Widget Function(BuildContext, Recipe)? shareToGroup = ref.watch(shareToGroupProvider);
     final SamplePhotoCredit? credit = SamplePhotos.creditFor(recipe.photo);
@@ -333,11 +346,14 @@ class _DetailContent extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             const SectionHeader('Steps'),
-            const SizedBox(height: Spacing.sm),
-            _SimplifyCard(on: state.simplifyOn, busy: state.simplifying, onToggle: vm.setSimplify),
-            // Todd's change (1.0.15): no use count while Advanced features are off (Simplify stays: local rules).
+            // Todd's change (1.0.16): the Simplify and standardize card only while Advanced features are on.
+            if (advanced) ...<Widget>[
+              const SizedBox(height: Spacing.sm),
+              _SimplifyCard(on: state.simplifyOn, busy: state.simplifying, onToggle: vm.setSimplify),
+            ],
+            // Todd's change (1.0.15): no use count while Advanced features are off.
             AdvancedOnly(child: Padding(padding: const EdgeInsets.only(top: Spacing.sm), child: quotaLine)),
-            if (state.simplifyOn && simplified != null)
+            if (simplifyOn && simplified != null)
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.sm),
                 child: Row(
@@ -354,7 +370,7 @@ class _DetailContent extends ConsumerWidget {
                 ),
               ),
             // 1.0.13 (App Store 5.1.2): the simplified steps can be reported.
-            if (state.simplifyOn && simplified != null)
+            if (simplifyOn && simplified != null)
               ReportAnswerButton(
                 kind: 'simplify',
                 answer: () => <String>[for (final Step s in simplified) s.text].join('\n'),
@@ -364,7 +380,7 @@ class _DetailContent extends ConsumerWidget {
       ),
       for (int i = 0; i < steps.length; i++)
         Padding(
-          key: ValueKey<String>('step-${state.simplifyOn ? 's' : 'o'}-$i'),
+          key: ValueKey<String>('step-${simplifyOn ? 's' : 'o'}-$i'),
           padding: side,
           child: _StepRow(number: i + 1, step: steps[i], last: i == steps.length - 1),
         ),

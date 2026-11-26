@@ -16,12 +16,21 @@ SnackBar coquinaSnackBar(
   // false.
   Duration duration = const Duration(milliseconds: 4000),
   bool? persist,
+  // Todd's change (1.0.16): a second choice (a button) under the text, for a bar whose one action is taken by Undo.
+  Widget? extra,
 }) {
   final ColorScheme scheme = Theme.of(context).colorScheme;
+  final Widget line = Text(text, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: scheme.onInverseSurface));
   return SnackBar(
     duration: duration,
     persist: persist,
-    content: Text(text, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: scheme.onInverseSurface)),
+    content: extra == null
+        ? line
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[line, Align(alignment: AlignmentDirectional.centerStart, child: extra)],
+          ),
     backgroundColor: scheme.inverseSurface,
     behavior: SnackBarBehavior.floating,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(4))),
