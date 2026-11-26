@@ -136,26 +136,7 @@ class ImportLinkController {
       case ImportResultFailure(:final ImportError error):
         return _Failed(error);
       case ImportResultSuccess(:final ParsedRecipe parsed, :final String finalUrl):
-        final Recipe raw = draftToRecipe(
-          parsed.draft,
-          ingredientSections: parsed.ingredientSections,
-          stepSections: parsed.stepSections,
-        );
-        final Recipe recipe = raw.copyWith(sourceUrl: raw.sourceUrl ?? finalUrl);
-        CleanUpResult? cleaned;
-        try {
-          cleaned = await _cloud.ai.cleanUp(recipe);
-        } on Object {
-          cleaned = null;
-        }
-        final String key = DraftStore.put(PendingRecipe(
-          cleaned?.recipe ?? recipe,
-          DraftOrigin.link,
-          method: parsed.method,
-          missing: parsed.missing,
-          cleanUpSummary: cleaned?.summary,
-        ));
-        return _Stashed(key);
+        return _Stashed(await stashImported(_cloud, parsed, finalUrl));
     }
   }
 
@@ -186,6 +167,30 @@ class ImportLinkController {
     _job++;
     state.dispose();
   }
+}
+
+/// An imported page as a draft for the Check screen; returns its key. Todd's change (1.0.17): shared by Import a link
+/// and the in-app browser, so both make exactly the same draft.
+Future<String> stashImported(CloudServices cloud, ParsedRecipe parsed, String finalUrl) async {
+  final Recipe raw = draftToRecipe(
+    parsed.draft,
+    ingredientSections: parsed.ingredientSections,
+    stepSections: parsed.stepSections,
+  );
+  final Recipe recipe = raw.copyWith(sourceUrl: raw.sourceUrl ?? finalUrl);
+  CleanUpResult? cleaned;
+  try {
+    cleaned = await cloud.ai.cleanUp(recipe);
+  } on Object {
+    cleaned = null;
+  }
+  return DraftStore.put(PendingRecipe(
+    cleaned?.recipe ?? recipe,
+    DraftOrigin.link,
+    method: parsed.method,
+    missing: parsed.missing,
+    cleanUpSummary: cleaned?.summary,
+  ));
 }
 
 sealed class _Outcome {
