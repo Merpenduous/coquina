@@ -6,7 +6,7 @@ publish_to: 'none'
 # <versionName>+<versionCode>. Android takes the code after '+', iOS uses it as CFBundleVersion.
 # The code must stay above the Kotlin app's last (15 at 0.2.13). Todd agreed the jump to 100 on 2026-11-24 and froze
 # the Kotlin app the same day; a Kotlin hotfix must stay below 100.
-version: 1.0.8+108
+version: 1.0.9+109
 
 environment:
   sdk: ^3.13.5

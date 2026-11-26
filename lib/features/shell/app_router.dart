@@ -22,6 +22,7 @@ import '../grocery/shop_mode_screen.dart';
 import '../groups/group_detail_screen.dart';
 import '../groups/group_recipe_screen.dart';
 import '../groups/groups_screen.dart';
+import '../ideas/ideas_screen.dart';
 import '../importfile/import_file_screen.dart';
 import '../importfile/recipe_keeper_screen.dart';
 import '../library/library_screen.dart';
@@ -267,6 +268,11 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
           },
         ),
         GoRoute(
+          path: Routes.ideas,
+          builder: (BuildContext context, GoRouterState state) =>
+              Chrome(screen: FeedbackScreens.ideas, child: IdeasScreen(onBack: () => popBack(context))),
+        ),
+        GoRoute(
           path: Routes.canMake,
           builder: (BuildContext context, GoRouterState state) => Chrome(
             screen: FeedbackScreens.canMake,
@@ -300,6 +306,7 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               onOpenPlus: () => context.push(Routes.plus),
               onImportFile: () => pushSingleTop(context, Routes.importFile()),
               onOpenTidyUp: () => context.push(Routes.tidyUp),
+              onOpenIdeas: () => context.push(Routes.ideas),
               // M2-cooking/account: after deletion the app is a fresh install; clear the stack, show Welcome.
               onAccountDeleted: () => context.go(Routes.firstRun),
             ),

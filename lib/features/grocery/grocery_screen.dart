@@ -19,10 +19,13 @@ import '../../domain/cloud_contracts.dart';
 import '../../domain/grocery/store_book.dart';
 import '../../domain/model/models.dart';
 import '../add/form_fields.dart';
+import '../common/feature_flags.dart';
 import '../common/messages.dart';
 import '../common/platform_actions.dart';
 import '../shell/providers.dart';
+import '../../services/kroger/kroger_api.dart';
 import 'grocery_controller.dart';
+import 'kroger_cart_screen.dart';
 
 const String instacartUrl = 'https://www.instacart.com/store/meijer/storefront';
 
@@ -33,10 +36,13 @@ const String shopTheList = 'Shop the list';
 const String allStores = 'All';
 
 class GroceryScreen extends ConsumerStatefulWidget {
-  const GroceryScreen({super.key, this.onShopMode});
+  const GroceryScreen({super.key, this.onShopMode, this.krogerEnabled = kKrogerEnabled});
 
   /// Opens Shop the list (one item at a time).
   final VoidCallback? onShopMode;
+
+  /// Todd's feedback (1.0.9): a Kroger store's list offers "Send to Kroger cart" (tests turn it on; see the flag).
+  final bool krogerEnabled;
 
   @override
   ConsumerState<GroceryScreen> createState() => _GroceryScreenState();
@@ -486,6 +492,13 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
     );
   }
 
+  /// The Kroger API when the store shown is a Kroger and Kroger is switched on, else null.
+  KrogerApi? _krogerCart(GroceryUiState state) {
+    final String? view = state.view;
+    if (!widget.krogerEnabled || view == null || StoreChain.of(view) != StoreChain.kroger) return null;
+    return ref.read(krogerApiProvider);
+  }
+
   Widget _actions(GroceryUiState state) {
     final List<Widget> buttons;
     if (state.selecting) {
@@ -516,6 +529,31 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
         const SizedBox(width: Spacing.sm),
         // Two buttons side by side: no icons, so both labels fit on a 360dp phone.
         Expanded(child: PrimaryPillButton(shopTheList, onPressed: () => _shop(state))),
+      ];
+    } else if (_krogerCart(state) case final KrogerApi api) {
+      final List<GroceryItem> items = <GroceryItem>[for (final GroceryRow r in state.storeRows) r.item];
+      buttons = <Widget>[
+        Expanded(child: OutlinePillButton(shopTheList, onPressed: () => _shop(state))),
+        const SizedBox(width: Spacing.sm),
+        Expanded(
+          child: PrimaryPillButton(
+            'Send to Kroger cart',
+            enabled: items.isNotEmpty,
+            onPressed: () => unawaited(Navigator.of(context).push<void>(MaterialPageRoute<void>(
+              builder: (BuildContext ctx) => KrogerCartScreen(
+                api: api,
+                items: items,
+                onBack: () => Navigator.of(ctx).pop(),
+                // In the Kroger cart now: checked off here.
+                onSent: (List<GroceryItem> sent) {
+                  for (final GroceryItem g in sent) {
+                    _vm.setChecked(g, true);
+                  }
+                },
+              ),
+            ))),
+          ),
+        ),
       ];
     } else {
       buttons = <Widget>[

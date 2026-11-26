@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../design/components.dart';
 import '../../design/spacing.dart';
@@ -13,6 +14,7 @@ import '../../design/type.dart';
 import '../../domain/feedback/feedback.dart';
 import '../../services/cloud_services.dart';
 import '../shell/providers.dart';
+import '../shell/routes.dart';
 
 const String feedbackLabel = 'Feedback';
 const String feedbackButtonTag = 'feedback-button';
@@ -110,6 +112,11 @@ Future<void> showFeedbackSheet(BuildContext context, WidgetRef ref, String scree
           return sender.send(payload);
         },
         onDone: () => Navigator.of(ctx).pop(),
+        // Todd's change (1.0.10): the ideas board is one tap away from Feedback.
+        onOpenIdeas: () {
+          Navigator.of(ctx).pop();
+          unawaited(GoRouter.of(context).push<void>(Routes.ideas));
+        },
       ),
     ),
   );
@@ -118,7 +125,10 @@ Future<void> showFeedbackSheet(BuildContext context, WidgetRef ref, String scree
 /// Type, message (required, up to 2000, with a counter), "include screen name". Send never waits on the network: the
 /// sender queues the write and answers at once, so the person sees "Thanks, sent" straight away.
 class FeedbackSheetContent extends StatefulWidget {
-  const FeedbackSheetContent({super.key, required this.screen, required this.onSend, required this.onDone});
+  const FeedbackSheetContent({super.key, required this.screen, required this.onSend, required this.onDone, this.onOpenIdeas});
+
+  /// Todd's change (1.0.10): "See ideas and vote".
+  final VoidCallback? onOpenIdeas;
 
   final String screen;
   final Future<FeedbackSendResult> Function(FeedbackType type, String message, bool includeScreen) onSend;
@@ -180,6 +190,15 @@ class _FeedbackSheetContentState extends State<FeedbackSheetContent> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Text(upper('Send feedback'), style: text.headlineSmall!.copyWith(color: scheme.onSurface)),
+          if (widget.onOpenIdeas != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: widget.onOpenIdeas,
+                icon: const Icon(Icons.lightbulb_outline_rounded, size: 18),
+                label: const Text("See others' ideas and vote"),
+              ),
+            ),
           if (_sent) ...<Widget>[
             const SizedBox(height: Spacing.md),
             Text(FeedbackMessages.thanks, style: text.titleMedium!.copyWith(color: scheme.primary)),

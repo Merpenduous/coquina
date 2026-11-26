@@ -32,6 +32,7 @@ class AccountScreen extends ConsumerStatefulWidget {
     this.onAccountDeleted,
     this.onImportFile,
     this.onOpenTidyUp,
+    this.onOpenIdeas,
   });
 
   final VoidCallback onBack;
@@ -42,6 +43,9 @@ class AccountScreen extends ConsumerStatefulWidget {
 
   final VoidCallback? onImportFile;
   final VoidCallback? onOpenTidyUp;
+
+  /// Todd's change (1.0.10): Settings > Ideas.
+  final VoidCallback? onOpenIdeas;
 
   @override
   ConsumerState<AccountScreen> createState() => _AccountScreenState();
@@ -166,6 +170,15 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                               body: 'Organize, clean up, find duplicates, restore photos. You approve every change.',
                               onPressed: deleting ? null : widget.onOpenTidyUp,
                             ),
+                            if (widget.onOpenIdeas != null) ...<Widget>[
+                              Semantics(header: true, child: const CategoryHeading('Ideas')),
+                              _StatusRow(
+                                icon: Icons.lightbulb_outline_rounded,
+                                title: 'Ideas board',
+                                body: 'See what others would like Coquina to do, vote, and share your own.',
+                                onPressed: deleting ? null : widget.onOpenIdeas,
+                              ),
+                            ],
                             // Play account-deletion requirement; the privacy policy points at "Settings > Delete account".
                             DeleteSettingsSection(
                               signedIn: user != null,

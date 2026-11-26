@@ -22,6 +22,8 @@ import '../cooking/timers.dart';
 import '../cooking/voice.dart';
 import '../grocery/grocery_controller.dart' show StoreBookFile;
 import '../suggest/suggestions_row.dart';
+import '../../services/ideas/ideas.dart';
+import '../../services/kroger/kroger_api.dart';
 import '../feedback/feedback_button.dart';
 import '../groups/group_parts.dart' show ShareToGroupButton;
 import '../mealtrain/meal_train_reminders.dart';
@@ -142,6 +144,12 @@ final Provider<NotInterested> notInterestedProvider =
 /// Todd's change (1.0.8): the person's stores and each store's learned path, kept on the phone.
 final Provider<StoreBookFile> storeBookProvider =
     Provider<StoreBookFile>((Ref ref) => StoreBookFile(file: StoreBookFile.fileIn(ref.watch(appFilesDirProvider))));
+
+/// Todd's feedback (1.0.9): the Kroger API, or null while there are no credentials (always null today).
+final Provider<KrogerApi?> krogerApiProvider = Provider<KrogerApi?>((Ref ref) => null);
+
+/// Todd's change (1.0.10): the ideas board. In memory by default (tests); main.dart installs Firestore.
+final Provider<IdeasRemote> ideasRemoteProvider = Provider<IdeasRemote>((Ref ref) => InMemoryIdeasRemote());
 
 final Provider<TimerManager> timerManagerProvider = Provider<TimerManager>((Ref ref) => TimerManager.instance);
 
