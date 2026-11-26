@@ -25,6 +25,9 @@ abstract final class Routes {
       <String, String?>{'servings': servings == 0 ? null : '$servings', 'view': simplified ? 'simplified' : null});
   static const String starter = '/starter';
 
+  /// Todd's change (1.0.4): the recipes the pantry covers, and the ones a thing or two short.
+  static const String canMake = '/pantry-can-make';
+
   /// Welcome / first run. Start destination while settings.firstRunDone is false.
   static const String firstRun = '/first-run';
   static const String account = '/account';
@@ -107,11 +110,12 @@ abstract final class FeedbackScreens {
   static const String tidyClean = 'Tidy up (clean up)';
   static const String tidyDuplicates = 'Tidy up (duplicates)';
   static const String tidyPantry = 'Tidy up (pantry)';
+  static const String canMake = 'You can make';
 
   static const List<String> all = <String>[
     recipes, plan, pantry, list, groups, recipe, cookMode, checkRecipe, editRecipe, importLink, writeOwn, //
     pantryStarter, welcome, welcomeSignIn, welcomeStarter, welcomeSamples, settings, plus, mealTrains, mealTrain,
     newMealTrain, mealTrainSummary, recipeKeeper, importFile, shopMode, group, groupRecipe, cookTogetherHost,
-    cookTogetherCook, tidyUp, tidyOrganize, tidyClean, tidyDuplicates, tidyPantry,
+    cookTogetherCook, tidyUp, tidyOrganize, tidyClean, tidyDuplicates, tidyPantry, canMake,
   ];
 }

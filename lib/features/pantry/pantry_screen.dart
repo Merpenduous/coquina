@@ -20,9 +20,12 @@ import '../shell/providers.dart';
 import 'pantry_controller.dart';
 
 class PantryScreen extends ConsumerStatefulWidget {
-  const PantryScreen({super.key, required this.onOpenStarter});
+  const PantryScreen({super.key, required this.onOpenStarter, this.onOpenCanMake});
 
   final VoidCallback onOpenStarter;
+
+  /// Todd's change (1.0.4): the list behind "You can make".
+  final VoidCallback? onOpenCanMake;
 
   @override
   ConsumerState<PantryScreen> createState() => _PantryScreenState();
@@ -183,6 +186,7 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
     } else {
       // Always there (a hairline when empty): it fills in after the list.
       children.add(const SizedBox(height: 1));
+      final VoidCallback? openCanMake = widget.onOpenCanMake;
       if (state.canMake.isNotEmpty && state.query.trim().isEmpty) {
         final int n = state.canMake.length;
         children.add(Padding(
@@ -191,6 +195,18 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
             icon: Icons.auto_awesome_rounded,
             bold: 'You can make $n recipe${n == 1 ? '' : 's'}',
             text: "with what's home, like ${state.canMake.first.title}.",
+            trailing: openCanMake == null ? null : TextButton(onPressed: openCanMake, child: const Text('See them')),
+          ),
+        ));
+      } else if (openCanMake != null && state.query.trim().isEmpty) {
+        // Nothing fully covered: still offer the recipes a thing or two short.
+        children.add(Padding(
+          padding: const EdgeInsets.only(bottom: Spacing.sm),
+          child: NoteCard(
+            icon: Icons.auto_awesome_rounded,
+            bold: 'What can I make?',
+            text: 'See the recipes your pantry almost covers.',
+            trailing: TextButton(onPressed: openCanMake, child: const Text('See')),
           ),
         ));
       }

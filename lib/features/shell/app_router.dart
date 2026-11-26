@@ -29,6 +29,7 @@ import '../mealtrain/meal_train_create_screen.dart';
 import '../mealtrain/meal_train_detail_screen.dart';
 import '../mealtrain/meal_train_list_screen.dart';
 import '../mealtrain/meal_train_summary_screen.dart';
+import '../pantry/can_make_screen.dart';
 import '../pantry/pantry_screen.dart';
 import '../pantry/starter_screen.dart';
 import '../plan/plan_screen.dart';
@@ -91,7 +92,10 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               Routes.pantry,
               (BuildContext context, GoRouterState state) => Chrome(
                 screen: FeedbackScreens.pantry,
-                child: PantryScreen(onOpenStarter: () => context.push(Routes.starter)),
+                child: PantryScreen(
+                  onOpenStarter: () => context.push(Routes.starter),
+                  onOpenCanMake: () => context.push(Routes.canMake),
+                ),
               ),
             ),
             _tabRoute(
@@ -260,6 +264,16 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               ),
             );
           },
+        ),
+        GoRoute(
+          path: Routes.canMake,
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.canMake,
+            child: CanMakeScreen(
+              onBack: () => popBack(context),
+              onOpenRecipe: (String id) => context.push(Routes.detail(id)),
+            ),
+          ),
         ),
         GoRoute(
           path: Routes.starter,

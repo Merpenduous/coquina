@@ -176,8 +176,11 @@ class _TextFieldFormState extends State<TextFieldForm> {
               Text(widget.error!, style: text.bodySmall!.copyWith(color: scheme.error)),
             ],
             const SizedBox(height: Spacing.sm),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            // An OverflowBar, not a Row: in the share pop-up (Todd's change 1.0.4) "Cancel" + "Create and share" is wider
+            // than a dialog, and a Row painted the button outside it. Where both fit it lays out exactly as the Row did.
+            OverflowBar(
+              alignment: MainAxisAlignment.end,
+              overflowAlignment: OverflowBarAlignment.end,
               children: <Widget>[
                 TextButton(onPressed: widget.onDismiss, child: const Text('Cancel')),
                 TextButton(
@@ -200,10 +203,14 @@ void shareInvite(PlatformActions platform, Group group) {
   unawaited(platform.shareText(subject: 'Join ${group.name} on Coquina', text: InviteCodes.shareText(group.name, code)));
 }
 
-/// Detail screen: "Share with a group". Nothing while signed out or without groups (milestone-1 look unchanged).
+/// Detail screen: "Share with a group". Nothing while signed out (milestone-1 look unchanged).
 ///
 /// Fable-pass fix: one group or several, the tap opens a dialog naming the group(s) and each share is confirmed there;
 /// a group whose box already has this recipe offers "Take out" instead (its sharer and the group's owner only).
+///
+/// Todd's change (1.0.4): "Share with friends pop-up should allow group create". Signed in with no group yet, the
+/// button says "Share with friends" and its pop-up starts a group on the spot; with groups, the pop-up also offers
+/// "New group". A group made there gets this recipe straight away and its invite can be sent from the message.
 class ShareToGroupButton extends ConsumerStatefulWidget {
   const ShareToGroupButton({super.key, required this.recipe});
 
@@ -217,22 +224,30 @@ class _ShareToGroupButtonState extends ConsumerState<ShareToGroupButton> {
   late final CloudServices _cloud = ref.read(cloudServicesProvider);
   String? _message;
 
+  /// The group just made from the pop-up, for its "Send invite" button.
+  Group? _madeGroup;
+
   Future<void> _pick(List<Group> groups, String? myUid) async {
     final _ShareChoice? choice = await showDialog<_ShareChoice>(
       context: context,
       builder: (BuildContext ctx) => _ShareDialog(cloud: _cloud, recipe: widget.recipe, groups: groups, myUid: myUid),
     );
     if (choice == null || !mounted) return;
+    final Group? made = choice.made ? choice.group : null;
     final GroupResult r = choice.share
         ? await _cloud.groups.shareRecipe(choice.group.id, widget.recipe)
         : await _cloud.groups.unshareRecipe(choice.group.id, widget.recipe.id);
     if (!mounted) return;
     setState(() {
       _message = switch (r) {
-        GroupResultOk(:final String? message) => message,
+        GroupResultOk(:final String? message) => made == null
+            ? message
+            : '${message ?? 'Shared with "${made.name}"'}. Invite people with the code '
+                '${InviteCodes.display(made.inviteCode ?? '')}.',
         GroupResultFailed(:final String message) => message,
         GroupResultNeedsSignIn() => GroupResult.signInMessage,
       };
+      _madeGroup = r is GroupResultOk ? made : null;
     });
   }
 
@@ -242,15 +257,20 @@ class _ShareToGroupButtonState extends ConsumerState<ShareToGroupButton> {
         builder: (BuildContext context, AuthUser? user) => StateFlowBuilder<List<Group>>(
           flow: _cloud.groups.groups,
           builder: (BuildContext context, List<Group> groups) {
-            if (user == null || groups.isEmpty) return const SizedBox.shrink();
+            if (user == null) return const SizedBox.shrink();
             final ColorScheme scheme = Theme.of(context).colorScheme;
+            final Group? made = _madeGroup;
             return Padding(
               padding: const EdgeInsets.only(top: Spacing.sm),
               child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 OutlinePillButton(
-                  groups.length == 1 ? 'Share with ${groups.first.name}' : 'Share with a group',
+                  switch (groups.length) {
+                    0 => 'Share with friends',
+                    1 => 'Share with ${groups.first.name}',
+                    _ => 'Share with a group',
+                  },
                   onPressed: () => unawaited(_pick(groups, user.uid)),
                   icon: Icons.groups_rounded,
                 ),
@@ -258,6 +278,12 @@ class _ShareToGroupButtonState extends ConsumerState<ShareToGroupButton> {
                   Padding(
                     padding: const EdgeInsets.only(top: Spacing.xs),
                     child: Text(_message!, style: Theme.of(context).textTheme.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+                  ),
+                if (made != null && made.inviteCode != null)
+                  TextButton.icon(
+                    onPressed: () => shareInvite(ref.read(platformActionsProvider), made),
+                    icon: const Icon(Icons.ios_share_rounded, size: 18),
+                    label: const Text('Send invite'),
                   ),
               ],
               ),
@@ -268,13 +294,16 @@ class _ShareToGroupButtonState extends ConsumerState<ShareToGroupButton> {
 }
 
 class _ShareChoice {
-  const _ShareChoice(this.group, {required this.share});
+  const _ShareChoice(this.group, {required this.share, this.made = false});
 
   final Group group;
   final bool share;
+
+  /// Made in the pop-up just now (Todd's change 1.0.4).
+  final bool made;
 }
 
-class _ShareDialog extends StatelessWidget {
+class _ShareDialog extends StatefulWidget {
   const _ShareDialog({required this.cloud, required this.recipe, required this.groups, required this.myUid});
 
   final CloudServices cloud;
@@ -283,12 +312,51 @@ class _ShareDialog extends StatelessWidget {
   final String? myUid;
 
   @override
+  State<_ShareDialog> createState() => _ShareDialogState();
+}
+
+class _ShareDialogState extends State<_ShareDialog> {
+  /// No group yet: the pop-up opens on the new-group form.
+  late bool _creating = widget.groups.isEmpty;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _create(String name) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final GroupResult r = await widget.cloud.groups.create(name);
+    if (!mounted) return;
+    switch (r) {
+      case GroupResultOk(:final Group? group) when group != null:
+        Navigator.of(context).pop(_ShareChoice(group, share: true, made: true));
+        return;
+      case GroupResultOk():
+        _error = "Couldn't make the group. Please try again.";
+      case GroupResultFailed(:final String message):
+        _error = message;
+      case GroupResultNeedsSignIn():
+        _error = GroupResult.signInMessage;
+    }
+    setState(() => _busy = false);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
+    final List<Group> groups = widget.groups;
+    final CloudServices cloud = widget.cloud;
+    final Recipe recipe = widget.recipe;
+    final String? myUid = widget.myUid;
     return AlertDialog(
       title: Text(
-        groups.length == 1 ? 'Share with ${groups.first.name}?' : 'Share with which group?',
+        switch (groups.length) {
+          0 => 'Share with friends',
+          1 => 'Share with ${groups.first.name}?',
+          _ => 'Share with which group?',
+        },
         style: text.headlineSmall,
       ),
       content: SingleChildScrollView(
@@ -297,7 +365,10 @@ class _ShareDialog extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Text(
-              'The group gets a copy. Your favorite, notes and rating stay yours.',
+              groups.isEmpty
+                  ? 'Start a group for family or friends. It gets a copy of this recipe, and you can invite people '
+                      'with a code. Your favorite, notes and rating stay yours.'
+                  : 'The group gets a copy. Your favorite, notes and rating stay yours.',
               style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
             ),
             for (final Group g in groups)
@@ -339,6 +410,30 @@ class _ShareDialog extends StatelessWidget {
                     ],
                   );
                 },
+              ),
+            const SizedBox(height: Spacing.sm),
+            if (_creating)
+              TextFieldForm(
+                title: 'New group',
+                label: 'Group name',
+                confirm: 'Create and share',
+                help: 'Like "Family" or "Supper Club". You can rename it later.',
+                error: _error,
+                busy: _busy,
+                onConfirm: (String name) => unawaited(_create(name)),
+                onDismiss: () => groups.isEmpty ? Navigator.of(context).pop() : setState(() => _creating = false),
+              )
+            else
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: () => setState(() {
+                    _error = null;
+                    _creating = true;
+                  }),
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('New group'),
+                ),
               ),
           ],
         ),
