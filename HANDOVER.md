@@ -59,6 +59,10 @@ the live rules were diffed against the local file before each deploy and matched
 - Functions: `aiRequest` updated (new kinds `scan` (images, 2 uses) and `learnformat`; "advanced features" wording in
   every limit message), `saveImportFormat` created (shape-checked mapping, 10 saves per person per day).
 
+iPhone: ONE Codemagic ios-testflight build from the final commit 220501d (build #5, green, every step including Publishing): TestFlight **1.0.11 (116)**. It was the first compile of CoquinaVoice / CoquinaOcr.
+
+Later on 2026-11-26: `saveImportFormat` redeployed with App Check off (aiCallableOptions, like aiRequest): GrapheneOS phones never pass Play Integrity, so sharing a learned format failed there. Emulator 149/149 first.
+
 ### Kroger: what Todd must do (the feature is built and hidden)
 1. Make a Kroger developer account at https://developer.kroger.com (Bluegrass Digital), register an app ("Coquina"),
    choose the Production environment, scopes `product.compact` and `cart.basic:write`, redirect URI
