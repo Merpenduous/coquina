@@ -16,10 +16,17 @@ import '../../../domain/misc.dart';
 import '../../../domain/model/models.dart';
 import '../../../domain/snap/snap.dart';
 import '../../../services/cloud_services.dart';
+import '../../common/advanced_features.dart';
 import '../../common/platform_actions.dart';
 import '../../shell/providers.dart';
 import '../drafts.dart';
 import 'snap_photos.dart';
+
+/// Todd's change (1.0.15): with Advanced features off there is no handwritten card (it needs them), only the cookbook
+/// page read on the phone, and a page the phone can't lay out is not sent anywhere.
+const String snapOfflineHint = 'Read on your phone, free. Up to 3 photos: two pages is fine.';
+const String snapOfflineUnclear = "Couldn't read that clearly on your phone. Try a closer, brighter photo, or type it "
+    'in with Write my own.';
 
 class SnapScreen extends ConsumerStatefulWidget {
   const SnapScreen({super.key, required this.mode, required this.onBack, required this.onDraft});
@@ -86,18 +93,22 @@ class _SnapScreenState extends ConsumerState<SnapScreen> {
       }
       if (ready.isEmpty) return _fail("Couldn't open those photos. Try taking them again.");
       final String text = texts.join('\n\n');
-      SnapResult? result = _mode == SnapMode.cookbook ? SnapText.local(text) : null;
+      // Todd's change (1.0.15): Advanced features off = the phone's reading only (a cookbook page); nothing is sent.
+      final bool advanced = await _cloud.data.settings.advancedFeaturesEnabled.first;
+      final SnapMode mode = advanced ? _mode : SnapMode.cookbook;
+      SnapResult? result = mode == SnapMode.cookbook ? SnapText.local(text) : null;
       String? answer;
+      if (result == null && !advanced) return _fail(snapOfflineUnclear);
       if (result == null) {
         // Handwriting, or text too messy to lay out here: advanced features read the photos (2 uses).
         final List<String> images = <String>[];
-        if (_mode == SnapMode.handwritten || text.isEmpty) {
+        if (mode == SnapMode.handwritten || text.isEmpty) {
           for (final SnapPhoto p in _photos) {
             final String? b = await base64ForScan(p);
             if (b != null) images.add(b);
           }
         }
-        final AiResult r = await _cloud.aiGateway.ask(AiKind.scan, SnapText.payload(_mode, text, images));
+        final AiResult r = await _cloud.aiGateway.ask(AiKind.scan, SnapText.payload(mode, text, images));
         switch (r) {
           case AiResultOk(:final String text):
             answer = text;
@@ -136,6 +147,7 @@ class _SnapScreenState extends ConsumerState<SnapScreen> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
+    final bool advanced = advancedFeaturesOn(ref);
     return Scaffold(
       backgroundColor: scheme.surface,
       bottomNavigationBar: SafeArea(
@@ -157,17 +169,21 @@ class _SnapScreenState extends ConsumerState<SnapScreen> {
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
               children: <Widget>[
-                Segmented(
-                  options: <String>[for (final SnapMode m in SnapMode.values) m.label],
-                  selected: SnapMode.values.indexOf(_mode),
-                  onSelect: (int i) => setState(() => _mode = SnapMode.values[i]),
-                ),
-                const SizedBox(height: Spacing.sm),
+                if (advanced) ...<Widget>[
+                  Segmented(
+                    options: <String>[for (final SnapMode m in SnapMode.values) m.label],
+                    selected: SnapMode.values.indexOf(_mode),
+                    onSelect: (int i) => setState(() => _mode = SnapMode.values[i]),
+                  ),
+                  const SizedBox(height: Spacing.sm),
+                ],
                 Text(
-                  _mode == SnapMode.handwritten
-                      ? 'Advanced features read the handwriting (counts as 2 uses). Up to 3 photos: front and back.'
-                      : 'Read on your phone first, free. If the print is hard to read, advanced features tidy it '
-                          '(counts as 2 uses). Up to 3 photos: two pages is fine.',
+                  !advanced
+                      ? snapOfflineHint
+                      : _mode == SnapMode.handwritten
+                          ? 'Advanced features read the handwriting (counts as 2 uses). Up to 3 photos: front and back.'
+                          : 'Read on your phone first, free. If the print is hard to read, advanced features tidy it '
+                              '(counts as 2 uses). Up to 3 photos: two pages is fine.',
                   style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: Spacing.md),

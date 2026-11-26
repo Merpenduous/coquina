@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../design/colors.dart';
 import '../../design/type.dart';
 import '../account/photo_backup_section.dart';
+import '../common/advanced_features.dart';
 import '../cooking/rate_later_prompt.dart';
 import '../importfile/import_file_screen.dart';
 import '../tidy/tidy_runs.dart';
@@ -100,7 +101,8 @@ class _TabScaffoldState extends ConsumerState<TabScaffold> {
             if (index == 0) const PhotoBackupNotice(),
             if (index == 0) ImportRunStrip(onOpen: () => pushSingleTop(context, Routes.importFile())),
             // 1.0.12: Clean up / Organize going on (or waiting for review) after their screen was left.
-            TidyRunStrip(onOpen: (TidyTool t) => context.push(Routes.tidyUpTool(t.wire))),
+            // Todd's change (1.0.15): not shown while Advanced features are off.
+            AdvancedOnly(child: TidyRunStrip(onOpen: (TidyTool t) => context.push(Routes.tidyUpTool(t.wire)))),
             RecipeBottomBar(current: index, onSelect: (int i) => widget.shell.goBranch(i)),
           ],
         ),

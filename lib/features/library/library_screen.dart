@@ -15,6 +15,7 @@ import '../../domain/model/models.dart';
 import '../../domain/search/library_sort.dart';
 import '../../domain/search/recipe_search.dart';
 import '../../services/cloud_services.dart';
+import '../common/advanced_features.dart';
 import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
 import '../groups/group_vote_row.dart';
@@ -682,7 +683,7 @@ class _AddOption {
 }
 
 /// The + sheet. Picking an option closes the sheet first, then runs the option (the sheet pops with it).
-class _AddRecipeSheet extends StatelessWidget {
+class _AddRecipeSheet extends ConsumerWidget {
   const _AddRecipeSheet({
     this.onSnap,
     required this.onImportLink,
@@ -696,14 +697,16 @@ class _AddRecipeSheet extends StatelessWidget {
   final VoidCallback onImportFile;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final List<_AddOption> options = <_AddOption>[
       _AddOption(Icons.link_rounded, 'Import from a recipe site', 'Paste a link, or tap Share in Chrome', onImportLink),
       // Todd's change (1.0.10): both now open Snap a recipe.
       _AddOption(Icons.photo_camera_rounded, 'Snap a cookbook page', 'Read on your phone; keeps the photo',
           onSnap == null ? null : () => onSnap!('cookbook')),
-      _AddOption(Icons.draw_rounded, 'Scan a handwritten card', 'Advanced features read it; keeps the original',
-          onSnap == null ? null : () => onSnap!('handwritten')),
+      // Todd's change (1.0.15): a handwritten card needs Advanced features, so it goes while they are off.
+      if (advancedFeaturesOn(ref))
+        _AddOption(Icons.draw_rounded, 'Scan a handwritten card', 'Advanced features read it; keeps the original',
+            onSnap == null ? null : () => onSnap!('handwritten')),
       _AddOption(Icons.edit_note_rounded, 'Write my own', 'Type it in, or paste the whole recipe', onWriteOwn),
       // Todd's change (1.0.5): "Drop the recipe keeper import and just do the general one that figures it out." A
       // Recipe Keeper zip (photos too) comes in through this one.

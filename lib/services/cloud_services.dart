@@ -34,6 +34,7 @@ import '../domain/model/meal_slot.dart';
 import '../domain/photo_backup.dart';
 import 'account/functions_account_deletion.dart';
 import 'agreements/agreements.dart';
+import 'ai/advanced_features_gate.dart';
 import 'ai/ai_gate.dart';
 import 'ai/ai_backed_recipe_ai.dart';
 import 'ai/ai_callable.dart';
@@ -126,7 +127,13 @@ class CloudServices {
   final AppleRevoker appleRevoker;
 
   /// The gate, when [aiGateway] is one (the app; tests pass a bare fake).
-  AiGate? get aiGate => aiGateway is AiGate ? aiGateway as AiGate : null;
+  /// Todd's change (1.0.15): [aiGateway] is always the Advanced features switch ([AdvancedFeaturesGate]); AiGate is
+  /// the gateway behind it.
+  AiGate? get aiGate {
+    AiGateway g = aiGateway;
+    if (g is AdvancedFeaturesGate) g = g.inner;
+    return g is AiGate ? g : null;
+  }
 
   /// The RecipeAi the screens use: server Simplify, offline fallback (AiBackedRecipeAi).
   final RecipeAi ai;
@@ -292,6 +299,11 @@ class CloudServices {
     PhotoBattery? battery,
   }) {
     final FirestoreSyncService? cloudSync = sync is FirestoreSyncService ? sync : null;
+    // Todd's change (1.0.15): every AI path (screens, Simplify, Tidy up) goes through the Advanced features switch
+    // first; off = nothing is sent and the consent sheet behind it is never reached.
+    final AiGateway gated = aiGateway is AdvancedFeaturesGate
+        ? aiGateway
+        : AdvancedFeaturesGate(aiGateway, () => data.settings.advancedFeaturesEnabled.first);
     final PhotoBackup photoBackup = PhotoBackup(
       db: data.db,
       recipes: data.recipes,
@@ -350,9 +362,9 @@ class CloudServices {
       feedback: feedback,
       takeover: takeover,
       scheduler: scheduler,
-      aiGateway: aiGateway,
+      aiGateway: gated,
       agreements: agreements ?? AccountAgreements(),
-      ai: ai ?? AiBackedRecipeAi(aiGateway),
+      ai: ai ?? AiBackedRecipeAi(gated),
       groups: groups,
       boxes: BoxRepository(groups.boxes),
       cookTogether: CookTogetherRepository(
@@ -380,7 +392,7 @@ class CloudServices {
         clock: data.clock,
         uid: () => auth.signedInUser.value?.uid,
       ),
-      tidyAi: TidyAi(aiGateway, () => auth.signedInUser.value != null),
+      tidyAi: TidyAi(gated, () => auth.signedInUser.value != null),
       fileImports: FileImports(
         recipes: data.recipes,
         filesDir: filesDir,

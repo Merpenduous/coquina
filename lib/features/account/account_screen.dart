@@ -13,6 +13,7 @@ import '../../design/sync_badge.dart';
 import '../../design/type.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../services/cloud_services.dart';
+import '../common/advanced_features.dart';
 import '../common/apple_sign_in_button.dart';
 import '../common/google_sign_in_button.dart';
 import '../common/legal_links.dart';
@@ -92,6 +93,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
+    final bool advanced = advancedFeaturesOn(ref);
     return DeletionWorkingBuilder(
       builder: (BuildContext context, bool deleting) => StateFlowBuilder<AuthUser?>(
         flow: _cloud.auth.signedInUser,
@@ -131,15 +133,18 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                             ],
                             // 1.0.13: Plus became Advanced features (packs of actions; the family allowlist stays).
                             Semantics(header: true, child: const CategoryHeading('Advanced features')),
-                            _StatusRow(
-                              icon: Icons.auto_awesome_rounded,
-                              title: entitlementLabel(plus),
-                              body: plus.source == EntitlementSource.family
-                                  ? 'Free for family. Thanks for trying everything out.'
-                                  : 'Clean up, simplify, organize and read handwritten cards. See an example and the '
-                                      'packs.',
-                              onPressed: widget.onOpenPlus,
-                            ),
+                            // Todd's change (1.0.15): the switch; off hides the packs, the example and every AI button.
+                            AdvancedFeaturesSwitch(enabled: !deleting),
+                            if (advanced)
+                              _StatusRow(
+                                icon: Icons.auto_awesome_rounded,
+                                title: entitlementLabel(plus),
+                                body: plus.source == EntitlementSource.family
+                                    ? 'Free for family. Thanks for trying everything out.'
+                                    : 'Clean up, simplify, organize and read handwritten cards. See an example and the '
+                                        'packs.',
+                                onPressed: widget.onOpenPlus,
+                              ),
                             if (user != null) ...<Widget>[
                               OutlinePillButton(
                                 'Sign out',
@@ -171,7 +176,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                             _StatusRow(
                               icon: Icons.auto_fix_high_rounded,
                               title: 'Tidy up recipes and pantry',
-                              body: 'Organize, clean up, find duplicates, restore photos. You approve every change.',
+                              body: advanced
+                                  ? 'Organize, clean up, find duplicates, restore photos. You approve every change.'
+                                  : 'Find duplicates, tidy the pantry, restore photos. You approve every change.',
                               onPressed: deleting ? null : widget.onOpenTidyUp,
                             ),
                             if (widget.onOpenIdeas != null) ...<Widget>[

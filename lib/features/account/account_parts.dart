@@ -1,12 +1,14 @@
 // Port of ui/account/AccountParts.kt: what signing in unlocks (first run and the signed-out Account card), the
 // initial badge, and the one-line labels for sync and Plus.
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/colors.dart';
 import '../../design/spacing.dart';
 import '../../design/type.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../domain/kotlin_compat.dart';
+import '../common/advanced_features.dart';
 import '../common/feature_flags.dart';
 
 /// What signing in unlocks. Shared by the first-run sign-in step and the signed-out Account card.
@@ -28,17 +30,23 @@ const List<(IconData, String, String)> signInBenefits = <(IconData, String, Stri
   (Icons.auto_awesome_rounded, 'Advanced features', 'Clean up imports, simplify steps and fill your week.'),
 ];
 
-class SignInBenefits extends StatelessWidget {
+class SignInBenefits extends ConsumerWidget {
   const SignInBenefits({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
+    // Todd's change (1.0.15): no Advanced features line while they are switched off.
+    final bool advanced = advancedFeaturesOn(ref);
+    final List<(IconData, String, String)> shown = <(IconData, String, String)>[
+      for (final (IconData, String, String) b in signInBenefits)
+        if (advanced || b.$1 != Icons.auto_awesome_rounded) b,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        for (int i = 0; i < signInBenefits.length; i++) ...<Widget>[
+        for (int i = 0; i < shown.length; i++) ...<Widget>[
           if (i > 0) const SizedBox(height: Spacing.md),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -48,15 +56,15 @@ class SignInBenefits extends StatelessWidget {
                 height: 36,
                 decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.primaryContainer),
                 alignment: Alignment.center,
-                child: Icon(signInBenefits[i].$1, color: scheme.primary, size: 20),
+                child: Icon(shown[i].$1, color: scheme.primary, size: 20),
               ),
               const SizedBox(width: Spacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(signInBenefits[i].$2, style: text.labelLarge!.copyWith(color: scheme.onSurface)),
-                    Text(signInBenefits[i].$3, style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
+                    Text(shown[i].$2, style: text.labelLarge!.copyWith(color: scheme.onSurface)),
+                    Text(shown[i].$3, style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
                   ],
                 ),
               ),

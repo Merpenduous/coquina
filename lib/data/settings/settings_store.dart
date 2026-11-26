@@ -73,6 +73,12 @@ abstract class SettingsStore {
 
   Future<void> setFillSlots(Set<MealSlot> slots);
 
+  /// Todd's change (1.0.15): the Settings switch "Advanced features". Default on. Off: no AI button, prompt or count
+  /// anywhere and nothing is sent (services/ai/advanced_features_gate.dart). Per phone: settings never sync.
+  Stream<bool> get advancedFeaturesEnabled;
+
+  Future<void> setAdvancedFeaturesEnabled(bool on);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
@@ -98,6 +104,9 @@ abstract final class SettingsKeys {
 
   /// Todd's change (1.0.12): comma-separated MealSlot wires. Not a Kotlin key.
   static const String fillSlots = 'fill_slots';
+
+  /// Todd's change (1.0.15): bool, default true. Not a Kotlin key.
+  static const String advancedFeaturesEnabled = 'advanced_features_enabled';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -221,6 +230,13 @@ class DataStoreSettings implements SettingsStore {
       _put(SettingsKeys.fillSlots, StringPreference(<String>[for (final MealSlot s in MealSlot.values) if (slots.contains(s)) s.wire].join(',')));
 
   @override
+  Stream<bool> get advancedFeaturesEnabled =>
+      _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.advancedFeaturesEnabled) ?? true);
+
+  @override
+  Future<void> setAdvancedFeaturesEnabled(bool on) => _put(SettingsKeys.advancedFeaturesEnabled, BoolPreference(on));
+
+  @override
   Future<void> clearAll() => store.edit((Map<String, PreferenceValue> p) => p.clear());
 }
 
@@ -332,8 +348,18 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<void> setFillFavoritePercent(int percent) async => _fillPercent.value = percent.clamp(0, 100);
 
+  // Todd's change (1.0.15): the Advanced features switch, default on.
+  final MutableStateFlow<bool> _advanced = MutableStateFlow<bool>(true);
+
+  @override
+  Stream<bool> get advancedFeaturesEnabled => _advanced.stream;
+
+  @override
+  Future<void> setAdvancedFeaturesEnabled(bool on) async => _advanced.value = on;
+
   @override
   Future<void> clearAll() async {
+    _advanced.value = true;
     _sort.value = LibrarySort.recent;
     _fillPercent.value = 50;
     _fillSlots.value = const <MealSlot>{MealSlot.dinner};

@@ -12,6 +12,7 @@ import '../../domain/model/models.dart';
 import '../../domain/recipe_photos.dart';
 import '../../services/cloud_services.dart';
 import '../../services/tidy/tidy_repository.dart';
+import '../common/advanced_features.dart';
 import '../common/ai_quota_line.dart';
 import '../shell/providers.dart';
 import 'tidy_parts.dart';
@@ -115,6 +116,8 @@ class _TidyUpScreenState extends ConsumerState<TidyUpScreen> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
+    // Todd's change (1.0.15): Advanced features off = no Organize / Clean up and no use count, only the free tools.
+    final bool advanced = advancedFeaturesOn(ref);
     return TidyScaffold(
       title: 'Tidy up',
       onBack: widget.onBack,
@@ -133,23 +136,25 @@ class _TidyUpScreenState extends ConsumerState<TidyUpScreen> {
                   children: spaced(<Widget>[
                     Text("You see every change before it's made, and you can undo it.",
                         style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
-                    Semantics(header: true, child: const CategoryHeading('Advanced features')),
-                    _Option(
-                      icon: Icons.auto_awesome_rounded,
-                      title: 'Organize recipes',
-                      body: 'Suggests courses, tags and cuisine.',
-                      cost: '1 advanced feature use for every 20 recipes',
-                      onPressed: () => widget.onOpen(TidyTool.organize),
-                    ),
-                    _Option(
-                      icon: Icons.auto_fix_high_rounded,
-                      title: 'Clean up recipes',
-                      body: 'Fixes spelling, capitals, stray web text and messy ingredient lines. Amounts, times and '
-                          'temperatures stay.',
-                      cost: '1 advanced feature use per recipe',
-                      onPressed: () => widget.onOpen(TidyTool.cleanUp),
-                    ),
-                    AiQuotaLine(gateway: _cloud.aiGateway, auth: _cloud.auth),
+                    if (advanced) ...<Widget>[
+                      Semantics(header: true, child: const CategoryHeading('Advanced features')),
+                      _Option(
+                        icon: Icons.auto_awesome_rounded,
+                        title: 'Organize recipes',
+                        body: 'Suggests courses, tags and cuisine.',
+                        cost: '1 advanced feature use for every 20 recipes',
+                        onPressed: () => widget.onOpen(TidyTool.organize),
+                      ),
+                      _Option(
+                        icon: Icons.auto_fix_high_rounded,
+                        title: 'Clean up recipes',
+                        body: 'Fixes spelling, capitals, stray web text and messy ingredient lines. Amounts, times and '
+                            'temperatures stay.',
+                        cost: '1 advanced feature use per recipe',
+                        onPressed: () => widget.onOpen(TidyTool.cleanUp),
+                      ),
+                      AiQuotaLine(gateway: _cloud.aiGateway, auth: _cloud.auth),
+                    ],
                     Semantics(header: true, child: const CategoryHeading('On this phone')),
                     _Option(
                       icon: Icons.content_copy_rounded,
