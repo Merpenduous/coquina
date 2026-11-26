@@ -24,6 +24,7 @@ class CookingUiState {
     this.showSimplified = false,
     this.saving = false,
     this.madeItRating,
+    this.madeItEase,
     this.madeItNote = '',
     this.madeItPhoto,
     this.photoBusy = false,
@@ -40,6 +41,8 @@ class CookingUiState {
   final bool saving;
 
   /// "I made this" page: the stars picked (null until touched = the recipe's own rating), note and photo.
+  /// Todd's change (1.0.5): "how easy was this to make" (1..5), null until picked (the recipe's own as the start).
+  final int? madeItEase;
   final int? madeItRating;
   final String madeItNote;
 
@@ -131,6 +134,8 @@ class CookingController {
   bool _saving = false;
   int? _rating;
   bool _ratingTouched = false;
+  int? _ease;
+  bool _easeTouched = false;
   String _note = '';
   String? _photo;
   bool _photoBusy = false;
@@ -152,6 +157,7 @@ class CookingController {
       showSimplified: _showSimplified && recipe?.simplifiedSteps != null,
       saving: _saving,
       madeItRating: _ratingTouched ? _rating : recipe?.rating,
+      madeItEase: _easeTouched ? _ease : recipe?.easeRating,
       madeItNote: _note,
       madeItPhoto: _photo,
       photoBusy: _photoBusy,
@@ -167,6 +173,12 @@ class CookingController {
   void setMadeItRating(int? rating) {
     _rating = rating;
     _ratingTouched = true;
+    _emit();
+  }
+
+  void setMadeItEase(int? ease) {
+    _ease = ease;
+    _easeTouched = true;
     _emit();
   }
 
@@ -209,14 +221,16 @@ class CookingController {
   }
 
   /// Saves the "I made this" page's own rating, note and photo.
+  /// Todd's change (1.0.5): the page asks how easy it was; the stars wait for [RateLater] (half an hour on). Stars
+  /// picked here before (madeItRating, still set by the API) are saved as before.
   void saveMadeIt(void Function(bool ok) onDone) {
     final CookingUiState s = state.value;
-    saveCook(s.madeItRating, s.madeItNote, s.madeItPhoto, onDone);
+    saveCook(s.madeItRating, s.madeItNote, s.madeItPhoto, onDone, ease: _easeTouched ? _ease : null);
   }
 
   /// "I made this": log the cook, draw the pantry down (scaled by the servings the cook picked), then [onDone]. What
   /// the pantry gave lands in [CookingUiState.pantryUsed].
-  void saveCook(int? rating, String note, String? photo, void Function(bool ok) onDone) {
+  void saveCook(int? rating, String note, String? photo, void Function(bool ok) onDone, {int? ease}) {
     final Recipe? recipe = state.value.recipe;
     if (recipe == null) {
       onDone(false);
@@ -237,7 +251,7 @@ class CookingController {
           rating: rating,
           note: note.kotlinTrim().kotlinIsBlank ? null : note.kotlinTrim(),
           photo: photo,
-        ));
+        ), ease: ease);
         // The cook is logged; a pantry hiccup must not make the user log it twice.
         try {
           uses = await _cloud.data.pantry.drawDown(recipe, factor: factor);

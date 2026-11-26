@@ -23,7 +23,6 @@ import 'photo_backup_section.dart';
 import 'sign_in_details.dart';
 
 const String fileImportLabel = 'From another app or a file';
-const String recipeKeeperImportLabel = 'From Recipe Keeper (.zip)';
 
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({
@@ -31,7 +30,6 @@ class AccountScreen extends ConsumerStatefulWidget {
     required this.onBack,
     required this.onOpenPlus,
     this.onAccountDeleted,
-    this.onImportRecipeKeeper,
     this.onImportFile,
     this.onOpenTidyUp,
   });
@@ -42,8 +40,6 @@ class AccountScreen extends ConsumerStatefulWidget {
   /// After "Delete account" / "Delete data on this phone": the app is a fresh install, show the welcome.
   final VoidCallback? onAccountDeleted;
 
-  /// Import > From Recipe Keeper: the zip the person picked (a readable path).
-  final ValueChanged<String>? onImportRecipeKeeper;
   final VoidCallback? onImportFile;
   final VoidCallback? onOpenTidyUp;
 
@@ -84,18 +80,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       ),
     );
     if ((go ?? false) && mounted) await _signOut();
-  }
-
-  Future<void> _pickRecipeKeeper() async {
-    final Future<String?> Function()? pick = ref.read(zipPickerProvider);
-    if (pick == null) return;
-    String? path;
-    try {
-      path = await pick();
-    } on Object {
-      path = null;
-    }
-    if (path != null && mounted) widget.onImportRecipeKeeper?.call(path);
   }
 
   @override
@@ -168,15 +152,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                             Semantics(header: true, child: const CategoryHeading('Import')),
                             _StatusRow(
                               icon: Icons.archive_rounded,
-                              title: recipeKeeperImportLabel,
-                              body: 'Pick the export zip from Recipe Keeper. You choose which recipes come in.',
-                              onPressed: deleting ? null : () => unawaited(_pickRecipeKeeper()),
-                            ),
-                            _StatusRow(
-                              icon: Icons.archive_rounded,
                               title: fileImportLabel,
-                              body: 'Paprika, Mealie, MasterCook and more. Coquina works out which. Recent imports can '
-                                  'be undone here.',
+                              // Todd's change (1.0.5): one import for every app, Recipe Keeper included.
+                              body: 'Recipe Keeper, Paprika, Mealie, MasterCook and more. Coquina works out which. Recent '
+                                  'imports can be undone here.',
                               onPressed: deleting ? null : widget.onImportFile,
                             ),
                             PhotoBackupSection(enabled: !deleting),

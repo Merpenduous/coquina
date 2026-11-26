@@ -13,6 +13,7 @@ import 'design/licenses.dart';
 import 'features/common/intake.dart';
 import 'features/common/ios_intake.dart';
 import 'features/common/notifications.dart';
+import 'features/cooking/rate_later.dart';
 import 'features/cooking/timers.dart';
 import 'features/shell/app_router.dart';
 import 'features/shell/providers.dart';
@@ -49,6 +50,9 @@ Future<void> main() async {
     android.addAll(<Override>[
       mealTrainRemindersProvider.overrideWithValue(ChannelMealTrainReminders(notifications)),
       notificationPermissionProvider.overrideWithValue(ChannelNotificationPermission(notifications)),
+      rateLaterProvider.overrideWithValue(
+        RateLater(file: rateLaterFile(paths.filesDir), notifier: ChannelRateLaterNotifier(notifications)),
+      ),
     ]);
   }
   if (Platform.isAndroid) {

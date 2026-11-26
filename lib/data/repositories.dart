@@ -264,11 +264,14 @@ class RecipeRepository {
         return true;
       });
 
-  Future<void> logCook(CookLog log) async {
+  /// [ease] (Todd's change 1.0.5): "how easy was this to make", kept on the recipe like the stars.
+  Future<void> logCook(CookLog log, {int? ease}) async {
     await _db.cookLogDao().upsert(CookLogEntity(log.id.kotlinIsBlank ? Ids.newId() : log.id, log.recipeId, log.cookedAt,
         log.rating, log.note, log.photo, ownerUid: _outbox.owner));
-    await update(log.recipeId,
-        (Recipe it) => it.copyWith(cookedCount: it.cookedCount + 1, rating: log.rating ?? it.rating));
+    await update(
+        log.recipeId,
+        (Recipe it) => it.copyWith(
+            cookedCount: it.cookedCount + 1, rating: log.rating ?? it.rating, easeRating: ease ?? it.easeRating));
   }
 
   /// Recipe id -> when it was last cooked on this phone.

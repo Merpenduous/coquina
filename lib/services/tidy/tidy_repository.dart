@@ -302,6 +302,16 @@ class TidyRepository {
   Future<void> _forget(String batchId) =>
       _store.update((TidyData d) => d.copyWith(batches: d.batches.where((UndoBatch it) => it.id != batchId).toList()));
 
+  /// Todd's change (1.0.5): "Give ability to dismiss recent changes". The batch stops being offered for Undo; nothing in
+  /// the box changes. [batchIds] null = all of this account's.
+  Future<void> dismiss([Set<String>? batchIds]) async {
+    final String? me = _uid();
+    await _store.update((TidyData d) => d.copyWith(
+        batches: d.batches
+            .where((UndoBatch it) => it.uid != me || (batchIds != null && !batchIds.contains(it.id)))
+            .toList()));
+  }
+
   /// What can be undone, newest first: this account's batches only.
   Future<List<UndoBatch>> undoable() async =>
       (await _store.load()).batches.where((UndoBatch it) => it.uid == _uid()).toList();

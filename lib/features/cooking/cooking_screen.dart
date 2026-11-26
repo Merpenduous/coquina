@@ -22,6 +22,7 @@ import '../common/platform_actions.dart';
 import '../detail/recipe_text.dart';
 import '../shell/providers.dart';
 import 'cooking_controller.dart';
+import 'rate_later.dart';
 import 'made_it.dart';
 import 'timers.dart';
 
@@ -513,13 +514,13 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           MadeItContent(
-            rating: state.madeItRating,
+            ease: state.madeItEase,
             note: state.madeItNote,
             photo: state.madeItPhoto,
             saving: state.saving,
             photoBusy: state.photoBusy,
             title: recipe.title,
-            onRate: _vm.setMadeItRating,
+            onEase: _vm.setMadeItEase,
             onNote: _vm.setMadeItNote,
             onPickPhoto: () async {
               final String? path = await _platform.pickPhoto();
@@ -529,6 +530,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
             onSave: () => _vm.saveMadeIt((bool ok) {
               if (!mounted) return;
               showToast(context, ok ? 'Saved. Nice cooking!' : "Couldn't save this cook");
+              // Todd's change (1.0.5): the meal's stars are asked half an hour on, once it has been eaten.
+              if (ok) askLater(ref.read(rateLaterProvider), recipe);
               if (ok && together != null) {
                 together.onMadeIt(state.steps.length);
                 if (!together.saved) {

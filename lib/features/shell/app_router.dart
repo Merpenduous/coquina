@@ -66,7 +66,6 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
                       onWriteOwn: () => context.push(Routes.writeOwn),
                       onOpenAccount: () => context.push(Routes.account),
                       onOpenGroupRecipe: (String g, String r) => context.push(Routes.groupRecipe(g, r)),
-                      onImportRecipeKeeper: (String uri) => context.push(Routes.importRecipeKeeper(uri)),
                       onImportFile: () => pushSingleTop(context, Routes.importFile()),
                       onOpenTidyUp: () => context.push(Routes.tidyUp),
                     ),
@@ -297,7 +296,6 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
             child: AccountScreen(
               onBack: () => popBack(context),
               onOpenPlus: () => context.push(Routes.plus),
-              onImportRecipeKeeper: (String uri) => context.push(Routes.importRecipeKeeper(uri)),
               onImportFile: () => pushSingleTop(context, Routes.importFile()),
               onOpenTidyUp: () => context.push(Routes.tidyUp),
               // M2-cooking/account: after deletion the app is a fresh install; clear the stack, show Welcome.
@@ -402,7 +400,8 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
             child: TidyUpScreen(
               onBack: () => popBack(context),
               onOpen: (TidyTool tool) => context.push(Routes.tidyUpTool(tool.wire)),
-              onRestorePhotos: (String uri) => context.push(Routes.importRecipeKeeper(uri)),
+              // Todd's change (1.0.5): through the general import, which puts a Recipe Keeper zip's photos back.
+              onRestorePhotos: (String uri) => context.push(Routes.importFile(uri)),
             ),
           ),
         ),

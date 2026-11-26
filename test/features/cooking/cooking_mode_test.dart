@@ -144,7 +144,8 @@ void main() {
     await tester.tap(find.text('I made this'));
     await tester.pumpAndSettle();
     await waitForText(tester, 'You made it!', substring: true, ignoreCase: true);
-    await tapLabel(tester, '4 stars');
+    // Todd's change (1.0.5): the page asks how easy it was (Kotlin tapped "4 stars"; the stars come half an hour later).
+    await tapLabel(tester, 'How easy: Easy');
     await tester.ensureVisible(find.text('Save'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));

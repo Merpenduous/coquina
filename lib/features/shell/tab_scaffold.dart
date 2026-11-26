@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../design/colors.dart';
 import '../../design/type.dart';
 import '../account/photo_backup_section.dart';
+import '../cooking/rate_later_prompt.dart';
 import '../importfile/import_file_screen.dart';
 import 'app_router.dart';
 import 'providers.dart';
@@ -91,6 +92,8 @@ class _TabScaffoldState extends ConsumerState<TabScaffold> {
         child: Column(
           children: <Widget>[
             Expanded(child: widget.shell),
+            // Todd's change (1.0.5): "How was it?" half an hour after a cook (draws nothing itself).
+            const RateLaterPrompt(),
             // Phase 5e: on the Recipes tab, the once-per-phone photo backup notice (a dialog; draws nothing itself).
             if (index == 0) const PhotoBackupNotice(),
             if (index == 0) ImportRunStrip(onOpen: () => pushSingleTop(context, Routes.importFile())),

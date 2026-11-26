@@ -8,7 +8,6 @@ import 'dart:io';
 import 'package:coquina/app.dart';
 import 'package:coquina/domain/model/models.dart';
 import 'package:coquina/features/account/account_screen.dart';
-import 'package:coquina/features/shell/providers.dart';
 import 'package:coquina/features/shell/routes.dart';
 import 'package:coquina/services/cloud_services.dart';
 import 'package:flutter/material.dart';
@@ -68,7 +67,10 @@ void main() {
     expect(platform.opened, <String>['https://example.com/soup']);
   });
 
-  testScreen('settingsImportOpensThePickerAndAPickedZipLandsOnThePreview', (WidgetTester tester) async {
+  // Todd's change (1.0.5): "Drop the recipe keeper import and just do the general one that figures it out." Kotlin's
+  // settingsImportOpensThePickerAndAPickedZipLandsOnThePreview and cancellingThePickerStaysOnSettings tapped a
+  // Settings row "From Recipe Keeper (.zip)" that is gone: the one file import now reads the zip, photos included.
+  testScreen('settingsImport_isOneRow_andAPickedRecipeKeeperZipLandsOnThePreview', (WidgetTester tester) async {
     phone(tester);
     final Directory dir = scratchDir();
     addTearDown(() => deleteQuietly(dir));
@@ -77,30 +79,15 @@ void main() {
     final FakePlatformActions platform = FakePlatformActions(file: zip.path);
     final CloudServices c = await testCloud(tester, cacheDir: dir);
     await pumpApp(tester, c, start: Routes.account, platform: platform, filesDir: dir, cacheDir: dir);
-    await waitForText(tester, recipeKeeperImportLabel);
-    await tester.ensureVisible(find.text(recipeKeeperImportLabel));
+    await waitForText(tester, fileImportLabel);
+    expect(shown('From Recipe Keeper', substring: true), isFalse);
+    expect(shown('Recipe Keeper, Paprika', substring: true), isTrue);
+    await tester.ensureVisible(find.text(fileImportLabel));
     await tester.pump();
-    await tester.tap(find.text(recipeKeeperImportLabel));
-    await tester.pump();
-    // Kotlin: OpenDocument with ZipIntake.PICKER_TYPES (ACTION_OPEN_DOCUMENT + CATEGORY_OPENABLE are Android's).
-    expect(platform.filePicks, <List<String>>[zipPickerTypes]);
-    await waitForText(tester, 'Test Garden Frittata', substring: true);
-    await waitForText(tester, '3 recipes found', substring: true);
-  });
-
-  testScreen('cancellingThePickerStaysOnSettings', (WidgetTester tester) async {
-    phone(tester);
-    final FakePlatformActions platform = FakePlatformActions(); // the picker answers "cancelled"
-    final CloudServices c = await testCloud(tester);
-    await pumpApp(tester, c, start: Routes.account, platform: platform);
-    await waitForText(tester, recipeKeeperImportLabel);
-    await tester.ensureVisible(find.text(recipeKeeperImportLabel));
-    await tester.pump();
-    await tester.tap(find.text(recipeKeeperImportLabel));
-    await tester.pump();
-    await tester.pump();
-    expect(platform.filePicks.length, 1);
-    expect(find.text(recipeKeeperImportLabel), findsOneWidget);
+    await tester.tap(find.text(fileImportLabel));
+    await waitForText(tester, 'Choose a file');
+    await tester.tap(find.text('Choose a file'));
+    await waitForText(tester, 'Looks like Recipe Keeper, 3 recipes', substring: true);
   });
 
   testScreen('aSharedZipWaitsForFirstRunThenOpensThePreview', (WidgetTester tester) async {
@@ -123,7 +110,8 @@ void main() {
 
   // ---- this chunk's half of the skipped wiring tests ----
 
-  testScreen("the + sheet's Recipe Keeper picker asks for a zip and opens the preview", (WidgetTester tester) async {
+  // Todd's change (1.0.5): the + sheet has no Recipe Keeper row; "Import from another app" reads the zip.
+  testScreen("the + sheet's one import reads a Recipe Keeper zip", (WidgetTester tester) async {
     phone(tester);
     final Directory dir = scratchDir();
     addTearDown(() => deleteQuietly(dir));
@@ -134,12 +122,13 @@ void main() {
     await pumpApp(tester, c, platform: platform, filesDir: dir, cacheDir: dir);
     await waitForDescription(tester, 'Add a recipe');
     await tester.tap(find.bySemanticsLabel('Add a recipe'));
-    await waitForText(tester, 'Import from Recipe Keeper (.zip)', substring: true);
+    await waitForText(tester, 'Import from another app');
+    expect(shown('Import from Recipe Keeper', substring: true), isFalse);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Import from Recipe Keeper (.zip)'));
-    await waitForText(tester, 'Test Garden Frittata', substring: true);
-    await waitForText(tester, '3 recipes found', substring: true);
-    expect(platform.filePicks, <List<String>>[zipPickerTypes]);
+    await tester.tap(find.text('Import from another app'));
+    await waitForText(tester, 'Choose a file');
+    await tester.tap(find.text('Choose a file'));
+    await waitForText(tester, 'Looks like Recipe Keeper, 3 recipes', substring: true);
   });
 
   testScreen('a shared zip waits for first run, then opens the preview', (WidgetTester tester) async {

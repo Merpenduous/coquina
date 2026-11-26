@@ -344,6 +344,7 @@ final class Recipe {
     this.cookedCount = 0,
     this.createdAt = 0,
     this.updatedAt = 0,
+    this.easeRating,
   });
 
   factory Recipe.fromJson(Map<String, Object?> json) => Recipe(
@@ -390,6 +391,7 @@ final class Recipe {
         cookedCount: KotlinJson.optional(json, 'cookedCount', KotlinJson.decodeInt, () => 0),
         createdAt: KotlinJson.optional(json, 'createdAt', KotlinJson.decodeLong, () => 0),
         updatedAt: KotlinJson.optional(json, 'updatedAt', KotlinJson.decodeLong, () => 0),
+        easeRating: KotlinJson.nullable(json, 'easeRating', KotlinJson.decodeInt),
       );
 
   static Recipe decode(Object? value, String path) => Recipe.fromJson(_obj(value, path));
@@ -429,6 +431,11 @@ final class Recipe {
 
   /// Your own star rating, 1..5, null = not rated.
   final int? rating;
+
+  /// Todd's change (1.0.5): how easy it was to make, from the "You made it!" page: 1 = hard (red frown) .. 5 = easy
+  /// (green smile), null = not asked yet. Not in Kotlin: written only when set (defaults included or not), so every
+  /// JSON the Kotlin app recorded still encodes byte for byte, and older app versions ignore the field.
+  final int? easeRating;
   final String notes;
   final String boxId;
   final int cookedCount;
@@ -475,6 +482,7 @@ final class Recipe {
       if (d || cookedCount != 0) 'cookedCount': cookedCount,
       if (d || createdAt != 0) 'createdAt': createdAt,
       if (d || updatedAt != 0) 'updatedAt': updatedAt,
+      if (easeRating != null) 'easeRating': easeRating,
     };
   }
 
@@ -503,6 +511,7 @@ final class Recipe {
     int? cookedCount,
     int? createdAt,
     int? updatedAt,
+    Object? easeRating = unset,
   }) =>
       Recipe(
         id ?? this.id,
@@ -529,6 +538,7 @@ final class Recipe {
         cookedCount: cookedCount ?? this.cookedCount,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
+        easeRating: copyArg<int?>(easeRating, this.easeRating),
       );
 
   @override
@@ -557,7 +567,8 @@ final class Recipe {
       other.boxId == boxId &&
       other.cookedCount == cookedCount &&
       other.createdAt == createdAt &&
-      other.updatedAt == updatedAt;
+      other.updatedAt == updatedAt &&
+      other.easeRating == easeRating;
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -585,8 +596,10 @@ final class Recipe {
         cookedCount,
         createdAt,
         updatedAt,
+        easeRating,
       ]);
 
+  // easeRating (1.0.5) is left out, so the string matches Kotlin's data-class toString.
   @override
   String toString() => 'Recipe(id=$id, title=$title, description=$description, photo=${kotlinToString(photo)}, '
       'photoRef=${kotlinToString(photoRef)}, prepMinutes=${kotlinToString(prepMinutes)}, '

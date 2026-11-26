@@ -10,18 +10,71 @@ import '../../domain/model/models.dart';
 import '../add/form_fields.dart';
 import 'cooking_controller.dart';
 
-/// "You made it! How was it?": rate, note to self, a photo, save. Hosted as the cooking pager's final page (swipe
-/// past the last step, or the "I made this" button).
+/// Todd's change (1.0.5): the five "how easy was this to make" faces, red frown (1, hard) to green smile (5, easy).
+const List<(IconData, String)> easeFaces = <(IconData, String)>[
+  (Icons.sentiment_very_dissatisfied_rounded, 'Very hard'),
+  (Icons.sentiment_dissatisfied_rounded, 'Hard'),
+  (Icons.sentiment_neutral_rounded, 'OK'),
+  (Icons.sentiment_satisfied_rounded, 'Easy'),
+  (Icons.sentiment_very_satisfied_rounded, 'Very easy'),
+];
+
+/// Red to green through amber (each face readable on the page in light and dark).
+const List<Color> easeColors = <Color>[
+  Color(0xFFD32F2F),
+  Color(0xFFEF6C00),
+  Color(0xFFF9A825),
+  Color(0xFF7CB342),
+  Color(0xFF2E7D32),
+];
+
+/// "How easy was this to make?" as five faces; the picked one is full colour and larger, the rest faded.
+class EaseRow extends StatelessWidget {
+  const EaseRow({super.key, required this.ease, required this.onPick});
+
+  final int? ease;
+  final ValueChanged<int> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: <Widget>[
+        for (int i = 1; i <= 5; i++)
+          Semantics(
+            label: 'How easy: ${easeFaces[i - 1].$2}',
+            button: true,
+            selected: ease == i,
+            excludeSemantics: true,
+            child: IconButton(
+              key: ValueKey<String>('ease-$i'),
+              onPressed: () => onPick(i),
+              iconSize: ease == i ? 44 : 36,
+              icon: Icon(
+                easeFaces[i - 1].$1,
+                color: ease == null || ease == i ? easeColors[i - 1] : scheme.outlineVariant,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// "You made it!": how easy it was (Todd's change 1.0.5; the stars for the meal are asked half an hour later, see
+/// rate_later.dart), note to self, a photo, save. Hosted as the cooking pager's final page (swipe past the last step,
+/// or the "I made this" button).
 class MadeItContent extends StatelessWidget {
   const MadeItContent({
     super.key,
-    required this.rating,
+    required this.ease,
     required this.note,
     required this.photo,
     required this.saving,
     required this.photoBusy,
     required this.title,
-    required this.onRate,
+    required this.onEase,
     required this.onNote,
     required this.onPickPhoto,
     required this.onRemovePhoto,
@@ -31,13 +84,13 @@ class MadeItContent extends StatelessWidget {
     this.onFinishWithoutSaving,
   });
 
-  final int? rating;
+  final int? ease;
   final String note;
   final String? photo;
   final bool saving;
   final bool photoBusy;
   final String title;
-  final ValueChanged<int> onRate;
+  final ValueChanged<int> onEase;
   final ValueChanged<String> onNote;
 
   /// Null hides the photo row.
@@ -68,13 +121,18 @@ class MadeItContent extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(top: Spacing.xs),
           child: Text(
-            'How was $title?',
+            'How easy was $title to make?',
             textAlign: TextAlign.center,
             style: theme.textTheme.titleMedium!.copyWith(color: scheme.onSurface),
           ),
         ),
-        const SizedBox(height: Spacing.md),
-        Center(child: StarRow(rating: rating, size: 36, onRate: onRate)),
+        const SizedBox(height: Spacing.sm),
+        EaseRow(ease: ease, onPick: onEase),
+        Text(
+          ease == null ? "We'll ask how it tasted in half an hour." : '${easeFaces[ease! - 1].$2} to make',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
+        ),
         const SizedBox(height: Spacing.lg),
         SyncedTextField(
           value: note,

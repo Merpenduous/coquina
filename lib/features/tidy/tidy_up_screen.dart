@@ -94,6 +94,11 @@ class _TidyUpScreenState extends ConsumerState<TidyUpScreen> {
     await _refreshUndoable();
   }
 
+  Future<void> _dismiss(Set<String>? ids) async {
+    await _cloud.tidy.dismiss(ids);
+    await _refreshUndoable();
+  }
+
   Future<void> _pickExport() async {
     final Future<String?> Function()? pick = ref.read(zipPickerProvider);
     if (pick == null) return;
@@ -173,23 +178,45 @@ class _TidyUpScreenState extends ConsumerState<TidyUpScreen> {
                     ),
                     if (_undone != null) NoteCard(icon: Icons.undo_rounded, bold: 'Undone.', text: undoText(_undone!)),
                     if (_undoable.isNotEmpty) ...<Widget>[
-                      Semantics(header: true, child: const CategoryHeading('Recent changes')),
-                      for (final UndoBatch batch in _undoable)
-                        TidyCard(
-                          children: <Widget>[
-                            Row(
-                              children: <Widget>[
-                                Expanded(
-                                  child: Text(batch.label, style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
-                                ),
-                                TextButton(
-                                  onPressed: _undoing ? null : () => unawaited(_undo(batch)),
-                                  child: const Text('Undo'),
-                                ),
-                              ],
+                      // Todd's change (1.0.5): each change can be dismissed (X, or swipe it away), or all at once.
+                      Row(
+                        children: <Widget>[
+                          Expanded(child: Semantics(header: true, child: const CategoryHeading('Recent changes'))),
+                          if (_undoable.length > 1)
+                            TextButton(
+                              onPressed: _undoing ? null : () => unawaited(_dismiss(null)),
+                              child: const Text('Dismiss all'),
                             ),
-                          ],
+                        ],
+                      ),
+                      for (final UndoBatch batch in _undoable)
+                        Dismissible(
+                          key: ValueKey<String>('undo-${batch.id}'),
+                          onDismissed: (_) {
+                            setState(() => _undoable = _undoable.where((UndoBatch it) => it.id != batch.id).toList());
+                            unawaited(_dismiss(<String>{batch.id}));
+                          },
+                          child: TidyCard(
+                            children: <Widget>[
+                              Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    child: Text(batch.label, style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
+                                  ),
+                                  TextButton(
+                                    onPressed: _undoing ? null : () => unawaited(_undo(batch)),
+                                    child: const Text('Undo'),
+                                  ),
+                                  IconButton(
+                                    onPressed: _undoing ? null : () => unawaited(_dismiss(<String>{batch.id})),
+                                    icon: Icon(Icons.close_rounded, semanticLabel: 'Dismiss ${batch.label}'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
+                      Muted('Dismissing only hides the change here; it stays made.'),
                     ],
                   ], Spacing.md),
                 ),

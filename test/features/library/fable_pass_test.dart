@@ -46,7 +46,8 @@ void main() {
     await waitForDescription(tester, 'Add a recipe');
     expect(described('Notifications'), isFalse);
     await tester.tap(find.bySemanticsLabel('Add a recipe'));
-    await waitForText(tester, 'Import from Recipe Keeper (.zip)', substring: true);
+    // Todd's change (1.0.5): one import for every app (Kotlin: "Import from Recipe Keeper (.zip)").
+    await waitForText(tester, 'Import from another app', substring: true);
   });
 
   testScreen('an invite switches to Groups once, and other tabs still work', (WidgetTester tester) async {

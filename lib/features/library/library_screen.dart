@@ -33,7 +33,6 @@ class LibraryScreen extends ConsumerStatefulWidget {
     required this.onWriteOwn,
     this.onOpenAccount,
     this.onOpenGroupRecipe,
-    this.onImportRecipeKeeper,
     this.onImportFile,
     this.onOpenTidyUp,
     this.work,
@@ -47,8 +46,6 @@ class LibraryScreen extends ConsumerStatefulWidget {
   /// M2-groups: a recipe in a group box (groupId, recipeId).
   final void Function(String groupId, String recipeId)? onOpenGroupRecipe;
 
-  /// The + sheet's "Import from Recipe Keeper (.zip)": the picked zip's uri string.
-  final ValueChanged<String>? onImportRecipeKeeper;
 
   /// The + sheet's "Import from another app".
   final VoidCallback? onImportFile;
@@ -102,22 +99,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       builder: (BuildContext ctx) => _AddRecipeSheet(
         onImportLink: widget.onImportLink,
         onWriteOwn: widget.onWriteOwn,
-        onImportRecipeKeeper: _pickZip,
         onImportFile: widget.onImportFile ?? () {},
       ),
     );
     action?.call();
-  }
-
-  Future<void> _pickZip() async {
-    final Future<String?> Function()? picker = ref.read(zipPickerProvider);
-    if (picker == null) return;
-    try {
-      final String? uri = await picker();
-      if (uri != null) widget.onImportRecipeKeeper?.call(uri);
-    } on Object {
-      // Kotlin: runCatching { pickZip.launch(...) }: no picker app, nothing happens.
-    }
   }
 
   @override
@@ -663,13 +648,11 @@ class _AddRecipeSheet extends StatelessWidget {
   const _AddRecipeSheet({
     required this.onImportLink,
     required this.onWriteOwn,
-    required this.onImportRecipeKeeper,
     required this.onImportFile,
   });
 
   final VoidCallback onImportLink;
   final VoidCallback onWriteOwn;
-  final VoidCallback onImportRecipeKeeper;
   final VoidCallback onImportFile;
 
   @override
@@ -679,10 +662,10 @@ class _AddRecipeSheet extends StatelessWidget {
       const _AddOption(Icons.photo_camera_rounded, 'Snap a cookbook page', 'AI reads the page for you', null),
       const _AddOption(Icons.draw_rounded, 'Scan a handwritten card', 'Keeps a photo of the original, too', null),
       _AddOption(Icons.edit_note_rounded, 'Write my own', 'Type it in, or paste the whole recipe', onWriteOwn),
-      _AddOption(Icons.move_to_inbox_rounded, 'Import from Recipe Keeper (.zip)',
-          'Pick the export zip; you choose which come in', onImportRecipeKeeper),
+      // Todd's change (1.0.5): "Drop the recipe keeper import and just do the general one that figures it out." A
+      // Recipe Keeper zip (photos too) comes in through this one.
       _AddOption(Icons.move_to_inbox_rounded, 'Import from another app',
-          'Any export file: Coquina works out which app', onImportFile),
+          'Recipe Keeper, Paprika, Mealie and more: Coquina works out which', onImportFile),
     ];
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return SafeArea(

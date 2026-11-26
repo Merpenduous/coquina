@@ -17,6 +17,7 @@ import '../../services/auth/sign_in_diagnostics.dart';
 import '../../services/cloud_services.dart';
 import '../common/notifications.dart' show NoNotificationPermission, NotificationPermission;
 import '../common/platform_actions.dart';
+import '../cooking/rate_later.dart';
 import '../cooking/timers.dart';
 import '../feedback/feedback_button.dart';
 import '../groups/group_parts.dart' show ShareToGroupButton;
@@ -119,6 +120,14 @@ final Provider<PlatformActions> platformActionsProvider =
 final Provider<Directory?> appFilesDirProvider = Provider<Directory?>((Ref ref) => null);
 
 /// Kotlin `object TimerManager`: the process-wide cook timers. Tests override it with one on fake alarms.
+/// Todd's change (1.0.5): the "How was it?" half an hour after a cook. Kept in memory with an in-process notifier by
+/// default (tests); main.dart overrides it with the app's files folder and the native reminder (notifications.dart).
+final Provider<RateLater> rateLaterProvider = Provider<RateLater>((Ref ref) {
+  final RateLater r = RateLater(file: rateLaterFile(ref.watch(appFilesDirProvider)));
+  ref.onDispose(r.dispose);
+  return r;
+});
+
 final Provider<TimerManager> timerManagerProvider = Provider<TimerManager>((Ref ref) => TimerManager.instance);
 
 /// M2-groups "Share with a group" on the recipe page (Kotlin ShareToGroupButton; Phase 5d). It draws nothing while
