@@ -10,6 +10,7 @@ Update this file at every milestone. Newest status first.
 
 | Date | Phase | State |
 |---|---|---|
+| 2026-11-26 | **Overnight build-out, 1.0.3 to 1.0.11 (Todd: "build everything in backlog")** | **All on the Play internal track.** See "Build-out 2026-11-26" below: what shipped in which version, the Firebase deploys, the Kroger steps for Todd. |
 | 2026-11-25 | **7 (iPhone code): Sign in with Apple, App Attest, native channels, Share Extension, resume sync, codemagic.yaml** | **Written, not built (Windows); not yet reviewed.** Info.plist / entitlements / privacy manifest, Apple + Google sign-in on iOS (no new package), CoquinaNative.swift (diagnostics, screen, battery, notifications as scheduled local notifications within the 64 limit, intake), ShareExtension target in project.pbxproj + App Group inbox, sync / photo backup on resume, `ios-testflight` workflow (TestFlight only), Team M8QF559MUV. Whole project **1872 pass, 11 skipped** (emulator only), `flutter analyze` clean (69 new tests). Also: the 1.0.1+101 pubspec bump (commit 9b7b957) left `fallbackAppVersion` at '1.0.0 (100)', so `android_build_test` theFallback_isPubspecsVersion failed at HEAD: `lib\app_version.dart` now says '1.0.1 (101)', and the two goldens that print the version (24-account-photo-backup, 25-account-delete-confirm) were regenerated; their only difference is the two version digits (diff image checked). See "Phase 7 (iPhone code)" for Todd's steps and the first-build checklist |
 | 2026-11-25 | **6 (build): Firebase, notifications, Share/Open with intake, package_info_plus, release signing, first Gradle builds** | **Done, not yet reviewed; nothing installed anywhere.** Real recipe-14bb2 via the google-services plugin + a copy of the Kotlin `google-services.json`; native timer alarms / notifications / reminders (Kotlin's code, class names and WorkManager names); intake with the Kotlin manifest's filters exactly; `appVersion` from package_info_plus; `android\keystore.properties`. Debug (216 s), profile (136 s) and release AAB (198 s) built through the lock on the first try; badging and upload-key signature (SHA-1 2B:DE:C3:AC..., same as the Kotlin release) checked. **1802** pass, 11 skipped (emulator only; the 2 intent twins un-skipped), analyze clean. See "Phase 6 (build)" |
 | 2026-11-25 | **6 prep: battery wait, backup rules, backup-copy deletion, shared-phone sync, Welcome random, queries, emulator checks** | **Done, not yet reviewed.** Photo backup waits on a low battery (own battery channel; battery_plus does not resolve); Auto Backup rules exclude `databases/kotlin-backup`; that copy is deleted after the first successful sync; Fable-pass P2: another account's unsent writes are parked for it, never deleted or sent into the account signed in; Welcome cards use KotlinRandom.ofLong; `<queries>` for https/http + Play services; emulator checks of 5d unshare and 5e Edit details passed (claims leftover harmless, no clean-up write added). **1759** pass, 13 skipped (11 emulator + 2 Android intent checks), analyze clean; emulator run 15/15. See "Phase 6 prep" |
@@ -32,6 +33,46 @@ frozen tree is fingerprinted in `test\architecture\kotlin_freeze.manifest` (407 
 `Claude\android\`. The only change after the 0.2.13 build is `tools\gradle-locked.ps1` (06:53), which is in the
 manifest. `Recipe\CLAUDE.md` carries the freeze notice for any Kotlin session. **Parity delta** (Kotlin changes after
 the freeze still to port): none.
+
+## Build-out 2026-11-26 (1.0.3 to 1.0.11, all on Play internal)
+
+Todd's instruction (2026-11-26 04:47Z): build the whole backlog, push each to Android as built, then one iPhone build.
+Each version: analyze clean, full `flutter test`, `dart test test/domain`, version golden, commit + push, AAB copied to
+`Recipe\Outputs\releases\coquina-<ver>-<code>.aab`, `tools\publish-internal.ps1`.
+
+| Version | What |
+|---|---|
+| 1.0.3 (103) | Start cooking opens the view the recipe page shows (simplified or original); clearing your own group vote (d0a16f0) |
+| 1.0.4 (104) | Pantry "You can make" opens a list: ready to cook, and one or two things short (with Add to list); the Share pop-up can create a group on the spot |
+| 1.0.5 (105) | "How easy was it to make" faces on the made-it page (Recipe.easeRating, JSON only when set); the meal's stars asked ~30 min later (local reminder + an in-app prompt, `features/cooking/rate_later*.dart`); one file import (Recipe Keeper rows removed, RK zips and photo restore go through the general import); Tidy up "Recent changes" can be dismissed (X, swipe, Dismiss all) |
+| 1.0.6 (106) | Hands-free Cook mode: "next step", "step 3", "read step 2" (`VoiceChannel.kt`, `CoquinaVoice` in `CoquinaNative.swift`, `domain/cooking/voice_commands.dart`; RECORD_AUDIO, iOS mic + speech strings); long-press a recipe card: Add to shopping list (pantry items unticked, Undo) or Add to a day; every user-facing "AI" label now says "Advanced features" (server messages too, since the 2026-11-26 deploy). Sign-in details keeps "Last AI call" (diagnostics) |
+| 1.0.7 (107) | "You might also like" on the recipe box (under the cards) and the recipe page, scored on the phone (`domain/suggest/suggestions.dart`; hold = Not interested); Fill my week slider from all new to all favorites, remembered (`fill_favorite_percent`) |
+| 1.0.8 (108) | Grocery list = All (master list) + your own stores; push one / selected / all; each store's checklist learns your aisle order from check-offs (`domain/grocery/store_book.dart`, `aisle_path.dart`; stores + paths in `grocery-stores.json`, items carry `store`); new list layout (store chips, one add box reading amounts with earlier items offered, swipe right = check, swipe left = push, fold aisles, checked at the bottom). Before/after shots + notes: `Recipe\Outputs\screenshots\grocery\` |
+| 1.0.9 (109) | Ideas board (Settings > Ideas, and from Feedback): post, one vote each (tap again = take back), Top / Newest, first names only; Todd (verified todd@bluegrass.digital) sets status / hides (hold an idea). Kroger store type, hidden behind `kKrogerEnabled = false` |
+| 1.0.10 (110) | Snap a recipe: cookbook page read on the phone (ML Kit bundled Latin model / Apple Vision) and laid out locally when clean; handwritten card (or messy text) read by advanced features with the photos (counts as 2 uses); up to 3 photos, turn + crop; first photo kept as the recipe's photo; unclear lines marked [?] and named in the notes; always ends on the check screen |
+| 1.0.11 (111) | Learned import formats: a file no reader knows offers "Learn this layout" (1 use, once); the answer is a declarative mapping (`importer/learned/learned_format.dart`) checked against the recipes it found, kept on the phone (`learned-formats.json`) and shared (`importFormats/*`, written only by `saveImportFormat`); files of that format are then read on any phone with no advanced feature ("Recognized as <format> (learned)") |
+
+Firebase deploys to recipe-14bb2 (backups of the live rules and functions first: `Recipe\Outputs\firebase-backups\2026-11-26\`;
+the live rules were diffed against the local file before each deploy and matched it):
+- Firestore rules, twice: ideas board (`ideas`, `ideas/*/votes`, `ideaPosts` rate limit), then `importFormats` (read when
+  signed in, no client writes, Todd deletes). Emulator: 149/149 rules + functions tests.
+- Functions: `aiRequest` updated (new kinds `scan` (images, 2 uses) and `learnformat`; "advanced features" wording in
+  every limit message), `saveImportFormat` created (shape-checked mapping, 10 saves per person per day).
+
+### Kroger: what Todd must do (the feature is built and hidden)
+1. Make a Kroger developer account at https://developer.kroger.com (Bluegrass Digital), register an app ("Coquina"),
+   choose the Production environment, scopes `product.compact` and `cart.basic:write`, redirect URI
+   `https://coquina.bluegrass.digital/kroger/callback` (or tell me another; it's `KrogerAuth.redirectUri`).
+2. Store the client id and secret with `D:\VS_Claude\tools\store-secret.ps1 -Name kroger-client` (never paste them in chat).
+3. Then ask me to: write the `krogerToken` function (client-credentials token for search, code exchange for the cart;
+   the secret stays on the server), host the redirect page, wire `HttpKrogerApi` into `krogerApiProvider`, flip
+   `kKrogerEnabled`, and deploy. Kroger's cart API can only add, never remove: the review screen is where things come out.
+
+### Not done / limits
+- The ideas board's admin is Todd's verified Google email (rules `isTodd()`, app `isIdeaAdmin`).
+- Stores sync through the items' `store` names; a store's order and learned path stay on the phone.
+- Hands-free needs the phone's speech recognizer: GrapheneOS without Google's may say it isn't available.
+- Snap / learned formats need sign-in for the advanced-feature step; clean cookbook pages need nothing.
 
 ## Read first
 

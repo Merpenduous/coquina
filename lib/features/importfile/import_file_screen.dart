@@ -53,7 +53,12 @@ class _ImportFileScreenState extends ConsumerState<ImportFileScreen> {
     super.initState();
     final Directory cache = ref.read(appCacheDirProvider) ?? Directory.systemTemp;
     final Directory files = ref.read(appFilesDirProvider) ?? Directory.systemTemp;
-    _vm = ImportFileController(_cloud, cacheDir: cache, filesDir: files, saved: widget.saved, initialUri: widget.uri);
+    _vm = ImportFileController(_cloud,
+        cacheDir: cache,
+        filesDir: files,
+        saved: widget.saved,
+        initialUri: widget.uri,
+        learned: ref.read(learnedFormatBookProvider));
   }
 
   @override
@@ -364,6 +369,12 @@ class _Refused extends StatelessWidget {
       children: <Widget>[
         NoteCard(icon: Icons.error_outline_rounded, bold: "Can't import this.", text: state.message, tone: NoteTone.warn),
         if (detail != null) _Small(detail),
+        // Todd's change (1.0.11): learn the format once; the next file like it is read on the phone.
+        if (state.canLearn) ...<Widget>[
+          PrimaryPillButton('Learn this layout', onPressed: vm.learn, icon: Icons.auto_awesome_rounded),
+          const _Small('Advanced features work out how this file is laid out (1 use, once). Coquina remembers it, '
+              'so files like this one are read on your phone after that, for everyone.'),
+        ],
         if (state.canTreatAsText)
           OutlinePillButton('Read it as plain text', onPressed: () => vm.treatAs(ImportFormat.plainText)),
         if (state.chosen) OutlinePillButton('Work it out again', onPressed: () => vm.treatAs(null)),

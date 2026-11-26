@@ -24,6 +24,7 @@ import '../cooking/voice.dart';
 import '../grocery/grocery_controller.dart' show StoreBookFile;
 import '../suggest/suggestions_row.dart';
 import '../../services/ideas/ideas.dart';
+import '../../services/importfile/learned_formats.dart';
 import '../../services/kroger/kroger_api.dart';
 import '../feedback/feedback_button.dart';
 import '../groups/group_parts.dart' show ShareToGroupButton;
@@ -154,6 +155,11 @@ final Provider<IdeasRemote> ideasRemoteProvider = Provider<IdeasRemote>((Ref ref
 
 /// Todd's change (1.0.10): reads text in photos on the phone. None by default (tests); main.dart installs the native one.
 final Provider<TextReader> textReaderProvider = Provider<TextReader>((Ref ref) => const NoTextReader());
+
+/// Todd's change (1.0.11): import formats learned before. On the phone only by default (tests); main.dart adds the
+/// shared list (Firestore importFormats + the saveImportFormat function).
+final Provider<LearnedFormatBook> learnedFormatBookProvider = Provider<LearnedFormatBook>(
+    (Ref ref) => LearnedFormatBook(file: LearnedFormatBook.fileIn(ref.watch(appFilesDirProvider))));
 
 final Provider<TimerManager> timerManagerProvider = Provider<TimerManager>((Ref ref) => TimerManager.instance);
 

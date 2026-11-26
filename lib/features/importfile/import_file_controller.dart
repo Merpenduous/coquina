@@ -8,21 +8,25 @@
 // (see HANDOVER "Phase 5c").
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import '../../data/recipe_photo_files.dart';
+import '../../domain/cloud_contracts.dart';
 import '../../domain/model/course.dart';
 import '../../domain/model/models.dart';
 import '../../importer/file/import_model.dart';
 import '../../importer/file/imported_recipe_mapper.dart';
 import '../../importer/file/recipe_file_importer.dart';
+import '../../importer/learned/learned_format.dart';
 import '../../importer/recipekeeper/recipe_keeper_importer.dart';
 import '../../importer/recipekeeper/recipe_keeper_mapper.dart';
 import '../../importer/recipekeeper/recipe_keeper_photo_matcher.dart';
 import '../../services/cloud_services.dart';
 import '../../services/importfile/file_imports.dart';
+import '../../services/importfile/learned_formats.dart';
 import 'file_intake.dart';
 
 /// One recipe in the preview. A [duplicate] starts unticked.
@@ -91,12 +95,15 @@ final class ImportFileReading extends ImportFileState {
 }
 
 final class ImportFileRefused extends ImportFileState {
-  const ImportFileRefused(this.message, this.detail, this.canTreatAsText, {this.chosen = false});
+  const ImportFileRefused(this.message, this.detail, this.canTreatAsText, {this.chosen = false, this.canLearn = false});
 
   final String message;
   final String? detail;
   final bool canTreatAsText;
   final bool chosen;
+
+  /// Todd's change (1.0.11): a readable file no reader knows: advanced features can work its format out once.
+  final bool canLearn;
 }
 
 final class ImportFilePreview extends ImportFileState {
@@ -201,8 +208,10 @@ class ImportFileController {
     ImportSavedState? saved,
     String? initialUri,
     RecipeFileImporter? importer,
+    LearnedFormatBook? learned,
   })  : saved = saved ?? <String, Object?>{},
-        _importer = importer ?? RecipeFileImporter() {
+        _importer = importer ?? RecipeFileImporter(),
+        _learned = learned { // ignore: prefer_initializing_formals
     unawaited(_cloud.fileImports.load().then((_) {}, onError: (Object _) {}));
     if (!this.saved.containsKey(_uriKey)) _uri = initialUri;
     final String? u = _uri;
@@ -217,6 +226,12 @@ class ImportFileController {
   final Directory _cacheDir;
   final Directory _filesDir;
   final RecipeFileImporter _importer;
+
+  /// Todd's change (1.0.11): formats learned before (this phone's and everyone's), tried after the built-in readers.
+  final LearnedFormatBook? _learned;
+
+  /// Learned formats read files up to this size (they read the whole text at once).
+  static const int learnedMaxBytes = 8 << 20;
 
   /// What survives the controller (Kotlin SavedStateHandle).
   final ImportSavedState saved;
@@ -299,7 +314,15 @@ class ImportFileController {
             opened = session;
             next = await _preview(session, format != null, active);
           case ImportOutcomeRefused():
-            next = ImportFileRefused(outcome.message, outcome.detail, outcome.canTreatAsText, chosen: format != null);
+            // Todd's change (1.0.11): before saying no, a format learned before may read it.
+            final (ImportSession, String)? learned = format == null ? await _tryLearned(c, outcome, active) : null;
+            if (learned != null) {
+              opened = learned.$1;
+              next = await _preview(learned.$1, false, active, learnedName: learned.$2);
+            } else {
+              next = ImportFileRefused(outcome.message, outcome.detail, outcome.canTreatAsText,
+                  chosen: format != null, canLearn: format == null && _learnable(outcome) && _learned != null);
+            }
           case ImportOutcomeCancelled():
             throw _Cancelled();
         }
@@ -326,7 +349,108 @@ class ImportFileController {
     }
   }
 
-  Future<ImportFileState> _preview(ImportSession s, bool chosen, bool Function() active) async {
+  static const Set<RefusalReason> _learnableReasons = <RefusalReason>{RefusalReason.unknown, RefusalReason.noRecipes};
+
+  bool _learnable(ImportOutcomeRefused o) => o.canTreatAsText && _learnableReasons.contains(o.reason);
+
+  /// The file's text, or null when it is too big or not text.
+  static Future<String?> _textOf(File f) async {
+    try {
+      if (await f.length() > learnedMaxBytes) return null;
+      String t = utf8.decode(await f.readAsBytes(), allowMalformed: true);
+      if (t.startsWith('\uFEFF')) t = t.substring(1);
+      return t;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// A learned format (or [fresh], just learned) reads the file; its recipes go through the built-in schema.org reader
+  /// so the preview, duplicates and import are the usual ones. Null = no learned format reads it.
+  Future<(ImportSession, String)?> _tryLearned(ImportFileCopy c, ImportOutcomeRefused o, bool Function() active,
+      {LearnedFormat? fresh}) async {
+    final LearnedFormatBook? book = _learned;
+    if (book == null || (fresh == null && !_learnable(o))) return null;
+    final String? text = await _textOf(c.file);
+    if (text == null || !active()) return null;
+    final LearnedFormat? m = fresh ?? await book.match(c.displayName, text);
+    if (m == null) return null;
+    final List<LearnedRecipe> got = await compute(_readLearned, (m, text));
+    if (got.isEmpty || !active()) return null;
+    final File json = File('${c.workDir.path}${Platform.pathSeparator}learned-${DateTime.now().microsecondsSinceEpoch}.json');
+    await c.workDir.create(recursive: true);
+    await json.writeAsString(LearnedFormat.schemaOrgFile(got));
+    final ImportOutcome again = _importer.open(json, '${c.displayName}.json', c.workDir,
+        treatAs: ImportFormat.schemaOrg, cancelled: () => !active());
+    return again is ImportOutcomeReady ? (again.session, m.formatName) : null;
+  }
+
+  /// Todd's change (1.0.11): "Work it out with advanced features". The answer is a mapping, checked here against the
+  /// recipes advanced features found; kept (on this phone and for everyone) only when it reads them the same way.
+  void learn() {
+    final ImportFileState s = state.value;
+    final ImportFileCopy? c = _copy;
+    if (s is! ImportFileRefused || c == null) return;
+    _set(const ImportFileReading(null));
+    final int me = ++_job;
+    unawaited(_learnJob(c, s, () => !_disposed && _job == me));
+  }
+
+  static const String learnFailed =
+      "Couldn't work out this file's layout. Try exporting it another way (JSON or CSV), or read it as plain text.";
+
+  Future<void> _learnJob(ImportFileCopy c, ImportFileRefused was, bool Function() active) async {
+    ImportSession? opened;
+    try {
+      final String? text = await _textOf(c.file);
+      if (text == null) return _set(ImportFileRefused(learnFailed, null, was.canTreatAsText));
+      final String payload = jsonEncode(<String, Object?>{
+        'fileName': c.displayName,
+        'sample': text.length > 30000 ? text.substring(0, 30000) : text,
+      });
+      final AiResult r = await _cloud.aiGateway.ask(AiKind.learnFormat, payload);
+      if (!active()) return;
+      switch (r) {
+        case AiResultLimitReached(:final String message):
+          return _set(ImportFileRefused(message, null, was.canTreatAsText));
+        case AiResultError(:final String message):
+          return _set(ImportFileRefused(message, null, was.canTreatAsText, canLearn: true));
+        case AiResultOk(text: final String answerText):
+          Object? answer;
+          try {
+            answer = jsonDecode(answerText);
+          } on Object {
+            answer = null;
+          }
+          final LearnedFormat? m = LearnedFormat.fromJson(answer);
+          final List<LearnedRecipe> expected = LearnedFormat.answerRecipes(answer);
+          final List<LearnedRecipe> read = m == null ? const <LearnedRecipe>[] : await compute(_readLearned, (m, text));
+          if (m == null || !LearnedFormat.agrees(read, expected)) {
+            return _set(ImportFileRefused(learnFailed, null, was.canTreatAsText));
+          }
+          await _learned?.keep(m);
+          final (ImportSession, String)? got =
+              await _tryLearned(c, const ImportOutcomeRefused(RefusalReason.unknown), active, fresh: m);
+          if (!active()) {
+            got?.$1.close();
+            return;
+          }
+          if (got == null) return _set(ImportFileRefused(learnFailed, null, was.canTreatAsText));
+          opened = got.$1;
+          final ImportFileState next = await _preview(got.$1, false, active, learnedName: got.$2);
+          if (!active()) return;
+          _session = opened;
+          opened = null;
+          _set(next);
+      }
+    } on Object {
+      if (active()) _set(ImportFileRefused(learnFailed, null, was.canTreatAsText));
+    } finally {
+      opened?.close();
+    }
+  }
+
+  Future<ImportFileState> _preview(ImportSession s, bool chosen, bool Function() active, {String? learnedName}) async {
     final List<Recipe> box = await _cloud.data.recipes.all();
     if (!active()) throw _Cancelled();
     final Map<String, ImportDuplicate> dups = ImportDuplicates.find(s.recipes, box, () {
@@ -379,9 +503,11 @@ class ImportFileController {
     ]) {
       if (f != s.format && !alternatives.contains(f)) alternatives.add(f);
     }
+    final String n = s.recipes.length == 1 ? '1 recipe' : '${s.recipes.length} recipes';
     return ImportFilePreview(
-      headline: s.headline,
-      unsure: s.certainty == Certainty.unsure,
+      // Todd's change (1.0.11): "Recognized as <format> (learned)".
+      headline: learnedName != null ? 'Recognized as $learnedName (learned), $n' : s.headline,
+      unsure: learnedName == null && s.certainty == Certainty.unsure,
       testedNote: tested,
       format: s.format,
       rows: rows,
@@ -393,7 +519,7 @@ class ImportFileController {
       },
       warnings: s.warnings,
       skipped: s.skipped,
-      alternatives: alternatives,
+      alternatives: learnedName != null ? const <ImportFormat>[] : alternatives,
       chosen: chosen,
       facts: ImportFacts(
         inBox: rows.where((ImportRow it) => it.duplicate is ImportDuplicateInBox).length,
@@ -581,3 +707,6 @@ class ImportFileController {
   static const int _thumbCache = 40;
   static const String gone = "We couldn't open that file. It may have been moved or deleted. Choose it again.";
 }
+
+/// Off the main isolate: [m] reads [text].
+List<LearnedRecipe> _readLearned((LearnedFormat, String) a) => a.$1.read(a.$2);

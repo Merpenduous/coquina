@@ -20,6 +20,7 @@ import 'features/cooking/voice.dart';
 import 'features/shell/app_router.dart';
 import 'features/shell/providers.dart';
 import 'services/ideas/ideas.dart';
+import 'services/importfile/learned_formats.dart';
 import 'services/cloud_services.dart';
 
 /// Phase 7 (iPhone): kept for the life of the app (see main).
@@ -87,6 +88,9 @@ Future<void> main() async {
         pendingShareProvider.overrideWithValue(share),
         // Todd's change (1.0.10): the ideas board on the real Firestore whenever Firebase is set up.
         if (cloud.firebase?.isAvailable ?? false) ideasRemoteProvider.overrideWithValue(FirestoreIdeasRemote(cloud.firebase!)),
+        if (cloud.firebase?.isAvailable ?? false)
+          learnedFormatBookProvider.overrideWithValue(LearnedFormatBook(
+              file: LearnedFormatBook.fileIn(paths.filesDir), remote: FirestoreLearnedFormats(cloud.firebase!))),
         ...android,
       ],
       child: CoquinaApp(initialLocation: startLocation(firstRunDone: firstRunDone)),
