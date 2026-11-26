@@ -120,6 +120,28 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
   bool _exactWarningShown = false;
   bool _showExactWarning = false;
 
+  /// Todd's change (1.0.18): where the "Added ... to your list" bar shows (see [build]).
+  final GlobalKey<ScaffoldMessengerState> _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  /// Todd's change (1.0.18): a long press on an amount written into the step puts that ingredient on the grocery
+  /// list, with the recipe page's words, plus Undo.
+  Future<void> _addIngredient(int index) async {
+    final (String, List<(GroceryItem?, GroceryItem)>?)? done = await _vm.addIngredientToList(index);
+    if (done == null || !mounted) return;
+    final (String msg, List<(GroceryItem?, GroceryItem)>? changes) = done;
+    final ScaffoldMessengerState? m = _messenger.currentState;
+    if (m == null) return;
+    final bool undo = changes != null && changes.isNotEmpty;
+    m.hideCurrentSnackBar();
+    m.showSnackBar(coquinaSnackBar(
+      context,
+      msg,
+      actionLabel: undo ? 'Undo' : null,
+      onAction: undo ? () => _vm.undoIngredientAdd(changes) : null,
+      showClose: undo,
+    ));
+  }
+
   /// Kotlin `askedNotifications` (remember): the POST_NOTIFICATIONS prompt is offered once per cook-mode visit.
   bool _askedNotifications = false;
   bool? _lastSimplified;
@@ -379,6 +401,20 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool advanced = advancedFeaturesOn(ref);
+    // Todd's change (1.0.18): a messenger and Scaffold of Cook mode's own, only so the "Added ... to your list" bar has
+    // somewhere to show (the screen had no Scaffold). No app bar, the same colour and no keyboard resize, so the page
+    // lays out exactly as before.
+    return ScaffoldMessenger(
+      key: _messenger,
+      child: Scaffold(
+        backgroundColor: scheme.surfaceContainerLowest,
+        resizeToAvoidBottomInset: false,
+        body: _screenBody(context, scheme, advanced),
+      ),
+    );
+  }
+
+  Widget _screenBody(BuildContext context, ColorScheme scheme, bool advanced) {
     return Material(
       color: scheme.surfaceContainerLowest,
       child: ValueListenableBuilder<CookingUiState>(
@@ -487,6 +523,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
                     factor: state.factor,
                     unitSystem: state.unitSystem,
                     onTimer: (DetectedTimer t) => _startTimer(t, '$prefix:$index:${t.start}'),
+                    onAddIngredient: (int i) => unawaited(_addIngredient(i)),
                   );
                 },
               ),
@@ -764,6 +801,7 @@ class _StepPage extends StatefulWidget {
     required this.factor,
     required this.unitSystem,
     required this.onTimer,
+    required this.onAddIngredient,
   });
 
   final int number;
@@ -773,15 +811,18 @@ class _StepPage extends StatefulWidget {
   final UnitSystem unitSystem;
   final ValueChanged<DetectedTimer> onTimer;
 
+  /// Todd's change (1.0.18): a long press on a written-in amount; the index is into Recipe.ingredients.
+  final ValueChanged<int> onAddIngredient;
+
   @override
   State<_StepPage> createState() => _StepPageState();
 }
 
 class _StepPageState extends State<_StepPage> {
-  final List<TapGestureRecognizer> _recognizers = <TapGestureRecognizer>[];
+  final List<GestureRecognizer> _recognizers = <GestureRecognizer>[];
 
   void _dropRecognizers() {
-    for (final TapGestureRecognizer r in _recognizers) {
+    for (final GestureRecognizer r in _recognizers) {
       r.dispose();
     }
     _recognizers.clear();
@@ -821,9 +862,19 @@ class _StepPageState extends State<_StepPage> {
       TextStyle? style = r.highlight ? highlight : null;
       if (r.amount) style = (style ?? const TextStyle()).copyWith(fontWeight: FontWeight.w600);
       final DetectedTimer? t = r.timer;
-      TapGestureRecognizer? tap;
+      final int? ing = r.ingredientIndex;
+      GestureRecognizer? tap;
       if (t != null) {
         tap = TapGestureRecognizer()..onTap = () => widget.onTimer(t);
+        _recognizers.add(tap);
+      } else if (ing != null) {
+        // Todd's change (1.0.18): a long press on "2 cups flour" adds the flour to the grocery list (a timer keeps its
+        // tap). The same long-press feedback the recipe page's ingredient row gives (InkWell's).
+        tap = LongPressGestureRecognizer()
+          ..onLongPress = () {
+            Feedback.forLongPress(context);
+            widget.onAddIngredient(ing);
+          };
         _recognizers.add(tap);
       }
       spans.add(TextSpan(text: r.text, style: style, recognizer: tap));

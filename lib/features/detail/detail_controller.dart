@@ -6,11 +6,11 @@ import 'package:flutter/foundation.dart';
 import '../../domain/contracts.dart';
 import '../../domain/grocery/grocery.dart';
 import '../../domain/kotlin_compat.dart';
-import '../../domain/misc.dart';
 import '../../domain/model/models.dart';
 import '../../domain/pantry/pantry.dart';
 import '../../domain/pantry/pantry_index.dart';
 import '../../services/cloud_services.dart';
+import 'ingredient_grocery.dart';
 import 'recipe_text.dart';
 
 /// One ingredient line, ready to draw. [index] is the position in Recipe.ingredients.
@@ -338,27 +338,14 @@ class DetailController {
     final Ingredient ing = recipe.ingredients[index];
     bool ok = true;
     try {
-      List<GroceryItem> items = GroceryMerger.fromRecipe(recipe.copyWith(ingredients: <Ingredient>[ing]), s.factor);
-      // fromRecipe leaves out what every kitchen is assumed to have (salt, water); asked for by name, it goes on.
-      if (items.isEmpty && ing.name.kotlinIsNotBlank) {
-        items = <GroceryItem>[
-          GroceryItem(
-            Ids.newId(),
-            GroceryMerger.keyOf(ing.name),
-            ing.name.kotlinTrim(),
-            category: AisleCategorizer.categorize(ing.name),
-            fromRecipes: <String>[recipe.title],
-            manual: true,
-          ),
-        ];
-      }
+      final List<GroceryItem> items = groceryItemsForIngredient(recipe, index, s.factor);
       if (items.isEmpty) return;
       await _cloud.data.grocery.addItems(items);
     } on Object {
       ok = false;
     }
     if (_disposed) return;
-    _say(ok ? 'Added ${ing.name.kotlinTrim()} to your list' : "Couldn't add to your list");
+    _say(ok ? addedIngredientMessage(ing) : "Couldn't add to your list");
   }
 
   void setSimplify(bool on) {

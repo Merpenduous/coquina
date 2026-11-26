@@ -626,6 +626,43 @@ class GroceryRepository {
 
   Future<void> addItems(List<GroceryItem> items) => _mutate((List<GroceryItem> it) => GroceryMerger.merge(it, items));
 
+  /// Todd's change (1.0.18): [addItems] that says what it did, for Undo: (before, after) per line it added (before
+  /// null) or merged into.
+  Future<List<(GroceryItem?, GroceryItem)>> addItemsForUndo(List<GroceryItem> items) async {
+    final List<(GroceryItem?, GroceryItem)> changed = <(GroceryItem?, GroceryItem)>[];
+    await _mutate((List<GroceryItem> list) {
+      changed.clear();
+      final Map<String, GroceryItem> before = <String, GroceryItem>{for (final GroceryItem it in list) it.id: it};
+      final List<GroceryItem> merged = GroceryMerger.merge(list, items);
+      for (final GroceryItem it in merged) {
+        final GroceryItem? was = before[it.id];
+        if (was != it) changed.add((was, it));
+      }
+      return merged;
+    });
+    return changed;
+  }
+
+  /// Todd's change (1.0.18): Undo of [addItemsForUndo]. A line it added goes, a line it merged into goes back to what
+  /// it was; a line changed again since (ticked, edited) is left alone.
+  Future<void> undoAdd(List<(GroceryItem?, GroceryItem)> changes) {
+    final Map<String, (GroceryItem?, GroceryItem)> byId = <String, (GroceryItem?, GroceryItem)>{
+      for (final (GroceryItem?, GroceryItem) c in changes) c.$2.id: c,
+    };
+    return _mutate((List<GroceryItem> list) {
+      final List<GroceryItem> out = <GroceryItem>[];
+      for (final GroceryItem item in list) {
+        final (GroceryItem?, GroceryItem)? c = byId[item.id];
+        if (c == null || c.$2 != item) {
+          out.add(item);
+        } else if (c.$1 != null) {
+          out.add(c.$1!);
+        }
+      }
+      return out;
+    });
+  }
+
   /// Todd's change (1.0.8): pushes these items to [store]'s cart (null = back to the master list only).
   Future<void> setStore(List<String> ids, String? store) {
     final Set<String> want = ids.toSet();

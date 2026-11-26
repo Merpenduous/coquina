@@ -24,7 +24,8 @@ void tapFirstLink(WidgetTester tester, String text) {
   final Text t = tester.widget<Text>(textOnScreen(text, substring: true).first);
   GestureRecognizer? link;
   t.textSpan!.visitChildren((InlineSpan s) {
-    if (s is TextSpan && s.recognizer != null) {
+    // Todd's change (1.0.18): written-in amounts now carry a long-press recognizer; a link is a tap one.
+    if (s is TextSpan && s.recognizer is TapGestureRecognizer) {
       link = s.recognizer;
       return false;
     }

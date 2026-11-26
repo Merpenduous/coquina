@@ -67,12 +67,16 @@ const int minTimerSeconds = 60;
 /// One run of step text with the same look: [highlight] (a Step.highlights phrase or a timer), [timer] (a detected
 /// time phrase: a link in Cook mode) and [amount] (a written-in "2 cups flour").
 class StepRun {
-  const StepRun(this.text, {this.highlight = false, this.timer, this.amount = false});
+  const StepRun(this.text, {this.highlight = false, this.timer, this.amount = false, this.ingredientIndex});
 
   final String text;
   final bool highlight;
   final DetectedTimer? timer;
   final bool amount;
+
+  /// Todd's change (1.0.18): for a written-in amount, which of Recipe.ingredients it came from (InlineAmount
+  /// .ingredientIndex), so a long press in Cook mode can put that ingredient on the grocery list. Null otherwise.
+  final int? ingredientIndex;
 }
 
 class _Segment {
@@ -129,24 +133,29 @@ List<StepRun> stepRuns(Step step, {InlineStep? inline, bool amounts = false}) {
     pos = s.end;
   }
   final List<bool> amount = List<bool>.filled(text.length, false);
+  // Todd's change (1.0.18): which ingredient each written-in character came from (-1 = none), so two amounts that touch
+  // still come out as two runs.
+  final List<int> ingredient = List<int>.filled(text.length, -1);
   if (used != null && amounts) {
     for (final InlineAmount a in used.amounts) {
       if (a.start < 0 || a.start > a.end || a.end > text.length) continue;
       for (int c = a.start; c < a.end; c++) {
         amount[c] = true;
+        ingredient[c] = a.ingredientIndex;
       }
     }
   }
   final List<StepRun> runs = <StepRun>[];
   int start = 0;
   for (int c = 1; c <= text.length; c++) {
-    if (c == text.length || seg[c] != seg[start] || amount[c] != amount[start]) {
+    if (c == text.length || seg[c] != seg[start] || amount[c] != amount[start] || ingredient[c] != ingredient[start]) {
       final int k = seg[start];
       runs.add(StepRun(
         text.substring(start, c),
         highlight: k >= 0,
         timer: k >= 0 ? segments[k].timer : null,
         amount: amount[start],
+        ingredientIndex: ingredient[start] >= 0 ? ingredient[start] : null,
       ));
       start = c;
     }

@@ -12,6 +12,7 @@ import '../../domain/model/models.dart';
 import '../../domain/pantry/pantry_draw.dart';
 import '../../services/cloud_services.dart';
 import '../common/platform_actions.dart';
+import '../detail/ingredient_grocery.dart';
 import '../detail/recipe_text.dart';
 
 @immutable
@@ -291,6 +292,27 @@ class CookingController {
     _emit();
     unawaited(_cloud.data.grocery.addItems(<GroceryItem>[pantryGroceryItem(item)]).then((_) {}, onError: (Object _) {}));
   }
+
+  /// Todd's change (1.0.18): "Ingredient list long press should add ingredient to grocery list", in Cook mode: a long
+  /// press on an amount written into the step adds ingredient [index] (at the servings cooked) to the list, exactly as
+  /// the recipe page's long press does. Returns the snackbar line and, when something was added, what Undo takes back.
+  Future<(String, List<(GroceryItem?, GroceryItem)>?)?> addIngredientToList(int index) async {
+    final CookingUiState s = state.value;
+    final Recipe? recipe = s.recipe;
+    if (recipe == null || index < 0 || index >= recipe.ingredients.length) return null;
+    final Ingredient ing = recipe.ingredients[index];
+    try {
+      final List<GroceryItem> items = groceryItemsForIngredient(recipe, index, s.factor);
+      if (items.isEmpty) return null;
+      return (addedIngredientMessage(ing), await _cloud.data.grocery.addItemsForUndo(items));
+    } on Object {
+      return ("Couldn't add to your list", null);
+    }
+  }
+
+  /// Todd's change (1.0.18): Undo on that snackbar (works after the screen has gone too).
+  void undoIngredientAdd(List<(GroceryItem?, GroceryItem)> changes) =>
+      unawaited(_cloud.data.grocery.undoAdd(changes).then((_) {}, onError: (Object _) {}));
 
   void dispose() {
     _disposed = true;
