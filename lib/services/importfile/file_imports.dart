@@ -231,7 +231,7 @@ final class ImportRun {
 /// What the person confirmed. [FileImports] owns [session] from [FileImports.start] on; [onFinished] then drops the
 /// copied file.
 class ImportRequest {
-  ImportRequest(this.session, this.recipes, this.leftOut, this.label, {void Function()? onFinished})
+  ImportRequest(this.session, this.recipes, this.leftOut, this.label, {void Function()? onFinished, this.afterSave})
       : onFinished = onFinished ?? _nothing;
 
   static void _nothing() {}
@@ -241,6 +241,10 @@ class ImportRequest {
   final int leftOut;
   final String label;
   final void Function() onFinished;
+
+  /// Todd's change (1.0.15): once the recipes are in (session still open): [ImportedRecipe.key] -> the id each got.
+  /// A Coquina export brings its cooks, plan, pantry and grocery list in here. A failure here keeps the recipes.
+  final Future<void> Function(Map<String, String> idsByKey)? afterSave;
 }
 
 class _Stopped implements Exception {}
@@ -314,9 +318,10 @@ class FileImports {
     try {
       await load();
       final String? owner = _uid();
+      final Set<String> taken = <String>{};
       final List<ImportedItem> items = <ImportedItem>[
         for (final ImportedRecipe it in request.recipes)
-          ImportedItem(Ids.newId(), photo: it.photos.isEmpty ? null : '${Ids.newId()}.jpg'),
+          ImportedItem(await _idFor(it, taken), photo: it.photos.isEmpty ? null : '${Ids.newId()}.jpg'),
       ];
       final ImportBatch b = ImportBatch(Ids.newId(), request.label, _clock(), uid: owner, items: items);
       batch = b;
@@ -354,6 +359,17 @@ class FileImports {
     }
     final ImportResult r = result;
     _updateRun((ImportRun it) => it.copyWith(saving: false, cancelling: false, result: r));
+  }
+
+  /// Todd's change (1.0.15): a recipe from a Coquina export keeps its own id while no recipe here has it (so the
+  /// account's copy and a second import know it); one ticked although it is here gets a new id, never overwrites.
+  Future<String> _idFor(ImportedRecipe r, Set<String> taken) async {
+    final String? own = r.coquina?.recipe.id;
+    if (own != null && own.kotlinIsNotBlank && !taken.contains(own) && await _recipes.get(own) == null) {
+      taken.add(own);
+      return own;
+    }
+    return Ids.newId();
   }
 
   static bool _diskFull(FileSystemException e) {
@@ -406,6 +422,7 @@ class FileImports {
     _updateRun((ImportRun it) => it.copyWith(saving: true, cancelling: false));
     final List<String> failed = <String>[];
     final List<ImportedItem> kept = <ImportedItem>[];
+    final Map<String, String> idsByKey = <String, String>{};
     int tidyable = 0;
     int notesOnly = 0;
     // Made one by one inside the transaction, so thousands of recipes are never held twice.
@@ -425,6 +442,7 @@ class FileImports {
           continue;
         }
         kept.add(item.copyWith(photo: photoPaths.containsKey(item.id) ? item.photo : null));
+        idsByKey[r.key] = item.id;
         if (r.needsReview) {
           if (recipe.ingredients.isEmpty && recipe.steps.isEmpty) {
             notesOnly++;
@@ -436,7 +454,8 @@ class FileImports {
       }
     }
 
-    await _recipes.addNew(made(), batch.at, check: () {
+    // Todd's change (1.0.15): a Coquina export keeps when each recipe was first added.
+    await _recipes.addNew(made(), batch.at, keepCreatedAt: request.session.format == ImportFormat.coquina, check: () {
       if (_uid() != owner) throw _AccountChanged();
     });
     // Should this write fail, the next start finds the recipes in the box and marks the import done itself.
@@ -447,6 +466,14 @@ class FileImports {
             ]));
       } on Object {
         // runCatching
+      }
+    }
+    final Future<void> Function(Map<String, String>)? after = request.afterSave;
+    if (after != null && idsByKey.isNotEmpty) {
+      try {
+        await after(idsByKey);
+      } on Object {
+        // the recipes are in; what came with them is a bonus
       }
     }
     final Set<String> keptIds = kept.map((ImportedItem it) => it.id).toSet();

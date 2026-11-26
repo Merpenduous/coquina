@@ -15,6 +15,7 @@ import '../../domain/model/models.dart';
 import '../../domain/parse/parsing.dart';
 import '../recipekeeper/recipe_keeper_mapper.dart';
 import '../text_utils.dart';
+import 'coquina_box.dart';
 import 'import_model.dart';
 
 /// Kotlin `ImportMarkers`: another app's recipe id, kept in `Recipe.sourceUrl` the way Recipe Keeper's is:
@@ -80,6 +81,8 @@ abstract final class ImportedRecipeMapper {
   static Recipe toRecipe(ImportedRecipe r, {String id = '', String? photo, String boxId = myBox}) {
     final rk = r.recipeKeeper;
     if (rk != null) return RecipeKeeperMapper.toRecipe(rk, id: id, photo: photo, boxId: boxId);
+    final CoquinaRecipe? cq = r.coquina;
+    if (cq != null) return _coquina(cq.recipe, id: id, photo: photo, boxId: boxId);
     final List<Ingredient> ingredients = r.ingredients.map(_parse).toList();
     final List<Step> steps = r.steps.map((ImportedLine it) => Step(it.text, section: it.section)).toList();
     final String? link = r.photoLink;
@@ -112,6 +115,16 @@ abstract final class ImportedRecipeMapper {
       boxId: boxId,
     );
   }
+
+  /// Todd's change (1.0.15): a Coquina export comes back whole. Without [id] it keeps its own (so a second import of
+  /// the same file finds it); [photo] is the copied picture; else a web link or bundled sample stays (an entry name
+  /// is no photo). The backed-up copy (photoRef) stays only when no picture came with it.
+  static Recipe _coquina(Recipe r, {required String id, required String? photo, required String boxId}) => r.copyWith(
+        id: id.isEmpty ? r.id : id,
+        photo: photo ?? (CoquinaBox.isEntry(r.photo) ? null : r.photo),
+        photoRef: photo != null ? null : r.photoRef,
+        boxId: boxId,
+      );
 
   static Ingredient _parse(ImportedLine line) {
     try {
@@ -234,8 +247,12 @@ final class _Index {
   final Map<String, _Item> _byTitle = <String, _Item>{};
   final Map<String, List<_Item>> _byToken = <String, List<_Item>>{};
 
+  /// Todd's change (1.0.15): Coquina's own export keeps each recipe's id, and the same id is the same recipe.
+  final Map<String, _Item> _byRecipeId = <String, _Item>{};
+
   void add(Recipe r, ImportedRecipe? from) {
     final _Item item = _Item(r, from, DuplicateChecker.print(r), _Title(r.title), ImportDuplicates._importId(r));
+    if (r.id.isNotEmpty) _byRecipeId.putIfAbsent(r.id, () => item);
     final String? id = item.id;
     if (id != null) _byId.putIfAbsent(id, () => item);
     final String? url = item.print.url;
@@ -249,6 +266,8 @@ final class _Index {
   }
 
   (_Item, ImportDuplicateReason)? match(Recipe r) {
+    final _Item? sameRecipe = r.id.isEmpty ? null : _byRecipeId[r.id];
+    if (sameRecipe != null) return (sameRecipe, ImportDuplicateReason.sameImport);
     final String? id = ImportDuplicates._importId(r);
     final _Item? same = id == null ? null : _byId[id];
     if (same != null) return (same, ImportDuplicateReason.sameImport);

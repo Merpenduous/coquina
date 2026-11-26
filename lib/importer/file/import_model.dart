@@ -6,6 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import '../../domain/kotlin_compat.dart';
+import '../../domain/model/models.dart';
 import '../recipekeeper/recipe_keeper_importer.dart';
 import 'photos.dart';
 import 'safe_zip.dart';
@@ -25,6 +26,9 @@ enum ImportFormat {
   mastercookMxp('MASTERCOOK_MXP', 'MasterCook', tested: false),
   mastercookMx2('MASTERCOOK_MX2', 'MasterCook (MX2)', tested: false),
   livingCookbook('LIVING_COOKBOOK', 'Living Cookbook', tested: false),
+
+  /// Todd's change (1.0.15): Coquina's own export (Settings > Export my recipes), read natively, everything kept.
+  coquina('COQUINA', 'a Coquina export'),
 
   /// A web page with no recipe data in it: the recipe is a guess.
   webPage('WEB_PAGE', 'a saved web page'),
@@ -246,6 +250,7 @@ final class ImportedRecipe {
     this.warnings = const <String>[],
     this.needsReview = false,
     this.recipeKeeper,
+    this.coquina,
   });
 
   /// Unique in this session.
@@ -289,6 +294,9 @@ final class ImportedRecipe {
   /// Set for [ImportFormat.recipeKeeper]: what RecipeKeeperMapper and RecipeKeeperPhotoMatcher work with.
   final RecipeKeeperRecipe? recipeKeeper;
 
+  /// Todd's change (1.0.15): set for [ImportFormat.coquina]: the whole recipe and its cooks, as exported.
+  final CoquinaRecipe? coquina;
+
   ImportedRecipe copyWith({
     String? key,
     ImportFormat? format,
@@ -313,6 +321,7 @@ final class ImportedRecipe {
     List<String>? warnings,
     bool? needsReview,
     Object? recipeKeeper = unset,
+    Object? coquina = unset,
   }) =>
       ImportedRecipe(
         key: key ?? this.key,
@@ -338,6 +347,7 @@ final class ImportedRecipe {
         warnings: warnings ?? this.warnings,
         needsReview: needsReview ?? this.needsReview,
         recipeKeeper: copyArg<RecipeKeeperRecipe?>(recipeKeeper, this.recipeKeeper),
+        coquina: copyArg<CoquinaRecipe?>(coquina, this.coquina),
       );
 
   @override
@@ -365,7 +375,8 @@ final class ImportedRecipe {
       other.photoLink == photoLink &&
       const ListEquality<String>().equals(other.warnings, warnings) &&
       other.needsReview == needsReview &&
-      other.recipeKeeper == recipeKeeper;
+      other.recipeKeeper == recipeKeeper &&
+      identical(other.coquina, coquina);
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -392,6 +403,7 @@ final class ImportedRecipe {
         const ListEquality<String>().hash(warnings),
         needsReview,
         recipeKeeper,
+        identityHashCode(coquina),
       ]);
 
   @override
@@ -448,6 +460,7 @@ final class ImportSession implements AutoCloseable {
     required Staging staging,
     required ImportLimits limits,
     this.chosen = false,
+    this.coquina,
   })  : _zip = zip, // ignore: prefer_initializing_formals
         _staging = staging, // ignore: prefer_initializing_formals
         _limits = limits; // ignore: prefer_initializing_formals
@@ -468,6 +481,9 @@ final class ImportSession implements AutoCloseable {
 
   /// It was read as something the person chose, so nothing was recognised.
   final bool chosen;
+
+  /// Todd's change (1.0.15): a Coquina export's meal plan, pantry and grocery list (each null when not in it).
+  final CoquinaExtras? coquina;
   bool _closed = false;
 
   int get photoCount => recipes.fold(0, (int sum, ImportedRecipe it) => sum + it.photos.length);
@@ -544,6 +560,9 @@ enum RefusalReason {
   bigOven('BIG_OVEN', "BigOven has no export file we can read. Share each recipe's link to Coquina instead."),
   mastercookMac('MASTERCOOK_MAC', "That's an older MasterCook text layout we can't read. Export as MX2 or MXP instead."),
   noRecipes('NO_RECIPES', "We didn't find any recipes in that file."),
+
+  /// Todd's change (1.0.15): a Coquina export made by a later app version.
+  newerCoquina('NEWER_COQUINA', 'This file is from a newer Coquina. Update the app and try again.'),
   unknown('UNKNOWN', "We don't know this kind of file.");
 
   const RefusalReason(this.wire, this.message);
@@ -623,4 +642,31 @@ final class ImportOutcomeCancelled extends ImportOutcome {
 
   @override
   String toString() => 'Cancelled';
+}
+
+/// Todd's change (1.0.15): one recipe of a Coquina export. [recipe] is exactly as exported except [Recipe.photo], which
+/// is a zip entry (`photos/...`), a web link, or null; the same for each cook's [CookLog.photo].
+final class CoquinaRecipe {
+  const CoquinaRecipe(this.recipe, {this.cooks = const <CookLog>[]});
+
+  final Recipe recipe;
+  final List<CookLog> cooks;
+}
+
+/// Todd's change (1.0.15): what else a Coquina export holds. Null = not in the file.
+final class CoquinaExtras {
+  const CoquinaExtras({required this.version, this.app, this.plan, this.pantry, this.grocery, this.stores});
+
+  final int version;
+
+  /// The app version that wrote it ("1.0.15 (115)"), when the manifest says.
+  final String? app;
+  final List<PlanEntry>? plan;
+  final List<PantryItem>? pantry;
+  final List<GroceryItem>? grocery;
+
+  /// StoreBookFile's own JSON (`{"book": ..., "history": [...]}`).
+  final Map<String, Object?>? stores;
+
+  bool get any => plan != null || pantry != null || grocery != null || stores != null;
 }

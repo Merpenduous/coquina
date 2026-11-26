@@ -301,6 +301,9 @@ class CookLogDao {
 
   Future<List<String>> ids() => _db.cookLogIds().get();
 
+  /// Todd's change (1.0.15): every cook, for Export my recipes.
+  Future<List<CookLogEntity>> all() => _db.select(_db.cookLog).get();
+
   Future<void> setPhotoRef(String id, String? ref) async {
     await _db.cookLogSetPhotoRef(ref, id);
   }
