@@ -178,6 +178,7 @@ void main() {
   test('everyAppKindHasAServerKind', () {
     const Set<String> server = <String>{
       'simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain', 'organize', 'tidy', //
+      'scan', 'learnformat', // Todd's changes (1.0.10 / 1.0.11)
     };
     for (final AiKind it in AiKind.values) {
       expect(server.contains(FunctionsAiGateway.serverKind(it)), isTrue, reason: it.wire);

@@ -12,6 +12,7 @@ import 'data/app_paths.dart';
 import 'design/licenses.dart';
 import 'features/common/intake.dart';
 import 'features/common/ios_intake.dart';
+import 'features/add/snap/snap_photos.dart' show ChannelTextReader;
 import 'features/common/notifications.dart';
 import 'features/cooking/rate_later.dart';
 import 'features/cooking/timers.dart';
@@ -53,6 +54,7 @@ Future<void> main() async {
       mealTrainRemindersProvider.overrideWithValue(ChannelMealTrainReminders(notifications)),
       notificationPermissionProvider.overrideWithValue(ChannelNotificationPermission(notifications)),
       voiceIOProvider.overrideWithValue(ChannelVoiceIO()),
+      textReaderProvider.overrideWithValue(const ChannelTextReader()),
       rateLaterProvider.overrideWithValue(
         RateLater(file: rateLaterFile(paths.filesDir), notifier: ChannelRateLaterNotifier(notifications)),
       ),

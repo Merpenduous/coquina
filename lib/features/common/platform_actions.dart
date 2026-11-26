@@ -30,6 +30,10 @@ abstract class PlatformActions {
   /// Kotlin `PickVisualMedia(ImageOnly)`: the picked image as a readable file path, or null when cancelled.
   Future<String?> pickPhoto();
 
+  /// Todd's change (1.0.10, Snap a recipe): a new photo from the camera, or null when cancelled. The system camera app
+  /// takes it (no camera permission of our own on Android).
+  Future<String?> takePhoto() => pickPhoto();
+
   /// Kotlin `view.keepScreenOn` (cook mode).
   Future<void> keepScreenOn(bool on);
 
@@ -96,6 +100,17 @@ class DevicePlatformActions extends PlatformActions {
       return f?.path;
     } on Object catch (e) {
       debugPrint('photo pick failed: $e');
+      return null;
+    }
+  }
+
+  @override
+  Future<String?> takePhoto() async {
+    try {
+      final XFile? f = await ImagePicker().pickImage(source: ImageSource.camera);
+      return f?.path;
+    } on Object catch (e) {
+      debugPrint('camera failed: $e');
       return null;
     }
   }

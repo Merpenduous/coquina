@@ -297,7 +297,13 @@ enum AiKind {
   mealTrainIdeas('MEAL_TRAIN_IDEAS'),
   ask('ASK'),
   organize('ORGANIZE'),
-  tidy('TIDY');
+  tidy('TIDY'),
+
+  /// Todd's change (1.0.10): read photos of a handwritten card or a cookbook page (counts as 2 uses on the server).
+  scan('SCAN'),
+
+  /// Todd's change (1.0.11): work out an unknown import file format once, as a mapping the phone keeps.
+  learnFormat('LEARN_FORMAT');
 
   const AiKind(this.wire);
 

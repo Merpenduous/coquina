@@ -40,6 +40,7 @@ class LibraryScreen extends ConsumerStatefulWidget {
     this.onImportFile,
     this.onOpenTidyUp,
     this.work,
+    this.onSnap,
   });
 
   final ValueChanged<String> onOpenRecipe;
@@ -54,6 +55,9 @@ class LibraryScreen extends ConsumerStatefulWidget {
   /// The + sheet's "Import from another app".
   final VoidCallback? onImportFile;
   final VoidCallback? onOpenTidyUp;
+
+  /// Todd's change (1.0.10): Snap a recipe, 'cookbook' or 'handwritten'.
+  final ValueChanged<String>? onSnap;
 
   /// Kotlin LibraryViewModel's `work` dispatcher (tests only).
   final LibraryWork? work;
@@ -104,6 +108,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         onImportLink: widget.onImportLink,
         onWriteOwn: widget.onWriteOwn,
         onImportFile: widget.onImportFile ?? () {},
+        onSnap: widget.onSnap,
       ),
     );
     action?.call();
@@ -679,11 +684,13 @@ class _AddOption {
 /// The + sheet. Picking an option closes the sheet first, then runs the option (the sheet pops with it).
 class _AddRecipeSheet extends StatelessWidget {
   const _AddRecipeSheet({
+    this.onSnap,
     required this.onImportLink,
     required this.onWriteOwn,
     required this.onImportFile,
   });
 
+  final ValueChanged<String>? onSnap;
   final VoidCallback onImportLink;
   final VoidCallback onWriteOwn;
   final VoidCallback onImportFile;
@@ -692,8 +699,11 @@ class _AddRecipeSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final List<_AddOption> options = <_AddOption>[
       _AddOption(Icons.link_rounded, 'Import from a recipe site', 'Paste a link, or tap Share in Chrome', onImportLink),
-      const _AddOption(Icons.photo_camera_rounded, 'Snap a cookbook page', 'Advanced features read the page for you', null),
-      const _AddOption(Icons.draw_rounded, 'Scan a handwritten card', 'Keeps a photo of the original, too', null),
+      // Todd's change (1.0.10): both now open Snap a recipe.
+      _AddOption(Icons.photo_camera_rounded, 'Snap a cookbook page', 'Read on your phone; keeps the photo',
+          onSnap == null ? null : () => onSnap!('cookbook')),
+      _AddOption(Icons.draw_rounded, 'Scan a handwritten card', 'Advanced features read it; keeps the original',
+          onSnap == null ? null : () => onSnap!('handwritten')),
       _AddOption(Icons.edit_note_rounded, 'Write my own', 'Type it in, or paste the whole recipe', onWriteOwn),
       // Todd's change (1.0.5): "Drop the recipe keeper import and just do the general one that figures it out." A
       // Recipe Keeper zip (photos too) comes in through this one.

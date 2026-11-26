@@ -182,4 +182,6 @@ flutter {
 dependencies {
     implementation("androidx.work:work-runtime:2.11.2")
     implementation("androidx.core:core:1.17.0")
+    // Todd's change (1.0.10): Snap a recipe reads text on the phone (bundled Latin model: works offline, no Play services).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }

@@ -17,6 +17,7 @@ import '../../services/auth/sign_in_diagnostics.dart';
 import '../../services/cloud_services.dart';
 import '../common/notifications.dart' show NoNotificationPermission, NotificationPermission;
 import '../common/platform_actions.dart';
+import '../add/snap/snap_photos.dart' show NoTextReader, TextReader;
 import '../cooking/rate_later.dart';
 import '../cooking/timers.dart';
 import '../cooking/voice.dart';
@@ -150,6 +151,9 @@ final Provider<KrogerApi?> krogerApiProvider = Provider<KrogerApi?>((Ref ref) =>
 
 /// Todd's change (1.0.10): the ideas board. In memory by default (tests); main.dart installs Firestore.
 final Provider<IdeasRemote> ideasRemoteProvider = Provider<IdeasRemote>((Ref ref) => InMemoryIdeasRemote());
+
+/// Todd's change (1.0.10): reads text in photos on the phone. None by default (tests); main.dart installs the native one.
+final Provider<TextReader> textReaderProvider = Provider<TextReader>((Ref ref) => const NoTextReader());
 
 final Provider<TimerManager> timerManagerProvider = Provider<TimerManager>((Ref ref) => TimerManager.instance);
 

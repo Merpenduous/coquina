@@ -20,6 +20,7 @@ class MainActivity : FlutterActivity() {
         NotificationsChannel.register(flutterEngine, this)
         IntakeChannel.register(flutterEngine, this)
         VoiceChannel.register(flutterEngine, this)
+        OcrChannel.register(flutterEngine, this)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

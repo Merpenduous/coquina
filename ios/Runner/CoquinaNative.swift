@@ -3,6 +3,7 @@ import AudioToolbox
 import Flutter
 import UIKit
 import Speech
+import Vision
 import UserNotifications
 
 /// Phase 7 (iPhone): the iOS halves of the app's own platform channels. Each answers the same channel name and
@@ -13,6 +14,7 @@ import UserNotifications
 ///   digital.bluegrass.coquina/battery       isLow                      (BatteryChannel.kt)
 ///   digital.bluegrass.coquina/notifications cook timers + meal-train reminders as scheduled local notifications
 ///                                           (NotificationsChannel.kt, TimerAlarmReceiver.kt, MealTrainReminders.kt)
+///   digital.bluegrass.coquina/ocr           Snap a recipe: text in a photo, read on the phone (OcrChannel.kt; CoquinaOcr)
 ///   digital.bluegrass.coquina/voice         hands-free Cook mode: listen, speak (VoiceChannel.kt; CoquinaVoice)
 ///   digital.bluegrass.coquina/intake        URLs and documents the app is opened with, plus where the Share
 ///                                           Extension's App Group inbox is (IntakeChannel.kt; Dart: ios_intake.dart)
@@ -30,6 +32,7 @@ final class CoquinaNative: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegat
 
   private var notifications: FlutterMethodChannel?
   private let voice = CoquinaVoice()
+  private let ocr = CoquinaOcr()
   private var intake: FlutterMethodChannel?
 
   /// The URL the app was launched with, handed to Dart once ("initial"), as Android hands over the launch intent.
@@ -46,6 +49,7 @@ final class CoquinaNative: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegat
     instance.registerNotifications(messenger)
     instance.registerIntake(messenger)
     instance.voice.register(messenger)
+    instance.ocr.register(messenger)
     registrar.addSceneDelegate(instance)
     UNUserNotificationCenter.current().delegate = instance
   }
@@ -618,5 +622,43 @@ final class CoquinaVoice: NSObject, AVSpeechSynthesizerDelegate {
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
     DispatchQueue.main.async { self.speakDone() }
+  }
+}
+
+// MARK: - text recognition (Todd's change 1.0.10: "Snap a recipe"; OcrChannel.kt is the Android twin)
+
+/// digital.bluegrass.coquina/ocr: read{path} -> the text in a photo, read on the iPhone with Apple's Vision framework
+/// (free, nothing leaves the phone).
+final class CoquinaOcr {
+  func register(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "digital.bluegrass.coquina/ocr", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "read" else { return result(FlutterMethodNotImplemented) }
+      guard let args = call.arguments as? [String: Any], let path = args["path"] as? String,
+            let image = UIImage(contentsOfFile: path), let cg = image.cgImage else {
+        return result(FlutterError(code: "args", message: "no readable image", details: nil))
+      }
+      let request = VNRecognizeTextRequest { req, error in
+        let lines = (req.results as? [VNRecognizedTextObservation] ?? [])
+          .compactMap { $0.topCandidates(1).first?.string }
+        DispatchQueue.main.async {
+          if let error = error {
+            result(FlutterError(code: "ocr", message: "\(error)", details: nil))
+          } else {
+            result(lines.joined(separator: "\n"))
+          }
+        }
+      }
+      request.recognitionLevel = .accurate
+      request.usesLanguageCorrection = true
+      DispatchQueue.global(qos: .userInitiated).async {
+        do {
+          // The app hands over an upright JPEG it made itself (rotation already applied), so the orientation is .up.
+          try VNImageRequestHandler(cgImage: cg, orientation: .up, options: [:]).perform([request])
+        } catch {
+          DispatchQueue.main.async { result(FlutterError(code: "ocr", message: "\(error)", details: nil)) }
+        }
+      }
+    }
   }
 }

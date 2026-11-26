@@ -25,6 +25,9 @@ abstract final class Routes {
       <String, String?>{'servings': servings == 0 ? null : '$servings', 'view': simplified ? 'simplified' : null});
   static const String starter = '/starter';
 
+  /// Todd's change (1.0.10): Snap a recipe ([mode] handwritten or cookbook).
+  static String snap(String mode) => _q('/snap', <String, String?>{'mode': mode});
+
   /// Todd's change (1.0.10): the ideas board.
   static const String ideas = '/ideas';
 
@@ -115,11 +118,12 @@ abstract final class FeedbackScreens {
   static const String tidyPantry = 'Tidy up (pantry)';
   static const String canMake = 'You can make';
   static const String ideas = 'Ideas';
+  static const String snap = 'Snap a recipe';
 
   static const List<String> all = <String>[
     recipes, plan, pantry, list, groups, recipe, cookMode, checkRecipe, editRecipe, importLink, writeOwn, //
     pantryStarter, welcome, welcomeSignIn, welcomeStarter, welcomeSamples, settings, plus, mealTrains, mealTrain,
     newMealTrain, mealTrainSummary, recipeKeeper, importFile, shopMode, group, groupRecipe, cookTogetherHost,
-    cookTogetherCook, tidyUp, tidyOrganize, tidyClean, tidyDuplicates, tidyPantry, canMake, ideas,
+    cookTogetherCook, tidyUp, tidyOrganize, tidyClean, tidyDuplicates, tidyPantry, canMake, ideas, snap,
   ];
 }

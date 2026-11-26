@@ -105,7 +105,7 @@ class FunctionsAiGateway implements AiGateway {
       "Advanced features are still being switched on. Simplify uses Coquina's built-in kitchen rules for now.";
 
   /// 0.2.11's kinds: a server from before them refuses the kind.
-  static const Set<AiKind> _newKinds = <AiKind>{AiKind.organize, AiKind.tidy};
+  static const Set<AiKind> _newKinds = <AiKind>{AiKind.organize, AiKind.tidy, AiKind.scan, AiKind.learnFormat};
   static const String notOnYetMessage = "This isn't switched on yet. Nothing was changed and no advanced feature use was counted.";
   static const String limitFallbackMessage = "You've used this month's advanced feature uses. They come back on the 1st.";
 
@@ -120,6 +120,8 @@ class FunctionsAiGateway implements AiGateway {
         AiKind.ask => 'ask',
         AiKind.organize => 'organize',
         AiKind.tidy => 'tidy',
+        AiKind.scan => 'scan',
+        AiKind.learnFormat => 'learnformat',
       };
 }
 

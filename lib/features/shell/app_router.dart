@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 
 import '../account/account_screen.dart';
 import '../add/check_screen.dart';
+import '../add/snap/snap_screen.dart';
+import '../../domain/snap/snap.dart';
 import '../add/drafts.dart';
 import '../add/import_link_screen.dart';
 import '../add/write_own_screen.dart';
@@ -69,6 +71,7 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
                       onOpenGroupRecipe: (String g, String r) => context.push(Routes.groupRecipe(g, r)),
                       onImportFile: () => pushSingleTop(context, Routes.importFile()),
                       onOpenTidyUp: () => context.push(Routes.tidyUp),
+                      onSnap: (String mode) => context.push(Routes.snap(mode)),
                     ),
                   ),
                 ),
@@ -266,6 +269,17 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               ),
             );
           },
+        ),
+        GoRoute(
+          path: '/snap',
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.snap,
+            child: SnapScreen(
+              mode: SnapMode.fromWire(state.uri.queryParameters['mode']),
+              onBack: () => popBack(context),
+              onDraft: (String key) => context.pushReplacement(Routes.check(key)),
+            ),
+          ),
         ),
         GoRoute(
           path: Routes.ideas,

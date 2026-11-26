@@ -153,7 +153,9 @@ void main() {
       expect(const AiResultOk('{}', null).toString(), 'Ok(text={}, remaining=null)');
       expect(AiResultLimitReached('wait', LocalDate.of(2026, 12, 1)).toString(), 'LimitReached(message=wait, resetsOn=2026-12-01)');
       expect(AiKind.values.map((AiKind k) => k.wire).toList(),
-          <String>['CLEAN_UP', 'SIMPLIFY', 'SUGGEST_TAGS', 'SUBSTITUTE', 'FILL_WEEK', 'MEAL_TRAIN_IDEAS', 'ASK', 'ORGANIZE', 'TIDY']);
+          <String>['CLEAN_UP', 'SIMPLIFY', 'SUGGEST_TAGS', 'SUBSTITUTE', 'FILL_WEEK', 'MEAL_TRAIN_IDEAS', 'ASK', 'ORGANIZE', 'TIDY',
+            // Todd's changes (1.0.10 / 1.0.11): not in Kotlin.
+            'SCAN', 'LEARN_FORMAT']);
       expect(AiKind.fromWire('MEAL_TRAIN_IDEAS'), AiKind.mealTrainIdeas);
     });
 
