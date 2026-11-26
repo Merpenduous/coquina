@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../data/recipe_photo_files.dart';
 import '../../domain/cloud_contracts.dart';
+import '../../domain/grocery/store_book.dart';
 import '../../domain/model/course.dart';
 import '../../domain/model/models.dart';
 import '../../importer/file/import_model.dart';
@@ -25,8 +26,10 @@ import '../../importer/recipekeeper/recipe_keeper_importer.dart';
 import '../../importer/recipekeeper/recipe_keeper_mapper.dart';
 import '../../importer/recipekeeper/recipe_keeper_photo_matcher.dart';
 import '../../services/cloud_services.dart';
+import '../../services/importfile/coquina_import.dart';
 import '../../services/importfile/file_imports.dart';
 import '../../services/importfile/learned_formats.dart';
+import '../grocery/grocery_controller.dart' show StoreBookFile;
 import 'file_intake.dart';
 
 /// One recipe in the preview. A [duplicate] starts unticked.
@@ -209,8 +212,10 @@ class ImportFileController {
     String? initialUri,
     RecipeFileImporter? importer,
     LearnedFormatBook? learned,
+    StoreBookFile? stores,
   })  : saved = saved ?? <String, Object?>{},
         _importer = importer ?? RecipeFileImporter(),
+        _stores = stores, // ignore: prefer_initializing_formals
         _learned = learned { // ignore: prefer_initializing_formals
     unawaited(_cloud.fileImports.load().then((_) {}, onError: (Object _) {}));
     if (!this.saved.containsKey(_uriKey)) _uri = initialUri;
@@ -229,6 +234,9 @@ class ImportFileController {
 
   /// Todd's change (1.0.11): formats learned before (this phone's and everyone's), tried after the built-in readers.
   final LearnedFormatBook? _learned;
+
+  /// Todd's change (1.0.15): a Coquina export's stores are added to this phone's.
+  final StoreBookFile? _stores;
 
   /// Learned formats read files up to this size (they read the whole text at once).
   static const int learnedMaxBytes = 8 << 20;
@@ -583,13 +591,15 @@ class ImportFileController {
         if (now.checked.contains(it.key)) it,
     ];
     if (now.restoring || picked.isEmpty) return;
+    final List<ImportedRecipe> recipes = <ImportedRecipe>[for (final ImportRow it in picked) it.recipe];
     final bool started = _cloud.fileImports.start(
       ImportRequest(
         open,
-        <ImportedRecipe>[for (final ImportRow it in picked) it.recipe],
+        recipes,
         now.rows.length - picked.length,
         FileImports.label(now.format, picked.length),
         onFinished: () => c?.release(),
+        afterSave: now.format == ImportFormat.coquina ? (Map<String, String> ids) => _coquinaAfter(open, now, recipes, ids) : null,
       ),
     );
     if (!started) return;
@@ -597,6 +607,29 @@ class ImportFileController {
     _copy = null;
     saved[_handedKey] = true;
     _set(const ImportFileHandedOver());
+  }
+
+  /// Todd's change (1.0.15): a Coquina export's cooks, plan, pantry, grocery list and stores, once its recipes are in.
+  Future<void> _coquinaAfter(ImportSession open, ImportFilePreview now, List<ImportedRecipe> picked, Map<String, String> ids) {
+    final StoreBookFile? stores = _stores;
+    return CoquinaImport.apply(
+      data: _cloud.data,
+      filesDir: _filesDir,
+      session: open,
+      picked: picked,
+      idsByKey: ids,
+      alreadyHere: <String, String>{
+        for (final ImportRow r in now.rows)
+          if (r.recipe.coquina != null && r.duplicate is ImportDuplicateInBox && !ids.containsKey(r.key))
+            r.recipe.coquina!.recipe.id: (r.duplicate! as ImportDuplicateInBox).recipe.id,
+      },
+      mergeStores: stores == null
+          ? null
+          : (Map<String, Object?> json) => stores.update((StoreBook b) {
+                final StoreBook other = StoreBook.fromJson(json['book']);
+                return b.stores.isEmpty ? other : b.withNames(other.stores);
+              }),
+    );
   }
 
   /// Recipe Keeper: the file's photos go back onto recipes that lost theirs; nothing else about them changes.

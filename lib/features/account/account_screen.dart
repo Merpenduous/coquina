@@ -18,6 +18,7 @@ import '../common/google_sign_in_button.dart';
 import '../common/legal_links.dart';
 import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
+import '../export/export_flow.dart';
 import '../shell/providers.dart';
 import 'account_parts.dart';
 import 'delete_account.dart';
@@ -165,6 +166,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                               body: 'Recipe Keeper, Paprika, Mealie, MasterCook and more. Coquina works out which. Recent '
                                   'imports can be undone here.',
                               onPressed: deleting ? null : widget.onImportFile,
+                            ),
+                            // Todd's change (1.0.15): "Make a Coquina export." One .coquina file (export_flow.dart).
+                            _StatusRow(
+                              key: const ValueKey<String>('settings-export'),
+                              icon: Icons.ios_share_rounded,
+                              title: exportLabel,
+                              body: exportBody,
+                              onPressed: deleting ? null : () => unawaited(startCoquinaExport(context)),
                             ),
                             PhotoBackupSection(enabled: !deleting),
                             Semantics(header: true, child: const CategoryHeading('Tidy up')),
@@ -380,7 +389,7 @@ class _ProfileCard extends StatelessWidget {
 }
 
 class _StatusRow extends StatelessWidget {
-  const _StatusRow({required this.icon, required this.title, required this.body, this.onPressed});
+  const _StatusRow({super.key, required this.icon, required this.title, required this.body, this.onPressed});
 
   final IconData icon;
   final String title;

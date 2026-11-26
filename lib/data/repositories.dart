@@ -157,12 +157,16 @@ class RecipeRepository {
   }
 
   /// A file import: brand-new rows, all or none, stamped [at]; whatever [recipes] or [check] throws undoes everything.
-  Future<void> addNew(Iterable<Recipe> recipes, int at, {void Function()? check}) async {
+  /// [keepCreatedAt] (Todd's change 1.0.15, a Coquina export): a recipe's own createdAt stays.
+  Future<void> addNew(Iterable<Recipe> recipes, int at, {void Function()? check, bool keepCreatedAt = false}) async {
     final void Function() checkNow = check ?? () {};
     await _db.withTransaction(() async {
       for (final List<Recipe> part in recipes.slices(50)) {
         checkNow();
-        final List<Recipe> stored = <Recipe>[for (final Recipe r in part) r.copyWith(createdAt: at, updatedAt: at)];
+        final List<Recipe> stored = <Recipe>[
+          for (final Recipe r in part)
+            r.copyWith(createdAt: keepCreatedAt && r.createdAt > 0 ? r.createdAt : at, updatedAt: at),
+        ];
         await _dao.upsertAll(stored.map(toRecipeEntity).toList());
         for (final Recipe it in stored) {
           await _outbox.recipe(null, it, at: at);
@@ -272,6 +276,33 @@ class RecipeRepository {
         log.recipeId,
         (Recipe it) => it.copyWith(
             cookedCount: it.cookedCount + 1, rating: log.rating ?? it.rating, easeRating: ease ?? it.easeRating));
+  }
+
+  /// Todd's change (1.0.15): every cook on this phone (Export my recipes), oldest first.
+  Future<List<CookLog>> allCooks() async {
+    final List<CookLogEntity> rows = List<CookLogEntity>.of(await _db.cookLogDao().all());
+    rows.sort((CookLogEntity a, CookLogEntity b) => a.cookedAt.compareTo(b.cookedAt));
+    return <CookLog>[
+      for (final CookLogEntity e in rows) CookLog(e.id, e.recipeId, e.cookedAt, rating: e.rating, note: e.note, photo: e.photo),
+    ];
+  }
+
+  /// Todd's change (1.0.15): cooks brought in by an import, as they were (the recipe's cookedCount, rating and ease
+  /// came with it, so nothing is counted again). One whose id is taken gets a new id. Answers how many.
+  Future<int> addCooks(List<CookLog> cooks) async {
+    if (cooks.isEmpty) return 0;
+    final Set<String> here = (await _db.cookLogDao().ids()).toSet();
+    int added = 0;
+    await _db.withTransaction(() async {
+      for (final CookLog c in cooks) {
+        final String id = c.id.kotlinIsBlank || here.contains(c.id) ? Ids.newId() : c.id;
+        here.add(id);
+        await _db.cookLogDao().upsert(
+            CookLogEntity(id, c.recipeId, c.cookedAt, c.rating, c.note, c.photo, ownerUid: _outbox.owner));
+        added++;
+      }
+    });
+    return added;
   }
 
   /// Recipe id -> when it was last cooked on this phone.

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../domain/kotlin_compat.dart';
+import 'coquina_box.dart';
 import 'html_formats.dart';
 import 'import_model.dart';
 import 'java_io.dart';
@@ -138,7 +139,16 @@ final class _Run {
     final List<_Candidate> found;
     if (_isZip(head)) {
       _zip = SafeZip.openFile(_file, _budget, _limits);
+      // Todd's change (1.0.15): Coquina's own export is read natively, by its manifest (whatever the file is called).
+      if (_treatAs == null || _treatAs == ImportFormat.coquina) {
+        final Map<String, Object?>? manifest = CoquinaBoxReader.manifestOf(_zip!);
+        if (manifest != null) return ImportOutcomeReady(CoquinaBoxReader.read(_zip!, manifest, _staging, _limits));
+        if (_ext == CoquinaBox.extension) throw const ImportRefused(RefusalReason.damaged);
+      }
       found = _zipCandidates(_zip!);
+    } else if (_ext == CoquinaBox.extension) {
+      // Named .coquina but not a zip at all: cut short or damaged.
+      throw const ImportRefused(RefusalReason.damaged);
     } else if (_isGzip(head)) {
       found = _gzipCandidates();
     } else {

@@ -16,6 +16,10 @@ abstract class PlatformActions {
   /// Kotlin `Intent.createChooser(ACTION_SEND text/plain, "Share recipe")`. Nothing can share: nothing happens.
   Future<void> shareText({required String subject, required String text});
 
+  /// Todd's change (1.0.15): the system share sheet for one file (Export my recipes): send it, or save it to Files /
+  /// Drive / Downloads from there. False when no share sheet could open.
+  Future<bool> shareFile({required String path, required String mimeType, required String subject}) async => false;
+
   /// Kotlin `startActivity(ACTION_VIEW, url)`; no app for it: nothing happens.
   Future<void> openUrl(String url);
 
@@ -70,6 +74,21 @@ class DevicePlatformActions extends PlatformActions {
       await SharePlus.instance.share(ShareParams(text: text, subject: subject, title: 'Share recipe'));
     } on Object catch (e) {
       debugPrint('share failed: $e');
+    }
+  }
+
+  @override
+  Future<bool> shareFile({required String path, required String mimeType, required String subject}) async {
+    try {
+      await SharePlus.instance.share(ShareParams(
+        files: <XFile>[XFile(path, mimeType: mimeType)],
+        subject: subject,
+        title: subject,
+      ));
+      return true;
+    } on Object catch (e) {
+      debugPrint('share failed: $e');
+      return false;
     }
   }
 

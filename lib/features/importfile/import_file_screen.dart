@@ -58,7 +58,8 @@ class _ImportFileScreenState extends ConsumerState<ImportFileScreen> {
         filesDir: files,
         saved: widget.saved,
         initialUri: widget.uri,
-        learned: ref.read(learnedFormatBookProvider));
+        learned: ref.read(learnedFormatBookProvider),
+        stores: ref.read(storeBookProvider));
   }
 
   @override
