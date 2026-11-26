@@ -1028,6 +1028,7 @@ final class GroceryItem {
     this.manual = false,
     this.pantryNote,
     this.sources = const <String>[],
+    this.store,
   });
 
   factory GroceryItem.fromJson(Map<String, Object?> json) => GroceryItem(
@@ -1053,6 +1054,7 @@ final class GroceryItem {
           (Object? v, String p) => KotlinJson.decodeList(v, p, KotlinJson.decodeString),
           () => const <String>[],
         ),
+        store: KotlinJson.nullable(json, 'store', KotlinJson.decodeString),
       );
 
   static GroceryItem decode(Object? value, String path) => GroceryItem.fromJson(_obj(value, path));
@@ -1083,6 +1085,10 @@ final class GroceryItem {
   /// Add to shopping list. Lets a second tap skip what is already there instead of doubling the amounts.
   final List<String> sources;
 
+  /// Todd's change (1.0.8): the store whose cart it was pushed to (a name from the person's stores), null = only on the
+  /// master list. Not in Kotlin: written only when set, so every JSON the Kotlin app recorded still encodes exactly.
+  final String? store;
+
   Map<String, Object?> toJson({bool encodeDefaults = false}) {
     final bool d = encodeDefaults;
     return <String, Object?>{
@@ -1098,6 +1104,7 @@ final class GroceryItem {
       if (d || manual) 'manual': manual,
       if (d || pantryNote != null) 'pantryNote': pantryNote,
       if (d || sources.isNotEmpty) 'sources': List<String>.of(sources),
+      if (store != null) 'store': store,
     };
   }
 
@@ -1114,6 +1121,7 @@ final class GroceryItem {
     bool? manual,
     Object? pantryNote = unset,
     List<String>? sources,
+    Object? store = unset,
   }) =>
       GroceryItem(
         id ?? this.id,
@@ -1128,6 +1136,7 @@ final class GroceryItem {
         manual: manual ?? this.manual,
         pantryNote: copyArg<String?>(pantryNote, this.pantryNote),
         sources: sources ?? this.sources,
+        store: copyArg<String?>(store, this.store),
       );
 
   @override
@@ -1144,7 +1153,8 @@ final class GroceryItem {
       other.checked == checked &&
       other.manual == manual &&
       other.pantryNote == pantryNote &&
-      const ListEquality<String>().equals(other.sources, sources);
+      const ListEquality<String>().equals(other.sources, sources) &&
+      other.store == store;
 
   @override
   int get hashCode => Object.hash(

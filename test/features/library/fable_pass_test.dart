@@ -520,7 +520,8 @@ void main() {
     await waitUntilAsync(tester, () async => (await c.data.grocery.all()).singleWhere((GroceryItem it) => it.key == 'butter').manual,
         what: 'butter manual');
 
-    await tester.tap(find.bySemanticsLabel('More for Lemons'));
+    // Todd's change (1.0.8): the row's menu opens on a long press (Kotlin: the ⋮ button "More for Lemons").
+    await tester.longPress(textOnScreen('Lemons', substring: true).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove from the list'));
     await waitUntilAsync(tester, () async => !(await c.data.grocery.all()).any((GroceryItem it) => it.key == 'lemon'),

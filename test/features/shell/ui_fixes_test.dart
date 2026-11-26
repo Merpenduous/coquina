@@ -145,10 +145,12 @@ void main() {
         ]));
     await pumpScreen(tester, c, const GroceryScreen(), platform: platform);
     await waitForText(tester, 'Roma tomatoes', substring: true, ignoreCase: true);
-    await waitForDescription(tester, 'Search at Kroger for Roma tomatoes');
     expect(shown('Send to Kroger', substring: true, ignoreCase: true), isFalse);
-    await tester.tap(find.bySemanticsLabel('Search at Kroger for Roma tomatoes'));
-    await tester.pump();
+    // Todd's change (1.0.8): the search is in the row's hold menu (rows carry a store chip, not two icons).
+    await tester.longPress(textOnScreen('Roma tomatoes', substring: true).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Search at Kroger'));
+    await tester.pumpAndSettle();
     expect(platform.opened.last, KrogerSearch.url('roma tomatoes'));
   });
 

@@ -595,6 +595,13 @@ class GroceryRepository {
 
   Future<void> addItems(List<GroceryItem> items) => _mutate((List<GroceryItem> it) => GroceryMerger.merge(it, items));
 
+  /// Todd's change (1.0.8): pushes these items to [store]'s cart (null = back to the master list only).
+  Future<void> setStore(List<String> ids, String? store) {
+    final Set<String> want = ids.toSet();
+    return _mutate((List<GroceryItem> list) =>
+        <GroceryItem>[for (final GroceryItem it in list) want.contains(it.id) ? it.copyWith(store: store) : it]);
+  }
+
   Future<void> setChecked(String id, bool checked) => _mutate((List<GroceryItem> list) =>
       <GroceryItem>[for (final GroceryItem it in list) it.id == id ? it.copyWith(checked: checked) : it]);
 

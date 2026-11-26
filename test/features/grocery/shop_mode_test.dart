@@ -5,10 +5,12 @@ import 'package:coquina/domain/cloud_contracts.dart';
 import 'package:coquina/domain/fakes/cloud_fakes.dart';
 import 'package:coquina/domain/grocery/meijer_search.dart';
 import 'package:coquina/domain/model/models.dart';
+import 'package:coquina/features/grocery/grocery_controller.dart' show KrogerSearch;
 import 'package:coquina/features/grocery/grocery_screen.dart';
 import 'package:coquina/features/grocery/shop_mode_screen.dart';
 import 'package:coquina/features/plus/plus_screen.dart';
 import 'package:coquina/services/cloud_services.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fakes.dart';
@@ -115,7 +117,9 @@ void main() {
 
   // ------------------------------------------------------------------------------------------- grocery list
 
-  testScreen('grocery_eachItemHasAStoreSearch_andStorePickerSwitchesTheMainButton', (WidgetTester tester) async {
+  // Todd's change (1.0.8): the Kroger / Meijer / Instacart switch is gone. Searching is in the row's hold menu and
+  // follows the store the item was put in; Shop the list in a store's own list opens that store.
+  testScreen('grocery_eachItemHasAStoreSearch_andAStoresListShopsThere', (WidgetTester tester) async {
     phone(tester);
     final CloudServices c = await testCloud(tester);
     final FakePlatformActions platform = FakePlatformActions();
@@ -123,20 +127,37 @@ void main() {
     int shopMode = 0;
     await pumpScreen(tester, c, GroceryScreen(onShopMode: () => shopMode++), platform: platform);
     await _waitFor(tester, 'Roma tomatoes');
-    // Kroger by default (deferred): a plain "Search at Kroger" link per item and no "Send to Kroger" cart button.
-    await waitForDescription(tester, 'Search at Kroger for Roma tomatoes');
     expect(shown('Send to Kroger', substring: true, ignoreCase: true), isFalse);
+    await tester.longPress(textOnScreen('Roma tomatoes', substring: true).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Search at Kroger'));
+    await tester.pumpAndSettle();
+    expect(platform.opened.last, KrogerSearch.url('roma tomatoes'));
 
-    await tester.ensureVisible(find.text('Meijer'));
-    await tester.tap(find.text('Meijer'));
-    await waitUntilAsync(tester, () async => await c.data.settings.storePreference.first == GroceryStorePreference.meijer,
-        what: 'Meijer picked');
-    await waitForDescription(tester, 'Search Meijer for Roma tomatoes');
-    await tester.tap(find.bySemanticsLabel('Search Meijer for Roma tomatoes'));
+    // Put it in a new store called Meijer: its search and its Shop the list follow.
+    await tester.tap(find.bySemanticsLabel('Put Roma tomatoes in a store'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New store…'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).last, 'Meijer');
     await tester.pump();
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await waitUntilAsync(tester,
+        () async => (await c.data.grocery.all()).firstWhere((GroceryItem g) => g.name == 'Roma tomatoes').store == 'Meijer',
+        what: 'pushed');
+    await tester.pumpAndSettle();
+    await tester.longPress(textOnScreen('Roma tomatoes', substring: true).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Search at Meijer'));
+    await tester.pumpAndSettle();
     expect(platform.opened.last, MeijerSearch.url('roma tomatoes'));
+    await tester.tap(find.byKey(const ValueKey<String>('tab-Meijer')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Shop the list'));
     expect(shopMode, 1);
+    await waitUntilAsync(tester, () async => await c.data.settings.storePreference.first == GroceryStorePreference.meijer,
+        what: 'Meijer picked');
   });
 
   // ------------------------------------------------------------------------------------------- plus

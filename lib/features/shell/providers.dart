@@ -20,6 +20,7 @@ import '../common/platform_actions.dart';
 import '../cooking/rate_later.dart';
 import '../cooking/timers.dart';
 import '../cooking/voice.dart';
+import '../grocery/grocery_controller.dart' show StoreBookFile;
 import '../suggest/suggestions_row.dart';
 import '../feedback/feedback_button.dart';
 import '../groups/group_parts.dart' show ShareToGroupButton;
@@ -137,6 +138,10 @@ final Provider<VoiceIO> voiceIOProvider = Provider<VoiceIO>((Ref ref) => const N
 /// Todd's change (1.0.7): "You might also like" suggestions waved away ("Not interested").
 final Provider<NotInterested> notInterestedProvider =
     Provider<NotInterested>((Ref ref) => NotInterested(file: NotInterested.fileIn(ref.watch(appFilesDirProvider))));
+
+/// Todd's change (1.0.8): the person's stores and each store's learned path, kept on the phone.
+final Provider<StoreBookFile> storeBookProvider =
+    Provider<StoreBookFile>((Ref ref) => StoreBookFile(file: StoreBookFile.fileIn(ref.watch(appFilesDirProvider))));
 
 final Provider<TimerManager> timerManagerProvider = Provider<TimerManager>((Ref ref) => TimerManager.instance);
 
