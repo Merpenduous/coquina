@@ -171,6 +171,17 @@ class FakeGroupsRemote implements GroupsRemote {
     return JoinResponse(g.id, g.name, false);
   }
 
+  /// Todd's change (1.0.3). Like the rules: a member, and only their own vote.
+  @override
+  Future<void> clearVote(String groupId, String recipeId, String uid) async {
+    _checkOnline();
+    final Group g = _groups[groupId] ?? (throw GroupsException('That group no longer exists.'));
+    if (!g.isMember(_uid()) || uid != _uid()) throw GroupsException('Missing or insufficient permissions.');
+    final GroupRecipe? r = _recipes[groupId]?[recipeId];
+    if (r == null || !r.votes.containsKey(uid)) return;
+    putRecipe(r.copyWith(votes: <String, int>{...r.votes}..remove(uid)));
+  }
+
   // ---- test helpers: what other members do on their phones ----
 
   /// Puts a group on the "server" directly (another person's group).

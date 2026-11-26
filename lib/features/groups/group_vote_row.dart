@@ -11,11 +11,21 @@ import '../../design/spacing.dart';
 import '../../domain/groups/groups.dart';
 
 class GroupVoteRow extends StatelessWidget {
-  const GroupVoteRow({super.key, required this.recipe, required this.myUid, required this.onVote, this.starSize = 18});
+  const GroupVoteRow({
+    super.key,
+    required this.recipe,
+    required this.myUid,
+    required this.onVote,
+    this.onClear,
+    this.starSize = 18,
+  });
 
   final GroupRecipe recipe;
   final String? myUid;
   final ValueChanged<int> onVote;
+
+  /// Todd's change (1.0.3): tapping the star you already gave takes your vote back (null: it votes again).
+  final VoidCallback? onClear;
   final double starSize;
 
   @override
@@ -29,7 +39,7 @@ class GroupVoteRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          YourVoteStars(vote: mine, onVote: onVote, size: starSize),
+          YourVoteStars(vote: mine, onVote: onVote, onClear: onClear, size: starSize),
           Semantics(
             label: avg == null ? null : 'Group average ${Ratings.format(avg)}',
             child: Row(
@@ -51,10 +61,13 @@ class GroupVoteRow extends StatelessWidget {
 /// Five stars showing [vote] only (never an average), each a 48dp-high target labelled "1 star", "2 stars", ... and
 /// as wide as the row allows, up to 48dp.
 class YourVoteStars extends StatelessWidget {
-  const YourVoteStars({super.key, required this.vote, required this.onVote, this.size = 18});
+  const YourVoteStars({super.key, required this.vote, required this.onVote, this.onClear, this.size = 18});
 
   final int? vote;
   final ValueChanged<int> onVote;
+
+  /// Todd's change (1.0.3): see [GroupVoteRow.onClear].
+  final VoidCallback? onClear;
   final double size;
 
   @override
@@ -73,6 +86,7 @@ class YourVoteStars extends StatelessWidget {
                   label: '$i star${i > 1 ? 's' : ''}',
                   button: true,
                   selected: (vote ?? 0) >= i,
+                  onTapHint: vote == i && onClear != null ? 'Clear your vote' : null,
                   excludeSemantics: true,
                   child: SizedBox(
                     width: each,
@@ -81,7 +95,7 @@ class YourVoteStars extends StatelessWidget {
                       type: MaterialType.transparency,
                       child: InkWell(
                         customBorder: const CircleBorder(),
-                        onTap: () => onVote(i),
+                        onTap: () => vote == i && onClear != null ? onClear!() : onVote(i),
                         child: Center(
                           child: Icon(
                             (vote ?? 0) >= i ? Icons.star_rounded : Icons.star_border_rounded,

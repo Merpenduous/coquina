@@ -339,6 +339,41 @@ class GroupsRepository {
     return GroupResultOk(group: g);
   }
 
+  /// Todd's change (1.0.3): takes back my vote on a shared recipe. A queued (not yet sent) vote is dropped first, so it
+  /// cannot recreate the ratings doc after the delete; the delete itself needs the network. When it fails the vote is
+  /// put back as it was (still queued if it was) and keeps showing.
+  Future<GroupResult> clearVote(String groupId, String recipeId) async {
+    final AuthUser? user = _auth.signedInUser.value;
+    if (user == null) return const GroupResultNeedsSignIn();
+    await _switchTo(user.uid);
+    final Group? g = group(groupId);
+    if (g == null) return const GroupResultFailed(gone);
+    final String path = GroupDocs.ratingsPath(groupId, recipeId);
+    final PendingVote? pending = _state.value.pendingVotes
+        .where((PendingVote it) => it.groupId == groupId && it.recipeId == recipeId)
+        .lastOrNull;
+    await _outbox.dropQueued(path, user.uid);
+    _update(user.uid, (GroupsSnapshot s) => s.copyWith(
+          pendingVotes: <PendingVote>[
+            ...s.pendingVotes.where((PendingVote it) => !(it.groupId == groupId && it.recipeId == recipeId)),
+          ],
+        ));
+    final GroupResult result = await _withUser((AuthUser me, GroupsRemote remote) async {
+      try {
+        await remote.clearVote(groupId, recipeId, me.uid);
+      } on Object {
+        return const GroupResultFailed(clearVoteFailed);
+      }
+      return GroupResultOk(group: g);
+    });
+    if (result is! GroupResultOk && pending != null) {
+      // Not cleared: the vote that was waiting to be sent waits again.
+      await _outbox.enqueue(path, user.uid, GroupDocs.voteFields(pending.stars, pending.at), pending.at);
+      _update(user.uid, (GroupsSnapshot s) => s.copyWith(pendingVotes: <PendingVote>[...s.pendingVotes, pending]));
+    }
+    return result;
+  }
+
   // ------------------------------------------------------------------ internals
 
   Future<GroupResult> _withUser(Future<GroupResult> Function(AuthUser user, GroupsRemote remote) block) async {
@@ -481,6 +516,9 @@ class GroupsRepository {
   static const String gone = "That group isn't on this phone any more.";
   static const String ownerOnly = "Only the group's owner can do that.";
   static const String noServer = "Groups can't reach the server from this phone yet.";
+
+  /// Todd's change (1.0.3).
+  static const String clearVoteFailed = "Couldn't clear your vote. Check your connection and try again.";
 }
 
 /// Kotlin `flatMapLatest`: each value of [source] starts [f]'s stream and cancels the previous one.

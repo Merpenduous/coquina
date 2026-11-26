@@ -237,4 +237,46 @@ void main() {
     expect(shown('favourites', substring: true), isFalse);
     expect(shown('Organise', substring: true), isFalse);
   });
+
+  // ------------------------------------------------------------------ Todd's change (1.0.3): clearing a group vote
+
+  testScreen("Todd's change (1.0.3): tapping the star you gave again clears your vote (library card)",
+      (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family());
+    remote.putRecipe(const GroupRecipe('g1', Recipe('r1', "Grandma's Pie", boxId: 'g1'), 'cat',
+        ownerName: 'Cat', sharedAt: 5, votes: <String, int>{'cat': 2, 'ann': 4}));
+    await pumpApp(tester, c, start: Routes.library);
+    await _waitFor(tester, 'Family');
+    await _click(tester, 'Family');
+    await _waitFor(tester, '3 · 2 votes · you 4');
+    await tester.tap(find.bySemanticsLabel('4 stars').first);
+    await tester.pump();
+    await _waitFor(tester, '2 · 1 vote · tap to vote');
+    expect((await _outbox(tester, c)).where((SyncOutboxEntity it) => it.collection == 'groups/g1/recipes/r1/ratings'),
+        isEmpty);
+    // Another star still votes.
+    await tester.tap(find.bySemanticsLabel('5 stars').first);
+    await tester.pump();
+    await _waitFor(tester, 'you 5');
+  });
+
+  testScreen("Todd's change (1.0.3): offline, the vote stays and the page says why (group recipe page)",
+      (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family());
+    remote.putRecipe(const GroupRecipe('g1', Recipe('r1', "Grandma's Pie", boxId: 'g1'), 'cat',
+        ownerName: 'Cat', sharedAt: 5, votes: <String, int>{'cat': 2, 'ann': 4}));
+    await pumpApp(tester, c, start: Routes.groupRecipe('g1', 'r1'));
+    await _waitFor(tester, 'you 4');
+    remote.offline = true;
+    await tester.tap(find.bySemanticsLabel('4 stars').first);
+    await tester.pump();
+    await _waitFor(tester, "Couldn't clear your vote");
+    expect(shown('you 4', substring: true), isTrue);
+    remote.offline = false;
+    await tester.pump(const Duration(seconds: 5)); // let the toast go
+  });
 }

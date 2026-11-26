@@ -272,6 +272,23 @@ class SyncOutboxWriter {
   }
 
   /// Queues [fields] for `collectionPath/docId`, stamped [at], tagged with the signed-in uid ([writerUid] overrides).
+  /// Todd's change (1.0.3): drops every queued write to [collectionPath]/[docId], e.g. a not-yet-sent group vote
+  /// that is being taken back (so it cannot recreate the doc after the delete). Returns how many rows went.
+  Future<int> dropQueued(String collectionPath, String docId) async {
+    final List<int> ids = <int>[];
+    int after = 0;
+    while (true) {
+      final List<SyncOutboxEntity> page = await _db.syncOutboxDao().nextAfter(after, 200);
+      if (page.isEmpty) break;
+      for (final SyncOutboxEntity e in page) {
+        if (e.collection == collectionPath && e.docId == docId) ids.add(e.id);
+      }
+      after = page.last.id;
+    }
+    if (ids.isNotEmpty) await _db.syncOutboxDao().delete(ids);
+    return ids.length;
+  }
+
   Future<void> enqueue(String collectionPath, String docId, Map<String, JsonElement> fields, int at,
       {Object? writerUid = _signedIn}) async {
     final Map<String, JsonElement> sent = SyncMappers.withoutLocalPhoto(collectionPath, fields);

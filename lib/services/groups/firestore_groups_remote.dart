@@ -181,6 +181,16 @@ class FirestoreGroupsRemote implements GroupsRemote {
     await _settle(batch.commit());
   }
 
+  /// Todd's change (1.0.3): delete my ratings doc. A server read first, so an offline phone fails here (the vote stays
+  /// showing and the person is told) instead of queueing a delete in the cache that would land some time later.
+  @override
+  Future<void> clearVote(String groupId, String recipeId, String uid) async {
+    final DocumentReference<Map<String, dynamic>> ref =
+        _db.collection(GroupDocs.ratingsPath(groupId, recipeId)).doc(uid);
+    await ref.get(const GetOptions(source: Source.server)).timeout(const Duration(milliseconds: writeWaitMs));
+    await _settle(ref.delete());
+  }
+
   @override
   Future<JoinResponse> join(String code) async {
     try {

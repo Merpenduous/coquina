@@ -9,6 +9,7 @@ import '../../domain/model/models.dart';
 import '../../domain/search/library_sort.dart';
 import '../../domain/search/recipe_search.dart';
 import '../../services/cloud_services.dart';
+import '../../services/groups/groups_repository.dart';
 import '../common/minutes.dart';
 
 export '../common/minutes.dart' show formatMinutes;
@@ -233,6 +234,16 @@ class LibraryController {
     _sort = sort;
     _schedule();
     unawaited(_cloud.data.settings.setLibrarySort(sort).then((_) {}, onError: (Object _) {}));
+  }
+
+  /// Todd's change (1.0.3): the star you gave, tapped again, takes your vote back. Online only: the answer says
+  /// whether it worked (the screen shows a failure).
+  Future<GroupResult> clearVote(String groupId, String recipeId) async {
+    try {
+      return await _cloud.groups.clearVote(groupId, recipeId);
+    } on Object {
+      return const GroupResultFailed(GroupsRepository.clearVoteFailed);
+    }
   }
 
   void setQuery(String text) => _update(_query.copyWith(text: text));

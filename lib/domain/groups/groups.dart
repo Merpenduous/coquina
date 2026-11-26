@@ -623,4 +623,9 @@ abstract interface class GroupsRemote {
 
   /// The callable joinGroup. Throws [GroupsException].
   Future<JoinResponse> join(String code);
+
+  /// Todd's change (1.0.3): takes back [uid]'s vote on a shared recipe by deleting its ratings doc (the rules let a
+  /// member delete only their own). Unlike voting this needs the network: the outbox only merges fields. Throws when
+  /// it could not be done.
+  Future<void> clearVote(String groupId, String recipeId, String uid);
 }

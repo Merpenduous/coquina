@@ -51,6 +51,9 @@ class _Rotating implements GroupsRemote {
 
   @override
   Future<JoinResponse> join(String code) => _r.join(code);
+
+  @override
+  Future<void> clearVote(String groupId, String recipeId, String uid) => _r.clearVote(groupId, recipeId, uid);
 }
 
 void main() {
@@ -312,5 +315,67 @@ void main() {
     expect(await c.groups.unshareRecipe('g', 'r'), const GroupResultNeedsSignIn());
     auth.setUser(ann);
     expect(await c.groups.unshareRecipe('nope', 'r'), const GroupResultFailed(GroupsRepository.gone));
+  });
+
+  // ------------------------------------------------------------------ Todd's change (1.0.3): clearing a group vote
+
+  Future<List<SyncOutboxEntity>> ratingRows(String groupId, String recipeId) async =>
+      (await c.data.db.syncOutboxDao().next(100))
+          .where((SyncOutboxEntity it) => it.collection == 'groups/$groupId/recipes/$recipeId/ratings')
+          .toList();
+
+  Future<int?> myVoteShown(String groupId) async =>
+      (await c.groups.recipes(groupId).first).firstOrNull?.myVote('ann');
+
+  test("Todd's change (1.0.3): clearVote drops the queued vote, its pending copy, and deletes it on the server",
+      () async {
+    auth.setUser(ann);
+    final Group g = ((await c.groups.create('Family')) as GroupResultOk).group!;
+    const Recipe r = Recipe('r1', 'Pie');
+    await c.groups.shareRecipe(g.id, r);
+    remote.putRecipe(GroupRecipe(g.id, r.copyWith(boxId: g.id), 'ann',
+        ownerName: 'Ann', sharedAt: 1, votes: const <String, int>{'ann': 3, 'cat': 2}));
+    await c.groups.vote(g.id, 'r1', 5);
+    expect(await ratingRows(g.id, 'r1'), hasLength(1));
+    await eventuallyValue(() async => await myVoteShown(g.id) == 5 ? true : null);
+
+    expect(await c.groups.clearVote(g.id, 'r1'), isA<GroupResultOk>());
+    expect(await ratingRows(g.id, 'r1'), isEmpty, reason: 'a queued vote must not recreate the doc');
+    await eventuallyValue(() async => await myVoteShown(g.id) == null ? true : null);
+    final GroupRecipe onServer = (await c.groups.recipes(g.id).first).single;
+    expect(onServer.votes, const <String, int>{'cat': 2}, reason: "only my vote went; Cat's stays");
+    // The share row is untouched.
+    expect((await c.data.db.syncOutboxDao().next(100)).where((SyncOutboxEntity it) => it.collection == 'groups/${g.id}/recipes'),
+        hasLength(1));
+  });
+
+  test("Todd's change (1.0.3): offline, clearVote fails and the vote keeps showing (still queued)", () async {
+    auth.setUser(ann);
+    final Group g = ((await c.groups.create('Family')) as GroupResultOk).group!;
+    const Recipe r = Recipe('r1', 'Pie');
+    await c.groups.shareRecipe(g.id, r);
+    await c.groups.vote(g.id, 'r1', 4);
+    await eventuallyValue(() async => await myVoteShown(g.id) == 4 ? true : null);
+
+    remote.offline = true;
+    expect(await c.groups.clearVote(g.id, 'r1'), const GroupResultFailed(GroupsRepository.clearVoteFailed));
+    expect(await myVoteShown(g.id), 4);
+    final List<SyncOutboxEntity> rows = await ratingRows(g.id, 'r1');
+    expect(rows, hasLength(1), reason: 'the unsent vote waits to be sent again');
+    expect(rows.single.docId, 'ann');
+    expect(fieldsOf(rows.single)['stars'], JsonPrimitive(4));
+  });
+
+  test("Todd's change (1.0.3): clearVote needs sign-in and a group", () async {
+    expect(await c.groups.clearVote('g', 'r'), const GroupResultNeedsSignIn());
+    auth.setUser(ann);
+    expect(await c.groups.clearVote('nope', 'r'), const GroupResultFailed(GroupsRepository.gone));
+  });
+
+  test("Todd's change (1.0.3): the fake server lets a member delete only their own vote", () async {
+    auth.setUser(ann);
+    final Group g = ((await c.groups.create('Family')) as GroupResultOk).group!;
+    remote.putRecipe(GroupRecipe(g.id, const Recipe('r1', 'Pie'), 'ann', sharedAt: 1, votes: const <String, int>{'cat': 2}));
+    await expectLater(remote.clearVote(g.id, 'r1', 'cat'), throwsA(isA<GroupsException>()));
   });
 }

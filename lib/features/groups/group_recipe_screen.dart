@@ -19,6 +19,7 @@ import '../../domain/groups/groups.dart';
 import '../../domain/misc.dart';
 import '../../domain/model/models.dart';
 import '../../services/cloud_services.dart';
+import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
 import '../shell/providers.dart';
 import 'group_vote_row.dart';
@@ -77,6 +78,19 @@ class _GroupRecipeScreenState extends ConsumerState<GroupRecipeScreen> {
     _sub?.cancel();
     _wait?.cancel();
     super.dispose();
+  }
+
+  /// Todd's change (1.0.3): needs the network; when it fails the vote stays and the person is told why. A short line
+  /// in the root overlay (this screen has no Scaffold for a snackbar to sit in).
+  Future<void> _clearVote() async {
+    final GroupResult r = await _cloud.groups.clearVote(widget.groupId, widget.recipeId);
+    if (!mounted) return;
+    final String? problem = switch (r) {
+      GroupResultOk() => null,
+      GroupResultFailed(:final String message) => message,
+      GroupResultNeedsSignIn() => GroupResult.signInMessage,
+    };
+    if (problem != null) showToast(context, problem);
   }
 
   Future<void> _saveCopy(Recipe r) async {
@@ -158,6 +172,8 @@ class _GroupRecipeScreenState extends ConsumerState<GroupRecipeScreen> {
                 myUid: user?.uid,
                 starSize: 22,
                 onVote: (int stars) => unawaited(_cloud.groups.vote(widget.groupId, widget.recipeId, stars)),
+                // Todd's change (1.0.3): the star you gave, tapped again, takes the vote back.
+                onClear: () => unawaited(_clearVote()),
               ),
               if (!mine)
                 Padding(

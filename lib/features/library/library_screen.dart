@@ -13,6 +13,7 @@ import '../../domain/model/models.dart';
 import '../../domain/search/library_sort.dart';
 import '../../domain/search/recipe_search.dart';
 import '../../services/cloud_services.dart';
+import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
 import '../groups/group_vote_row.dart';
 import '../search/recipe_search_panel.dart';
@@ -72,6 +73,19 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     _vm.dispose();
     _search.dispose();
     super.dispose();
+  }
+
+  /// Todd's change (1.0.3): a vote that could not be taken back says why (root overlay line, as the tab has no
+  /// Scaffold of its own for a snackbar).
+  Future<void> _clearVote(String groupId, String recipeId) async {
+    final GroupResult r = await _vm.clearVote(groupId, recipeId);
+    if (!mounted) return;
+    final String? problem = switch (r) {
+      GroupResultOk() => null,
+      GroupResultFailed(:final String message) => message,
+      GroupResultNeedsSignIn() => GroupResult.signInMessage,
+    };
+    if (problem != null) showToast(context, problem);
   }
 
   Future<void> _openAddSheet() async {
@@ -152,6 +166,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       syncStatus: sync,
                       onOpenGroupRecipe: widget.onOpenGroupRecipe ?? (String g, String r) {},
                       onVote: _vm.vote,
+                      onClearVote: _clearVote,
                       onOpenTidyUp: widget.onOpenTidyUp ?? () {},
                       onSort: _vm.setSort,
                     ),
@@ -236,6 +251,7 @@ class LibraryContent extends StatefulWidget {
     required this.onVote,
     required this.onOpenTidyUp,
     this.onSort,
+    this.onClearVote,
   });
 
   final LibraryUiState state;
@@ -255,6 +271,9 @@ class LibraryContent extends StatefulWidget {
 
   /// Todd's change (1.0.2): the sort menu; null hides it.
   final ValueChanged<LibrarySort>? onSort;
+
+  /// Todd's change (1.0.3): tapping your own star again on a group card.
+  final void Function(String groupId, String recipeId)? onClearVote;
 
   @override
   State<LibraryContent> createState() => _LibraryContentState();
@@ -433,6 +452,7 @@ class _LibraryContentState extends State<LibraryContent> {
             recipe: shared,
             myUid: state.myUid,
             onVote: (int stars) => widget.onVote(box.id, recipe.id, stars),
+            onClear: widget.onClearVote == null ? null : () => widget.onClearVote!(box.id, recipe.id),
           ),
         ],
       );

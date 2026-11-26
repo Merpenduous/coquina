@@ -181,6 +181,22 @@ void main() {
     expect(votes, <int?>[5]);
   }, skip: up ? false : emulatorsSkipReason);
 
+  // Todd's change (1.0.3): clearing a group vote deletes the member's own ratings doc (FirestoreGroupsRemote.clearVote).
+  test('aMemberDeletesTheirOwnVote_butNobodyElsesVote', () async {
+    final (String uid, String token) = await AuthEmulator.signUpAnonymously();
+    final (Group g, _) = await createGroup(uid, token);
+    final RestFirestoreRemote remote = RestFirestoreRemote(token);
+    await remote.push(GroupDocs.ratingsPath(g.id, 'r1'), uid, StampedDoc.stamped(GroupDocs.voteFields(4, 1000), 1000));
+    final String path = '${GroupDocs.ratingsPath(g.id, 'r1')}/$uid';
+    final (String other, String otherToken) = await AuthEmulator.signUpAnonymously();
+    expect(other, isNot(uid));
+    final (int refused, _) = await _commit(otherToken, <Map<String, Object?>>[<String, Object?>{'delete': '$_docs/$path'}]);
+    expect(refused, isNot(200), reason: "a non-member must not delete someone's vote");
+    final (int ok, Object? body) = await _commit(token, <Map<String, Object?>>[<String, Object?>{'delete': '$_docs/$path'}]);
+    expect(ok, 200, reason: '$body');
+    expect(await remote.fetch(GroupDocs.ratingsPath(g.id, 'r1')), isEmpty);
+  }, skip: up ? false : emulatorsSkipReason);
+
   test('anEncodedPhotoPassesTheStorageRules_onceOnly_andOnlyForItsOwner', () async {
     final Directory tmp = tempDir('emu_photo');
     addTearDown(() => deleteQuietly(tmp));
