@@ -214,6 +214,81 @@ abstract final class WeekFill {
     return WeekDraft(style, picks, List<Recipe>.unmodifiable(line.skip(picks.length)), nights.length);
   }
 
+  /// Todd's change (1.0.7): "Fill my week add slider for new and faves". How many of [nights] go to favorites at
+  /// [favoritePercent] (0 = all new, 100 = all favorites), rounded half up: (favorites, new).
+  static (int, int) split(int nights, int favoritePercent) {
+    final int n = nights < 0 ? 0 : nights;
+    final int p = favoritePercent.clamp(0, 100);
+    final int fav = (n * p + 50) ~/ 100;
+    return (fav, n - fav);
+  }
+
+  /// "3 favorites, 4 new" / "All 7 favorites" / "All 7 new".
+  static String mixLabel(int nights, int favoritePercent) {
+    final (int fav, int fresh) = split(nights, favoritePercent);
+    if (nights <= 0) return 'No empty nights';
+    if (fresh == 0) return nights == 1 ? '1 favorite' : 'All $nights favorites';
+    if (fav == 0) return nights == 1 ? '1 new' : 'All $nights new';
+    return '$fav favorite${fav == 1 ? '' : 's'}, $fresh new';
+  }
+
+  /// The slider's draft: [split] of the nights from the Recent favorites line and the rest from the Something new line
+  /// (the same two lines [draft] uses; a recipe on both counts as a favorite). When one line runs short the other fills
+  /// in. Favorites and new are spread through the week rather than bunched. [WeekDraft.style] is the larger share.
+  static WeekDraft draftMix(
+    int favoritePercent,
+    List<int> nights,
+    List<Recipe> recipes,
+    List<PlanEntry> weekEntries,
+    Map<String, int> lastCooked,
+    int now, {
+    KotlinRandom? random,
+  }) {
+    final KotlinRandom rnd = random ?? KotlinRandom.defaultRandom;
+    final Set<String> usedIds = <String>{
+      for (final PlanEntry e in weekEntries)
+        if (e.recipeId != null) e.recipeId!,
+    };
+    final Set<String> weekTitles = <String>{for (final PlanEntry e in weekEntries) SearchText.fold(e.title)};
+    final List<Recipe> pool = <Recipe>[
+      for (final Recipe r in recipes)
+        if (!usedIds.contains(r.id) && isDinner(r)) r,
+    ];
+    final List<Recipe> favs = _ordered(FillStyle.recentFavorites, pool, lastCooked, now, rnd);
+    final Set<String> favIds = <String>{for (final Recipe r in favs) r.id};
+    final List<Recipe> fresh = <Recipe>[
+      for (final Recipe r in _ordered(FillStyle.somethingNew, pool, lastCooked, now, rnd))
+        if (!favIds.contains(r.id)) r,
+    ];
+    final Set<String> seen = <String>{...weekTitles};
+    final List<Recipe> favLine = <Recipe>[for (final Recipe r in favs) if (seen.add(SearchText.fold(r.title))) r];
+    final List<Recipe> newLine = <Recipe>[for (final Recipe r in fresh) if (seen.add(SearchText.fold(r.title))) r];
+    final (int wantFav, int wantNew) = split(nights.length, favoritePercent);
+    int fav = wantFav < favLine.length ? wantFav : favLine.length;
+    int nu = wantNew < newLine.length ? wantNew : newLine.length;
+    // One line short: the other fills the nights it can.
+    int short = nights.length - fav - nu;
+    final int moreFav = (favLine.length - fav) < short ? favLine.length - fav : short;
+    fav += moreFav;
+    short -= moreFav;
+    nu += (newLine.length - nu) < short ? newLine.length - nu : short;
+    final int total = fav + nu;
+    final List<WeekPick> picks = <WeekPick>[];
+    int fi = 0, ni = 0;
+    for (int i = 0; i < total; i++) {
+      // Spread: the i-th night is a favorite when the running share of favorites falls behind.
+      final bool takeFav = ni >= nu || (fi < fav && (fi * total) <= (i * fav));
+      picks.add(WeekPick(nights[i], takeFav ? favLine[fi++] : newLine[ni++]));
+    }
+    final List<Recipe> spare = <Recipe>[...favLine.skip(fi), ...newLine.skip(ni)];
+    return WeekDraft(
+      favoritePercent >= 50 ? FillStyle.recentFavorites : FillStyle.somethingNew,
+      List<WeekPick>.unmodifiable(picks),
+      List<Recipe>.unmodifiable(spare),
+      nights.length,
+    );
+  }
+
   static List<Recipe> _ordered(
     FillStyle style,
     List<Recipe> pool,

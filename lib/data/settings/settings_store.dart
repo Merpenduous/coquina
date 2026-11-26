@@ -62,6 +62,11 @@ abstract class SettingsStore {
 
   Future<void> setLibrarySort(LibrarySort sort);
 
+  /// Todd's change (1.0.7): where the Fill my week slider was left, 0 (all new) .. 100 (all favorites). Default 50.
+  Stream<int> get fillFavoritePercent;
+
+  Future<void> setFillFavoritePercent(int percent);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
@@ -81,6 +86,9 @@ abstract final class SettingsKeys {
 
   /// Todd's change (1.0.2): not a Kotlin key (Kotlin never reads it, so an older app ignores it).
   static const String librarySort = 'library_sort';
+
+  /// Todd's change (1.0.7): not a Kotlin key.
+  static const String fillFavoritePercent = 'fill_favorite_percent';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -189,6 +197,14 @@ class DataStoreSettings implements SettingsStore {
   Future<void> setLibrarySort(LibrarySort sort) => _put(SettingsKeys.librarySort, StringPreference(sort.wire));
 
   @override
+  Stream<int> get fillFavoritePercent =>
+      _map((Map<String, PreferenceValue> p) => (p.integer(SettingsKeys.fillFavoritePercent) ?? 50).clamp(0, 100));
+
+  @override
+  Future<void> setFillFavoritePercent(int percent) =>
+      _put(SettingsKeys.fillFavoritePercent, IntPreference(percent.clamp(0, 100)));
+
+  @override
   Future<void> clearAll() => store.edit((Map<String, PreferenceValue> p) => p.clear());
 }
 
@@ -285,9 +301,18 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<void> setLibrarySort(LibrarySort sort) async => _sort.value = sort;
 
+  final MutableStateFlow<int> _fillPercent = MutableStateFlow<int>(50);
+
+  @override
+  Stream<int> get fillFavoritePercent => _fillPercent.stream;
+
+  @override
+  Future<void> setFillFavoritePercent(int percent) async => _fillPercent.value = percent.clamp(0, 100);
+
   @override
   Future<void> clearAll() async {
     _sort.value = LibrarySort.recent;
+    _fillPercent.value = 50;
     _photoBackup.value = true;
     _photoNetwork.value = false;
     _photoTold.value = false;

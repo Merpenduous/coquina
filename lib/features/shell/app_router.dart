@@ -237,6 +237,8 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
                 onStartCooking: (int servings, bool simplified) =>
                     context.push(Routes.cooking(id, servings: servings, simplified: simplified)),
                 onOpenPlus: () => context.push(Routes.plus), // M2-plus: quota line at the limit
+                onOpenRecipe: (String other) => context.push(Routes.detail(other)),
+                onOpenGroupRecipe: (String g, String r) => context.push(Routes.groupRecipe(g, r)),
                 onEdit: (Recipe recipe) {
                   final String key =
                       DraftStore.put(PendingRecipe(recipe, DraftOrigin.written, editingId: recipe.id));

@@ -268,7 +268,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Fill my week'));
     await tester.pumpAndSettle();
-    await until(tester, 'Recent favorites', () => shownSub('Recent favorites'));
+    await until(tester, 'Show dinners', () => shownSub('Show dinners'));
+  }
+
+  // Todd's change (1.0.7): a slider from all new to all favorites replaced Kotlin's two options ("Recent favorites" /
+  // "Something new"); the twins slide it to the matching end, then tap Show dinners.
+  Future<void> mix(WidgetTester tester, {required bool favorites}) async {
+    final Finder slider = find.byKey(const ValueKey<String>('fill-mix'));
+    await tester.ensureVisible(slider);
+    await tester.pumpAndSettle();
+    final Rect r = tester.getRect(slider);
+    await tester.tapAt(Offset(favorites ? r.right - 4 : r.left + 4, r.center.dy));
+    await tester.pumpAndSettle();
+    await until(tester, 'label', () => shownSub(favorites ? 'favorite' : 'new'));
+    await tester.ensureVisible(find.text('Show dinners'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show dinners'));
   }
 
   testScreen('fillMyWeek_previewSwapRemoveSaveUndo', (WidgetTester tester) async {
@@ -285,7 +300,7 @@ void main() {
     await until(tester, 'Add a meal', () => shownSub('Add a meal'));
     await openFill(tester);
     await until(tester, '6 empty nights', () => shownSub('6 empty nights'));
-    await tester.tap(find.text('Recent favorites'));
+    await mix(tester, favorites: true);
     await tester.pump();
     await until(tester, 'Add to plan', () => shownSub('Add to plan'));
     await tester.pumpAndSettle();
@@ -322,10 +337,13 @@ void main() {
   testScreen('fillMyWeek_saysWhenThereIsTooLittle', (WidgetTester tester) async {
     final CloudServices c = await showPlan(tester, <Recipe>[const Recipe('n', 'Never tried')]);
     await openFill(tester);
-    await tester.tap(find.text('Recent favorites'));
+    await mix(tester, favorites: true);
     await tester.pump();
-    await until(tester, 'none', () => shownSub('No favorite dinners to pick from'));
-    await tester.tap(find.text('Something new'));
+    // All favorites with none: the one new recipe fills in (the slider mixes; Kotlin's option said "none").
+    await until(tester, 'only 1', () => shownSub('Only 1 recipe fits, so 6 nights stay empty.'));
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    await mix(tester, favorites: false);
     await tester.pump();
     await until(tester, 'only 1', () => shownSub('Only 1 recipe fits, so 6 nights stay empty.'));
     expect(shownSub('Never tried'), isTrue);

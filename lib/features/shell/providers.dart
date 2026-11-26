@@ -20,6 +20,7 @@ import '../common/platform_actions.dart';
 import '../cooking/rate_later.dart';
 import '../cooking/timers.dart';
 import '../cooking/voice.dart';
+import '../suggest/suggestions_row.dart';
 import '../feedback/feedback_button.dart';
 import '../groups/group_parts.dart' show ShareToGroupButton;
 import '../mealtrain/meal_train_reminders.dart';
@@ -132,6 +133,10 @@ final Provider<RateLater> rateLaterProvider = Provider<RateLater>((Ref ref) {
 /// Todd's change (1.0.6): hands-free Cook mode's ears and voice. None by default (tests); main.dart installs the
 /// phone's own (VoiceChannel.kt / CoquinaVoice).
 final Provider<VoiceIO> voiceIOProvider = Provider<VoiceIO>((Ref ref) => const NoVoice());
+
+/// Todd's change (1.0.7): "You might also like" suggestions waved away ("Not interested").
+final Provider<NotInterested> notInterestedProvider =
+    Provider<NotInterested>((Ref ref) => NotInterested(file: NotInterested.fileIn(ref.watch(appFilesDirProvider))));
 
 final Provider<TimerManager> timerManagerProvider = Provider<TimerManager>((Ref ref) => TimerManager.instance);
 

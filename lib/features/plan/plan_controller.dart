@@ -54,7 +54,10 @@ class CourseOffer {
 /// "Fill my week", open: choosing (no [draft]) or the preview.
 @immutable
 class FillUi {
-  const FillUi(this.weekStart, this.nights, {this.draft, this.problem, this.working = false});
+  const FillUi(this.weekStart, this.nights, {this.draft, this.problem, this.working = false, this.favoritePercent = 50});
+
+  /// Todd's change (1.0.7): the slider, 0 (all new) .. 100 (all favorites), as it was last left.
+  final int favoritePercent;
 
   final LocalDate weekStart;
 
@@ -66,12 +69,13 @@ class FillUi {
   final String? problem;
   final bool working;
 
-  FillUi copyWith({Object? draft = unset, Object? problem = unset, bool? working}) => FillUi(
+  FillUi copyWith({Object? draft = unset, Object? problem = unset, bool? working, int? favoritePercent}) => FillUi(
         weekStart,
         nights,
         draft: copyArg<WeekDraft?>(draft, this.draft),
         problem: copyArg<String?>(problem, this.problem),
         working: working ?? this.working,
+        favoritePercent: favoritePercent ?? this.favoritePercent,
       );
 }
 
@@ -477,7 +481,9 @@ class PlanController {
       if (nights.isEmpty) {
         _send('Every night already has a dinner.');
       } else {
-        fill.value = FillUi(start, nights);
+        final int percent = await _cloud.data.settings.fillFavoritePercent.first;
+        if (_disposed) return;
+        fill.value = FillUi(start, nights, favoritePercent: percent);
       }
     }());
   }
@@ -500,6 +506,28 @@ class PlanController {
       if (now.weekStart != open.weekStart) return; // closed and opened again for another week meanwhile
       fill.value = draft.picks.isEmpty
           ? now.copyWith(working: false, problem: style.none)
+          : now.copyWith(working: false, draft: draft);
+    }());
+  }
+
+  /// Todd's change (1.0.7): the slider's preview ([WeekFill.draftMix]); the position is remembered.
+  void chooseFillMix(int favoritePercent) {
+    final FillUi? open = fill.value;
+    if (open == null || open.working) return;
+    fill.value = open.copyWith(working: true, problem: null, favoritePercent: favoritePercent);
+    unawaited(_cloud.data.settings.setFillFavoritePercent(favoritePercent).then((_) {}, onError: (Object _) {}));
+    unawaited(() async {
+      final List<PlanEntry> entries = await _weekOf(open.weekStart);
+      final List<Recipe> mine = (await _firstBox()).mine;
+      final Map<String, int> cooked = await _cloud.data.recipes.lastCooked();
+      final WeekDraft draft = await _work<WeekDraft>(
+        () => WeekFill.draftMix(favoritePercent, open.nights, mine, entries, cooked, _cloud.data.clock(), random: _random),
+      );
+      if (_disposed) return;
+      final FillUi? now = fill.value;
+      if (now == null || now.weekStart != open.weekStart) return;
+      fill.value = draft.picks.isEmpty
+          ? now.copyWith(working: false, problem: draft.style.none)
           : now.copyWith(working: false, draft: draft);
     }());
   }

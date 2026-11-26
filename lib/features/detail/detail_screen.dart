@@ -19,6 +19,7 @@ import '../common/messages.dart';
 import '../common/minutes.dart';
 import '../common/platform_actions.dart';
 import '../shell/providers.dart';
+import '../suggest/suggestions_row.dart';
 import 'detail_controller.dart';
 import 'recipe_text.dart';
 
@@ -43,7 +44,13 @@ class DetailScreen extends ConsumerStatefulWidget {
     required this.onStartCooking,
     this.onOpenPlus,
     this.onEdit,
+    this.onOpenRecipe,
+    this.onOpenGroupRecipe,
   });
+
+  /// Todd's change (1.0.7): "You might also like" opens these (no row without them).
+  final ValueChanged<String>? onOpenRecipe;
+  final void Function(String groupId, String recipeId)? onOpenGroupRecipe;
 
   final String recipeId;
   final VoidCallback onBack;
@@ -126,6 +133,13 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
             vm: _vm,
             onBack: widget.onBack,
             onEdit: widget.onEdit,
+            suggestions: widget.onOpenRecipe == null
+                ? null
+                : SuggestionsRow(
+                    seed: recipe,
+                    onOpenRecipe: widget.onOpenRecipe!,
+                    onOpenGroupRecipe: widget.onOpenGroupRecipe ?? (String g, String r) {},
+                  ),
             quotaLine: AiQuotaLine(
               gateway: _cloud.aiGateway,
               auth: _cloud.auth,
@@ -173,8 +187,10 @@ class _DetailContent extends ConsumerWidget {
     required this.onBack,
     required this.quotaLine,
     this.onEdit,
+    this.suggestions,
   });
 
+  final Widget? suggestions;
   final Recipe recipe;
   final DetailUiState state;
   final DetailController vm;
@@ -376,6 +392,7 @@ class _DetailContent extends ConsumerWidget {
             ],
           ),
         ),
+      if (suggestions != null) Padding(padding: side, child: suggestions),
       Padding(
         padding: const EdgeInsets.only(top: Spacing.xl),
         child: Column(

@@ -20,6 +20,7 @@ import '../common/state_flow_builder.dart';
 import '../groups/group_vote_row.dart';
 import '../search/recipe_search_panel.dart';
 import '../shell/providers.dart';
+import '../suggest/suggestions_row.dart';
 import 'library_controller.dart';
 import 'quick_actions.dart';
 
@@ -146,6 +147,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       onSelectBox: _vm.selectBox,
                       // Todd's change (1.0.6): long-press a recipe for the shopping list or a day.
                       onHoldRecipe: (Recipe r) => unawaited(showRecipeQuickActions(context, _cloud, r)),
+                      footer: SuggestionsRow(
+                        onOpenRecipe: widget.onOpenRecipe,
+                        onOpenGroupRecipe: widget.onOpenGroupRecipe ?? (String g, String r) {},
+                      ),
                       onQuery: _vm.setQuery,
                       onToggle: _vm.toggle,
                       onToggleField: _vm.toggleField,
@@ -247,6 +252,7 @@ class LibraryContent extends StatefulWidget {
     this.onSort,
     this.onClearVote,
     this.onHoldRecipe,
+    this.footer,
   });
 
   final LibraryUiState state;
@@ -255,6 +261,9 @@ class LibraryContent extends StatefulWidget {
 
   /// A long press on one of your recipes (not on a group box's copies).
   final ValueChanged<Recipe>? onHoldRecipe;
+
+  /// Todd's change (1.0.7): under the cards of your own box ("You might also like").
+  final Widget? footer;
   final ValueChanged<String> onQuery;
   final ValueChanged<RecipeFilter> onToggle;
   final ValueChanged<SearchField> onToggleField;
@@ -386,6 +395,7 @@ class _LibraryContentState extends State<LibraryContent> {
     switch (state.empty) {
       case LibraryEmpty.none:
         final List<Widget> cards = <Widget>[for (final Recipe r in state.visible) _card(r)];
+        final Widget? footer = widget.footer;
         return <Widget>[
           for (int i = 0; i < cards.length; i += 2)
             Row(
@@ -397,6 +407,7 @@ class _LibraryContentState extends State<LibraryContent> {
                 Expanded(child: i + 1 < cards.length ? cards[i + 1] : const SizedBox.shrink()),
               ],
             ),
+          if (footer != null && state.currentBox?.isGroup != true && widget.search.text.trim().isEmpty) footer,
         ];
       case LibraryEmpty.emptyBox:
         return <Widget>[

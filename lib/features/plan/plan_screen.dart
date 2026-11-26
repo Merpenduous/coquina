@@ -314,6 +314,7 @@ class _FollowFill extends StatelessWidget {
           return FillWeekSheet(
             fill: fill,
             onStyle: vm.chooseFill,
+            onMix: vm.chooseFillMix,
             onSwap: vm.swapFill,
             onRemove: vm.removeFill,
             onBack: vm.backFill,

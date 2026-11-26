@@ -16,6 +16,7 @@ class FillWeekSheet extends StatelessWidget {
     super.key,
     required this.fill,
     required this.onStyle,
+    this.onMix,
     required this.onSwap,
     required this.onRemove,
     required this.onBack,
@@ -24,6 +25,9 @@ class FillWeekSheet extends StatelessWidget {
 
   final FillUi fill;
   final ValueChanged<FillStyle> onStyle;
+
+  /// Todd's change (1.0.7): the favorites/new slider's choice (0..100). Without it the two Kotlin options show.
+  final ValueChanged<int>? onMix;
   final ValueChanged<int> onSwap;
   final ValueChanged<int> onRemove;
   final VoidCallback onBack;
@@ -46,7 +50,11 @@ class FillWeekSheet extends StatelessWidget {
             ),
             const SizedBox(height: Spacing.sm),
             if (draft == null)
-              Flexible(child: SingleChildScrollView(child: _Choose(fill: fill, onStyle: onStyle)))
+              Flexible(
+                child: SingleChildScrollView(
+                  child: onMix == null ? _Choose(fill: fill, onStyle: onStyle) : _ChooseMix(fill: fill, onMix: onMix!),
+                ),
+              )
             else
               Flexible(
                 child: _Preview(draft: draft, onSwap: onSwap, onRemove: onRemove, onBack: onBack, onSave: onSave),
@@ -88,6 +96,78 @@ class _Choose extends StatelessWidget {
           Text(problem, style: text.bodyMedium!.copyWith(fontWeight: FontWeight.w600, color: scheme.onSurface)),
         _StyleOption(icon: Icons.favorite_rounded, style: FillStyle.recentFavorites, enabled: !fill.working, onStyle: onStyle),
         _StyleOption(icon: Icons.new_releases_rounded, style: FillStyle.somethingNew, enabled: !fill.working, onStyle: onStyle),
+      ], Spacing.sm),
+    );
+  }
+}
+
+/// Todd's change (1.0.7): "Fill my week add slider for new and faves". One step per empty night, from all new to all
+/// favorites, with a live "3 favorites, 4 new"; the position is remembered (FillUi.favoritePercent).
+class _ChooseMix extends StatefulWidget {
+  const _ChooseMix({required this.fill, required this.onMix});
+
+  final FillUi fill;
+  final ValueChanged<int> onMix;
+
+  @override
+  State<_ChooseMix> createState() => _ChooseMixState();
+}
+
+class _ChooseMixState extends State<_ChooseMix> {
+  late int _percent = widget.fill.favoritePercent;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final FillUi fill = widget.fill;
+    final int nights = fill.nights.length;
+    final String? problem = fill.problem;
+    final int favs = WeekFill.split(nights, _percent).$1;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: _spaced(<Widget>[
+        Text(
+          'Pick dinners for $nights empty night${nights == 1 ? '' : 's'}. You see them before anything is added.',
+          style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        if (problem != null)
+          Text(problem, style: text.bodyMedium!.copyWith(fontWeight: FontWeight.w600, color: scheme.onSurface)),
+        Row(
+          children: <Widget>[
+            Icon(Icons.new_releases_rounded, color: scheme.primary, size: 20),
+            const SizedBox(width: Spacing.xs),
+            Text('All new', style: text.labelMedium),
+            const Spacer(),
+            Text('All favorites', style: text.labelMedium),
+            const SizedBox(width: Spacing.xs),
+            Icon(Icons.favorite_rounded, color: scheme.primary, size: 20),
+          ],
+        ),
+        Slider(
+          key: const ValueKey<String>('fill-mix'),
+          value: favs.toDouble(),
+          max: nights < 1 ? 1 : nights.toDouble(),
+          divisions: nights < 1 ? 1 : nights,
+          label: WeekFill.mixLabel(nights, _percent),
+          semanticFormatterCallback: (double _) => WeekFill.mixLabel(nights, _percent),
+          onChanged: fill.working
+              ? null
+              : (double v) => setState(() => _percent = nights < 1 ? 50 : (v.round() * 100 / nights).round()),
+        ),
+        Center(
+          child: Text(
+            WeekFill.mixLabel(nights, _percent),
+            key: const ValueKey<String>('fill-mix-label'),
+            style: text.titleMedium!.copyWith(color: scheme.onSurface),
+          ),
+        ),
+        Text(
+          'Favorites: rated 4 or 5 stars, hearted, or cooked lately. New: never cooked first, then the longest ago.',
+          style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        PrimaryPillButton(fill.working ? 'Picking…' : 'Show dinners',
+            onPressed: () => widget.onMix(_percent), enabled: !fill.working),
       ], Spacing.sm),
     );
   }
