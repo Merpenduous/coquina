@@ -231,7 +231,7 @@ final class MediaType {
 
 /// Fetches with package:http: follows redirects, mobile Chrome user agent, 15 s timeouts, 20 s per call, 5 MB cap.
 /// Maps failures to [ImportError]; never throws.
-final class WebRecipeImporter implements RecipeImporter {
+final class WebRecipeImporter implements RecipeImporter, HtmlRecipeImporter {
   WebRecipeImporter({WebClient? client, RecipeHtmlParser? parser})
       : _client = client ?? defaultClient(),
         _parser = parser ?? const JsoupRecipeParser();
@@ -308,6 +308,21 @@ final class WebRecipeImporter implements RecipeImporter {
     final String html = JavaCharsets.decode(bytes, charset);
     final String finalUrl = response.url.toString();
 
+    return _parsePage(html, finalUrl, work);
+  }
+
+  /// Todd's change (1.0.17): the in-app browser hands over the page it already shows; parsed exactly as a fetched page
+  /// is, with [pageUrl] as the final URL. Never throws.
+  @override
+  ImportResult importHtml(String html, String pageUrl) {
+    try {
+      return _parsePage(html, pageUrl, Work());
+    } on Object catch (e) {
+      return _failureFor(e);
+    }
+  }
+
+  ImportResult _parsePage(String html, String finalUrl, Work work) {
     final dom.Document doc = Jsoup.parse(html, finalUrl);
     final RecipeHtmlParser p = _parser;
     final ParsedRecipe? parsed = p is JsoupRecipeParser ? p.parseDocument(doc, finalUrl, work) : p.parse(html, finalUrl);

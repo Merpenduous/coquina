@@ -13,12 +13,16 @@ abstract final class Routes {
   static String importLink([String? url]) => _q('/import-link', <String, String?>{'url': url});
   static const String writeOwn = '/write-own';
 
+  /// Todd's change (1.0.17): the in-app browser, opened only from Import a recipe ([url] = a link already typed there).
+  static String browse([String? url]) => _q('/browse', <String, String?>{'url': url});
+
   /// Fable-pass fix: Write my own with [text] already in "Paste it all" (text shared in with no link in it).
   static String writeOwnText(String text) => _q(writeOwn, <String, String?>{'text': text});
 
-  /// [editing] = the draft is a saved recipe being edited: Save goes back to its detail page.
-  static String check(String draftKey, {bool editing = false}) =>
-      _q('/check/${_e(draftKey)}', <String, String?>{'editing': editing ? 'true' : null});
+  /// [editing] = the draft is a saved recipe being edited: Save goes back to its detail page. [fromBrowser] (Todd's
+  /// change, 1.0.17) = Save goes back to the browser with the new recipe's id.
+  static String check(String draftKey, {bool editing = false, bool fromBrowser = false}) => _q('/check/${_e(draftKey)}',
+      <String, String?>{'editing': editing ? 'true' : null, 'from': fromBrowser ? 'browser' : null});
   static String detail(String id) => '/recipe/${_e(id)}';
   /// [simplified] = open on the simplified steps (Todd 1.0.3: Cook mode opens the view the recipe page shows).
   static String cooking(String id, {int servings = 0, bool simplified = false}) => _q('/cook/${_e(id)}',
@@ -124,11 +128,12 @@ abstract final class FeedbackScreens {
   static const String canMake = 'You can make';
   static const String ideas = 'Ideas';
   static const String snap = 'Snap a recipe';
+  static const String browse = 'Browse';
 
   static const List<String> all = <String>[
     recipes, plan, pantry, list, groups, recipe, cookMode, checkRecipe, editRecipe, importLink, writeOwn, //
     pantryStarter, welcome, welcomeSignIn, welcomeStarter, welcomeSamples, settings, plus, advancedDemo, mealTrains, mealTrain,
     newMealTrain, mealTrainSummary, recipeKeeper, importFile, shopMode, group, groupRecipe, cookTogetherHost,
-    cookTogetherCook, tidyUp, tidyOrganize, tidyClean, tidyDuplicates, tidyPantry, canMake, ideas, snap,
+    cookTogetherCook, tidyUp, tidyOrganize, tidyClean, tidyDuplicates, tidyPantry, canMake, ideas, snap, browse,
   ];
 }

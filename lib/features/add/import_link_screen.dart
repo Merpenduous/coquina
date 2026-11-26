@@ -15,12 +15,16 @@ class ImportLinkScreen extends ConsumerStatefulWidget {
     required this.onClose,
     required this.onImported,
     required this.onWriteOwn,
+    this.onBrowse,
   });
 
   final String? initialUrl;
   final VoidCallback onClose;
   final ValueChanged<String> onImported;
   final VoidCallback onWriteOwn;
+
+  /// Todd's change (1.0.17): open the in-app browser (its only way in), on the link typed here if there is one.
+  final ValueChanged<String?>? onBrowse;
 
   @override
   ConsumerState<ImportLinkScreen> createState() => _ImportLinkScreenState();
@@ -162,6 +166,17 @@ class _ImportLinkScreenState extends ConsumerState<ImportLinkScreen> {
                         )
                       else
                         PrimaryPillButton('Import', onPressed: _go, enabled: state.canImport),
+                      // Todd's change (1.0.17): or find the recipe in the in-app browser and add it from there.
+                      if (!loading && widget.onBrowse != null)
+                        OutlinePillButton(
+                          'Browse',
+                          icon: Icons.travel_explore_rounded,
+                          onPressed: () {
+                            FocusScope.of(context).unfocus();
+                            final String typed = state.url.trim();
+                            widget.onBrowse!(typed.isEmpty ? null : typed);
+                          },
+                        ),
                       Padding(
                         padding: const EdgeInsets.only(top: Spacing.xs, bottom: Spacing.lg),
                         child: Text(

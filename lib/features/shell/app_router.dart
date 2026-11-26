@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../account/account_screen.dart';
+import '../add/browser/browser_screen.dart';
 import '../add/check_screen.dart';
 import '../add/snap/snap_screen.dart';
 import '../../domain/snap/snap.dart';
@@ -199,6 +200,24 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               onClose: () => popBack(context),
               onImported: (String key) => context.pushReplacement(Routes.check(key)),
               onWriteOwn: () => context.pushReplacement(Routes.writeOwn),
+              // Todd's change (1.0.17): the browser's only way in.
+              onBrowse: (String? url) => context.push(Routes.browse(url)),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/browse',
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.browse,
+            // Todd's change (1.0.17): the in-app browser. Check comes back here with the saved id (Saved, Open recipe /
+            // Keep browsing); the fallbacks open on top, so Back returns to the page.
+            child: BrowserScreen(
+              initialUrl: state.uri.queryParameters['url'],
+              onClose: () => popBack(context),
+              onReview: (String key) => context.push<String>(Routes.check(key, fromBrowser: true)),
+              onOpenRecipe: (String id) => context.push(Routes.detail(id)),
+              onWriteOwn: () => context.push(Routes.writeOwn),
+              onSnap: () => context.push(Routes.snap('cookbook')),
             ),
           ),
         ),
@@ -218,12 +237,18 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
           path: '/check/:draftKey',
           builder: (BuildContext context, GoRouterState state) {
             final bool editing = state.uri.queryParameters['editing'] == 'true';
+            final bool fromBrowser = state.uri.queryParameters['from'] == 'browser';
             return Chrome(
               screen: editing ? FeedbackScreens.editRecipe : FeedbackScreens.checkRecipe,
               child: CheckScreen(
                 draftKey: state.pathParameters['draftKey']!,
                 onClose: () => popBack(context),
-                onSaved: (String id) => editing ? popBack(context) : context.pushReplacement(Routes.detail(id)),
+                // Todd's change (1.0.17): from the browser, Save goes back to it with the id ("Saved").
+                onSaved: (String id) => editing
+                    ? popBack(context)
+                    : fromBrowser
+                        ? context.pop(id)
+                        : context.pushReplacement(Routes.detail(id)),
                 onOpenExisting: (String id) => context.pushReplacement(Routes.detail(id)),
               ),
             );

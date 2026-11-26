@@ -156,6 +156,12 @@ abstract interface class RecipeImporter {
   Future<ImportResult> import(String url);
 }
 
+/// Todd's change (1.0.17): an importer that can also start from a page already loaded (the in-app browser), so the
+/// page is not fetched a second time. Same parsing and the same results as [RecipeImporter.import].
+abstract interface class HtmlRecipeImporter {
+  ImportResult importHtml(String html, String pageUrl);
+}
+
 /// Pure parsing, no network: schema.org Recipe JSON-LD first, then microdata, then a heuristic.
 abstract interface class RecipeHtmlParser {
   /// Null when the page has no recognisable recipe.

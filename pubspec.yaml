@@ -45,6 +45,7 @@ dependencies:
   sqlite3: ^3.9.2
   unorm_dart: ^0.3.3
   url_launcher: ^6.3.3
+  webview_flutter: ^4.14.1
   workmanager: ^0.10.10
 
 dev_dependencies:
