@@ -20,8 +20,9 @@ abstract final class Routes {
   static String check(String draftKey, {bool editing = false}) =>
       _q('/check/${_e(draftKey)}', <String, String?>{'editing': editing ? 'true' : null});
   static String detail(String id) => '/recipe/${_e(id)}';
-  static String cooking(String id, {int servings = 0}) =>
-      _q('/cook/${_e(id)}', <String, String?>{'servings': servings == 0 ? null : '$servings'});
+  /// [simplified] = open on the simplified steps (Todd 1.0.3: Cook mode opens the view the recipe page shows).
+  static String cooking(String id, {int servings = 0, bool simplified = false}) => _q('/cook/${_e(id)}',
+      <String, String?>{'servings': servings == 0 ? null : '$servings', 'view': simplified ? 'simplified' : null});
   static const String starter = '/starter';
 
   /// Welcome / first run. Start destination while settings.firstRunDone is false.

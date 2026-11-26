@@ -26,7 +26,7 @@ void main() {
     final CloudServices c = await container(tester, signedIn: true);
     final Recipe recipe = SampleRecipes.all().first;
     await tester.runAsync(() => c.data.recipes.saveAll(<Recipe>[recipe]));
-    await pumpScreen(tester, c, DetailScreen(recipeId: recipe.id, onBack: () {}, onStartCooking: (_) {}));
+    await pumpScreen(tester, c, DetailScreen(recipeId: recipe.id, onBack: () {}, onStartCooking: (_, _) {}));
     await waitForText(tester, 'AI helps left this month', substring: true);
     expect(shown('30 of 30 AI helps left this month', substring: true), isTrue);
     expect(shown('Simplify and standardize', substring: true), isTrue);
@@ -37,7 +37,7 @@ void main() {
     final CloudServices c = await container(tester, signedIn: false);
     final Recipe recipe = SampleRecipes.all().first;
     await tester.runAsync(() => c.data.recipes.saveAll(<Recipe>[recipe]));
-    await pumpScreen(tester, c, DetailScreen(recipeId: recipe.id, onBack: () {}, onStartCooking: (_) {}));
+    await pumpScreen(tester, c, DetailScreen(recipeId: recipe.id, onBack: () {}, onStartCooking: (_, _) {}));
     await waitForText(tester, 'Simplify and standardize', substring: true);
     await tester.pump(const Duration(milliseconds: 100));
     expect(shown('AI helps', substring: true), isFalse);

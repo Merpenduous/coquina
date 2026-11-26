@@ -48,8 +48,9 @@ class DetailScreen extends ConsumerStatefulWidget {
   final String recipeId;
   final VoidCallback onBack;
 
-  /// The servings picked (0 = the recipe's own).
-  final ValueChanged<int> onStartCooking;
+  /// The servings picked (0 = the recipe's own), and whether the simplified steps are showing (Todd 1.0.3: Start
+  /// cooking opens the same view).
+  final void Function(int servings, bool simplified) onStartCooking;
   final VoidCallback? onOpenPlus;
 
   /// Reopens the check form pre-filled with this recipe; Save writes back under the same id.
@@ -109,7 +110,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           backgroundColor: scheme.surface,
           floatingActionButton: FloatingActionButton.extended(
             heroTag: null,
-            onPressed: () => widget.onStartCooking(state.baseCount != null ? (state.count ?? 0) : 0),
+            onPressed: () => widget.onStartCooking(
+              state.baseCount != null ? (state.count ?? 0) : 0,
+              state.simplifyOn && recipe.simplifiedSteps != null,
+            ),
             icon: const Icon(Icons.soup_kitchen_rounded),
             label: Text('Start cooking', style: Theme.of(context).textTheme.labelLarge!.copyWith(color: scheme.onPrimary)),
             shape: const RoundedRectangleBorder(borderRadius: Radii.fab),

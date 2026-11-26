@@ -97,7 +97,9 @@ class CookingController {
     Stream<Recipe?>? recipeSource,
     this.filesDir,
     int Function()? now,
-  })  : _now = now ?? (() => DateTime.now().millisecondsSinceEpoch) {
+    bool simplified = false,
+  })  : _now = now ?? (() => DateTime.now().millisecondsSinceEpoch),
+        _showSimplified = simplified {
     _subs.add((recipeSource ?? _cloud.data.recipes.observe(recipeId)).listen((Recipe? r) {
       _recipe = r;
       _recipeRead = true;
@@ -125,7 +127,7 @@ class CookingController {
   bool _systemRead = false;
   bool _disposed = false;
 
-  bool _showSimplified = false;
+  bool _showSimplified;
   bool _saving = false;
   int? _rating;
   bool _ratingTouched = false;

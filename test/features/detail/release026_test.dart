@@ -57,7 +57,7 @@ void main() {
     final CloudServices c = await testCloud(tester, ai: _SlowAi(gate));
     final Recipe recipe = SampleRecipes.all().firstWhere((Recipe it) => it.steps.length > 3);
     await tester.runAsync(() => c.data.recipes.saveAll(<Recipe>[recipe]));
-    await pumpScreen(tester, c, DetailScreen(recipeId: recipe.id, onBack: () {}, onStartCooking: (_) {}));
+    await pumpScreen(tester, c, DetailScreen(recipeId: recipe.id, onBack: () {}, onStartCooking: (_, _) {}));
     await waitForText(tester, 'Simplify and standardize', substring: true, ignoreCase: true);
     expect(shown(simplifyWorking, substring: true, ignoreCase: true), isFalse);
     await tester.ensureVisible(find.text('Simplify and standardize'));

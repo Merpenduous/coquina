@@ -62,7 +62,14 @@ class CookTogetherHooks {
 int cookingPageCount(int stepCount) => (stepCount < 1 ? 1 : stepCount) + 1;
 
 class CookingScreen extends ConsumerStatefulWidget {
-  const CookingScreen({super.key, required this.recipeId, required this.servings, required this.onClose, this.together});
+  const CookingScreen({
+    super.key,
+    required this.recipeId,
+    required this.servings,
+    required this.onClose,
+    this.together,
+    this.simplified = false,
+  });
 
   final String recipeId;
 
@@ -70,6 +77,9 @@ class CookingScreen extends ConsumerStatefulWidget {
   final int servings;
   final VoidCallback onClose;
   final CookTogetherHooks? together;
+
+  /// Open on the simplified steps (when the recipe has them), as the recipe page was showing.
+  final bool simplified;
 
   @override
   ConsumerState<CookingScreen> createState() => _CookingScreenState();
@@ -84,6 +94,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
     widget.servings,
     recipeSource: widget.together?.recipe,
     filesDir: ref.read(appFilesDirProvider),
+    simplified: widget.simplified,
   );
   final PageController _pager = PageController();
   StreamSubscription<List<KitchenTimer>>? _timerSub;

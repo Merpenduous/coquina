@@ -231,7 +231,8 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
                 key: ValueKey<String>('detail-$id'),
                 recipeId: id,
                 onBack: () => popBack(context),
-                onStartCooking: (int servings) => context.push(Routes.cooking(id, servings: servings)),
+                onStartCooking: (int servings, bool simplified) =>
+                    context.push(Routes.cooking(id, servings: servings, simplified: simplified)),
                 onOpenPlus: () => context.push(Routes.plus), // M2-plus: quota line at the limit
                 onEdit: (Recipe recipe) {
                   final String key =
@@ -247,12 +248,14 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
           builder: (BuildContext context, GoRouterState state) {
             final String id = state.pathParameters['id']!;
             final int servings = int.tryParse(state.uri.queryParameters['servings'] ?? '') ?? 0;
+            final bool simplified = state.uri.queryParameters['view'] == 'simplified';
             return Chrome(
               screen: FeedbackScreens.cookMode,
               child: CookingScreen(
-                key: ValueKey<String>('cooking-$id-$servings'),
+                key: ValueKey<String>('cooking-$id-$servings-$simplified'),
                 recipeId: id,
                 servings: servings,
+                simplified: simplified,
                 onClose: () => popBack(context),
               ),
             );
