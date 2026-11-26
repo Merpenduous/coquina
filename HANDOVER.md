@@ -43,6 +43,13 @@ feature packs. Billing from day 1" and "No free actions. Do a demo of a recipe";
 version (Todd chose "together", 13:36Z). **Android to Play internal only; no iPhone build. Nothing deployed to
 recipe-14bb2 yet** (functions, rules and hosting all need Todd's typed OK; list in "Deploy" below).
 
+**Released:** commit 9d1b5d0, Play INTERNAL 1.0.13 (113) (AAB `Recipe\Outputs\releases\coquina-1.0.13-113.aab`,
+symbols `symbols\1.0.13\`). Tests: analyze clean, flutter test 2073 pass / 12 skipped, dart test test/domain 784,
+functions unit 64, emulator 159/159. Merged release manifest adds `com.android.vending.BILLING` (RevenueCat); the rest
+as before (INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, SCHEDULE_EXACT_ALARM, RECORD_AUDIO, VIBRATE, WAKE_LOCK,
+RECEIVE_BOOT_COMPLETED, FOREGROUND_SERVICE(+SHORT_SERVICE), USE_BIOMETRIC/USE_FINGERPRINT (Credential Manager),
+c2dm RECEIVE + READ_GSERVICES (Play services), the app's own DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION).
+
 **Billing (Phase 8, as built).** The app is free; advanced features run on actions sold as consumable packs
 (`coquina_pack_75` $4.99, `coquina_pack_175` $9.99, `coquina_pack_400` $19.99, same ids on both stores; actions never
 expire). **No free actions** (the monthly free 15 is gone); the family allowlist keeps the monthly counters (300/month,
