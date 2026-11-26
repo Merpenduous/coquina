@@ -14,6 +14,7 @@ import '../../domain/model/models.dart';
 import '../../importer/recipekeeper/recipe_keeper_mapper.dart';
 import '../../services/ai/functions_ai_gateway.dart';
 import '../../services/cloud_services.dart';
+import '../common/advanced_features.dart';
 import '../common/ai_quota_line.dart';
 import '../common/messages.dart';
 import '../common/minutes.dart';
@@ -334,7 +335,8 @@ class _DetailContent extends ConsumerWidget {
             const SectionHeader('Steps'),
             const SizedBox(height: Spacing.sm),
             _SimplifyCard(on: state.simplifyOn, busy: state.simplifying, onToggle: vm.setSimplify),
-            Padding(padding: const EdgeInsets.only(top: Spacing.sm), child: quotaLine),
+            // Todd's change (1.0.15): no use count while Advanced features are off (Simplify stays: local rules).
+            AdvancedOnly(child: Padding(padding: const EdgeInsets.only(top: Spacing.sm), child: quotaLine)),
             if (state.simplifyOn && simplified != null)
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.sm),
@@ -788,7 +790,7 @@ class _PantryMarker extends StatelessWidget {
   }
 }
 
-class _SimplifyCard extends StatelessWidget {
+class _SimplifyCard extends ConsumerWidget {
   const _SimplifyCard({required this.on, required this.busy, required this.onToggle});
 
   final bool on;
@@ -796,10 +798,12 @@ class _SimplifyCard extends StatelessWidget {
   final ValueChanged<bool> onToggle;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
     final Color fg = scheme.onPrimaryContainer;
+    // Todd's change (1.0.15): with Advanced features off only the kitchen rules on this phone answer.
+    final bool advanced = advancedFeaturesOn(ref);
     return Semantics(
       toggled: on,
       enabled: !busy,
@@ -823,7 +827,7 @@ class _SimplifyCard extends StatelessWidget {
                       // While AI help works (up to a minute) say so; on a timeout the offline rules answer instead,
                       // so the card always settles.
                       Text(
-                        busy ? simplifyWorking : 'Fewest steps, same result',
+                        busy ? (advanced ? simplifyWorking : 'Simplifying…') : 'Fewest steps, same result',
                         style: theme.textTheme.bodySmall!.copyWith(color: fg),
                       ),
                     ],

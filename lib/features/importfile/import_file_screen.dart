@@ -15,6 +15,7 @@ import '../../importer/file/import_model.dart';
 import '../../importer/file/imported_recipe_mapper.dart';
 import '../../services/cloud_services.dart';
 import '../../services/importfile/file_imports.dart';
+import '../common/advanced_features.dart';
 import '../common/state_flow_builder.dart';
 import '../shell/providers.dart';
 import 'file_intake.dart';
@@ -79,6 +80,8 @@ class _ImportFileScreenState extends ConsumerState<ImportFileScreen> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    // Todd's change (1.0.15): Advanced features off = no "Learn this layout" and no "Tidy with advanced features".
+    final bool advanced = advancedFeaturesOn(ref);
     return Material(
       color: scheme.surface,
       child: SafeArea(
@@ -93,7 +96,7 @@ class _ImportFileScreenState extends ConsumerState<ImportFileScreen> {
                   valueListenable: _vm.state,
                   builder: (BuildContext context, ImportFileState s, _) => switch (s) {
                     ImportFileReading() => _Reading(state: s, onCancel: _vm.cancelReading),
-                    ImportFileRefused() => _Refused(state: s, vm: _vm, choose: _choose),
+                    ImportFileRefused() => _Refused(state: s, vm: _vm, choose: _choose, advanced: advanced),
                     ImportFilePreview() => _Preview(state: s, vm: _vm, busy: run?.active ?? false),
                     ImportFileStart() || ImportFileHandedOver() => run != null
                         ? _RunView(
@@ -104,10 +107,12 @@ class _ImportFileScreenState extends ConsumerState<ImportFileScreen> {
                               _cloud.fileImports.dismiss();
                               widget.onDone(left);
                             },
-                            onOpenTidy: () {
-                              _cloud.fileImports.dismiss();
-                              widget.onOpenTidy();
-                            },
+                            onOpenTidy: !advanced
+                                ? null
+                                : () {
+                                    _cloud.fileImports.dismiss();
+                                    widget.onOpenTidy();
+                                  },
                           )
                         : _Start(message: s is ImportFileStart ? s.message : null, cloud: _cloud, choose: _choose),
                   },
@@ -356,11 +361,14 @@ class _Reading extends StatelessWidget {
 }
 
 class _Refused extends StatelessWidget {
-  const _Refused({required this.state, required this.vm, required this.choose});
+  const _Refused({required this.state, required this.vm, required this.choose, this.advanced = true});
 
   final ImportFileRefused state;
   final ImportFileController vm;
   final VoidCallback choose;
+
+  /// Todd's change (1.0.15): the Advanced features switch.
+  final bool advanced;
 
   @override
   Widget build(BuildContext context) {
@@ -370,7 +378,7 @@ class _Refused extends StatelessWidget {
         NoteCard(icon: Icons.error_outline_rounded, bold: "Can't import this.", text: state.message, tone: NoteTone.warn),
         if (detail != null) _Small(detail),
         // Todd's change (1.0.11): learn the format once; the next file like it is read on the phone.
-        if (state.canLearn) ...<Widget>[
+        if (state.canLearn && advanced) ...<Widget>[
           PrimaryPillButton('Learn this layout', onPressed: vm.learn, icon: Icons.auto_awesome_rounded),
           const _Small('Advanced features work out how this file is laid out (1 use, once). Coquina remembers it, '
               'so files like this one are read on your phone after that, for everyone.'),
@@ -788,12 +796,14 @@ class _ThumbState extends State<_Thumb> {
 }
 
 class _RunView extends StatefulWidget {
-  const _RunView({required this.run, required this.cloud, required this.onDone, required this.onOpenTidy});
+  const _RunView({required this.run, required this.cloud, required this.onDone, this.onOpenTidy});
 
   final ImportRun run;
   final CloudServices cloud;
   final VoidCallback onDone;
-  final VoidCallback onOpenTidy;
+
+  /// Null (Advanced features off, Todd's change 1.0.15): no offer to tidy with them.
+  final VoidCallback? onOpenTidy;
 
   @override
   State<_RunView> createState() => _RunViewState();
@@ -881,13 +891,13 @@ class _RunViewState extends State<_RunView> {
                 if (result.notesOnly > 0)
                   _Small('${recipesText(result.notesOnly)} came in as notes. Open and edit to sort out ingredients and '
                       'steps.'),
-                if (result.tidyable > 0) ...<Widget>[
+                if (result.tidyable > 0 && widget.onOpenTidy != null) ...<Widget>[
                   const NoteCard(
                     icon: Icons.auto_awesome_rounded,
                     bold: 'Want help tidying?',
                     text: 'Advanced features can clean up the text. You pick the recipes and see every change first.',
                   ),
-                  _left(OutlinePillButton('Tidy with advanced features', onPressed: widget.onOpenTidy)),
+                  _left(OutlinePillButton('Tidy with advanced features', onPressed: widget.onOpenTidy!)),
                 ],
               ],
               if (result.failed.isNotEmpty)
