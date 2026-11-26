@@ -38,12 +38,15 @@ abstract final class Routes {
   static const String firstRun = '/first-run';
   static const String account = '/account';
   static const String plus = '/plus';
+
+  /// 1.0.13: the Advanced features example (made ahead; no AI).
+  static const String advancedDemo = '/advanced-example';
   static const String mealTrains = '/meal-trains';
   static String mealTrainDetail(String trainId) => '/meal-trains/${_e(trainId)}';
   static String mealTrainCreate([String? groupId]) => _q('/meal-train-new', <String, String?>{'groupId': groupId});
   static String mealTrainSummary(String trainId) => '/meal-trains/${_e(trainId)}/summary';
 
-  /// "Shop at Meijer" in-store mode for the grocery list.
+  /// Shop the list: Todd's change (1.0.13) made it the list of stores (was "Shop at Meijer", one item at a time).
   static const String shopMode = '/shop-mode';
 
   /// M2-groups: one group, and one recipe shared into a group box.
@@ -99,7 +102,9 @@ abstract final class FeedbackScreens {
   static const String welcomeStarter = 'Welcome (pantry starter)';
   static const String welcomeSamples = 'Welcome (sample recipes)';
   static const String settings = 'Settings';
-  static const String plus = 'Coquina Plus';
+  // 1.0.13: the Plus screen became Advanced features (packs).
+  static const String plus = 'Advanced features';
+  static const String advancedDemo = 'Advanced features example';
   static const String mealTrains = 'Meal trains';
   static const String mealTrain = 'Meal train';
   static const String newMealTrain = 'New meal train';
@@ -122,7 +127,7 @@ abstract final class FeedbackScreens {
 
   static const List<String> all = <String>[
     recipes, plan, pantry, list, groups, recipe, cookMode, checkRecipe, editRecipe, importLink, writeOwn, //
-    pantryStarter, welcome, welcomeSignIn, welcomeStarter, welcomeSamples, settings, plus, mealTrains, mealTrain,
+    pantryStarter, welcome, welcomeSignIn, welcomeStarter, welcomeSamples, settings, plus, advancedDemo, mealTrains, mealTrain,
     newMealTrain, mealTrainSummary, recipeKeeper, importFile, shopMode, group, groupRecipe, cookTogetherHost,
     cookTogetherCook, tidyUp, tidyOrganize, tidyClean, tidyDuplicates, tidyPantry, canMake, ideas, snap,
   ];

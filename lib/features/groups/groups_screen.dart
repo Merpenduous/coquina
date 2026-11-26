@@ -14,10 +14,12 @@ import '../../design/type.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../domain/groups/groups.dart';
 import '../../domain/mealtrain/meal_train.dart';
+import '../../domain/safety/content_filter.dart';
 import '../../services/cloud_services.dart';
 import '../common/apple_sign_in_button.dart';
 import '../common/feature_flags.dart';
 import '../common/google_sign_in_button.dart';
+import '../common/safety_ui.dart';
 import '../common/state_flow_builder.dart';
 import '../cooktogether/cook_together_parts.dart';
 import '../shell/providers.dart';
@@ -90,6 +92,12 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
       });
 
   Future<void> _create(String name) async {
+    // 1.0.13 (UGC): the group name is seen by everyone invited; the Terms of Use once, first.
+    if (ContentFilter.flags(name)) {
+      setState(() => _dialogError = ContentFilter.message);
+      return;
+    }
+    if (!await ensureTermsAccepted(context, _cloud) || !mounted) return;
     setState(() => _busy = true);
     final GroupResult r = await _cloud.groups.create(name);
     if (!mounted) return;
@@ -109,6 +117,8 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
   }
 
   Future<void> _join(String code) async {
+    // 1.0.13 (UGC): the Terms of Use once, before joining anyone's group.
+    if (!await ensureTermsAccepted(context, _cloud) || !mounted) return;
     setState(() => _busy = true);
     final GroupResult r = await _cloud.groups.join(code);
     if (!mounted) return;

@@ -10,7 +10,9 @@ import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../domain/account_deletion.dart';
 import '../../domain/cloud_contracts.dart';
+import '../../services/auth/apple_revoke.dart';
 import '../../services/cloud_services.dart';
+import '../common/platform_words.dart';
 import '../cooking/timers.dart';
 import '../shell/providers.dart';
 
@@ -52,13 +54,19 @@ final class DeleteOutcomeProblem extends DeleteOutcome {
 /// Signed in -> the `deleteAccount` callable -> sign out -> wipe the phone. Signed out -> wipe the phone only. Nothing
 /// local is touched unless the cloud half succeeded.
 class AccountDeleter {
-  AccountDeleter(this._auth, this._deletion, this._wipeLocal);
+  AccountDeleter(this._auth, this._deletion, this._wipeLocal, {this._apple = const NoAppleRevoker()});
 
   final AuthService _auth;
   final AccountDeletion _deletion;
   final Future<void> Function() _wipeLocal;
+  final AppleRevoker _apple;
 
   Future<DeleteOutcome> deleteAccount() async {
+    // 1.0.13 (Apple TN3194): an Apple account confirms with Apple once more and its tokens are revoked first. Closing
+    // the Apple sheet stops here with nothing deleted; a failed revoke does not stop the deletion.
+    if (await _apple.revokeIfApple() == AppleRevokeOutcome.cancelled) {
+      return const DeleteOutcomeProblem(appleConfirmNeeded);
+    }
     final AccountDeletionResult r = await _deletion.deleteCloudAccount();
     switch (r) {
       case AccountDeletionResultDeleted():
@@ -87,14 +95,19 @@ class AccountDeleter {
 }
 
 const String deleteAccountTitle = 'Delete your Coquina account?';
-const String deleteAccountBody = 'This permanently removes:\n'
-    '• Your Coquina account and its Google sign-in\n'
+/// 1.0.13: platform-aware (App Store 2.3.10), and it names what else now goes (ideas, feedback, reports, blocks,
+/// unused advanced feature actions). No subscription exists any more (packs are one-time purchases).
+String get deleteAccountBody => 'This permanently removes:\n'
+    '• Your Coquina account and its ${PlatformWords.signIn}\n'
     '• Everything synced to the cloud: recipes, meal plan, pantry, grocery list, cook notes and backed-up photos\n'
     '• Recipes you shared to groups, and your place in those groups (a group left with no one in it is deleted)\n'
     '• Meal trains you organized, and the days you signed up for (they open up again for others)\n'
-    '• Your advanced feature usage counts\n'
+    '• Ideas you posted and your votes, feedback you sent, reports you made and people you blocked\n'
+    '• Your advanced feature actions, including any you bought and have not used\n'
     '• Every recipe, photo and setting on this phone\n\n'
-    "This can't be undone. A Coquina Plus subscription is not cancelled by this: cancel it in Google Play.";
+    "This can't be undone.";
+const String appleConfirmNeeded =
+    'To delete an account that signs in with Apple, confirm with Apple first. Nothing was deleted.';
 const String deleteLocalTitle = 'Delete everything on this phone?';
 const String deleteLocalBody =
     'This removes every recipe, meal plan, pantry item, grocery list, cook note and photo on this phone, and resets '
@@ -211,7 +224,7 @@ class _DeleteSettingsSectionState extends ConsumerState<DeleteSettingsSection> {
     _deleter = AccountDeleter(cloud.auth, ref.read(accountDeletionProvider), () async {
       timers.cancelAll();
       await cloud.wipeLocalData();
-    });
+    }, apple: cloud.appleRevoker);
     _runner.state.addListener(_onState);
     // A finished delete is acted on here, even if it finished while this screen was away.
     WidgetsBinding.instance.addPostFrameCallback((_) => _onState());

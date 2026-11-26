@@ -7,6 +7,12 @@
 // check off, swipe left = push to a store (its usual one first), hold = more, with Undo for each. A store chip in the
 // row of stores shows that store's checklist, in the order you usually walk it (learned from what you check off there;
 // drag to correct it). Checked items sit at the bottom, collapsible, with "Clear checked".
+//
+// Todd's change (1.0.13): "Checkbox to multi select and add to store. Checkbox in store to mark bought. Shop the list
+// goes away. Keep button but show store list view." On All the checkbox selects (never buys): pick several, then
+// "Add N to store". In a store's list the checkbox marks the item bought, which also takes it off All and teaches that
+// store's path. Swipe on All: right removes, left puts in a store; in a store: right marks bought, left moves it.
+// The Shop the list button opens the list of stores (shop_stores_screen.dart); picking one shows its list here.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -38,8 +44,8 @@ const String allStores = 'All';
 class GroceryScreen extends ConsumerStatefulWidget {
   const GroceryScreen({super.key, this.onShopMode, this.krogerEnabled = kKrogerEnabled});
 
-  /// Opens Shop the list (one item at a time).
-  final VoidCallback? onShopMode;
+  /// Todd's change (1.0.13): opens the list of stores; completes with the store picked there (null = none).
+  final Future<String?> Function()? onShopMode;
 
   /// Todd's feedback (1.0.9): a Kroger store's list offers "Send to Kroger cart" (tests turn it on; see the flag).
   final bool krogerEnabled;
@@ -192,7 +198,7 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
   Future<void> _check(GroceryItem item, bool checked) async {
     final List<GroceryItem> before = await _vm.snapshot();
     _vm.setChecked(item, checked);
-    if (checked) _say('Checked off ${item.name}', undo: before);
+    if (checked) _say('Bought ${item.name}', undo: before);
   }
 
   Future<void> _remove(GroceryItem item) async {
@@ -218,7 +224,9 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
           children: <Widget>[
             ListTile(title: Text(item.name, style: Theme.of(ctx).textTheme.titleMedium)),
             ListTile(leading: const Icon(Icons.storefront_rounded), title: const Text('Put in a store…'), onTap: () => Navigator.of(ctx).pop('push')),
-            ListTile(leading: const Icon(Icons.checklist_rounded), title: const Text('Select'), onTap: () => Navigator.of(ctx).pop('select')),
+            // Todd's change (1.0.13): on All a tap already selects; Select stays for moving several out of a store.
+            if (_vm.state.value.view != null)
+              ListTile(leading: const Icon(Icons.checklist_rounded), title: const Text('Select'), onTap: () => Navigator.of(ctx).pop('select')),
             ListTile(
               leading: const Icon(Icons.search_rounded),
               title: Text('Search at $searchName'),
@@ -245,20 +253,13 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
     }
   }
 
-  void _shop(GroceryUiState state) {
-    final String? view = state.view;
-    if (view != null) {
-      // Shop the list opens the store being shown, when it is one the app can open.
-      switch (StoreChain.of(view)) {
-        case StoreChain.kroger:
-          _vm.setStore(GroceryStorePreference.kroger);
-        case StoreChain.meijer:
-          _vm.setStore(GroceryStorePreference.meijer);
-        case StoreChain.other:
-          break;
-      }
-    }
-    (widget.onShopMode ?? () {})();
+  /// Todd's change (1.0.13): Shop the list opens the list of stores; the one picked there shows its list here.
+  Future<void> _shop() async {
+    final Future<String?> Function()? open = widget.onShopMode;
+    if (open == null) return;
+    final String? picked = await open();
+    if (!mounted || picked == null) return;
+    _vm.show(picked);
   }
 
   @override
@@ -303,23 +304,29 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
     );
   }
 
-  Widget _row(GroceryRow row, GroceryUiState state, {bool muted = false, Widget? handle}) => _GroceryRowItem(
-        key: ValueKey<String>('grocery-${row.item.id}'),
-        row: row,
-        muted: muted,
-        selecting: state.selecting,
-        selected: state.selected.contains(row.item.id),
-        showChip: state.view == null,
-        handle: handle,
-        onChecked: (bool c) => state.selecting ? _vm.select(row.item) : unawaited(_check(row.item, c)),
-        onChip: () => unawaited(_pickStore(<GroceryItem>[row.item])),
-        onSwipePush: () {
-          final String? s = row.suggested;
-          // Swipe left: straight to its usual store, else ask.
-          unawaited(s != null && row.item.store == null ? _pushTo(<GroceryItem>[row.item], s) : _pickStore(<GroceryItem>[row.item]));
-        },
-        onHold: () => state.selecting ? _vm.select(row.item) : unawaited(_rowMenu(row.item)),
-      );
+  Widget _row(GroceryRow row, GroceryUiState state, {bool muted = false, Widget? handle}) {
+    // Todd's change (1.0.13): on All the checkbox picks the item for "Add N to store"; it never marks it bought.
+    final bool onAll = state.view == null;
+    return _GroceryRowItem(
+      key: ValueKey<String>('grocery-${row.item.id}'),
+      row: row,
+      muted: muted,
+      picking: onAll,
+      selecting: state.selecting,
+      selected: state.selected.contains(row.item.id),
+      showChip: onAll,
+      handle: handle,
+      onChecked: (bool c) => onAll || state.selecting ? _vm.select(row.item) : unawaited(_check(row.item, c)),
+      onChip: () => unawaited(_pickStore(<GroceryItem>[row.item])),
+      onSwipeRight: () => unawaited(onAll ? _remove(row.item) : _check(row.item, true)),
+      onSwipePush: () {
+        final String? s = row.suggested;
+        // Swipe left: straight to its usual store, else ask.
+        unawaited(s != null && row.item.store == null ? _pushTo(<GroceryItem>[row.item], s) : _pickStore(<GroceryItem>[row.item]));
+      },
+      onHold: () => state.selecting && !onAll ? _vm.select(row.item) : unawaited(_rowMenu(row.item)),
+    );
+  }
 
   List<Widget> _checkedSection(GroceryUiState state) => <Widget>[
         if (state.checked.isNotEmpty) ...<Widget>[
@@ -384,7 +391,7 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
           Padding(
             padding: const EdgeInsets.only(top: Spacing.xs),
             child: Text(
-              'Tip: swipe right to check off. Swipe left, or tap the cart, to put an item in a store.',
+              'Tip: check items, then Add to store. Swipe left to put one in a store, right to remove it.',
               style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
@@ -452,11 +459,16 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
             ),
           ],
         ),
+        // Todd's change (1.0.13), from Shop the list: how many are left, and a plain "All done" once they are bought.
+        if (state.storeRows.isNotEmpty)
+          Text('${state.storeRows.length} left to buy', style: text.labelLarge!.copyWith(color: scheme.onSurfaceVariant)),
         if (state.storeRows.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: Spacing.xl),
             child: Text(
-              'Nothing in $store yet. On All, swipe an item left or tap its cart to put it here.',
+              state.checked.isNotEmpty
+                  ? 'All done at $store. Everything here is bought.'
+                  : 'Nothing in $store yet. On All, check items and tap Add to store.',
               textAlign: TextAlign.center,
               style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
             ),
@@ -511,7 +523,8 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
         const SizedBox(width: Spacing.sm),
         Expanded(
           flex: 13,
-          child: PrimaryPillButton('Put ${picked.length} in…',
+          // Todd's change (1.0.13): "Add N to store" on All; in a store's list it moves them ("Put N in…").
+          child: PrimaryPillButton(state.view == null ? 'Add ${picked.length} to store' : 'Put ${picked.length} in…',
               onPressed: () => unawaited(_pickStore(picked)), icon: Icons.storefront_rounded),
         ),
       ];
@@ -528,12 +541,12 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
         ),
         const SizedBox(width: Spacing.sm),
         // Two buttons side by side: no icons, so both labels fit on a 360dp phone.
-        Expanded(child: PrimaryPillButton(shopTheList, onPressed: () => _shop(state))),
+        Expanded(child: PrimaryPillButton(shopTheList, onPressed: () => unawaited(_shop()))),
       ];
     } else if (_krogerCart(state) case final KrogerApi api) {
       final List<GroceryItem> items = <GroceryItem>[for (final GroceryRow r in state.storeRows) r.item];
       buttons = <Widget>[
-        Expanded(child: OutlinePillButton(shopTheList, onPressed: () => _shop(state))),
+        Expanded(child: OutlinePillButton(shopTheList, onPressed: () => unawaited(_shop()))),
         const SizedBox(width: Spacing.sm),
         Expanded(
           child: PrimaryPillButton(
@@ -557,7 +570,7 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
       ];
     } else {
       buttons = <Widget>[
-        Expanded(child: PrimaryPillButton(shopTheList, onPressed: () => _shop(state), icon: Icons.shopping_cart_rounded)),
+        Expanded(child: PrimaryPillButton(shopTheList, onPressed: () => unawaited(_shop()), icon: Icons.shopping_cart_rounded)),
       ];
     }
     return Padding(
@@ -761,7 +774,9 @@ class _GroceryRowItem extends StatelessWidget {
     required this.onChecked,
     required this.onChip,
     required this.onSwipePush,
+    required this.onSwipeRight,
     required this.onHold,
+    this.picking = false,
     this.selecting = false,
     this.selected = false,
     this.showChip = true,
@@ -773,7 +788,13 @@ class _GroceryRowItem extends StatelessWidget {
   final ValueChanged<bool> onChecked;
   final VoidCallback onChip;
   final VoidCallback onSwipePush;
+
+  /// Swipe right: marks it bought in a store's list, removes it on All (Undo either way).
+  final VoidCallback onSwipeRight;
   final VoidCallback onHold;
+
+  /// Todd's change (1.0.13): on All the checkbox shows "picked for Add to store", never bought.
+  final bool picking;
   final bool selecting;
   final bool selected;
   final bool showChip;
@@ -788,7 +809,7 @@ class _GroceryRowItem extends StatelessWidget {
     final String? detail = row.detail;
     final String? store = row.item.store;
     final Widget body = Semantics(
-      checked: selecting ? selected : checked,
+      checked: picking || selecting ? selected : checked,
       onLongPressHint: 'More for ${row.item.name}',
       child: InkWell(
         onTap: () => onChecked(!checked),
@@ -799,7 +820,9 @@ class _GroceryRowItem extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(
               children: <Widget>[
-                if (selecting)
+                if (picking)
+                  CoquinaCheckbox(checked: selected)
+                else if (selecting)
                   Icon(selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
                       color: selected ? scheme.primary : scheme.onSurfaceVariant)
                 else
@@ -823,7 +846,7 @@ class _GroceryRowItem extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (showChip && !muted && !selecting)
+                if (showChip && !muted && (picking || !selecting))
                   Padding(
                     padding: const EdgeInsets.only(left: 6),
                     child: store == null
@@ -851,11 +874,13 @@ class _GroceryRowItem extends StatelessWidget {
     if (muted || selecting) return body;
     return Dismissible(
       key: ValueKey<String>('swipe-${row.item.id}'),
-      background: _SwipeBack(icon: Icons.check_rounded, label: 'Check off', start: true),
-      secondaryBackground: _SwipeBack(icon: Icons.storefront_rounded, label: 'Put in a store', start: false),
+      background: picking
+          ? _SwipeBack(icon: Icons.delete_outline_rounded, label: 'Remove', start: true)
+          : _SwipeBack(icon: Icons.check_rounded, label: 'Bought', start: true),
+      secondaryBackground: _SwipeBack(icon: Icons.storefront_rounded, label: picking ? 'Put in a store' : 'Move', start: false),
       confirmDismiss: (DismissDirection d) async {
         if (d == DismissDirection.startToEnd) {
-          onChecked(true);
+          onSwipeRight();
         } else {
           onSwipePush();
         }

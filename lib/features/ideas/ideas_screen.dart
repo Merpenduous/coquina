@@ -10,8 +10,10 @@ import '../../design/spacing.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../services/cloud_services.dart';
 import '../../services/ideas/ideas.dart';
+import '../../services/safety/safety.dart';
 import '../add/form_fields.dart';
 import '../common/messages.dart';
+import '../common/safety_ui.dart';
 import '../common/state_flow_builder.dart';
 import '../shell/providers.dart';
 
@@ -90,6 +92,8 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
   }
 
   Future<void> _post(AuthUser user) async {
+    // 1.0.13 (UGC): the Terms of Use once, before the first post.
+    if (!await ensureTermsAccepted(context, _cloud) || !mounted) return;
     final (String, String)? got = await showDialog<(String, String)>(context: context, builder: (_) => const _PostDialog());
     if (got == null || !mounted) return;
     try {
@@ -97,6 +101,44 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
       if (mounted) showToast(context, 'Posted. Thanks for the idea!');
     } on IdeaProblem catch (e) {
       if (mounted) showToast(context, e.message);
+    }
+  }
+
+  /// 1.0.13 (UGC): Report or Block, on someone else's idea.
+  Future<void> _more(Idea idea) async {
+    final String? pick = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      useRootNavigator: true,
+      builder: (BuildContext ctx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              key: const ValueKey<String>('idea-report'),
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text('Report this idea'),
+              onTap: () => Navigator.of(ctx).pop('report'),
+            ),
+            ListTile(
+              key: const ValueKey<String>('idea-block'),
+              leading: const Icon(Icons.block_rounded),
+              title: Text('Block ${idea.firstName}'),
+              onTap: () => Navigator.of(ctx).pop('block'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (pick == 'report') {
+      await showReportSheet(context, _cloud.safety,
+          ContentReport(target: ReportTarget.idea, targetPath: 'ideas/${idea.id}', targetOwnerUid: idea.uid,
+              excerpt: '${idea.title}\n${idea.detail}'),
+          title: 'Report this idea');
+    } else if (pick == 'block') {
+      await confirmBlock(context, _cloud.safety, idea.uid, idea.firstName);
     }
   }
 
@@ -140,11 +182,16 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
-    return StateFlowBuilder<AuthUser?>(
+    return StateFlowBuilder<Map<String, String>>(
+      flow: _cloud.safety.blocked,
+      builder: (BuildContext context, Map<String, String> blocked) => StateFlowBuilder<AuthUser?>(
       flow: _cloud.auth.signedInUser,
       builder: (BuildContext context, AuthUser? user) {
         _follow(user);
-        final List<Idea> shown = IdeaLimits.sorted(_list ?? const <Idea>[], newest: _newest);
+        // 1.0.13 (UGC): a blocked person's ideas are hidden (Todd still sees everything, to moderate).
+        final List<Idea> shown = IdeaLimits.sorted(
+            (_list ?? const <Idea>[]).where((Idea i) => isIdeaAdmin(user) || !blocked.containsKey(i.uid)),
+            newest: _newest);
         final bool admin = isIdeaAdmin(user);
         return Scaffold(
           backgroundColor: scheme.surface,
@@ -197,6 +244,7 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
                           busy: _busy.contains(i.id),
                           onVote: () => unawaited(_vote(user, i)),
                           onAdmin: admin ? () => unawaited(_admin(i)) : null,
+                          onMore: i.uid == user.uid ? null : () => unawaited(_more(i)),
                         ),
                     ],
                   ],
@@ -206,18 +254,23 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
           ),
         );
       },
+      ),
     );
   }
 }
 
 class _IdeaRow extends StatelessWidget {
-  const _IdeaRow({super.key, required this.idea, required this.voted, required this.busy, required this.onVote, this.onAdmin});
+  const _IdeaRow(
+      {super.key, required this.idea, required this.voted, required this.busy, required this.onVote, this.onAdmin, this.onMore});
 
   final Idea idea;
   final bool voted;
   final bool busy;
   final VoidCallback onVote;
   final VoidCallback? onAdmin;
+
+  /// 1.0.13: Report / Block (someone else's idea).
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -282,6 +335,13 @@ class _IdeaRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (onMore != null)
+              IconButton(
+                key: ValueKey<String>('idea-more-${idea.id}'),
+                tooltip: 'Report or block',
+                onPressed: onMore,
+                icon: Icon(Icons.more_vert_rounded, color: scheme.onSurfaceVariant),
+              ),
           ],
         ),
       ),

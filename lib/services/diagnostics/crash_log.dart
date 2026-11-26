@@ -331,9 +331,9 @@ abstract final class CrashLog {
       }
     }
     if (exit == null) {
-      b.write("Android's record: nothing bad.");
+      b.write("The phone's record: nothing bad.");
     } else {
-      b.write("Android's record: ${exit.reason} at ${javaInstantToString(exit.at)}");
+      b.write("The phone's record: ${exit.reason} at ${javaInstantToString(exit.at)}");
       if (exit.rssMb > 0) b.write(', ${exit.rssMb} MB in use');
       if (exit.description.trim().isNotEmpty) b.write('\n   ${exit.description}');
       for (final String f in exit.mainThread) {

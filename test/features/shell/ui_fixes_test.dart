@@ -15,7 +15,6 @@ import 'package:coquina/features/firstrun/welcome_screen.dart';
 import 'package:coquina/features/mealtrain/meal_train_common.dart';
 import 'package:coquina/features/mealtrain/meal_train_detail_screen.dart';
 import 'package:coquina/features/mealtrain/meal_train_list_screen.dart';
-import 'package:coquina/features/plus/plus_screen.dart';
 import 'package:coquina/features/shell/app_router.dart';
 import 'package:coquina/features/shell/providers.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -53,36 +52,6 @@ class _GatedDeletion implements AccountDeletion {
 }
 
 /// Billing whose offer check the test scripts: answers come from [answers] in order; [gate] can hold one.
-class _ScriptedBilling with BillingGateway {
-  _ScriptedBilling(List<OfferCheck> answers) : _queue = List<OfferCheck>.of(answers);
-
-  final List<OfferCheck> _queue;
-  Completer<void>? gate;
-  int checks = 0;
-
-  @override
-  final StateFlow<PlaySubscription?> activeSubscription = MutableStateFlow<PlaySubscription?>(null).asStateFlow();
-
-  @override
-  Future<PlusOffer?> plusOffer() async {
-    final OfferCheck c = await checkOffer();
-    return c is OfferCheckOnSale ? c.offer : null;
-  }
-
-  @override
-  Future<OfferCheck> checkOffer() async {
-    checks++;
-    await gate?.future;
-    return _queue.isEmpty ? const OfferCheckNotOnSale() : _queue.removeAt(0);
-  }
-
-  @override
-  Future<PurchaseResult> launchPurchase(UiHost host) async => const PurchaseResultCancelled();
-
-  @override
-  Future<void> refresh() async {}
-}
-
 /// Kotlin `performScrollTo().performClick()`.
 Future<void> _scrollTap(WidgetTester tester, Finder f) async {
   await tester.ensureVisible(f);
@@ -371,43 +340,6 @@ void main() {
     await pumpScreen(tester, c, MealTrainDetailScreen(trainId: 'nope', onBack: () {}, onOpenSummary: (_) {}));
     await waitForText(tester, 'Nothing here yet', substring: true);
   });
-
-  // ------------------------------------------------------------------------------------------- 5. Plus (5e)
-
-  testScreen('plus_cantReachPlay_isNotNotOnSale_andRetryFindsTheOffer', (WidgetTester tester) async {
-    phone(tester);
-    final _ScriptedBilling billing = _ScriptedBilling(<OfferCheck>[
-      const OfferCheckUnreachable("Couldn't reach Google Play. Check your connection and try again."),
-      const OfferCheckOnSale(PlusOffer(BillingGateway.plusProductId, r'$2.99', 'P1M')),
-    ]);
-    final CloudServices c = await testCloud(tester, billing: billing);
-    await pumpScreen(tester, c, PlusScreen(onBack: () {}));
-    await waitForText(tester, plusUnreachable, substring: true);
-    expect(shown(plusNotOnSale, substring: true), isFalse);
-    await _scrollTap(tester, find.text('Try again'));
-    await waitForText(tester, r'$2.99 a month', substring: true);
-    expect(shown(plusUnreachable, substring: true), isFalse);
-  });
-
-  testScreen('plus_checkAgainShowsBusyAndIgnoresDoubleTaps', (WidgetTester tester) async {
-    phone(tester);
-    final _ScriptedBilling billing = _ScriptedBilling(<OfferCheck>[const OfferCheckNotOnSale()]);
-    final CloudServices c = await testCloud(tester, billing: billing);
-    await pumpScreen(tester, c, PlusScreen(onBack: () {}));
-    await waitForText(tester, plusNotOnSale, substring: true);
-    final Completer<void> gate = Completer<void>();
-    billing.gate = gate;
-    await _scrollTap(tester, find.text('Check again'));
-    await waitForText(tester, 'Checking…');
-    expect(
-      tester.widget<OutlinedButton>(find.ancestor(of: find.text('Checking…'), matching: find.byType(OutlinedButton))).onPressed,
-      isNull,
-    );
-    await tester.tap(find.text('Checking…'), warnIfMissed: false); // a double tap does nothing
-    await tester.pump();
-    expect(billing.checks, 2);
-    gate.complete();
-    await waitForText(tester, 'Check again');
-    await waitForText(tester, plusNotOnSale, substring: true);
-  });
+  // 5. Plus (5e): the Coquina Plus subscription screen became Advanced features (packs) in 1.0.13; its tests are in
+  // test/features/plus/packs_screen_test.dart.
 }

@@ -78,7 +78,7 @@ void main() {
     final Map<AiCallError, AiResult> cases = <AiCallError, AiResult>{
       AiCallError.unauthenticated: const AiResultError(FunctionsAiGateway.signInMessage),
       AiCallError.unavailable: const AiResultError(FunctionsAiGateway.offlineMessage),
-      AiCallError.permissionDenied: const AiResultError(FunctionsAiGateway.verifyMessage),
+      AiCallError.permissionDenied: AiResultError(FunctionsAiGateway.verifyMessage),
       AiCallError.resourceExhausted: const AiResultLimitReached(FunctionsAiGateway.limitFallbackMessage, null),
       AiCallError.invalidArgument: const AiResultError(FunctionsAiGateway.genericMessage),
       AiCallError.other: const AiResultError(FunctionsAiGateway.genericMessage),

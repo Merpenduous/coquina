@@ -156,7 +156,7 @@ class GroceryUiState {
   /// Unchecked items for share / cart.
   final List<GroceryItem> toBuy;
 
-  /// Which store Shop the list opens (settings storePreference).
+  /// Where "Search at ..." goes for an item in a store that is neither Kroger nor Meijer (settings storePreference).
   final GroceryStorePreference store;
 
   /// The person's stores, in their order, and how many unchecked items each holds.
@@ -174,7 +174,7 @@ class GroceryUiState {
   final bool learned;
   final Set<AisleCategory> collapsed;
 
-  /// Ids picked for "Push to..." (empty = not selecting).
+  /// Ids picked for "Add N to store" (empty = not selecting). Todd's change (1.0.13): on All the checkbox selects.
   final Set<String> selected;
   final bool showChecked;
 
@@ -269,9 +269,10 @@ class GroceryController {
           if (open.where((GroceryItem it) => it.category == a).toList() case final List<GroceryItem> l when l.isNotEmpty)
             (a, l.map(row).toList()),
       ],
+      // Todd's change (1.0.13): bought is checked in a store's list only; bought items leave All (same items, one flag).
       checked: <GroceryRow>[
         for (final GroceryItem it in toBuy)
-          if (it.checked && (view == null || b.find(it.store) == view)) row(it),
+          if (it.checked && view != null && b.find(it.store) == view) row(it),
       ],
       skipped: skipped.map(row).toList(),
       showSkipped: _showSkipped,

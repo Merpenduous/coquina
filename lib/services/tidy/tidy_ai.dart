@@ -112,7 +112,7 @@ class TidyAi {
     final AiQuota? quota = await _gateway.remaining();
     final AiGateway g = _gateway;
     if (quota != null) return AiReadinessReady(quota);
-    if (g is FunctionsAiGateway && g.serverMissing) return AiReadiness.notOnYet;
+    if (g is AiServerStatus && g.serverMissing) return AiReadiness.notOnYet;
     return AiReadiness.offline;
   }
 
@@ -250,6 +250,9 @@ class TidyAi {
             skipped.add((it.title, notAnswered));
           }
           if (refusedInARow >= _maxRefused) return stop(keepsFailing);
+        // 1.0.13: "Not now" on the advanced features sheet: nothing was sent, nothing counted.
+        case AiResultError() when r.message == FunctionsAiGateway.notAllowedMessage:
+          return stop(r.message);
         case AiResultError() when r.message == FunctionsAiGateway.modelDownMessage:
           return stop(r.message); // on our side, and nothing was counted: no "may still count"
         case AiResultError():

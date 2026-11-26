@@ -18,6 +18,7 @@ class PendingRecipe {
     this.missing = const <RecipePart>{},
     this.cleanUpSummary,
     this.editingId,
+    this.aiAnswer,
   });
 
   final Recipe recipe;
@@ -30,6 +31,9 @@ class PendingRecipe {
 
   /// Set when the check screen is editing a saved recipe: Save writes back under this id.
   final String? editingId;
+
+  /// 1.0.13: the advanced features answer this draft was made from (Snap's handwritten scan), for "Report this answer".
+  final String? aiAnswer;
 }
 
 /// Hands a draft from the import / write screens to the check screen by key. In-memory only: a draft is lost if the

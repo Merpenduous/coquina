@@ -4,6 +4,7 @@ import 'package:coquina/domain/model/models.dart';
 import 'package:coquina/features/grocery/grocery_controller.dart';
 import 'package:coquina/features/grocery/grocery_screen.dart';
 import 'package:coquina/features/shell/providers.dart';
+import 'package:coquina/features/shell/routes.dart';
 import 'package:coquina/services/cloud_services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -81,7 +82,8 @@ void main() {
     expect(find.byKey(const ValueKey<String>('offer-Chicken')), findsOneWidget);
   });
 
-  testScreen('swipe left puts an item in its usual store; swipe right checks it off; Undo puts it back', (WidgetTester tester) async {
+  // Todd's change (1.0.13): on All a right swipe removes (checking there selects, so it can't mean bought).
+  testScreen('swipe left puts an item in its usual store; swipe right on All removes it; Undo puts it back', (WidgetTester tester) async {
     final (CloudServices c, StoreBookFile book) = await _open(tester, stores: <String>['Aldi', 'Costco']);
     book.book.value = book.book.value.pushed(<GroceryItem>[_old[1]], 'Costco');
     await tester.pump();
@@ -92,46 +94,125 @@ void main() {
     await waitForText(tester, 'Put Milk in Costco');
     await tester.drag(find.text('Bread'), const Offset(500, 0));
     await tester.pumpAndSettle();
-    await waitUntilAsync(tester, () async => (await c.data.grocery.all()).firstWhere((GroceryItem g) => g.key == 'bread').checked,
-        what: 'bread checked');
+    await waitUntilAsync(tester, () async => !(await c.data.grocery.all()).any((GroceryItem g) => g.key == 'bread'),
+        what: 'bread removed');
+    await waitForText(tester, 'Removed Bread');
     await tester.tap(find.text('Undo'));
-    await waitUntilAsync(tester, () async => !(await c.data.grocery.all()).firstWhere((GroceryItem g) => g.key == 'bread').checked,
+    await waitUntilAsync(tester, () async => (await c.data.grocery.all()).any((GroceryItem g) => g.key == 'bread' && !g.checked),
         what: 'bread back');
   });
 
-  testScreen("a store's own list; checking off there clears it from All too and teaches the path", (WidgetTester tester) async {
+  // Todd's change (1.0.13): in a store's list the checkbox marks it bought; the right swipe does too, with Undo.
+  testScreen("in a store's list, checking marks it bought, takes it off All and teaches the path", (WidgetTester tester) async {
     final (CloudServices c, StoreBookFile book) = await _open(tester, items: <GroceryItem>[
       for (final GroceryItem g in _old) g.copyWith(store: 'Aldi'),
     ], stores: <String>['Aldi']);
     await tester.tap(find.byKey(const ValueKey<String>('tab-Aldi')));
     await tester.pumpAndSettle();
     await waitForText(tester, 'until it learns your path', substring: true);
+    await waitForText(tester, '3 left to buy');
     await tester.tap(find.text('Bread'));
     await waitUntilAsync(tester, () async => (await c.data.grocery.all()).firstWhere((GroceryItem g) => g.key == 'bread').checked,
-        what: 'bread checked');
+        what: 'bread bought');
+    // The same aisle learning a check-off in a store has always fed (StoreBook.checkedOff via GroceryController.setChecked).
     expect(book.book.value.pending['aldi'], hasLength(1));
+    expect(book.book.value.pending['aldi']!.single.key, 'bread');
+    await waitForText(tester, 'Bought Bread');
+    await waitForText(tester, '2 left to buy');
+    await waitForText(tester, 'Checked · 1', substring: true, ignoreCase: true);
+
+    // Swipe right in a store: bought too, and Undo puts it back.
+    await tester.drag(find.text('Milk'), const Offset(500, 0));
+    await tester.pumpAndSettle();
+    await waitUntilAsync(tester, () async => (await c.data.grocery.all()).firstWhere((GroceryItem g) => g.key == 'milk').checked,
+        what: 'milk bought');
+    expect(book.book.value.pending['aldi'], hasLength(2));
+    await tester.tap(find.text('Undo'));
+    await waitUntilAsync(tester, () async => !(await c.data.grocery.all()).firstWhere((GroceryItem g) => g.key == 'milk').checked,
+        what: 'milk back');
+    await tester.pumpAndSettle();
+    await shot(tester, '10d-grocery-store-bought');
+
+    // Bought items are off All: one source of truth (GroceryItem.checked), so All counts and shows only Tomatoes, Milk.
     await tester.tap(find.text('All · 2'));
     await tester.pumpAndSettle();
-    await waitForText(tester, 'Checked · 1', substring: true, ignoreCase: true);
+    expect(shown('Bread'), isFalse);
+    expect(shown('Checked · 1', substring: true, ignoreCase: true), isFalse);
+    expect(shown('Milk'), isTrue);
   });
 
-  testScreen('select several and put them in a store at once', (WidgetTester tester) async {
+  // Todd's change (1.0.13): on All the checkbox selects; "Add N to store" puts them in a store and buys nothing.
+  testScreen('on All, check several and Add N to store: they go in the store and are not bought', (WidgetTester tester) async {
     final (CloudServices c, StoreBookFile _) = await _open(tester, stores: <String>['Aldi']);
-    await tester.longPress(find.text('Milk'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Select'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.text('Milk'));
+    await tester.pump();
     await tester.tap(find.text('Bread'));
     await tester.pump();
-    await waitForText(tester, 'Put 2 in…');
-    await tester.tap(find.text('Put 2 in…'));
+    await waitForText(tester, 'Add 2 to store');
+    expect((await tester.runAsync(() => c.data.grocery.all()))!.any((GroceryItem g) => g.checked), isFalse,
+        reason: 'checking on All selects; it never marks bought');
+    await shot(tester, '10e-grocery-add-to-store');
+    await tester.tap(find.text('Add 2 to store'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Aldi').last);
     await waitUntilAsync(
       tester,
       () async => (await c.data.grocery.all()).where((GroceryItem g) => g.store == 'Aldi').map((GroceryItem g) => g.key).toSet().length == 2,
-      what: 'two pushed',
+      what: 'two added',
     );
+    final List<GroceryItem> all = (await tester.runAsync(() => c.data.grocery.all()))!;
+    expect(all.any((GroceryItem g) => g.checked), isFalse);
+    await tester.pumpAndSettle();
+    expect(shown('Add 2 to store'), isFalse, reason: 'the selection clears');
+    expect(shown('Milk') && shown('Bread'), isTrue, reason: 'still on All, now with their store');
+  });
+
+  testScreen('Add N to store can make a new store', (WidgetTester tester) async {
+    final (CloudServices c, StoreBookFile book) = await _open(tester);
+    await tester.tap(find.text('Milk'));
+    await tester.pump();
+    await tester.tap(find.text('Add 1 to store'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New store…'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).last, 'Kroger');
+    await tester.pump();
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await waitUntilAsync(tester, () async => (await c.data.grocery.all()).firstWhere((GroceryItem g) => g.key == 'milk').store == 'Kroger',
+        what: 'milk to Kroger');
+    expect(book.book.value.stores, <String>['Kroger']);
+    expect((await tester.runAsync(() => c.data.grocery.all()))!.any((GroceryItem g) => g.checked), isFalse);
+  });
+
+  // Todd's change (1.0.13): the Shop the list button opens the stores with what is left in each; a store opens its list.
+  testScreen('Shop the list shows the stores with their counts, and a store opens its list', (WidgetTester tester) async {
+    phone(tester, height: 1200);
+    final CloudServices c = await testCloud(tester);
+    await tester.runAsync(() => c.data.grocery.addItems(<GroceryItem>[
+          _old[0].copyWith(store: 'Aldi'),
+          _old[1].copyWith(store: 'Aldi'),
+          _old[2].copyWith(store: 'Costco'),
+          const GroceryItem('g4', 'egg', 'Eggs', category: AisleCategory.dairyEggs, manual: true, store: 'Aldi'),
+          const GroceryItem('g5', 'apple', 'Apples', category: AisleCategory.produce, manual: true),
+        ]));
+    await tester.runAsync(() => c.data.grocery.setChecked('g4', true));
+    final StoreBookFile book = StoreBookFile();
+    book.book.value = const StoreBook().add('Aldi').add('Costco');
+    await pumpApp(tester, c, start: Routes.grocery, overrides: <Override>[storeBookProvider.overrideWithValue(book)]);
+    await waitForText(tester, 'Shop the list');
+    await tester.tap(find.text('Shop the list'));
+    await tester.pumpAndSettle();
+    await waitForText(tester, 'Pick a store to shop');
+    expect(shown('2 to buy'), isTrue, reason: 'Aldi: tomatoes and milk; the bought eggs do not count');
+    expect(shown('1 to buy'), isTrue, reason: 'Costco: bread');
+    expect(shown('1 thing on All is not in a store yet.'), isTrue);
+    await shot(tester, '10c-grocery-shop-stores');
+    await tester.tap(find.byKey(const ValueKey<String>('shop-store-Aldi')));
+    await tester.pumpAndSettle();
+    await waitForText(tester, '2 left to buy');
+    expect(shown('Roma tomatoes') && shown('Milk'), isTrue);
+    expect(shown('Bread'), isFalse, reason: "Costco's");
   });
 
   testScreen('deleting a store sends its items back to All', (WidgetTester tester) async {

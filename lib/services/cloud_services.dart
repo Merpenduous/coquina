@@ -33,10 +33,13 @@ import '../domain/groups/groups.dart';
 import '../domain/model/meal_slot.dart';
 import '../domain/photo_backup.dart';
 import 'account/functions_account_deletion.dart';
+import 'agreements/agreements.dart';
+import 'ai/ai_gate.dart';
 import 'ai/ai_backed_recipe_ai.dart';
 import 'ai/ai_callable.dart';
 import 'ai/functions_ai_gateway.dart';
 import 'auth/credential_manager_android.dart';
+import 'auth/apple_revoke.dart';
 import 'auth/credential_requester_ios.dart';
 import 'auth/firebase_auth_backend.dart';
 import 'auth/firebase_auth_service.dart';
@@ -56,6 +59,7 @@ import 'photos/firebase_photo_store.dart';
 import 'photos/photo_backup.dart';
 import 'photos/photo_backup_scheduler.dart';
 import 'photos/photo_encoder.dart';
+import 'safety/safety.dart';
 import 'sync/firestore_field_sync.dart';
 import 'sync/firestore_sync_service.dart';
 import 'sync/sync_scheduler.dart';
@@ -83,6 +87,9 @@ class CloudServices {
     required this.tidy,
     required this.tidyAi,
     required this.fileImports,
+    required this.agreements,
+    required this.safety,
+    required this.appleRevoker,
     this.scheduler,
     this.photoScheduler,
   });
@@ -106,7 +113,20 @@ class CloudServices {
   final InProcessSyncScheduler? scheduler;
 
   /// Server AI (quota-counted). Falls back to [ai]'s offline rules when offline / signed out; callers decide.
+  /// 1.0.13: in the app this is [AiGate] (no-actions check + the AI consent sheet) round FunctionsAiGateway.
   final AiGateway aiGateway;
+
+  /// 1.0.13: the AI consent / Terms of Use answers, per account.
+  final AccountAgreements agreements;
+
+  /// 1.0.13 (UGC): reports and the block list.
+  final Safety safety;
+
+  /// 1.0.13 (Apple TN3194): revokes Sign in with Apple tokens when an Apple account is deleted (iPhone only).
+  final AppleRevoker appleRevoker;
+
+  /// The gate, when [aiGateway] is one (the app; tests pass a bare fake).
+  AiGate? get aiGate => aiGateway is AiGate ? aiGateway as AiGate : null;
 
   /// The RecipeAi the screens use: server Simplify, offline fallback (AiBackedRecipeAi).
   final RecipeAi ai;
@@ -187,7 +207,13 @@ class CloudServices {
     final FirestoreGroupsRemote groupsRemote = FirestoreGroupsRemote(fb);
     final FirestoreCookTogetherRemote cookRemote = FirestoreCookTogetherRemote(fb);
     final FirebasePhotoStore photoStore = FirebasePhotoStore(() => fb.storage!);
-    final FunctionsAiGateway aiGateway = FunctionsAiGateway.of(fb, auth);
+    // 1.0.13: every advanced feature goes through the gate (no actions -> the example; first use -> consent sheet).
+    final AccountAgreements agreements = AccountAgreements(
+      file: AccountAgreements.fileIn(paths.filesDir),
+      remote: fb.isAvailable ? FirestoreAgreementsRemote(fb) : null,
+    );
+    final AiGate aiGateway =
+        AiGate(FunctionsAiGateway.of(fb, auth), agreements: agreements, uid: () => auth.signedInUser.value?.uid);
     final FakeBillingGateway billing = FakeBillingGateway();
     final PlusEntitlementService plus = PlusEntitlementService(billing: billing, cache: data.entitlementCache);
 
@@ -207,6 +233,9 @@ class CloudServices {
       feedback: fb.isAvailable ? FirestoreFeedbackSender.of(fb) : const NotConfiguredFeedbackSender(),
       takeover: report,
       aiGateway: aiGateway,
+      agreements: agreements,
+      safetyRemote: () => fb.isAvailable ? FirestoreSafetyRemote(fb) : null,
+      appleRevoker: FirebaseAppleRevoker(fb),
       billing: billing,
       entitlements: plus,
       groupsRemote: () => fb.isAvailable ? groupsRemote : null,
@@ -245,6 +274,9 @@ class CloudServices {
     required FeedbackSender feedback,
     required TakeoverReport takeover,
     required AiGateway aiGateway,
+    AccountAgreements? agreements,
+    SafetyRemote? Function()? safetyRemote,
+    AppleRevoker appleRevoker = const NoAppleRevoker(),
     RecipeAi? ai,
     required BillingGateway billing,
     required EntitlementService entitlements,
@@ -302,8 +334,13 @@ class CloudServices {
       outbox: data.syncOutbox,
       clock: data.clock,
     );
+    final Safety safety = Safety(auth: auth, remote: safetyRemote ?? () => null);
+    // 1.0.13: a blocked person's shared recipes are hidden in every group.
+    safety.blocked.stream.listen((Map<String, String> m) => groups.setBlocked(m.keys.toSet()));
     return CloudServices._(
       firebase: firebase,
+      safety: safety,
+      appleRevoker: appleRevoker,
       entitlements: entitlements,
       billing: billing,
       data: data,
@@ -314,6 +351,7 @@ class CloudServices {
       takeover: takeover,
       scheduler: scheduler,
       aiGateway: aiGateway,
+      agreements: agreements ?? AccountAgreements(),
       ai: ai ?? AiBackedRecipeAi(aiGateway),
       groups: groups,
       boxes: BoxRepository(groups.boxes),
@@ -371,7 +409,10 @@ class CloudServices {
     PhotoStore? photoStore,
     Directory? filesDir,
     Directory? cacheDir,
+    SafetyRemote? safetyRemote,
+    AccountAgreements? agreements,
   }) {
+    final SafetyRemote safe = safetyRemote ?? InMemorySafetyRemote();
     final DataContainer d = data ?? DataContainer.inMemory(auth: auth ?? FakeAuthService(), clock: clock);
     return _build(
       firebase: null,
@@ -382,6 +423,8 @@ class CloudServices {
       feedback: const NotConfiguredFeedbackSender(),
       takeover: const TakeoverReport(alreadyDone: true),
       aiGateway: aiGateway ?? FakeAiGateway(),
+      agreements: agreements,
+      safetyRemote: () => safe,
       ai: ai,
       billing: billing ?? FakeBillingGateway(),
       entitlements: entitlements ?? FakeEntitlementService(),
@@ -438,8 +481,14 @@ class CloudServices {
               },
       );
 
-  /// "Delete data on this phone".
-  Future<void> wipeLocalData() => LocalDataWipe.wipe(
+  /// "Delete data on this phone". 1.0.13: the answers kept on the phone go too (the account keeps its own copy).
+  Future<void> wipeLocalData() async {
+    await _wipe();
+    await agreements.clear();
+    aiGate?.forget();
+  }
+
+  Future<void> _wipe() => LocalDataWipe.wipe(
         db: data.db,
         settings: data.settings,
         tidyStore: data.tidyStore,
@@ -451,6 +500,7 @@ class CloudServices {
 
   /// Tests: stop listening and close the database.
   Future<void> close() async {
+    await safety.dispose();
     await photoBackup.stop();
     await groups.dispose();
     await data.close();

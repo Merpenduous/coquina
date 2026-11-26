@@ -68,7 +68,7 @@ class _AiQuotaLineState extends State<AiQuotaLine> {
     final AiGateway g = widget.gateway;
     setState(() {
       _quota = q;
-      _notReady = q == null && g is FunctionsAiGateway && g.serverMissing;
+      _notReady = q == null && g is AiServerStatus && g.serverMissing;
     });
   }
 

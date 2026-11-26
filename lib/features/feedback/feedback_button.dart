@@ -13,6 +13,7 @@ import '../../design/spacing.dart';
 import '../../design/type.dart';
 import '../../domain/feedback/feedback.dart';
 import '../../services/cloud_services.dart';
+import '../common/platform_words.dart';
 import '../shell/providers.dart';
 import '../shell/routes.dart';
 
@@ -277,7 +278,9 @@ class _FeedbackSheetContentState extends State<FeedbackSheetContent> {
               ),
             ),
             Text(
-              "We also send the app version, phone model and Android version (and your account, if you're signed in).",
+              // 1.0.13 (App Store 2.3.10): the phone's own system name.
+              'We also send the app version, phone model and ${PlatformWords.os} version (and your account, if '
+              "you're signed in).",
               style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
             ),
             if (_problem != null) ...<Widget>[

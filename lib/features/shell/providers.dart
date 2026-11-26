@@ -23,6 +23,7 @@ import '../cooking/timers.dart';
 import '../cooking/voice.dart';
 import '../grocery/grocery_controller.dart' show StoreBookFile;
 import '../suggest/suggestions_row.dart';
+import '../../services/billing/packs.dart';
 import '../../services/ideas/ideas.dart';
 import '../../services/importfile/learned_formats.dart';
 import '../../services/kroger/kroger_api.dart';
@@ -160,6 +161,10 @@ final Provider<TextReader> textReaderProvider = Provider<TextReader>((Ref ref) =
 /// shared list (Firestore importFormats + the saveImportFormat function).
 final Provider<LearnedFormatBook> learnedFormatBookProvider = Provider<LearnedFormatBook>(
     (Ref ref) => LearnedFormatBook(file: LearnedFormatBook.fileIn(ref.watch(appFilesDirProvider))));
+
+/// Phase 8 (app 1.0.13): where packs are bought. Nothing on sale by default (tests, builds without the RevenueCat
+/// keys); main.dart installs RevenueCat when this build has them.
+final Provider<PackStore> packStoreProvider = Provider<PackStore>((Ref ref) => const UnavailablePackStore());
 
 final Provider<TimerManager> timerManagerProvider = Provider<TimerManager>((Ref ref) => TimerManager.instance);
 

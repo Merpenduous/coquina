@@ -37,7 +37,7 @@ void main() {
     final CloudServices c =
         await testCloud(tester, entitlements: FakeEntitlementService()..grant(EntitlementSource.family));
     await pumpApp(tester, c, start: Routes.plus);
-    await waitForText(tester, 'Coquina Plus', substring: true, ignoreCase: true);
+    await waitForText(tester, 'Advanced features', substring: true, ignoreCase: true);
     await shot(tester, '27-plus');
   });
 
@@ -62,19 +62,21 @@ void main() {
     await shot(tester, '28-meal-train-detail');
   });
 
+  // Todd's change (1.0.13): Shop the list is the list of stores now; the golden keeps its name for before / after.
   testScreen('shopAtMeijer', (WidgetTester tester) async {
     phone(tester);
     final CloudServices c = await testCloud(tester);
     await tester.runAsync(() async {
       await c.data.settings.setStorePreference(GroceryStorePreference.meijer);
       await c.data.grocery.addItems(const <GroceryItem>[
-        GroceryItem('tom', 'roma tomatoes', 'Roma tomatoes', amount: Amount(4.0), category: AisleCategory.produce, manual: true),
-        GroceryItem('milk', 'milk', 'Milk', category: AisleCategory.dairyEggs, manual: true),
+        GroceryItem('tom', 'roma tomatoes', 'Roma tomatoes',
+            amount: Amount(4.0), category: AisleCategory.produce, manual: true, store: 'Meijer'),
+        GroceryItem('milk', 'milk', 'Milk', category: AisleCategory.dairyEggs, manual: true, store: 'Meijer'),
         GroceryItem('flour', 'flour', 'Flour', category: AisleCategory.baking, manual: true),
       ]);
     });
     await pumpApp(tester, c, start: Routes.shopMode);
-    await waitForText(tester, 'ROMA TOMATOES', substring: true, ignoreCase: true);
+    await waitForText(tester, '2 to buy');
     await shot(tester, '29-shop-at-meijer');
   });
 }

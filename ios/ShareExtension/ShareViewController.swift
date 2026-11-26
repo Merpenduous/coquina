@@ -8,12 +8,15 @@ import UniformTypeIdentifiers
 ///   <group.digital.bluegrass.coquina>/ShareInbox/<millis>-<uuid>/share.json   {"text", "url", "files": [names]}
 ///   <group.digital.bluegrass.coquina>/ShareInbox/<millis>-<uuid>/<file name>  (at most one file, up to 250 MB)
 ///
-/// written under a `.tmp-` name and renamed when complete, so the app never reads half a share. Then it asks iOS to
-/// open coquina://share/<entry>; whether or not iOS lets an extension do that, the app reads the inbox at start and on
-/// every resume (lib/features/common/ios_intake.dart, IosShareInbox), turns the entry into the intent Android would
-/// have sent (a link beats a file, as on Android) and deletes it.
+/// written under a `.tmp-` name and renamed when complete, so the app never reads half a share. The app reads the
+/// inbox at start and on every resume (lib/features/common/ios_intake.dart, IosShareInbox), turns the entry into the
+/// intent Android would have sent (a link beats a file, as on Android) and deletes it.
 ///
-/// No UI of its own beyond the sheet closing: Android's Share opens the app straight away too.
+/// 1.0.13 (store readiness): the extension no longer tries to open the app. Share extensions have no supported way
+/// to do that, and reaching UIApplication through the responder chain is the kind of private-API use App Review
+/// rejects.
+/// Instead a small card says "Saved. Open Coquina to finish." and the sheet closes on Done (or by itself after a few
+/// seconds).
 ///
 /// Written on Windows without an iOS build (Phase 7): the first Codemagic build is its first compile.
 @objc(ShareViewController)
@@ -105,8 +108,7 @@ final class ShareViewController: UIViewController {
       guard let self = self else { return }
       let entry = self.writeEntry()
       try? FileManager.default.removeItem(at: staging)
-      if let entry = entry { self.openApp(entry: entry) }
-      self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+      self.showDone(saved: entry != nil)
     }
   }
 
@@ -176,27 +178,60 @@ final class ShareViewController: UIViewController {
     }
   }
 
-  // MARK: - opening the app
+  // MARK: - telling the person
 
-  /// Share extensions have no supported way to open their app; walking the responder chain to UIApplication is what
-  /// share extensions do in practice. Xcode requires APPLICATION_EXTENSION_API_ONLY = YES for an extension, so
-  /// `UIApplication.open` does not compile here: the same method is looked up by selector and called through its
-  /// implementation (iOS 18 ignores the old one-argument `openURL:`). Only UIApplication in the chain responds to it.
-  /// If iOS refuses, the share still waits in the inbox for the next open/resume.
-  private typealias OpenURL = @convention(c) (AnyObject, Selector, NSURL, NSDictionary,
-                                              (@convention(block) (Bool) -> Void)?) -> Void
+  /// A small card over the host app: what happened, and Done. Closes by itself after [ShareViewController.closeAfter].
+  static let savedText = "Saved. Open Coquina to finish."
+  static let failedText = "Couldn't save that. Try sharing it again."
+  static let closeAfter: TimeInterval = 4
 
-  private func openApp(entry: String) {
-    guard let link = URL(string: "coquina://share/\(entry)") else { return }
-    let selector = NSSelectorFromString("openURL:options:completionHandler:")
-    var responder: UIResponder? = self
-    while let r = responder {
-      if r.responds(to: selector), let imp = r.method(for: selector) {
-        let open = unsafeBitCast(imp, to: OpenURL.self)
-        open(r, selector, link as NSURL, NSDictionary(), nil)
-        return
-      }
-      responder = r.next
-    }
+  private var finished = false
+
+  private func showDone(saved: Bool) {
+    let card = UIView()
+    card.backgroundColor = .systemBackground
+    card.layer.cornerRadius = 16
+    card.translatesAutoresizingMaskIntoConstraints = false
+
+    let label = UILabel()
+    label.text = saved ? ShareViewController.savedText : ShareViewController.failedText
+    label.font = .preferredFont(forTextStyle: .headline)
+    label.adjustsFontForContentSizeCategory = true
+    label.numberOfLines = 0
+    label.textAlignment = .center
+    label.translatesAutoresizingMaskIntoConstraints = false
+
+    let button = UIButton(type: .system)
+    button.setTitle("Done", for: .normal)
+    button.titleLabel?.font = .preferredFont(forTextStyle: .body)
+    button.addTarget(self, action: #selector(doneTapped), for: .touchUpInside)
+    button.translatesAutoresizingMaskIntoConstraints = false
+
+    card.addSubview(label)
+    card.addSubview(button)
+    view.addSubview(card)
+    view.backgroundColor = UIColor.black.withAlphaComponent(0.25)
+    NSLayoutConstraint.activate([
+      card.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      card.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+      card.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -48),
+      card.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
+      label.topAnchor.constraint(equalTo: card.topAnchor, constant: 20),
+      label.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
+      label.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
+      button.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 12),
+      button.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+      button.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
+    ])
+    UIAccessibility.post(notification: .announcement, argument: label.text)
+    DispatchQueue.main.asyncAfter(deadline: .now() + ShareViewController.closeAfter) { [weak self] in self?.finish() }
+  }
+
+  @objc private func doneTapped() { finish() }
+
+  private func finish() {
+    guard !finished else { return }
+    finished = true
+    extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
   }
 }

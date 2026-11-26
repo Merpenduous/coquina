@@ -9,6 +9,7 @@ import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../domain/groups/groups.dart';
+import '../../domain/safety/content_filter.dart';
 import '../../services/cloud_services.dart';
 import '../common/platform_actions.dart';
 import '../common/state_flow_builder.dart';
@@ -60,6 +61,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   }
 
   Future<void> _rename(String name) async {
+    // 1.0.13 (UGC): every member sees the name.
+    if (ContentFilter.flags(name)) {
+      setState(() => _renameError = ContentFilter.message);
+      return;
+    }
     final GroupResult r = await _cloud.groups.rename(widget.groupId, name);
     if (!mounted) return;
     setState(() {

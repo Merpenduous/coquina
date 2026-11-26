@@ -235,7 +235,7 @@ class CookTogetherRepository {
   }
 
   static const int openCheckMs = 3000;
-  static const String signIn = 'Sign in with Google to cook together.';
+  static const String signIn = 'Sign in (Settings) to cook together.';
   static const String hostOnly = "Only the group's host can start Cook Together.";
   static const String alreadyRunning = 'A Cook Together session is already running in this group.';
   static const String generic = 'Something went wrong. Try again in a minute.';

@@ -19,7 +19,9 @@ import '../../domain/groups/groups.dart';
 import '../../domain/misc.dart';
 import '../../domain/model/models.dart';
 import '../../services/cloud_services.dart';
+import '../../services/safety/safety.dart';
 import '../common/messages.dart';
+import '../common/safety_ui.dart';
 import '../common/state_flow_builder.dart';
 import '../shell/providers.dart';
 import 'group_vote_row.dart';
@@ -187,6 +189,38 @@ class _GroupRecipeScreenState extends ConsumerState<GroupRecipeScreen> {
                       onPressed: () => unawaited(_saveCopy(r)),
                     ),
                   ),
+                ),
+              // 1.0.13 (UGC): report someone else's shared recipe, or block them (their recipes are hidden then).
+              if (!mine && user != null)
+                Wrap(
+                  spacing: Spacing.sm,
+                  children: <Widget>[
+                    TextButton.icon(
+                      key: const ValueKey<String>('group-recipe-report'),
+                      onPressed: () => unawaited(showReportSheet(
+                        context,
+                        _cloud.safety,
+                        ContentReport(
+                          target: ReportTarget.groupRecipe,
+                          targetPath: 'groups/${widget.groupId}/recipes/${widget.recipeId}',
+                          targetOwnerUid: gr.ownerUid,
+                          excerpt: r.title,
+                        ),
+                        title: 'Report this recipe',
+                      )),
+                      icon: const Icon(Icons.flag_outlined, size: 18),
+                      label: const Text('Report'),
+                    ),
+                    TextButton.icon(
+                      key: const ValueKey<String>('group-recipe-block'),
+                      onPressed: () async {
+                        final bool done = await confirmBlock(context, _cloud.safety, gr.ownerUid, gr.ownerName ?? '');
+                        if (done && mounted) widget.onBack();
+                      },
+                      icon: const Icon(Icons.block_rounded, size: 18),
+                      label: Text('Block ${gr.ownerName ?? 'them'}'),
+                    ),
+                  ],
                 ),
             ],
           ),

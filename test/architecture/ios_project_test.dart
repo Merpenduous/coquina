@@ -146,7 +146,6 @@ void main() {
       expect(shareSwift, contains('static let manifestName = "${IosShareInbox.manifestName}"'));
       expect(shareSwift, contains('static let inboxName = "ShareInbox"'));
       expect(swift, contains('static let shareInboxName = "ShareInbox"'));
-      expect(shareSwift, contains('coquina://share/'));
       expect(shareSwift, contains('".tmp-"'));
       expect(shareSwift, contains('250 * 1024 * 1024'));
     });
@@ -216,14 +215,26 @@ void main() {
       // Xcode refuses to archive an extension built with NO (first Codemagic archive, 2026-11-25).
       expect(RegExp(r'APPLICATION_EXTENSION_API_ONLY = YES;').allMatches(pbx), hasLength(3));
       expect(pbx, isNot(contains('APPLICATION_EXTENSION_API_ONLY = NO;')));
-      // So the extension opens the app by selector, never through the extension-unavailable `UIApplication.open`.
-      expect(shareSwift, contains('NSSelectorFromString("openURL:options:completionHandler:")'));
+      // 1.0.13 (store readiness): the extension never opens the app (no openURL by selector, which App Review treats
+      // as private API, and never the extension-unavailable `UIApplication.open`); it says "Saved. Open Coquina to
+      // finish." instead, and the app reads the inbox on its next open.
+      expect(shareSwift, isNot(contains('NSSelectorFromString')));
+      expect(shareSwift, isNot(contains('openURL')));
+      expect(shareSwift, contains('Saved. Open Coquina to finish.'));
       expect(shareSwift, isNot(contains('.open(link')));
       expect(shareSwift, isNot(contains('UIApplication.shared')));
       expect(RegExp(r'PRODUCT_BUNDLE_IDENTIFIER = digital\.bluegrass\.coquina;').allMatches(pbx), hasLength(3));
     });
 
-    test('extensionsAreEmbeddedBeforeThinBinary', () {
+    // 1.0.13: iPhone only (Todd), for the app and the extension, in every configuration; no target overrides it.
+  test('iPhoneOnly_targetedDeviceFamilyIs1Everywhere', () {
+    final Iterable<String> families =
+        RegExp(r'TARGETED_DEVICE_FAMILY = "?([0-9,]+)"?;').allMatches(pbx).map((RegExpMatch m) => m.group(1)!);
+    expect(families.length, greaterThanOrEqualTo(6));
+    expect(families.toSet(), <String>{'1'});
+  });
+
+  test('extensionsAreEmbeddedBeforeThinBinary', () {
       // After "Thin Binary", Xcode 15+ reports a dependency cycle for Flutter apps with an extension.
       final int start = pbx.indexOf('\t\t97C146ED1CF9000F007C117D /* Runner */ = {');
       final String target = pbx.substring(start, pbx.indexOf('\n\t\t};', start));

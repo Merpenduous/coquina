@@ -8,6 +8,7 @@ import '../../domain/contracts.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/recipe_photos.dart';
 import '../../importer/recipe_importer.dart';
+import '../common/safety_ui.dart';
 import '../shell/providers.dart';
 import 'add_controllers.dart';
 import 'drafts.dart';
@@ -171,6 +172,8 @@ class _CheckScreenState extends ConsumerState<CheckScreen> {
         children: spaced(<Widget>[
           if (pending.origin == DraftOrigin.link && summary != null)
             NoteCard(icon: Icons.auto_awesome_rounded, bold: 'Cleaned up.', text: summary),
+          // 1.0.13 (App Store 5.1.2): a draft read by advanced features (Snap) can be reported.
+          if (pending.aiAnswer != null) ReportAnswerButton(kind: 'scan', answer: () => pending.aiAnswer!),
           if (state.duplicate != null) _DuplicateNote(match: state.duplicate!, onOpenExisting: _openExisting),
           if (missing != null)
             NoteCard(

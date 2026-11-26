@@ -18,6 +18,7 @@ import '../common/ai_quota_line.dart';
 import '../common/messages.dart';
 import '../common/minutes.dart';
 import '../common/platform_actions.dart';
+import '../common/safety_ui.dart';
 import '../shell/providers.dart';
 import '../suggest/suggestions_row.dart';
 import 'detail_controller.dart';
@@ -349,6 +350,12 @@ class _DetailContent extends ConsumerWidget {
                     ),
                   ],
                 ),
+              ),
+            // 1.0.13 (App Store 5.1.2): the simplified steps can be reported.
+            if (state.simplifyOn && simplified != null)
+              ReportAnswerButton(
+                kind: 'simplify',
+                answer: () => <String>[for (final Step s in simplified) s.text].join('\n'),
               ),
           ],
         ),

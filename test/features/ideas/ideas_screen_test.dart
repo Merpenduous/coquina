@@ -28,6 +28,16 @@ Future<InMemoryIdeasRemote> _open(WidgetTester tester, AuthUser? user, {InMemory
   return r;
 }
 
+/// 1.0.13 (UGC): the Terms of Use come up once, before the first post.
+Future<void> _agreeToTermsIfAsked(WidgetTester tester) async {
+  await waitUntil(tester, () => shown('I agree') || shown('Your idea'), what: 'terms or the post dialog');
+  if (shown('I agree')) {
+    await tester.tap(find.text('I agree'));
+    await waitForText(tester, 'Your idea');
+  }
+  await tester.pumpAndSettle();
+}
+
 void main() {
   test('first names only, and the limits', () {
     expect(IdeaLimits.firstName('Todd Clark'), 'Todd');
@@ -52,7 +62,7 @@ void main() {
     await waitForText(tester, "they don't decide what gets built", substring: true);
     await waitForText(tester, 'No ideas yet', substring: true);
     await tester.tap(find.text('Share an idea'));
-    await tester.pumpAndSettle();
+    await _agreeToTermsIfAsked(tester);
     await tester.enterText(find.byType(EditableText).first, 'Dark mode for Cook mode');
     await tester.pump();
     await tester.tap(find.text('Post'));
@@ -74,7 +84,7 @@ void main() {
     await _open(tester, _ann, remote: r);
     await waitForText(tester, 'First idea');
     await tester.tap(find.text('Share an idea'));
-    await tester.pumpAndSettle();
+    await _agreeToTermsIfAsked(tester);
     await tester.enterText(find.byType(EditableText).first, 'Second idea');
     await tester.pump();
     await tester.tap(find.text('Post'));

@@ -1,154 +1,138 @@
-// Port of ui/plus/PlusViewModel.kt. Billing stays on the fake gateway until Phase 8 (Plus comes from getQuota's family
-// answer, as on a Kotlin build with no product in Play Console).
+// Phase 8 billing (app 1.0.13): the Advanced features screen's state. Replaces the Coquina Plus subscription
+// controller (Plus was never on sale; the family allowlist stays, as "unlimited through your family").
+//
+// The balance comes from getQuota (the server's ledger). The packs are offered only when the server keeps a ledger
+// (getQuota says `ledger: true`): against an older server a purchase could not be credited, so nothing is sold.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
 import '../../domain/cloud_contracts.dart';
+import '../../services/billing/packs.dart';
 import '../../services/cloud_services.dart';
 
-/// AI helps a month on each plan. The server (getQuota) is the real counter; these are the advertised numbers.
-const int freeAiHelps = 30;
-const int plusAiHelps = 300;
-const String cantReachPlay = "Couldn't reach Google Play. Check your connection and try again.";
-
-enum PlusStatus {
-  free('Free'),
-  family('Plus via family'),
-  play('Plus via Google Play');
-
-  const PlusStatus(this.label);
-
-  final String label;
-}
-
 @immutable
-class PlusUiState {
-  const PlusUiState({
-    this.status = PlusStatus.free,
-    this.offer,
-    this.offerChecked = false,
-    this.notOnSale = false,
-    this.unreachable,
-    this.checking = false,
-    this.alsoPayingOnPlay = false,
-    this.busy = false,
+class PacksUiState {
+  const PacksUiState({
+    this.signedIn = false,
+    this.quota,
+    this.quotaChecked = false,
+    this.offers,
+    this.offersChecked = false,
+    this.busy,
   });
 
-  final PlusStatus status;
+  final bool signedIn;
+  final AiQuota? quota;
+  final bool quotaChecked;
+  final List<PackOffer>? offers;
+  final bool offersChecked;
 
-  /// Null until Play answers, or when Plus isn't on sale yet / Play couldn't be reached.
-  final PlusOffer? offer;
+  /// The pack being bought, while its sheet is up.
+  final ActionPack? busy;
 
-  /// Play has been asked at least once.
-  final bool offerChecked;
+  bool get family => quota?.family ?? false;
 
-  /// Play answered and the product isn't set up yet.
-  final bool notOnSale;
+  /// Packs can be bought now: signed in, the server keeps a ledger, the store has the products.
+  bool get canBuy => signedIn && (quota?.ledger ?? false) && (offers?.isNotEmpty ?? false);
 
-  /// Play couldn't be asked (offline / error): the message to show next to a retry.
-  final String? unreachable;
-
-  /// A "Check again" is running.
-  final bool checking;
-
-  /// On family Plus while also paying through Play (they could cancel the subscription).
-  final bool alsoPayingOnPlay;
-  final bool busy;
+  /// Why nothing can be bought (null when it can, or while still checking).
+  String? get whyNot {
+    if (!offersChecked) return null;
+    if (offers == null || offers!.isEmpty) return PackWords.notAvailable;
+    if (!signedIn) return PackWords.signIn;
+    if (quotaChecked && quota == null) return PackWords.offline;
+    if (quotaChecked && !quota!.ledger) return PackWords.notAvailable;
+    return null;
+  }
 }
 
-class PlusController {
-  PlusController(this._cloud, {required this._onMessage}) {
-    _subs
-      ..add(_cloud.entitlements.plus.stream.listen((_) => _emit()))
-      ..add(_cloud.billing.activeSubscription.stream.listen((_) => _emit()));
-    _emit();
+class PacksController {
+  PacksController(this._cloud, this._store, {required this._onMessage, this.pollEvery = const Duration(seconds: 2)}) {
+    _sub = _cloud.auth.signedInUser.stream.listen((_) => refresh());
     refresh();
   }
 
   final CloudServices _cloud;
+  final PackStore _store;
   final void Function(String message) _onMessage;
-  final List<StreamSubscription<Object?>> _subs = <StreamSubscription<Object?>>[];
-  final ValueNotifier<PlusUiState> state = ValueNotifier<PlusUiState>(const PlusUiState());
-
-  /// Null = not asked yet.
-  OfferCheck? _check;
-  bool _checking = false;
-  bool _busy = false;
+  final Duration pollEvery;
+  late final StreamSubscription<AuthUser?> _sub;
+  final ValueNotifier<PacksUiState> state = ValueNotifier<PacksUiState>(const PacksUiState());
   bool _disposed = false;
+  int _run = 0;
 
-  void _emit() {
-    if (_disposed) return;
-    final PlusStatus status = switch (_cloud.entitlements.plus.value.source) {
-      EntitlementSource.none => PlusStatus.free,
-      EntitlementSource.family => PlusStatus.family,
-      EntitlementSource.play => PlusStatus.play,
-    };
-    final OfferCheck? c = _check;
-    state.value = PlusUiState(
-      status: status,
-      offer: c is OfferCheckOnSale ? c.offer : null,
-      offerChecked: c != null,
-      notOnSale: c is OfferCheckNotOnSale,
-      unreachable: c is OfferCheckUnreachable ? c.message : null,
-      checking: _checking,
-      alsoPayingOnPlay: status == PlusStatus.family && _cloud.billing.activeSubscription.value != null,
-      busy: _busy,
-    );
+  void _set(PacksUiState s) {
+    if (!_disposed) state.value = s;
   }
 
-  /// "Check again" / "Try again": one check at a time; a second tap while one runs is ignored.
-  void refresh() {
-    if (_checking) return;
-    _checking = true;
-    _emit();
-    unawaited(() async {
-      try {
-        _check = await _safely(_cloud.billing.checkOffer) ?? const OfferCheckUnreachable(cantReachPlay);
-        await _safely(_cloud.entitlements.refresh);
-      } finally {
-        _checking = false;
-        _emit();
-      }
-    }());
+  PacksUiState _copy({AiQuota? quota, bool? quotaChecked, List<PackOffer>? offers, bool? offersChecked,
+          Object? busy = _keep}) =>
+      PacksUiState(
+        signedIn: _cloud.auth.signedInUser.value != null,
+        quota: quota ?? state.value.quota,
+        quotaChecked: quotaChecked ?? state.value.quotaChecked,
+        offers: offers ?? state.value.offers,
+        offersChecked: offersChecked ?? state.value.offersChecked,
+        busy: identical(busy, _keep) ? state.value.busy : busy as ActionPack?,
+      );
+
+  static const Object _keep = Object();
+
+  /// Reads the balance and the store's packs again.
+  Future<void> refresh() async {
+    final int run = ++_run;
+    final bool signedIn = _cloud.auth.signedInUser.value != null;
+    _set(PacksUiState(signedIn: signedIn, offers: state.value.offers, offersChecked: state.value.offersChecked));
+    final Future<List<PackOffer>?> offers = _safely(_store.offers);
+    AiQuota? q;
+    if (signedIn) q = await _safely(_cloud.aiGateway.remaining);
+    final List<PackOffer>? o = await offers;
+    if (run != _run) return;
+    _set(PacksUiState(signedIn: signedIn, quota: q, quotaChecked: true, offers: o, offersChecked: true));
   }
 
-  void buy(UiHost? host) {
-    if (_busy) return;
-    if (host == null) {
-      _onMessage("Couldn't open Google Play from here.");
+  Future<void> buy(ActionPack pack) async {
+    if (state.value.busy != null) return;
+    final String? uid = _cloud.auth.signedInUser.value?.uid;
+    if (uid == null) {
+      _onMessage(PackWords.signIn);
       return;
     }
-    _busy = true;
-    _emit();
-    unawaited(() async {
-      PurchaseResult result;
-      try {
-        result = await _cloud.billing.launchPurchase(host);
-      } on Object {
-        result = const PurchaseResultError('Google Play couldn\'t finish the purchase. Nothing was charged.');
-      }
-      _busy = false;
-      _emit();
-      if (_disposed) return;
-      switch (result) {
-        case PurchaseResultPurchased():
-          await _safely(_cloud.entitlements.refresh);
-          _onMessage('Welcome to Coquina Plus!');
-        case PurchaseResultAlreadyOwned():
-          await _safely(_cloud.entitlements.refresh);
-          _onMessage('You already have Plus on this Google account.');
-        case PurchaseResultCancelled():
-          break;
-        case PurchaseResultUnavailable(:final String message):
-          _onMessage(message);
-        case PurchaseResultError(:final String message):
-          _onMessage(message);
-      }
-    }());
+    final int before = state.value.quota?.balance ?? 0;
+    _set(_copy(busy: pack));
+    PackBuyResult r;
+    try {
+      await _store.identify(uid);
+      r = await _store.buy(pack);
+    } on Object {
+      r = const PackFailed(PackWords.failed);
+    }
+    if (_disposed) return;
+    switch (r) {
+      case PackBought():
+        // The webhook credits the ledger a moment after the store tells RevenueCat: read it until it moves.
+        AiQuota? q;
+        for (int i = 0; i < 10 && !_disposed; i++) {
+          q = await _safely(_cloud.aiGateway.remaining);
+          if ((q?.balance ?? 0) >= before + pack.actions) break;
+          await Future<void>.delayed(pollEvery);
+        }
+        if (_disposed) return;
+        _set(_copy(quota: q, quotaChecked: true, busy: null));
+        _onMessage((q?.balance ?? 0) >= before + pack.actions ? PackWords.added(pack.actions) : PackWords.thanks);
+      case PackPending():
+        _set(_copy(busy: null));
+        _onMessage(PackWords.pending);
+      case PackCancelled():
+        _set(_copy(busy: null));
+      case PackFailed(:final String message):
+        _set(_copy(busy: null));
+        _onMessage(message);
+    }
   }
 
-  static Future<T?> _safely<T>(Future<T> Function() block) async {
+  static Future<T?> _safely<T>(Future<T?> Function() block) async {
     try {
       return await block();
     } on Object {
@@ -158,9 +142,7 @@ class PlusController {
 
   void dispose() {
     _disposed = true;
-    for (final StreamSubscription<Object?> s in _subs) {
-      unawaited(s.cancel());
-    }
+    unawaited(_sub.cancel());
     state.dispose();
   }
 }

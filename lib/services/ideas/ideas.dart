@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:meta/meta.dart';
 
+import '../../domain/safety/content_filter.dart';
 import '../firebase/firebase_provider.dart';
 
 enum IdeaStatus {
@@ -76,6 +77,8 @@ abstract final class IdeaLimits {
     if (t.length < titleMin) return 'Give it a short title (at least $titleMin letters).';
     if (t.length > titleMax) return 'Keep the title under $titleMax characters.';
     if (detail.trim().length > detailMax) return 'Keep the details under $detailMax characters.';
+    // 1.0.13 (UGC): everyone signed in sees it.
+    if (ContentFilter.flags(t) || ContentFilter.flags(detail)) return ContentFilter.message;
     return null;
   }
 

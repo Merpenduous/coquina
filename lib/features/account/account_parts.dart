@@ -116,11 +116,11 @@ String syncStatusLabel(SyncStatus status) => switch (status) {
       SyncStatusError(:final String message) => message,
     };
 
-/// Kotlin `Entitlement.label()`.
+/// Kotlin `Entitlement.label()`. 1.0.13: Plus became Advanced features (packs of actions; family = unlimited).
 String entitlementLabel(Entitlement e) => switch (e.source) {
-      EntitlementSource.none => 'Not on Plus',
-      EntitlementSource.play => 'Plus is on',
-      EntitlementSource.family => 'Plus is on (family)',
+      EntitlementSource.none => 'Advanced features',
+      EntitlementSource.play => 'Advanced features are on',
+      EntitlementSource.family => 'Advanced features: unlimited (family)',
     };
 
 /// Kotlin `DateUtils.getRelativeTimeSpanString(time, now, MINUTE_IN_MILLIS)` in English: "Last synced 5 minutes ago".

@@ -9,10 +9,17 @@ import 'dart:async';
 
 import '../../domain/cloud_contracts.dart';
 import '../../domain/kotlin_compat.dart';
+import '../../features/common/platform_words.dart';
 import '../firebase/firebase_provider.dart';
 import 'ai_callable.dart';
 
-class FunctionsAiGateway implements AiGateway {
+/// 1.0.13: whatever the app's AI gateway is (FunctionsAiGateway, or the consent gate wrapped round it), it can say
+/// that the Cloud Functions are not deployed yet.
+abstract interface class AiServerStatus implements AiGateway {
+  bool get serverMissing;
+}
+
+class FunctionsAiGateway implements AiGateway, AiServerStatus {
   FunctionsAiGateway({required this._callable, required this._signedIn, this.retryDelays = const <Duration>[]});
 
   /// App wiring: real callables; signed in = Firebase available and [auth] has a user (same Firebase app).
@@ -33,6 +40,7 @@ class FunctionsAiGateway implements AiGateway {
 
   /// True after a callable answered NOT_FOUND / UNIMPLEMENTED: the Cloud Functions are not deployed yet. Cleared by
   /// the next success.
+  @override
   bool get serverMissing => _serverMissing;
   bool _serverMissing = false;
 
@@ -112,8 +120,9 @@ class FunctionsAiGateway implements AiGateway {
 
   static const String signInMessage = 'Sign in to use advanced features.';
   static const String offlineMessage = "Can't reach advanced features right now. Check your connection and try again.";
-  static const String verifyMessage =
-      "Advanced features couldn't check this copy of Coquina. Update the app from Google Play and try again.";
+  /// 1.0.13 (App Store 2.3.10): names the store this phone has.
+  static String get verifyMessage =>
+      "Advanced features couldn't check this copy of Coquina. Update the app from ${PlatformWords.store} and try again.";
   static const String timeoutMessage = 'Advanced features took too long this time. Try again in a minute.';
 
   /// 1.0.12: the server's own check refused this answer. Nothing changed and the use was given back.
@@ -133,6 +142,13 @@ class FunctionsAiGateway implements AiGateway {
   static const Set<AiKind> _newKinds = <AiKind>{AiKind.organize, AiKind.tidy, AiKind.scan, AiKind.learnFormat};
   static const String notOnYetMessage = "This isn't switched on yet. Nothing was changed and no advanced feature use was counted.";
   static const String limitFallbackMessage = "You've used this month's advanced feature uses. They come back on the 1st.";
+
+  /// 1.0.13: no actions left (the server's `balance` refusal, or the app knows the balance is 0).
+  static const String outOfActionsMessage =
+      'Advanced features need actions. See an example or get a pack in Settings > Advanced features.';
+
+  /// 1.0.13: the person chose "Not now" on the advanced features sheet: nothing was sent anywhere.
+  static const String notAllowedMessage = 'Advanced features are off until you allow them. Nothing was sent.';
 
   /// App kinds onto the server's kinds (functions/config.js AI_KINDS).
   static String serverKind(AiKind kind) => switch (kind) {
@@ -172,6 +188,9 @@ abstract final class AiResponses {
           // The daily cap clears tomorrow; the server's resetsOn is the MONTHLY reset, so it is not passed on.
           case 'daily':
             return AiResultLimitReached(message ?? FunctionsAiGateway.limitFallbackMessage, null);
+          // 1.0.13 server: no advanced feature actions left (packs only; no free allowance).
+          case 'balance':
+            return AiResultLimitReached(message ?? FunctionsAiGateway.outOfActionsMessage, null, outOfActions: true);
           default:
             return AiResultError(message ?? FunctionsAiGateway.genericMessage);
         }
@@ -182,7 +201,7 @@ abstract final class AiResponses {
 
   static AiResult fromError(AiCallError error) => switch (error) {
         AiCallError.unauthenticated => const AiResultError(FunctionsAiGateway.signInMessage),
-        AiCallError.permissionDenied => const AiResultError(FunctionsAiGateway.verifyMessage),
+        AiCallError.permissionDenied => AiResultError(FunctionsAiGateway.verifyMessage),
         AiCallError.resourceExhausted => const AiResultLimitReached(FunctionsAiGateway.limitFallbackMessage, null),
         AiCallError.unavailable => const AiResultError(FunctionsAiGateway.offlineMessage),
         AiCallError.timeout => const AiResultError(FunctionsAiGateway.timeoutMessage),
@@ -210,6 +229,8 @@ abstract final class AiResponses {
       // Both or neither: one without the other can't be shown sensibly.
       usedToday: dailyLimit is num ? _int(usedToday) : null,
       dailyLimit: usedToday is num ? _int(dailyLimit) : null,
+      // 1.0.13 server (action ledger); an older server sends no balance.
+      balance: data['ledger'] == true ? (_int(data['balance']) ?? 0) : null,
     );
   }
 

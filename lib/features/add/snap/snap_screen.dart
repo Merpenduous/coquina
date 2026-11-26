@@ -87,6 +87,7 @@ class _SnapScreenState extends ConsumerState<SnapScreen> {
       if (ready.isEmpty) return _fail("Couldn't open those photos. Try taking them again.");
       final String text = texts.join('\n\n');
       SnapResult? result = _mode == SnapMode.cookbook ? SnapText.local(text) : null;
+      String? answer;
       if (result == null) {
         // Handwriting, or text too messy to lay out here: advanced features read the photos (2 uses).
         final List<String> images = <String>[];
@@ -99,6 +100,7 @@ class _SnapScreenState extends ConsumerState<SnapScreen> {
         final AiResult r = await _cloud.aiGateway.ask(AiKind.scan, SnapText.payload(_mode, text, images));
         switch (r) {
           case AiResultOk(:final String text):
+            answer = text;
             try {
               result = SnapText.fromAnswer(text);
             } on Object {
@@ -120,7 +122,7 @@ class _SnapScreenState extends ConsumerState<SnapScreen> {
       final String? original = await copyPhotoInto(photos, ready.first, '$stamp.jpg');
       final Recipe recipe = draftToRecipe(got.draft).copyWith(photo: original, notes: got.notes);
       if (!mounted) return;
-      widget.onDraft(DraftStore.put(PendingRecipe(recipe, DraftOrigin.written)));
+      widget.onDraft(DraftStore.put(PendingRecipe(recipe, DraftOrigin.written, aiAnswer: answer)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

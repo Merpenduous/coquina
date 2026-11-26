@@ -20,7 +20,7 @@ import '../detail/detail_screen.dart';
 import '../firstrun/welcome_screen.dart';
 import '../../domain/model/models.dart';
 import '../grocery/grocery_screen.dart';
-import '../grocery/shop_mode_screen.dart';
+import '../grocery/shop_stores_screen.dart';
 import '../groups/group_detail_screen.dart';
 import '../groups/group_recipe_screen.dart';
 import '../groups/groups_screen.dart';
@@ -105,7 +105,8 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               Routes.grocery,
               (BuildContext context, GoRouterState state) => Chrome(
                 screen: FeedbackScreens.list,
-                child: GroceryScreen(onShopMode: () => context.push(Routes.shopMode)),
+                // Todd's change (1.0.13): Shop the list opens the list of stores; the one picked shows here.
+                child: GroceryScreen(onShopMode: () => context.push<String>(Routes.shopMode)),
               ),
             ),
             _tabRoute(
@@ -328,8 +329,15 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
         ),
         GoRoute(
           path: Routes.plus,
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.plus,
+            child: PlusScreen(onBack: () => popBack(context), onOpenDemo: () => context.push(Routes.advancedDemo)),
+          ),
+        ),
+        GoRoute(
+          path: Routes.advancedDemo,
           builder: (BuildContext context, GoRouterState state) =>
-              Chrome(screen: FeedbackScreens.plus, child: PlusScreen(onBack: () => popBack(context))),
+              Chrome(screen: FeedbackScreens.advancedDemo, child: AdvancedDemoScreen(onBack: () => popBack(context))),
         ),
         GoRoute(
           path: Routes.mealTrains,
@@ -452,7 +460,12 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
           path: Routes.shopMode,
           builder: (BuildContext context, GoRouterState state) => Chrome(
             screen: FeedbackScreens.shopMode,
-            child: ShopModeScreen(onBack: () => popBack(context)),
+            // Todd's change (1.0.13): the list of stores, not one item at a time. Opened straight (nothing under it),
+            // a pick goes to the List tab.
+            child: ShopStoresScreen(
+              onBack: () => popBack(context),
+              onOpen: (String store) => context.canPop() ? context.pop(store) : context.go(Routes.grocery),
+            ),
           ),
         ),
       ],

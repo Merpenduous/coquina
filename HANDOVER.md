@@ -10,6 +10,7 @@ Update this file at every milestone. Newest status first.
 
 | Date | Phase | State |
 |---|---|---|
+| 2026-11-26 | **1.0.13: store readiness, billing (packs only, with a made-ahead example), grocery checkboxes** | See "1.0.13" below: AI consent gate, reports/blocks/word filter/Terms, account deletion of the new data + Sign in with Apple revoke, the action ledger + RevenueCat webhook, new privacy/terms/delete-account pages, Settings > About. **Server and pages NOT deployed** (needs Todd's typed OK). Todd's setup: `Recipe\Outputs\store\billing-setup.md`. |
 | 2026-11-26 | **1.0.12: the 1.0.11 freeze (ANR) fixed, Tidy up in the background, Fill my week course chips, honest AI errors** | See "1.0.12" below: the cause (the "You might also like" row, not Tidy), how a Play ANR is read, the aiRequest error details, `tools\release.ps1` (keeps Dart symbols per release). |
 | 2026-11-26 | **Overnight build-out, 1.0.3 to 1.0.11 (Todd: "build everything in backlog")** | **All on the Play internal track.** See "Build-out 2026-11-26" below: what shipped in which version, the Firebase deploys, the Kroger steps for Todd. |
 | 2026-11-25 | **7 (iPhone code): Sign in with Apple, App Attest, native channels, Share Extension, resume sync, codemagic.yaml** | **Written, not built (Windows); not yet reviewed.** Info.plist / entitlements / privacy manifest, Apple + Google sign-in on iOS (no new package), CoquinaNative.swift (diagnostics, screen, battery, notifications as scheduled local notifications within the 64 limit, intake), ShareExtension target in project.pbxproj + App Group inbox, sync / photo backup on resume, `ios-testflight` workflow (TestFlight only), Team M8QF559MUV. Whole project **1872 pass, 11 skipped** (emulator only), `flutter analyze` clean (69 new tests). Also: the 1.0.1+101 pubspec bump (commit 9b7b957) left `fallbackAppVersion` at '1.0.0 (100)', so `android_build_test` theFallback_isPubspecsVersion failed at HEAD: `lib\app_version.dart` now says '1.0.1 (101)', and the two goldens that print the version (24-account-photo-backup, 25-account-delete-confirm) were regenerated; their only difference is the two version digits (diff image checked). See "Phase 7 (iPhone code)" for Todd's steps and the first-build checklist |
@@ -34,6 +35,78 @@ frozen tree is fingerprinted in `test\architecture\kotlin_freeze.manifest` (407 
 `Claude\android\`. The only change after the 0.2.13 build is `tools\gradle-locked.ps1` (06:53), which is in the
 manifest. `Recipe\CLAUDE.md` carries the freeze notice for any Kotlin session. **Parity delta** (Kotlin changes after
 the freeze still to port): none.
+
+## 1.0.13 (2026-11-26): store readiness, billing, grocery checkboxes
+
+Todd: "Do it all" to the store-readiness audit (https://claude.ai/artifact/YWgxjZLrGsfnXuxnJwvwiE), then "Free with
+feature packs. Billing from day 1" and "No free actions. Do a demo of a recipe"; the grocery change ships in the same
+version (Todd chose "together", 13:36Z). **Android to Play internal only; no iPhone build. Nothing deployed to
+recipe-14bb2 yet** (functions, rules and hosting all need Todd's typed OK; list in "Deploy" below).
+
+**Billing (Phase 8, as built).** The app is free; advanced features run on actions sold as consumable packs
+(`coquina_pack_75` $4.99, `coquina_pack_175` $9.99, `coquina_pack_400` $19.99, same ids on both stores; actions never
+expire). **No free actions** (the monthly free 15 is gone); the family allowlist keeps the monthly counters (300/month,
+60/day). Server: `functions/lib/ledger.js` (costs: 1 a help, scan 2, organize 3 per started 20 recipes; caps raised by
+packs sold: `usage/_global_YYYY-MM.packActions/bonusMicros`), `aiRequest` debits `users/{uid}/entitlements/actions`
+(client-readable, never client-writable: the existing entitlements rule) and refuses with `reason: 'balance'`; failures
+and refusals are given back. `revenueCatWebhook` (onRequest, header checked against Secret Manager
+`REVENUECAT_WEBHOOK_AUTH`) credits per store transaction (`purchases/{store}_{tx}`; repeat = no-op, CANCELLATION =
+refund, REFUND_REVERSED = credit again, anonymous buyer = kept unassigned). getQuota adds `ledger: true, balance`
+(apps up to 1.0.12 read used=0/limit=balance). App: `services/billing/packs.dart` (PackStore seam;
+UnavailablePackStore until the RevenueCat keys exist), `revenuecat_pack_store.dart` (purchases_flutter 11.0.5, app user
+id = Firebase uid, keys from dart-defines `REVENUECAT_ANDROID_KEY` / `REVENUECAT_IOS_KEY`), Settings > Advanced
+features (`features/plus/plus_screen.dart`, route `/plus` kept) and the example (`/advanced-example`,
+`assets/demo/advanced_features_demo.json`: before/after for Clean up, Simplify, Organize on the sample tomato soup).
+Packs are offered only when getQuota says `ledger: true`, so nothing is sold against the old server.
+**The example's answers were written by me (this session, a Claude model) following the server's prompts, not
+produced by a live aiRequest** (getting a model token from the PC needed service-account impersonation, which was
+refused, rightly, without Todd); `test/features/plus/demo_content_test.dart` checks every number by value and that the
+result is the shipped sample. Regenerate through the live aiRequest once deployed if Todd wants.
+
+**AI disclosure + consent (5.1.2(i)).** `services/ai/ai_gate.dart` wraps FunctionsAiGateway as `CloudServices.aiGateway`,
+so every advanced feature goes through it: 0 actions (and not family) -> opens Settings > Advanced features, nothing
+sent; first use -> `features/common/ai_consent_sheet.dart` (Claude from Anthropic, what is sent, not used for training,
+privacy link; Allow / Not now); Not now -> `notAllowedMessage`, nothing sent (Tidy stops; Simplify falls back to the
+offline rules). Answers per account in `services/agreements/agreements.dart` (agreements.json + users/{uid}
+`aiConsentVersion`/`termsVersion`). "Report this answer" under Simplify, every Tidy review card and a Snap-read draft.
+
+**UGC (Play UGC, App Store 1.2).** `services/safety/safety.dart`: reports/{id} create-only (rules + `reportOk`), Todd
+reads (rules `isTodd()` and `tools/feedback-digest.js` now lists reports); blocks in users/{uid}/blocked (their ideas and
+shared group recipes hidden: `GroupsRepository.setBlocked`); Settings > Blocked people (unblock). Word filter
+`domain/safety/content_filter.dart` (idea title/detail via `IdeaLimits.problem`, group create/rename; kitchen words
+allowed). Terms of Use once before the first idea post and the first group create/join (`ensureTermsAccepted`). Groups
+have no comments or posts, so the filter covers names and ideas.
+
+**Account deletion.** `deleteAccount.js` also deletes their ideas (with votes), their votes on others' ideas (count
+adjusted), ideaPosts, feedback (by uid and verified email), reports they filed; strips their uid from reports about
+them, learned formats and purchase records; the ledger, blocks and consent go with users/{uid}. iPhone: an Apple account
+confirms with Apple and `revokeTokenWithAuthorizationCode` runs first (`services/auth/apple_revoke.dart`); closing the
+Apple sheet stops with nothing deleted; a failed revoke does not stop the deletion. **Revocation needs Todd's Apple
+setup** (below).
+
+**Also:** iPhone-wording (`features/common/platform_words.dart`; test `ios_wording_test.dart` renders the main screens as
+iOS and fails on Google Play / Play Store / Android); Settings > About (Privacy, Terms, delete-account page, Contact);
+Share Extension no longer opens the app (it shows "Saved. Open Coquina to finish."); iPhone-only was already set
+everywhere (now tested); exact alarms already checked `canScheduleExactAlarms`, explained and fell back to inexact (no
+USE_EXACT_ALARM). Pages: `Claude/hosting/public/privacy` (rewritten), `/terms` (new), `/delete-account` (updated).
+Docs for Todd: `Recipe\Outputs\store\billing-setup.md`, `store-listing.md`.
+
+**Grocery (other session, shipped here):** All list checkbox selects -> "Add N to store"; a store's checkbox = bought;
+Shop the list became a list of stores (`shop_stores_screen.dart`; shop_mode_* deleted). See `.claude\handover.md`
+"Grocery checkboxes".
+
+**Deploy (needs Todd's typed OK; backups of the pre-change source in
+`Recipe\Outputs\firebase-backups\2026-11-26-1.0.13-pre\`):** from `Recipe\Claude\firebase\`:
+`firebase deploy --only firestore:rules,functions:aiRequest,functions:getQuota,functions:deleteAccount,functions:revenueCatWebhook --project recipe-14bb2`
+(the webhook needs the secret set first: billing-setup.md step 4), and from `Recipe\Claude\hosting\`:
+`firebase deploy --only hosting --project recipe-14bb2`. Order: rules + hosting any time; **aiRequest/getQuota switch
+everyone to packs-only the moment they deploy** (non-family people lose their free monthly uses), so deploy them when
+Todd wants that.
+
+**Sign in with Apple revocation (Todd):** Firebase console > Authentication > Sign-in method > Apple > fill in the
+Services ID, Apple Team ID (M8QF559MUV), Key ID and private key (a Sign in with Apple key from developer.apple.com >
+Keys, "Sign in with Apple" enabled, primary App ID digital.bluegrass.coquina). Paste the .p8 contents only into the
+Firebase console field, never into chat or a file here.
 
 ## 1.0.12 (2026-11-26): the freeze, Tidy up in the background, course chips
 

@@ -75,6 +75,15 @@ class GroupsRepository {
 
   String? get uid => _auth.signedInUser.value?.uid;
 
+  /// 1.0.13 (UGC): people the signed-in person blocked; their shared recipes are hidden (CloudServices feeds it from
+  /// Safety.blocked).
+  final MutableStateFlow<Set<String>> _blocked = MutableStateFlow<Set<String>>(const <String>{});
+
+  void setBlocked(Set<String> uids) {
+    if (const SetEquality<String>().equals(uids, _blocked.value)) return;
+    _blocked.value = Set<String>.unmodifiable(uids);
+  }
+
   Group? group(String id) => _state.value.groups.firstWhereOrNull((Group it) => it.id == id);
 
   Stream<Group?> observeGroup(String id) =>
@@ -116,7 +125,8 @@ class GroupsRepository {
   Stream<List<GroupRecipe>> _recipesFor(String uid, String groupId) {
     late StreamController<List<GroupRecipe>> out;
     AutoCloseable? handle;
-    StreamSubscription<List<GroupRecipe>>? sub;
+    StreamSubscription<GroupsSnapshot>? sub;
+    StreamSubscription<Set<String>>? blockedSub;
     out = StreamController<List<GroupRecipe>>(
       onListen: () {
         try {
@@ -128,14 +138,22 @@ class GroupsRepository {
         } on Object {
           handle = null;
         }
-        sub = _state.stream
-            .map((GroupsSnapshot s) => _visibleRecipes(s, groupId, uid))
-            .distinct(_recipeListEq.equals)
-            .listen(out.add, onError: out.addError);
+        List<GroupRecipe>? last;
+        void push(GroupsSnapshot s) {
+          final List<GroupRecipe> now = _visibleRecipes(s, groupId, uid);
+          if (last != null && _recipeListEq.equals(last, now)) return;
+          last = now;
+          out.add(now);
+        }
+
+        sub = _state.stream.listen(push, onError: out.addError);
+        // 1.0.13: blocking someone hides their recipes at once.
+        blockedSub = _blocked.stream.listen((_) => push(_state.value));
       },
       onCancel: () async {
         handle?.close();
         await sub?.cancel();
+        await blockedSub?.cancel();
       },
     );
     return out.stream;
@@ -477,6 +495,7 @@ class GroupsRepository {
     for (final GroupRecipe r in s.recipes[groupId] ?? const <GroupRecipe>[]) {
       final int? unsharedAt = _unshared[(groupId, r.id)];
       if (unsharedAt != null && r.sharedAt <= unsharedAt) continue;
+      if (_blocked.value.contains(r.ownerUid)) continue;
       merged[r.id] = r;
     }
     for (final GroupRecipe p in s.pendingShares.where((GroupRecipe it) => it.groupId == groupId)) {

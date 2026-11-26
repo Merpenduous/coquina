@@ -489,7 +489,8 @@ sealed class GroupResult {
   const GroupResult();
 
   /// Kotlin `GroupResult.SIGN_IN_MESSAGE`.
-  static const String signInMessage = 'Sign in with Google to use groups.';
+  // 1.0.13 (App Store 2.3.10): no sign-in provider named (iPhone offers Apple too).
+  static const String signInMessage = 'Sign in (Settings) to use groups.';
 
   /// Kotlin `GroupResult.OFFLINE_JOIN_MESSAGE`.
   static const String offlineJoinMessage =

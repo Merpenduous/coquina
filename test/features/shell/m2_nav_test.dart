@@ -51,7 +51,8 @@ void main() {
     phone(tester);
     final CloudServices c = await testCloud(tester);
     final List<(String, String)> routes = <(String, String)>[
-      (Routes.plus, 'Coquina Plus'),
+      (Routes.plus, 'Advanced features'),
+      (Routes.advancedDemo, 'Example'),
       (Routes.mealTrains, 'Meal trains'),
       (Routes.mealTrainDetail('t1'), 'Meal train'),
       (Routes.mealTrainCreate(), 'New meal train'),

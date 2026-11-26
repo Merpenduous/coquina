@@ -8,6 +8,7 @@ import 'package:coquina/domain/fakes/fake_account_deletion.dart';
 import 'package:coquina/features/account/delete_account.dart';
 import 'package:coquina/features/shell/providers.dart';
 import 'package:coquina/features/shell/routes.dart';
+import 'package:coquina/services/auth/apple_revoke.dart';
 import 'package:coquina/services/cloud_services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -120,4 +121,46 @@ void main() {
     expect(wiped, 1);
     expect(auth.signedInUser.value, isNull);
   });
+
+  // 1.0.13 (Apple TN3194): an Apple account confirms with Apple and its tokens are revoked before anything goes.
+  test('appleAccount_revokedFirst_cancelStopsWithNothingDeleted_aFailedRevokeStillDeletes', () async {
+    for (final AppleRevokeOutcome o in AppleRevokeOutcome.values) {
+      final FakeAuthService auth = FakeAuthService(initialUser: _ada);
+      final FakeAccountDeletion deletion = FakeAccountDeletion();
+      int wiped = 0;
+      final _Apple apple = _Apple(o);
+      final DeleteOutcome out = await AccountDeleter(auth, deletion, () async => wiped++, apple: apple).deleteAccount();
+      expect(apple.calls, 1, reason: '$o');
+      if (o == AppleRevokeOutcome.cancelled) {
+        expect(out, const DeleteOutcomeProblem(appleConfirmNeeded), reason: '$o');
+        expect(deletion.calls, 0);
+        expect(wiped, 0);
+      } else {
+        expect(out, const DeleteOutcomeDone(), reason: '$o');
+        expect(deletion.calls, 1);
+      }
+    }
+  });
+
+  test('theDeleteDialogNamesWhatElseGoes', () {
+    expect(deleteAccountBody, contains('Ideas you posted'));
+    expect(deleteAccountBody, contains('advanced feature actions'));
+    expect(deleteAccountBody, isNot(contains('subscription')));
+  });
+}
+
+class _Apple implements AppleRevoker {
+  _Apple(this.outcome);
+
+  final AppleRevokeOutcome outcome;
+  int calls = 0;
+
+  @override
+  Future<AppleRevokeOutcome> revokeIfApple() async {
+    calls++;
+    return outcome;
+  }
+
+  @override
+  String? get lastProblem => null;
 }

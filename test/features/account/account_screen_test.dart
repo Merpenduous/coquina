@@ -47,7 +47,7 @@ void main() {
     await _wait(tester, 'Sync between phones');
     await _wait(tester, 'Advanced features'); // Todd's change (1.0.6): was "AI help"
     expect(find.text('Groups'), findsOneWidget);
-    await _wait(tester, 'Not on Plus');
+    await _wait(tester, 'Advanced features');
     await shot(tester, '23-account-signed-out');
     await _scrollTap(tester, 'Continue with Google');
     await _wait(tester, 'Google sign-in is being set up');
@@ -89,7 +89,7 @@ void main() {
     await _wait(tester, 'Ada Lovelace');
     await _wait(tester, 'ada@example.com');
     await _wait(tester, 'Up to date');
-    await _wait(tester, 'Plus is on (family)');
+    await _wait(tester, 'Advanced features: unlimited (family)');
     await shot(tester, '24-account-signed-in');
     await _scrollTap(tester, 'Sign out');
     await _wait(tester, 'Sign in to unlock more');

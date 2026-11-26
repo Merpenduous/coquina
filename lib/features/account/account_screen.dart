@@ -15,6 +15,8 @@ import '../../domain/cloud_contracts.dart';
 import '../../services/cloud_services.dart';
 import '../common/apple_sign_in_button.dart';
 import '../common/google_sign_in_button.dart';
+import '../common/legal_links.dart';
+import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
 import '../shell/providers.dart';
 import 'account_parts.dart';
@@ -127,13 +129,15 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                               ),
                               SyncBadge(sync), // M2-sync: quiet indicator
                             ],
-                            Semantics(header: true, child: const CategoryHeading('Coquina Plus')),
+                            // 1.0.13: Plus became Advanced features (packs of actions; the family allowlist stays).
+                            Semantics(header: true, child: const CategoryHeading('Advanced features')),
                             _StatusRow(
-                              icon: Icons.workspace_premium_rounded,
+                              icon: Icons.auto_awesome_rounded,
                               title: entitlementLabel(plus),
-                              body: plus.active
-                                  ? 'Thanks for supporting Coquina.'
-                                  : "More advanced feature uses each month. Tap to see what's included.",
+                              body: plus.source == EntitlementSource.family
+                                  ? 'Free for family. Thanks for trying everything out.'
+                                  : 'Clean up, simplify, organize and read handwritten cards. See an example and the '
+                                      'packs.',
                               onPressed: widget.onOpenPlus,
                             ),
                             if (user != null) ...<Widget>[
@@ -179,11 +183,28 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                 onPressed: deleting ? null : widget.onOpenIdeas,
                               ),
                             ],
+                            // 1.0.13 (UGC): people blocked on the ideas board or in a group, with Unblock.
+                            if (user != null)
+                              StateFlowBuilder<Map<String, String>>(
+                                flow: _cloud.safety.blocked,
+                                builder: (BuildContext context, Map<String, String> blocked) => _StatusRow(
+                                  icon: Icons.block_rounded,
+                                  title: 'Blocked people',
+                                  body: blocked.isEmpty
+                                      ? "You haven't blocked anyone."
+                                      : blocked.length == 1
+                                          ? '1 person. Their ideas and shared recipes are hidden.'
+                                          : '${blocked.length} people. Their ideas and shared recipes are hidden.',
+                                  onPressed: blocked.isEmpty ? null : () => unawaited(_showBlocked()),
+                                ),
+                              ),
                             // Play account-deletion requirement; the privacy policy points at "Settings > Delete account".
                             DeleteSettingsSection(
                               signedIn: user != null,
                               onDeleted: () => widget.onAccountDeleted?.call(),
                             ),
+                            // 1.0.13 (store readiness): the public pages and how to reach Todd.
+                            const _AboutSection(),
                             // Long-press opens "Sign-in details" (0.2.6 diagnostic for the Play sign-in failure).
                             SettingsVersionLine(appCheck: () => _cloud.firebase?.appCheckSource() ?? noAppCheck),
                           ]),
@@ -200,6 +221,41 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
   }
 
+  Future<void> _showBlocked() => showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        useRootNavigator: true,
+        builder: (BuildContext ctx) => SafeArea(
+          top: false,
+          child: StateFlowBuilder<Map<String, String>>(
+            flow: _cloud.safety.blocked,
+            builder: (BuildContext ctx, Map<String, String> blocked) => ListView(
+              shrinkWrap: true,
+              children: <Widget>[
+                ListTile(title: Text('Blocked people', style: Theme.of(ctx).textTheme.titleMedium)),
+                if (blocked.isEmpty) const ListTile(title: Text("You haven't blocked anyone.")),
+                for (final MapEntry<String, String> e in blocked.entries)
+                  ListTile(
+                    leading: const Icon(Icons.person_off_outlined),
+                    title: Text(e.value.trim().isEmpty ? 'Someone' : e.value),
+                    trailing: TextButton(
+                      key: ValueKey<String>('unblock-${e.key}'),
+                      onPressed: () async {
+                        try {
+                          await _cloud.safety.unblock(e.key);
+                        } on Object {
+                          if (ctx.mounted) showToast(ctx, "Couldn't unblock them just now.");
+                        }
+                      },
+                      child: const Text('Unblock'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+
   /// Kotlin `verticalArrangement = Arrangement.spacedBy(Spacing.lg)`.
   static List<Widget> _gap(List<Widget> children) => <Widget>[
         for (int i = 0; i < children.length; i++) ...<Widget>[
@@ -207,6 +263,41 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
           children[i],
         ],
       ];
+}
+
+/// Settings > About: Privacy policy, Terms of Use, how to delete an account, and Contact.
+class _AboutSection extends ConsumerWidget {
+  const _AboutSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    void open(String url) => unawaited(ref.read(platformActionsProvider).openUrl(url));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Semantics(header: true, child: const CategoryHeading('About')),
+        const SizedBox(height: Spacing.sm),
+        _StatusRow(
+            icon: Icons.privacy_tip_outlined, title: 'Privacy policy', body: null, onPressed: () => open(LegalLinks.privacy)),
+        const SizedBox(height: Spacing.sm),
+        _StatusRow(icon: Icons.gavel_rounded, title: 'Terms of Use', body: null, onPressed: () => open(LegalLinks.terms)),
+        const SizedBox(height: Spacing.sm),
+        _StatusRow(
+          icon: Icons.person_remove_outlined,
+          title: 'How to delete your account',
+          body: 'Also from the web, without the app.',
+          onPressed: () => open(LegalLinks.deleteAccount),
+        ),
+        const SizedBox(height: Spacing.sm),
+        _StatusRow(
+          icon: Icons.mail_outline_rounded,
+          title: 'Contact',
+          body: LegalLinks.contactEmail,
+          onPressed: () => open(LegalLinks.contactUrl),
+        ),
+      ],
+    );
+  }
 }
 
 class _SignedOutCard extends ConsumerWidget {

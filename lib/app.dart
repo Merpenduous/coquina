@@ -5,10 +5,12 @@ import 'package:go_router/go_router.dart';
 
 import 'design/components.dart';
 import 'design/theme.dart';
+import 'features/common/ai_consent_sheet.dart';
 import 'features/shell/app_router.dart';
 import 'features/shell/providers.dart';
 import 'features/shell/routes.dart';
 import 'importer/recipe_importer.dart';
+import 'services/ai/ai_gate.dart';
 import 'services/cloud_services.dart';
 
 /// A link or file shared in (Kotlin MainActivity's `sharedUrl` / `sharedZip`), held until first run is done and then
@@ -86,6 +88,20 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
     _lifecycle = AppLifecycleListener(onShow: _cloud.sync.start, onHide: _cloud.sync.stop);
     _share.addListener(_openShared);
     _router.routerDelegate.addListener(_openShared);
+    // 1.0.13: the advanced features gate asks through the app's navigator (consent sheet; no actions -> the packs
+    // screen with its example).
+    final AiGate? gate = _cloud.aiGate;
+    if (gate != null) {
+      gate.askConsent = () async {
+        final BuildContext? c = _router.routerDelegate.navigatorKey.currentContext;
+        if (c == null || !c.mounted) return false;
+        return showAiConsentSheet(c);
+      };
+      gate.onOutOfActions = () {
+        final String top = _router.routerDelegate.currentConfiguration.uri.path;
+        if (top != Routes.plus) _router.push(Routes.plus);
+      };
+    }
   }
 
   /// A link shared in during first run is held until first run is done, then opened: importing on top of the welcome
@@ -116,6 +132,8 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
 
   @override
   void dispose() {
+    _cloud.aiGate?.askConsent = null;
+    _cloud.aiGate?.onOutOfActions = null;
     _share.removeListener(_openShared);
     _router.routerDelegate.removeListener(_openShared);
     _lifecycle?.dispose();

@@ -48,6 +48,13 @@ Future<void> _click(WidgetTester tester, String text) async {
 Future<List<SyncOutboxEntity>> _outbox(WidgetTester tester, CloudServices c) async =>
     (await tester.runAsync(() => c.data.db.syncOutboxDao().next(10)))!;
 
+/// 1.0.13 (UGC): the Terms of Use dialog, agreed to.
+Future<void> _agreeToTerms(WidgetTester tester) async {
+  await waitForText(tester, 'I agree');
+  await tester.tap(find.text('I agree'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testScreen('signedOutExplainsSignInAndKeepsMealTrains', (WidgetTester tester) async {
     phone(tester);
@@ -76,6 +83,7 @@ void main() {
     await tester.enterText(find.byType(EditableText), 'Family');
     await tester.pump();
     await _click(tester, 'Create');
+    await _agreeToTerms(tester); // 1.0.13 (UGC): once, before the first group create / join
     await _waitFor(tester, 'Invite code');
     final Group g = remote.allGroups().single;
     expect(g.name, 'Family');
@@ -100,6 +108,7 @@ void main() {
     await tester.enterText(find.byType(EditableText), 'nope');
     await tester.pump();
     await _click(tester, 'Join');
+    await _agreeToTerms(tester); // 1.0.13 (UGC): once, before the first group create / join
     await _waitFor(tester, "doesn't look right");
     await tester.enterText(find.byType(EditableText), 'hjkm 2345');
     await tester.pump();

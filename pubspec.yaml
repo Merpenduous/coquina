@@ -6,7 +6,7 @@ publish_to: 'none'
 # <versionName>+<versionCode>. Android takes the code after '+', iOS uses it as CFBundleVersion.
 # The code must stay above the Kotlin app's last (15 at 0.2.13). Todd agreed the jump to 100 on 2026-11-24 and froze
 # the Kotlin app the same day; a Kotlin hotfix must stay below 100.
-version: 1.0.12+112
+version: 1.0.13+113
 
 environment:
   sdk: ^3.13.5
@@ -40,6 +40,7 @@ dependencies:
   package_info_plus: ^10.2.2
   path: ^1.9.1
   path_provider: ^2.1.6
+  purchases_flutter: 11.0.5
   share_plus: ^13.3.1
   sqlite3: ^3.9.2
   unorm_dart: ^0.3.3
@@ -76,6 +77,8 @@ flutter:
     - assets/licenses/
     # The Kotlin app's sample photos (core/src/main/res/drawable-nodpi), byte for byte (Pexels; credits in SamplePhotos).
     - assets/samples/
+    # 1.0.13: the Advanced features example (made ahead; shown without AI, offline, without sign-in).
+    - assets/demo/
 
   # Bundled from the Kotlin app's core/src/main/res/font (SIL Open Font License; texts in assets/licenses).
   # Anton has one weight. Nunito Sans has four static weights; no italic file is bundled (the Kotlin app has none

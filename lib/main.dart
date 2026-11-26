@@ -19,6 +19,8 @@ import 'features/cooking/timers.dart';
 import 'features/cooking/voice.dart';
 import 'features/shell/app_router.dart';
 import 'features/shell/providers.dart';
+import 'services/billing/packs.dart';
+import 'services/billing/revenuecat_pack_store.dart';
 import 'services/ideas/ideas.dart';
 import 'services/importfile/learned_formats.dart';
 import 'services/cloud_services.dart';
@@ -75,6 +77,14 @@ Future<void> main() async {
     _iosResume = AppLifecycleListener(onResume: () => unawaited(cloud.onAppResumed()));
   }
 
+  // Phase 8 (1.0.13): packs through RevenueCat when this build has the key for this phone; the RevenueCat app user id
+  // follows the Firebase sign-in, so the server credits the right account.
+  final PackStore? packs = RevenueCatPackStore.fromEnvironment();
+  if (packs != null) {
+    unawaited(packs.identify(cloud.auth.signedInUser.value?.uid));
+    cloud.auth.signedInUser.stream.listen((u) => unawaited(packs.identify(u?.uid)));
+  }
+
   runApp(
     ProviderScope(
       overrides: <Override>[
@@ -91,6 +101,7 @@ Future<void> main() async {
         if (cloud.firebase?.isAvailable ?? false)
           learnedFormatBookProvider.overrideWithValue(LearnedFormatBook(
               file: LearnedFormatBook.fileIn(paths.filesDir), remote: FirestoreLearnedFormats(cloud.firebase!))),
+        if (packs != null) packStoreProvider.overrideWithValue(packs),
         ...android,
       ],
       child: CoquinaApp(initialLocation: startLocation(firstRunDone: firstRunDone)),

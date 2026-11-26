@@ -323,7 +323,8 @@ enum AiKind {
 
 @immutable
 final class AiQuota {
-  const AiQuota(this.used, this.limit, this.resetsOn, this.plus, {this.plusSource, this.usedToday, this.dailyLimit});
+  const AiQuota(this.used, this.limit, this.resetsOn, this.plus,
+      {this.plusSource, this.usedToday, this.dailyLimit, this.balance});
 
   final int used;
   final int limit;
@@ -337,6 +338,16 @@ final class AiQuota {
   /// getQuota's soft daily cap (UTC day): helps used today and today's cap. Null when the server didn't say.
   final int? usedToday;
   final int? dailyLimit;
+
+  /// 1.0.13 (Phase 8 billing): the person's advanced feature actions (bought packs; the server's ledger). Null = a
+  /// server from before the ledger (then [used]/[limit] are the old monthly allowance).
+  final int? balance;
+
+  /// The server keeps an action ledger (getQuota sent `balance`).
+  bool get ledger => balance != null;
+
+  /// On the family allowlist (unlimited; never spends actions).
+  bool get family => plus && plusSource == EntitlementSource.family;
 
   /// `(limit - used).coerceAtLeast(0)` in 32-bit Int arithmetic, as Kotlin does it.
   int get remaining => toInt32(limit - used).coerceAtLeast(0);
@@ -353,6 +364,7 @@ final class AiQuota {
     Object? plusSource = unset,
     Object? usedToday = unset,
     Object? dailyLimit = unset,
+    Object? balance = unset,
   }) =>
       AiQuota(
         used ?? this.used,
@@ -362,6 +374,7 @@ final class AiQuota {
         plusSource: copyArg<EntitlementSource?>(plusSource, this.plusSource),
         usedToday: copyArg<int?>(usedToday, this.usedToday),
         dailyLimit: copyArg<int?>(dailyLimit, this.dailyLimit),
+        balance: copyArg<int?>(balance, this.balance),
       );
 
   @override
@@ -373,14 +386,15 @@ final class AiQuota {
       other.plus == plus &&
       other.plusSource == plusSource &&
       other.usedToday == usedToday &&
-      other.dailyLimit == dailyLimit;
+      other.dailyLimit == dailyLimit &&
+      other.balance == balance;
 
   @override
-  int get hashCode => Object.hash(used, limit, resetsOn, plus, plusSource, usedToday, dailyLimit);
+  int get hashCode => Object.hash(used, limit, resetsOn, plus, plusSource, usedToday, dailyLimit, balance);
 
   @override
   String toString() => 'AiQuota(used=$used, limit=$limit, resetsOn=$resetsOn, plus=$plus, plusSource=$plusSource, '
-      'usedToday=$usedToday, dailyLimit=$dailyLimit)';
+      'usedToday=$usedToday, dailyLimit=$dailyLimit${balance == null ? '' : ', balance=$balance'})';
 }
 
 sealed class AiResult {
@@ -410,20 +424,27 @@ final class AiResultOk extends AiResult {
 
 @immutable
 final class AiResultLimitReached extends AiResult {
-  const AiResultLimitReached(this.message, this.resetsOn);
+  const AiResultLimitReached(this.message, this.resetsOn, {this.outOfActions = false});
 
   final String message;
   final LocalDate? resetsOn;
 
+  /// 1.0.13: the server's `balance` refusal: no advanced feature actions left (buy a pack; see the demo).
+  final bool outOfActions;
+
   AiResultLimitReached copyWith({String? message, Object? resetsOn = unset}) =>
-      AiResultLimitReached(message ?? this.message, copyArg<LocalDate?>(resetsOn, this.resetsOn));
+      AiResultLimitReached(message ?? this.message, copyArg<LocalDate?>(resetsOn, this.resetsOn),
+          outOfActions: outOfActions);
 
   @override
   bool operator ==(Object other) =>
-      other is AiResultLimitReached && other.message == message && other.resetsOn == resetsOn;
+      other is AiResultLimitReached &&
+      other.message == message &&
+      other.resetsOn == resetsOn &&
+      other.outOfActions == outOfActions;
 
   @override
-  int get hashCode => Object.hash(message, resetsOn);
+  int get hashCode => Object.hash(message, resetsOn, outOfActions);
 
   @override
   String toString() => 'LimitReached(message=$message, resetsOn=$resetsOn)';

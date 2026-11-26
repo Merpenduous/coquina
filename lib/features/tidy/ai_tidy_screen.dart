@@ -10,6 +10,7 @@ import '../../domain/tidy/clean_up.dart';
 import '../../domain/tidy/organize.dart';
 import '../../services/ai/functions_ai_gateway.dart';
 import '../common/discard_guard.dart';
+import '../common/safety_ui.dart';
 import 'ai_tidy_controller.dart';
 import 'tidy_parts.dart';
 import 'tidy_runs.dart';
@@ -91,6 +92,7 @@ class _OrganizeScreenState extends ConsumerState<OrganizeScreen> {
                 _vm,
                 s,
                 button: 'Apply to ${recipeCount(_vm.toApply(s).length)}',
+                reportKind: 'organize',
                 header: <Widget>[
                   MergeSemantics(
                     child: InkWell(
@@ -219,6 +221,7 @@ class _CleanUpScreenState extends ConsumerState<CleanUpScreen> {
               _vm,
               s,
               button: 'Save ${recipeCount(s.rows.where((AiRow<CleanedText> r) => r.accepted == true).length)}',
+              reportKind: 'tidy',
               header: const <Widget>[],
               row: (AiRow<CleanedText> row) => <Widget>[
                 Text(row.recipe.title, style: text.titleMedium!.copyWith(color: scheme.onSurface)),
@@ -400,6 +403,7 @@ List<Widget> _review<T>(
   required String button,
   required List<Widget> header,
   required List<Widget> Function(AiRow<T> row) row,
+  required String reportKind,
 }) {
   final ColorScheme scheme = Theme.of(context).colorScheme;
   final TextTheme text = Theme.of(context).textTheme;
@@ -429,7 +433,15 @@ List<Widget> _review<T>(
                 ),
             ], Spacing.md),
           ),
-          for (final AiRow<T> r in s.rows) TidyCard(key: ValueKey<String>(r.recipe.id), children: row(r)),
+          for (final AiRow<T> r in s.rows)
+            TidyCard(
+              key: ValueKey<String>(r.recipe.id),
+              // 1.0.13 (App Store 5.1.2): each answer can be reported.
+              children: <Widget>[
+                ...row(r),
+                ReportAnswerButton(kind: reportKind, answer: () => '${r.recipe.title}: ${r.value}'),
+              ],
+            ),
           if (s.skipped.isNotEmpty) SkippedList(s.skipped),
         ], Spacing.md),
       ),

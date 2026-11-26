@@ -21,7 +21,6 @@ import 'package:coquina/features/add/drafts.dart';
 import 'package:coquina/features/cooking/timers.dart';
 import 'package:coquina/features/grocery/grocery_controller.dart';
 import 'package:coquina/features/grocery/grocery_screen.dart';
-import 'package:coquina/features/grocery/shop_mode_screen.dart';
 import 'package:coquina/features/pantry/pantry_controller.dart';
 import 'package:coquina/features/pantry/pantry_screen.dart';
 import 'package:coquina/features/pantry/starter_screen.dart';
@@ -528,6 +527,8 @@ void main() {
         what: 'lemons removed');
   });
 
+  // Todd's change (1.0.13): Shop the list's one-item screen is gone; an item not in a Kroger or Meijer store searches the
+  // store picked in settings from its row menu, which is what "Open in ..." did there.
   testScreen('shopTheList_opensTheStorePickedOnTheList', (WidgetTester tester) async {
     phone(tester);
     final CloudServices c = await testCloud(tester);
@@ -535,19 +536,22 @@ void main() {
     await tester.runAsync(() => c.data.grocery.addItems(const <GroceryItem>[
           GroceryItem('tom', 'roma tomato', 'Roma tomatoes', category: AisleCategory.produce, manual: true),
         ]));
-    await pumpScreen(tester, c, ShopModeScreen(onBack: () {}), platform: platform);
-    await waitForText(tester, 'ROMA TOMATOES', substring: true, ignoreCase: true);
+    await pumpScreen(tester, c, const GroceryScreen(), platform: platform);
+    await waitForText(tester, 'Roma tomatoes', substring: true);
     await waitForText(tester, 'Shop the list', substring: true, ignoreCase: true);
     // Kroger is the default store.
-    await waitForText(tester, 'Open in Kroger');
-    await tester.tap(find.text('Open in Kroger'));
-    await tester.pump();
+    await tester.longPress(textOnScreen('Roma tomatoes', substring: true).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Search at Kroger'));
+    await tester.pumpAndSettle();
     expect(platform.opened.last, KrogerSearch.url('roma tomatoes'));
 
     await tester.runAsync(() => c.data.settings.setStorePreference(GroceryStorePreference.meijer));
-    await waitForText(tester, 'Open in Meijer');
-    await tester.tap(find.text('Open in Meijer'));
     await tester.pump();
+    await tester.longPress(textOnScreen('Roma tomatoes', substring: true).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Search at Meijer'));
+    await tester.pumpAndSettle();
     expect(platform.opened.last, MeijerSearch.url('roma tomatoes'));
   });
 }
