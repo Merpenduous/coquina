@@ -92,6 +92,43 @@ void main() {
     expect(await crash.ask(AiKind.ask, '{}'), const AiResultError(FunctionsAiGateway.genericMessage));
   });
 
+  // 1.0.12: the server says why an `unavailable` happened; older servers and real network trouble send no details.
+  test('unavailableDetailsTellRefusedFromModelDownFromOffline', () async {
+    expect(FirebaseAiCallable.withDetails(AiCallError.unavailable, <String, Object?>{'reason': 'refused'}), AiCallError.refused);
+    expect(FirebaseAiCallable.withDetails(AiCallError.unavailable, <Object?, Object?>{'reason': 'model'}), AiCallError.modelDown);
+    expect(FirebaseAiCallable.withDetails(AiCallError.unavailable, null), AiCallError.unavailable);
+    expect(FirebaseAiCallable.withDetails(AiCallError.unavailable, 'refused'), AiCallError.unavailable);
+    expect(FirebaseAiCallable.withDetails(AiCallError.timeout, <String, Object?>{'reason': 'refused'}), AiCallError.timeout);
+    expect(AiResponses.fromError(AiCallError.refused), const AiResultError(FunctionsAiGateway.refusedMessage));
+    expect(AiResponses.fromError(AiCallError.modelDown), const AiResultError(FunctionsAiGateway.modelDownMessage));
+  });
+
+  test('aPassingBlipIsTriedAgain_aRefusedAnswerOrATimeoutNever', () async {
+    const List<Duration> quick = <Duration>[Duration.zero, Duration.zero];
+    for (final AiCallError blip in <AiCallError>[AiCallError.unavailable, AiCallError.modelDown]) {
+      int n = 0;
+      final _FakeCallable c = _FakeCallable((String _, Map<String, Object?>? _) {
+        if (++n < 3) throw AiCallException(blip);
+        return <String, Object?>{'ok': true, 'text': 'x', 'remaining': 3};
+      });
+      final FunctionsAiGateway gw = FunctionsAiGateway(callable: c.call, signedIn: () => true, retryDelays: quick);
+      expect(await gw.ask(AiKind.tidy, '{}'), const AiResultOk('x', 3), reason: blip.wire);
+      expect(c.calls.length, 3, reason: blip.wire);
+    }
+    for (final AiCallError once in <AiCallError>[AiCallError.refused, AiCallError.timeout, AiCallError.resourceExhausted]) {
+      final _FakeCallable c = _FakeCallable((String _, Map<String, Object?>? _) => throw AiCallException(once));
+      final FunctionsAiGateway gw = FunctionsAiGateway(callable: c.call, signedIn: () => true, retryDelays: quick);
+      await gw.ask(AiKind.tidy, '{}');
+      expect(c.calls.length, 1, reason: once.wire);
+    }
+    // Still down after every try: the last answer stands.
+    final _FakeCallable down = _FakeCallable((String _, Map<String, Object?>? _) => throw AiCallException(AiCallError.modelDown));
+    final FunctionsAiGateway gw = FunctionsAiGateway(callable: down.call, signedIn: () => true, retryDelays: quick);
+    expect(await gw.ask(AiKind.tidy, '{}'), const AiResultError(FunctionsAiGateway.modelDownMessage));
+    expect(down.calls.length, 3);
+    expect(FunctionsAiGateway.appRetryDelays, isNotEmpty);
+  });
+
   test('functionsNotDeployedSaysNotReadyAndSimplifyFallsBackOffline', () async {
     bool deployed = false;
     final (_, FunctionsAiGateway gw) = gateway((String name, Map<String, Object?>? _) {

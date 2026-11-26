@@ -52,10 +52,16 @@ enum FillStyle {
 /// One night of the preview.
 @immutable
 final class WeekPick {
-  const WeekPick(this.epochDay, this.recipe);
+  const WeekPick(this.epochDay, this.recipe, {this.slot = MealSlot.dinner});
 
   final int epochDay;
   final Recipe recipe;
+
+  /// Todd's change (1.0.12): the meal slot it fills (Kotlin filled dinner only).
+  final MealSlot slot;
+
+  /// Swap / remove key: the day for dinner (as Kotlin), a separate negative key for the other slots.
+  int get key => slot == MealSlot.dinner ? epochDay : -(epochDay * 10 + slot.index + 1);
 
   WeekPick copyWith({int? epochDay, Recipe? recipe}) => WeekPick(epochDay ?? this.epochDay, recipe ?? this.recipe);
 
@@ -97,7 +103,7 @@ final class WeekDraft {
   WeekDraft swap(int epochDay) {
     final Recipe? next = spare.firstOrNull;
     if (next == null) return this;
-    final WeekPick? old = picks.firstWhereOrNull((WeekPick p) => p.epochDay == epochDay);
+    final WeekPick? old = picks.firstWhereOrNull((WeekPick p) => p.key == epochDay);
     if (old == null) return this;
     return copyWith(
       picks: List<WeekPick>.unmodifiable(<WeekPick>[
@@ -109,7 +115,7 @@ final class WeekDraft {
 
   /// Leaves that night empty.
   WeekDraft remove(int epochDay) {
-    final WeekPick? old = picks.firstWhereOrNull((WeekPick p) => p.epochDay == epochDay);
+    final WeekPick? old = picks.firstWhereOrNull((WeekPick p) => p.key == epochDay);
     if (old == null) return this;
     // Kotlin `picks - old`: without the first pick equal to it.
     final List<WeekPick> rest = List<WeekPick>.of(picks)..remove(old);
@@ -163,6 +169,54 @@ abstract final class WeekFill {
   /// Kotlin `RECENT_DAYS`.
   static const int recentDays = 60;
   static const int _dayMs = 86400000;
+
+  /// Todd's change (1.0.12): a recipe fits a slot: dinner as [isDinner]; another slot when it is one of its courses.
+  static bool fitsSlot(Recipe r, MealSlot slot) => slot == MealSlot.dinner ? isDinner(r) : r.courses.contains(slot.course);
+
+  /// The week's days from [today] on with nothing in [slot] (Todd's change 1.0.12; [openNights] is the dinner one).
+  static List<int> openDays(int weekStart, int today, List<PlanEntry> entries, MealSlot slot) {
+    final Set<int> taken = <int>{
+      for (final PlanEntry e in entries)
+        if ((e.course ?? MealSlot.defaultSlot) == slot) e.epochDay,
+    };
+    return List<int>.unmodifiable(<int>[
+      for (int d = weekStart; d <= weekStart + 6; d++)
+        if (d >= today && !taken.contains(d)) d,
+    ]);
+  }
+
+  /// Fill my week over several slots: [draftMix] per slot (in slot order), never one recipe twice in the week.
+  static WeekDraft draftMixSlots(
+    int favoritePercent,
+    Map<MealSlot, List<int>> openBySlot,
+    List<Recipe> recipes,
+    List<PlanEntry> weekEntries,
+    Map<String, int> lastCooked,
+    int now, {
+    KotlinRandom? random,
+  }) {
+    final List<WeekPick> picks = <WeekPick>[];
+    final List<Recipe> spare = <Recipe>[];
+    final List<PlanEntry> taken = List<PlanEntry>.of(weekEntries);
+    int open = 0;
+    for (final MealSlot slot in MealSlot.values) {
+      final List<int>? days = openBySlot[slot];
+      if (days == null || days.isEmpty) continue;
+      open += days.length;
+      final WeekDraft d =
+          draftMix(favoritePercent, days, recipes, taken, lastCooked, now, random: random, slot: slot);
+      picks.addAll(d.picks);
+      for (final WeekPick p in d.picks) {
+        taken.add(PlanEntry('fill-${p.key}', p.epochDay, PlanKind.recipe, p.recipe.title, recipeId: p.recipe.id, course: slot));
+      }
+      for (final Recipe r in d.spare) {
+        if (!spare.any((Recipe s) => s.id == r.id) && !picks.any((WeekPick p) => p.recipe.id == r.id)) spare.add(r);
+      }
+    }
+    picks.sort((WeekPick a, WeekPick b) => a.epochDay != b.epochDay ? a.epochDay.compareTo(b.epochDay) : a.slot.index.compareTo(b.slot.index));
+    return WeekDraft(favoritePercent >= 50 ? FillStyle.recentFavorites : FillStyle.somethingNew,
+        List<WeekPick>.unmodifiable(picks), List<Recipe>.unmodifiable(spare), open);
+  }
 
   /// The week's nights from [today] on with nothing in the Dinner slot.
   static List<int> openNights(int weekStart, int today, List<PlanEntry> entries) {
@@ -243,6 +297,7 @@ abstract final class WeekFill {
     Map<String, int> lastCooked,
     int now, {
     KotlinRandom? random,
+    MealSlot slot = MealSlot.dinner,
   }) {
     final KotlinRandom rnd = random ?? KotlinRandom.defaultRandom;
     final Set<String> usedIds = <String>{
@@ -252,7 +307,7 @@ abstract final class WeekFill {
     final Set<String> weekTitles = <String>{for (final PlanEntry e in weekEntries) SearchText.fold(e.title)};
     final List<Recipe> pool = <Recipe>[
       for (final Recipe r in recipes)
-        if (!usedIds.contains(r.id) && isDinner(r)) r,
+        if (!usedIds.contains(r.id) && fitsSlot(r, slot)) r,
     ];
     final List<Recipe> favs = _ordered(FillStyle.recentFavorites, pool, lastCooked, now, rnd);
     final Set<String> favIds = <String>{for (final Recipe r in favs) r.id};
@@ -278,7 +333,7 @@ abstract final class WeekFill {
     for (int i = 0; i < total; i++) {
       // Spread: the i-th night is a favorite when the running share of favorites falls behind.
       final bool takeFav = ni >= nu || (fi < fav && (fi * total) <= (i * fav));
-      picks.add(WeekPick(nights[i], takeFav ? favLine[fi++] : newLine[ni++]));
+      picks.add(WeekPick(nights[i], takeFav ? favLine[fi++] : newLine[ni++], slot: slot));
     }
     final List<Recipe> spare = <Recipe>[...favLine.skip(fi), ...newLine.skip(ni)];
     return WeekDraft(

@@ -8,6 +8,7 @@ import '../../domain/tidy/duplicates.dart';
 import '../../domain/tidy/pantry_tidy.dart';
 import '../../services/cloud_services.dart';
 import '../../services/tidy/tidy_repository.dart';
+import '../common/off_main.dart';
 
 /// The last thing done on a screen, with its Undo.
 @immutable
@@ -67,6 +68,9 @@ final class DuplicatesState {
       );
 }
 
+List<DuplicateGroup> _findDuplicates((List<Recipe>, Set<String>) a) =>
+    DuplicateFinder.groups(a.$1, notDuplicates: a.$2);
+
 class DuplicatesController {
   DuplicatesController(this._cloud) {
     unawaited(_reload());
@@ -81,8 +85,9 @@ class DuplicatesController {
   }
 
   Future<void> _reload() async {
+    // 1.0.12: every pair of recipes is compared, so it runs off the main thread.
     final List<DuplicateGroup> groups =
-        DuplicateFinder.groups(await _cloud.data.recipes.all(), notDuplicates: await _cloud.tidy.notDuplicates());
+        await offMain(_findDuplicates, (await _cloud.data.recipes.all(), await _cloud.tidy.notDuplicates()));
     _update((DuplicatesState s) => s.copyWith(
           loaded: true,
           groups: <DuplicateGroup>[for (final DuplicateGroup g in groups) if (!s.putAside.contains(g.key)) g],

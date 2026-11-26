@@ -38,6 +38,8 @@ class FunctionsAccountDeletion implements AccountDeletion {
         case AiCallError.resourceExhausted:
         case AiCallError.invalidArgument:
         case AiCallError.other:
+        case AiCallError.refused: // AI-only reasons; never sent by deleteAccount
+        case AiCallError.modelDown:
           return const AccountDeletionResultFailed(AccountDeletionMessages.failed);
       }
     } on Exception {

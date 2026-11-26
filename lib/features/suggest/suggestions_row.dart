@@ -14,6 +14,7 @@ import '../../domain/groups/groups.dart';
 import '../../domain/model/models.dart';
 import '../../domain/suggest/suggestions.dart';
 import '../../services/cloud_services.dart';
+import '../common/off_main.dart';
 import '../shell/providers.dart';
 
 /// Suggestions the person waved away, kept in one small file (memory only without a files folder).
@@ -60,6 +61,29 @@ class NotInterested {
   }
 }
 
+typedef _RankInput = ({
+  List<Recipe> mine,
+  Map<String, int> cooked,
+  int now,
+  List<GroupCandidate> group,
+  List<Recipe> starters,
+  String? uid,
+  Set<String> no,
+  Recipe? seed,
+});
+
+/// Top level so [compute] sends only the record (plain data) to the other isolate.
+List<Suggestion> _rank(_RankInput i) => Suggestions.rank(
+      mine: i.mine,
+      lastCooked: i.cooked,
+      now: i.now,
+      group: i.group,
+      starters: i.starters,
+      myUid: i.uid,
+      notInterested: i.no,
+      seed: i.seed,
+    );
+
 class SuggestionsRow extends ConsumerStatefulWidget {
   const SuggestionsRow({super.key, this.seed, required this.onOpenRecipe, required this.onOpenGroupRecipe});
 
@@ -79,27 +103,36 @@ class _SuggestionsRowState extends ConsumerState<SuggestionsRow> {
   List<Recipe>? _mine;
   List<Suggestion> _shown = const <Suggestion>[];
   int _run = 0;
+  Timer? _soon;
+
+  /// 1.0.12: a burst of changes (sync, Tidy up, Organize) used to start one full scoring pass per changed recipe, all
+  /// on the main thread: the 1.0.11 freeze. Now the burst is waited out and scored once, off the main thread.
+  static const Duration settle = Duration(milliseconds: 400);
 
   @override
   void initState() {
     super.initState();
     _sub = _cloud.data.recipes.observeAll().listen((List<Recipe> r) {
       _mine = r;
-      unawaited(_work());
+      _again();
     }, onError: (Object _) {});
     _no.changes.addListener(_again);
   }
 
-  void _again() => unawaited(_work());
+  void _again() {
+    _soon?.cancel();
+    _soon = Timer(settle, () => unawaited(_work()));
+  }
 
   @override
   void didUpdateWidget(SuggestionsRow old) {
     super.didUpdateWidget(old);
-    if (old.seed?.id != widget.seed?.id) unawaited(_work());
+    if (old.seed?.id != widget.seed?.id) _again();
   }
 
   @override
   void dispose() {
+    _soon?.cancel();
     unawaited(_sub?.cancel());
     _no.changes.removeListener(_again);
     super.dispose();
@@ -128,16 +161,23 @@ class _SuggestionsRowState extends ConsumerState<SuggestionsRow> {
     final Map<String, int> cooked = await _cloud.data.recipes.lastCooked();
     final List<GroupCandidate> group = await _groupCandidates();
     final Set<String> no = await _no.keys();
-    final List<Suggestion> s = Suggestions.rank(
-      mine: mine.where((Recipe r) => r.boxId == myBox).toList(),
-      lastCooked: cooked,
+    if (!mounted || run != _run) return;
+    final _RankInput input = (
+      mine: <Recipe>[for (final Recipe r in mine) if (r.boxId == myBox) r],
+      cooked: cooked,
       now: _cloud.data.clock(),
       group: group,
       starters: SampleRecipes.starters(),
-      myUid: _cloud.auth.signedInUser.value?.uid,
-      notInterested: no,
+      uid: _cloud.auth.signedInUser.value?.uid,
+      no: no,
       seed: widget.seed,
     );
+    List<Suggestion> s;
+    try {
+      s = await offMain(_rank, input);
+    } on Object {
+      return; // keep what is shown
+    }
     if (!mounted || run != _run) return;
     setState(() => _shown = s);
   }

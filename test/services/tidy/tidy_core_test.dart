@@ -326,6 +326,23 @@ void main() {
         '${FunctionsAiGateway.timeoutMessage} ${TidyAi.mayCount}');
   });
 
+  // 1.0.12: Todd's 1.0.11 run. The server refused an answer, the quota read could not answer in time (the app was
+  // frozen), and Clean up told him to check his connection on working Wi-Fi. A 1.0.12 server says "refused" itself.
+  test('cleanUpRun_serverSaysRefused_skipsWithoutAQuotaRead_andModelDownIsNotBlamedOnTheConnection', () async {
+    const AiResult refused = AiResultError(FunctionsAiGateway.refusedMessage);
+    final _Script g = _Script(null, <AiResult>[tidyOk('R'), refused, tidyOk('R'), tidyOk('R')]);
+    final AiRun<CleanedText> run = await TidyAi(g, () => true).cleanUp(box(4));
+    expect(g.asked, 4);
+    expect(run.stopped, isNull);
+    expect(run.skipped.map(((String, String) it) => it.$2).toList(), <String>[TidyAi.notAnswered]);
+    final _Script twice = _Script(null, <AiResult>[refused, refused, tidyOk('R')]);
+    expect((await TidyAi(twice, () => true).cleanUp(box(3))).stopped, TidyAi.keepsFailing);
+    final _Script down = _Script(null, <AiResult>[const AiResultError(FunctionsAiGateway.modelDownMessage)]);
+    final String? stopped = (await TidyAi(down, () => true).cleanUp(box(2))).stopped;
+    expect(stopped, FunctionsAiGateway.modelDownMessage);
+    expect(stopped, isNot(contains('connection.')));
+  });
+
   /// The server counted a help whose answer never came: the screen shows the server's count.
   test('run_lostAnswerIsReportedAsUsed', () async {
     expect((await TidyAi(_Lost(), () => true).organize(box(2))).used, 1);

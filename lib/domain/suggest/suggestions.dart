@@ -44,6 +44,24 @@ final class GroupCandidate {
   final Map<String, int> votes;
 }
 
+/// What [Suggestions.similarity] compares, read once per recipe.
+@immutable
+final class SuggestFeatures {
+  const SuggestFeatures(this.ingredients, this.tags, this.courses, this.minutes);
+
+  factory SuggestFeatures.of(Recipe r) => SuggestFeatures(
+        Suggestions.ingredientWords(r),
+        Suggestions._tags(r),
+        <String>{for (final Course c in r.courses) c.wire},
+        Suggestions._minutes(r),
+      );
+
+  final Set<String> ingredients;
+  final Set<String> tags;
+  final Set<String> courses;
+  final int? minutes;
+}
+
 abstract final class Suggestions {
   /// Not suggested again within this long of cooking it.
   static const Duration cookedLately = Duration(days: 21);
@@ -54,14 +72,17 @@ abstract final class Suggestions {
     'and', 'or', 'of', 'to', 'taste', 'the', 'a', 'chopped', 'minced', 'diced', 'sliced', 'whole', 'divided',
   };
 
-  static String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9 ]'), ' ').trim();
+  static final RegExp _notWord = RegExp(r'[^a-z0-9 ]');
+  static final RegExp _spaces = RegExp(r'\s+');
+
+  static String _norm(String s) => s.toLowerCase().replaceAll(_notWord, ' ').trim();
 
   static String _singular(String w) =>
       w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.substring(0, w.length - 1) : w;
 
   static Set<String> ingredientWords(Recipe r) => <String>{
         for (final Ingredient i in r.ingredients)
-          for (final String w in _norm(i.name).split(RegExp(r'\s+')))
+          for (final String w in _norm(i.name).split(_spaces))
             if (w.length > 2 && !_stop.contains(w)) _singular(w),
       };
 
@@ -77,11 +98,13 @@ abstract final class Suggestions {
       r.totalMinutes ?? ((r.prepMinutes ?? 0) + (r.cookMinutes ?? 0) == 0 ? null : (r.prepMinutes ?? 0) + (r.cookMinutes ?? 0));
 
   /// 0..1: ingredients count most, then tags (cuisine is a tag), courses, and how long it takes.
-  static double similarity(Recipe a, Recipe b) {
-    final double ing = _jaccard(ingredientWords(a), ingredientWords(b));
-    final double tags = _jaccard(_tags(a), _tags(b));
-    final double courses = _jaccard(a.courses.map((Course c) => c.wire).toSet(), b.courses.map((Course c) => c.wire).toSet());
-    final int? ta = _minutes(a), tb = _minutes(b);
+  static double similarity(Recipe a, Recipe b) => _similar(SuggestFeatures.of(a), SuggestFeatures.of(b));
+
+  static double _similar(SuggestFeatures a, SuggestFeatures b) {
+    final double ing = _jaccard(a.ingredients, b.ingredients);
+    final double tags = _jaccard(a.tags, b.tags);
+    final double courses = _jaccard(a.courses, b.courses);
+    final int? ta = a.minutes, tb = b.minutes;
     final double time = ta == null || tb == null ? 0 : 1 - ((ta - tb).abs() / 60).clamp(0, 1).toDouble();
     return 0.55 * ing + 0.2 * tags + 0.15 * courses + 0.1 * time;
   }
@@ -96,7 +119,7 @@ abstract final class Suggestions {
 
   static bool liked(Recipe r) => likeWeight(r) > 0 && (r.rating == null || r.rating! >= 4);
 
-  static String _titleKey(Recipe r) => _norm(r.title).replaceAll(RegExp(r'\s+'), ' ');
+  static String _titleKey(Recipe r) => _norm(r.title).replaceAll(_spaces, ' ');
 
   /// The suggestions, best first, at most [limit]. [seed] (the recipe page's recipe) is never suggested and also
   /// counts as liked, so the page suggests things like it ("Similar to ..."). [lastCooked]: recipe id -> epoch ms.
@@ -129,12 +152,21 @@ abstract final class Suggestions {
       });
     }
 
+    // 1.0.12 (the 1.0.11 freeze): each recipe's words are worked out ONCE per pass. They used to be re-read with
+    // regexes for every candidate x liked pair, which on a few hundred recipes held the main thread for seconds.
+    final Map<Recipe, SuggestFeatures> features = Map<Recipe, SuggestFeatures>.identity();
+    SuggestFeatures f(Recipe r) => features[r] ??= SuggestFeatures.of(r);
+    final List<(Recipe, SuggestFeatures, double)> likeFeatures = <(Recipe, SuggestFeatures, double)>[
+      for (final Recipe l in likes) (l, f(l), identical(l, seed) ? 1 : likeWeight(l)),
+    ];
+
     (double, String)? best(Recipe c) {
       double top = 0;
       String? why;
-      for (final Recipe l in likes) {
-        if (l.id == c.id) continue;
-        final double s = similarity(c, l) * (identical(l, seed) ? 1 : likeWeight(l));
+      final SuggestFeatures fc = f(c);
+      for (final (Recipe l, SuggestFeatures fl, double weight) in likeFeatures) {
+        if (l.id == c.id || weight == 0) continue;
+        final double s = _similar(fc, fl) * weight;
         if (s > top) {
           top = s;
           why = identical(l, seed) ? 'Similar to ${l.title}' : 'Because you liked ${l.title}';

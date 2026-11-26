@@ -17,7 +17,9 @@ import '../../services/cloud_services.dart';
 import '../../services/tidy/tidy_ai.dart';
 import '../../services/tidy/tidy_repository.dart';
 import '../../domain/cloud_contracts.dart';
+import '../../domain/model/course.dart';
 import 'tidy_parts.dart';
+import 'tidy_run_file.dart';
 
 enum AiStage { pick, running, review, done }
 
@@ -111,8 +113,10 @@ final class AiTidyState<T> {
       );
 }
 
+// 1.0.12: the controllers live as long as the app (TidyRuns), not as long as the screen, so a run keeps going when
+// the screen is left; each answer is saved ([runFile]) and a run cut short by a killed app comes back as a review.
 abstract class AiTidyController<T> {
-  AiTidyController(this.cloud) {
+  AiTidyController(this.cloud, {TidyRunFile? runFile}) : runFile = runFile ?? TidyRunFile() {
     unawaited(_load());
     // Signing in or out (the Sign in button goes to Settings and back) re-checks by itself.
     String? uid = cloud.auth.signedInUser.value?.uid;
@@ -125,6 +129,7 @@ abstract class AiTidyController<T> {
   }
 
   final CloudServices cloud;
+  final TidyRunFile runFile;
   final ValueNotifier<AiTidyState<T>> state = ValueNotifier<AiTidyState<T>>(AiTidyState<T>());
   StreamSubscription<AuthUser?>? _userSub;
   bool _disposed = false;
@@ -132,7 +137,10 @@ abstract class AiTidyController<T> {
 
   bool startSelected(Recipe recipe);
   int usesFor(List<Recipe> recipes);
-  Future<AiRun<T>> ask(List<Recipe> recipes, bool Function() keepGoing, void Function(int, int) onProgress);
+  Future<AiRun<T>> ask(List<Recipe> recipes, bool Function() keepGoing, void Function(int, int) onProgress,
+      void Function(AiRun<T>) onStep);
+  Map<String, Object?> valueToJson(T value);
+  T? valueFromJson(Object? json);
   bool changes(Recipe recipe, T value);
   bool? get startAccepted;
   Future<ApplyResult> apply(List<(Recipe, T)> rows, {required bool replace});
@@ -158,7 +166,60 @@ abstract class AiTidyController<T> {
           recipes: all,
           selected: <String>{for (final Recipe r in all) if (startSelected(r)) r.id},
         ));
+    await _restore();
   }
+
+  /// A saved run (the app was closed or killed): straight to its review. Its recipes are the copies that were sent,
+  /// so Apply still skips any edited since (as it always does).
+  Future<void> _restore() async {
+    final Map<String, Object?>? saved = await runFile.read();
+    if (saved == null || state.value.stage != AiStage.pick) return;
+    final List<(Recipe, T)> results = <(Recipe, T)>[];
+    for (final Object? r in (saved['results'] as List<Object?>?) ?? const <Object?>[]) {
+      try {
+        if (r is! Map<String, Object?>) continue;
+        final T? value = valueFromJson(r['value']);
+        if (value == null) continue;
+        results.add((Recipe.fromJson(r['recipe']! as Map<String, Object?>), value));
+      } on Object {
+        // a row that can't be read is left out
+      }
+    }
+    final List<(String, String)> skipped = <(String, String)>[
+      for (final Object? it in (saved['skipped'] as List<Object?>?) ?? const <Object?>[])
+        if (it is List<Object?> && it.length == 2 && it[0] is String && it[1] is String) (it[0]! as String, it[1]! as String),
+    ];
+    final bool finished = saved['finished'] == true;
+    final Object? used = saved['used'];
+    _toReview(
+      AiRun<T>(results, skipped, used is int ? used : 0, finished ? saved['stopped'] as String? : interrupted),
+      replace: saved['replace'] == true,
+    );
+  }
+
+  Map<String, Object?> _saved(AiRun<T> run, {required bool finished, required bool replace}) => <String, Object?>{
+        'finished': finished,
+        'replace': replace,
+        'used': run.used,
+        'stopped': run.stopped,
+        'skipped': <List<String>>[for (final (String, String) it in run.skipped) <String>[it.$1, it.$2]],
+        'results': <Map<String, Object?>>[
+          for (final (Recipe, T) r in run.results) <String, Object?>{'recipe': r.$1.toJson(), 'value': valueToJson(r.$2)},
+        ],
+      };
+
+  /// Back to the start (a run that is going on is left alone). Throws away a review that was not applied.
+  void reset() {
+    final AiTidyState<T> s = state.value;
+    if (s.stage == AiStage.running || s.busy) return;
+    unawaited(runFile.clear());
+    _update((AiTidyState<T> it) => AiTidyState<T>(readiness: it.readiness));
+    unawaited(_load());
+  }
+
+  /// Shown on a review brought back after the app was closed mid-run.
+  static const String interrupted =
+      "Coquina was closed before this finished. Here's what was done; the rest wasn't sent and didn't count.";
 
   void check() {
     final int n = ++_checks;
@@ -204,30 +265,37 @@ abstract class AiTidyController<T> {
           if (fresh != null) picked.add(fresh);
         }
         run = await ask(picked, () => !state.value.stopping,
-            (int done, int total) => _update((AiTidyState<T> it) => it.copyWith(progress: (done, total))));
+            (int done, int total) => _update((AiTidyState<T> it) => it.copyWith(progress: (done, total))),
+            (AiRun<T> soFar) => unawaited(runFile.write(_saved(soFar, finished: false, replace: s.replace))));
       } on Object {
         // Must-do 7: anything at all (TidyAi already hands back what came before its own stop).
         run = AiRun<T>(const <Never>[], const <(String, String)>[], 0, FunctionsAiGateway.genericMessage);
       }
-      final List<(Recipe, T)> changed = <(Recipe, T)>[];
-      final List<(Recipe, T)> same = <(Recipe, T)>[];
-      for (final (Recipe, T) r in run.results) {
-        bool c;
-        try {
-          c = changes(r.$1, r.$2);
-        } on Object {
-          c = false; // must-do 7: a row that cannot be compared is left as it was, the others are kept
-        }
-        (c ? changed : same).add(r);
-      }
-      _update((AiTidyState<T> it) => it.copyWith(
-            stage: AiStage.review,
-            rows: <AiRow<T>>[for (final (Recipe, T) r in changed) AiRow<T>(r.$1, r.$2, startAccepted)],
-            skipped: <(String, String)>[...run.skipped, for (final (Recipe, T) r in same) (r.$1.title, 'nothing to change')],
-            stopped: run.stopped,
-            used: run.used,
-          ));
+      unawaited(runFile.write(_saved(run, finished: true, replace: state.value.replace)));
+      _toReview(run);
     }());
+  }
+
+  void _toReview(AiRun<T> run, {bool? replace}) {
+    final List<(Recipe, T)> changed = <(Recipe, T)>[];
+    final List<(Recipe, T)> same = <(Recipe, T)>[];
+    for (final (Recipe, T) r in run.results) {
+      bool c;
+      try {
+        c = changes(r.$1, r.$2);
+      } on Object {
+        c = false; // must-do 7: a row that cannot be compared is left as it was, the others are kept
+      }
+      (c ? changed : same).add(r);
+    }
+    _update((AiTidyState<T> it) => it.copyWith(
+          stage: AiStage.review,
+          rows: <AiRow<T>>[for (final (Recipe, T) r in changed) AiRow<T>(r.$1, r.$2, startAccepted)],
+          skipped: <(String, String)>[...run.skipped, for (final (Recipe, T) r in same) (r.$1.title, 'nothing to change')],
+          stopped: run.stopped,
+          used: run.used,
+          replace: replace,
+        ));
   }
 
   void applyAccepted() {
@@ -239,6 +307,7 @@ abstract class AiTidyController<T> {
       try {
         final ApplyResult result =
             await apply(<(Recipe, T)>[for (final AiRow<T> r in rows) (r.recipe, r.value)], replace: s.replace);
+        unawaited(runFile.clear());
         _update((AiTidyState<T> it) => it.copyWith(busy: false, stage: AiStage.done, result: result));
       } on Object {
         _update((AiTidyState<T> it) =>
@@ -270,7 +339,7 @@ abstract class AiTidyController<T> {
 }
 
 class OrganizeController extends AiTidyController<OrganizeSuggestion> {
-  OrganizeController(super.cloud);
+  OrganizeController(super.cloud, {super.runFile});
 
   @override
   bool startSelected(Recipe recipe) => OrganizeLogic.needsOrganizing(recipe);
@@ -279,8 +348,29 @@ class OrganizeController extends AiTidyController<OrganizeSuggestion> {
   int usesFor(List<Recipe> recipes) => OrganizeLogic.usesFor(recipes.length);
 
   @override
-  Future<AiRun<OrganizeSuggestion>> ask(List<Recipe> recipes, bool Function() keepGoing, void Function(int, int) onProgress) =>
-      cloud.tidyAi.organize(recipes, keepGoing: keepGoing, onProgress: onProgress);
+  Future<AiRun<OrganizeSuggestion>> ask(List<Recipe> recipes, bool Function() keepGoing, void Function(int, int) onProgress,
+          void Function(AiRun<OrganizeSuggestion>) onStep) =>
+      cloud.tidyAi.organize(recipes, keepGoing: keepGoing, onProgress: onProgress, onStep: onStep);
+
+  @override
+  Map<String, Object?> valueToJson(OrganizeSuggestion v) => <String, Object?>{
+        'recipeId': v.recipeId,
+        'courses': <String>[for (final Course c in v.courses) c.wire],
+        'tags': v.tags,
+        'cuisine': v.cuisine,
+        'unsent': v.unsent,
+      };
+
+  @override
+  OrganizeSuggestion? valueFromJson(Object? j) {
+    if (j is! Map<String, Object?>) return null;
+    List<String> texts(Object? x) => x is List<Object?> ? x.whereType<String>().toList() : const <String>[];
+    final Object? id = j['recipeId'];
+    final Object? cuisine = j['cuisine'];
+    if (id is! String || cuisine is! String) return null;
+    return OrganizeSuggestion(id, <Course>[for (final String w in texts(j['courses'])) ?Course.fromName(w)], texts(j['tags']),
+        cuisine, unsent: texts(j['unsent']));
+  }
 
   @override
   bool changes(Recipe recipe, OrganizeSuggestion value) =>
@@ -299,7 +389,7 @@ class OrganizeController extends AiTidyController<OrganizeSuggestion> {
 }
 
 class CleanUpController extends AiTidyController<CleanedText> {
-  CleanUpController(super.cloud);
+  CleanUpController(super.cloud, {super.runFile});
 
   @override
   bool startSelected(Recipe recipe) => false;
@@ -308,8 +398,23 @@ class CleanUpController extends AiTidyController<CleanedText> {
   int usesFor(List<Recipe> recipes) => recipes.where(TidyAi.canCleanUp).length;
 
   @override
-  Future<AiRun<CleanedText>> ask(List<Recipe> recipes, bool Function() keepGoing, void Function(int, int) onProgress) =>
-      cloud.tidyAi.cleanUp(recipes, keepGoing: keepGoing, onProgress: onProgress);
+  Future<AiRun<CleanedText>> ask(List<Recipe> recipes, bool Function() keepGoing, void Function(int, int) onProgress,
+          void Function(AiRun<CleanedText>) onStep) =>
+      cloud.tidyAi.cleanUp(recipes, keepGoing: keepGoing, onProgress: onProgress, onStep: onStep);
+
+  @override
+  Map<String, Object?> valueToJson(CleanedText v) =>
+      <String, Object?>{'title': v.title, 'ingredients': v.ingredients, 'steps': v.steps, 'changes': v.changes};
+
+  @override
+  CleanedText? valueFromJson(Object? j) {
+    if (j is! Map<String, Object?>) return null;
+    List<String>? texts(Object? x) => x is List<Object?> && x.every((Object? e) => e is String) ? x.cast<String>() : null;
+    final Object? title = j['title'];
+    final List<String>? ing = texts(j['ingredients']), steps = texts(j['steps']), changes = texts(j['changes']);
+    if (title is! String || ing == null || steps == null || changes == null) return null;
+    return CleanedText(title, ing, steps, changes);
+  }
 
   @override
   bool changes(Recipe recipe, CleanedText value) => CleanUpLogic.diff(recipe, value).isNotEmpty;

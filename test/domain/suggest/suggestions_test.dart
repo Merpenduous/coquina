@@ -104,4 +104,42 @@ void main() {
       expect(s[i - 1].score, greaterThanOrEqualTo(s[i].score));
     }
   });
+
+  // 1.0.12: the 1.0.11 freeze (ANR) was this scoring on a real box, run on the main thread for every changed recipe.
+  test('a big box scores quickly, and the same as comparing every pair the slow way', () {
+    const List<String> foods = <String>['chicken', 'beef', 'pork', 'tofu', 'rice', 'pasta', 'beans', 'lentils',
+      'tomatoes', 'onion', 'garlic', 'carrots', 'celery', 'potatoes', 'spinach', 'kale', 'cheese', 'cream', 'butter',
+      'flour', 'sugar', 'eggs', 'milk', 'lemon', 'lime', 'cilantro', 'basil', 'thyme', 'cumin', 'paprika'];
+    final List<Recipe> mine = <Recipe>[
+      for (int i = 0; i < 400; i++)
+        _r('r$i', 'Recipe $i', <String>[for (int k = 0; k < 12; k++) '1 cup ${foods[(i * 7 + k * 3) % foods.length]}'],
+            rating: i % 8 == 0 ? 5 : (i % 8 == 1 ? 4 : null),
+            cooked: i % 8 == 2 ? 3 : 0,
+            tags: <String>['Tag ${i % 9}'],
+            minutes: 10 + i % 50,
+            courses: <Course>[Course.values[i % Course.values.length]]),
+    ];
+    final Stopwatch watch = Stopwatch()..start();
+    final List<Suggestion> fast = Suggestions.rank(mine: mine, lastCooked: const <String, int>{}, now: now, limit: 400);
+    watch.stop();
+    // Was several seconds per pass on a phone; now well under a second even on a slow CI machine.
+    expect(watch.elapsedMilliseconds, lessThan(1500));
+
+    // The slow way, pair by pair through the public similarity(), gives the same scores and reasons.
+    final List<Recipe> likes = mine.where(Suggestions.liked).toList();
+    for (final Suggestion it in fast.take(25)) {
+      double top = 0;
+      String? why;
+      for (final Recipe l in likes) {
+        if (l.id == it.recipe.id) continue;
+        final double sc = Suggestions.similarity(it.recipe, l) * Suggestions.likeWeight(l);
+        if (sc > top) {
+          top = sc;
+          why = 'Because you liked ${l.title}';
+        }
+      }
+      expect(it.score, closeTo(top, 1e-12));
+      expect(it.reason, why);
+    }
+  });
 }

@@ -23,7 +23,13 @@ enum AiCallError {
   unavailable('UNAVAILABLE'),
   notDeployed('NOT_DEPLOYED'),
   timeout('TIMEOUT'),
-  other('OTHER');
+  other('OTHER'),
+
+  /// 1.0.12 server: the answer came but failed the server's own check (`unavailable` + details.reason "refused").
+  refused('REFUSED'),
+
+  /// 1.0.12 server: the model itself did not answer (`unavailable` + details.reason "model").
+  modelDown('MODEL_DOWN');
 
   const AiCallError(this.wire);
 
@@ -58,7 +64,7 @@ class FirebaseAiCallable {
       AppCheckDiagnostics.recordAiOk(name);
       return result.data;
     } on FirebaseFunctionsException catch (e) {
-      final AiCallError error = mapCode(e.code);
+      final AiCallError error = withDetails(mapCode(e.code), e.details);
       final ThrowableInfo info = ThrowableInfo('com.google.firebase.functions.FirebaseFunctionsException', e.message);
       AppCheckDiagnostics.recordAiError(name, '${error.wire} (${codeName(e.code)})', info);
       throw AiCallException(error, info);
@@ -70,6 +76,16 @@ class FirebaseAiCallable {
       AppCheckDiagnostics.recordAiError(name, 'UNEXPECTED', e);
       rethrow;
     }
+  }
+
+  /// A 1.0.12 server says why an `unavailable` happened; older servers (and real network trouble) send no details.
+  static AiCallError withDetails(AiCallError error, Object? details) {
+    if (error != AiCallError.unavailable || details is! Map) return error;
+    return switch (details['reason']) {
+      'refused' => AiCallError.refused,
+      'model' => AiCallError.modelDown,
+      _ => error,
+    };
   }
 
   /// Flutter's code ("permission-denied") as the Android SDK's enum name ("PERMISSION_DENIED").

@@ -10,9 +10,10 @@ import '../../domain/tidy/clean_up.dart';
 import '../../domain/tidy/organize.dart';
 import '../../services/ai/functions_ai_gateway.dart';
 import '../common/discard_guard.dart';
-import '../shell/providers.dart';
 import 'ai_tidy_controller.dart';
 import 'tidy_parts.dart';
+import 'tidy_runs.dart';
+import 'tidy_up_screen.dart' show TidyTool;
 
 class OrganizeScreen extends ConsumerStatefulWidget {
   const OrganizeScreen({super.key, required this.onBack, required this.onSignIn});
@@ -25,12 +26,28 @@ class OrganizeScreen extends ConsumerStatefulWidget {
 }
 
 class _OrganizeScreenState extends ConsumerState<OrganizeScreen> {
-  late final OrganizeController _vm = OrganizeController(ref.read(cloudServicesProvider));
+  // 1.0.12: the run belongs to the app (TidyRuns): leaving this screen does not stop it.
+  late final TidyRuns _runs = ref.read(tidyRunsProvider);
+  late final OrganizeController _vm = _runs.organize;
+
+  @override
+  void initState() {
+    super.initState();
+    _runs.opened(TidyTool.organize);
+  }
 
   @override
   void dispose() {
-    _vm.dispose();
+    _runs.closed(TidyTool.organize);
     super.dispose();
+  }
+
+  /// Leaving: a run that is going on, or a review not yet applied, stays for later; anything else starts fresh next
+  /// time.
+  void _leave() {
+    final AiStage stage = _vm.state.value.stage;
+    if (stage == AiStage.pick || stage == AiStage.done) _vm.reset();
+    widget.onBack();
   }
 
   @override
@@ -47,7 +64,7 @@ class _OrganizeScreenState extends ConsumerState<OrganizeScreen> {
           title: 'Organize',
           vm: _vm,
           s: s,
-          onBack: widget.onBack,
+          onBack: _leave,
           content: switch (s.stage) {
             AiStage.pick => _pickList(
                 context,
@@ -144,12 +161,28 @@ class CleanUpScreen extends ConsumerStatefulWidget {
 }
 
 class _CleanUpScreenState extends ConsumerState<CleanUpScreen> {
-  late final CleanUpController _vm = CleanUpController(ref.read(cloudServicesProvider));
+  // 1.0.12: the run belongs to the app (TidyRuns): leaving this screen does not stop it.
+  late final TidyRuns _runs = ref.read(tidyRunsProvider);
+  late final CleanUpController _vm = _runs.cleanUp;
+
+  @override
+  void initState() {
+    super.initState();
+    _runs.opened(TidyTool.cleanUp);
+  }
 
   @override
   void dispose() {
-    _vm.dispose();
+    _runs.closed(TidyTool.cleanUp);
     super.dispose();
+  }
+
+  /// Leaving: a run that is going on, or a review not yet applied, stays for later; anything else starts fresh next
+  /// time.
+  void _leave() {
+    final AiStage stage = _vm.state.value.stage;
+    if (stage == AiStage.pick || stage == AiStage.done) _vm.reset();
+    widget.onBack();
   }
 
   @override
@@ -162,7 +195,7 @@ class _CleanUpScreenState extends ConsumerState<CleanUpScreen> {
         title: 'Clean up',
         vm: _vm,
         s: s,
-        onBack: widget.onBack,
+        onBack: _leave,
         content: switch (s.stage) {
           AiStage.pick => _pickList(
               context,
@@ -207,6 +240,10 @@ class _CleanUpScreenState extends ConsumerState<CleanUpScreen> {
   }
 }
 
+/// 1.0.12: said while a run goes on.
+const String keepsGoing =
+    'You can leave this screen. It keeps going, and what is done so far is kept even if Coquina is closed.';
+
 class _AiFrame<T> extends StatelessWidget {
   const _AiFrame({required this.title, required this.vm, required this.s, required this.onBack, required this.content});
 
@@ -219,8 +256,9 @@ class _AiFrame<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final TextTheme text = Theme.of(context).textTheme;
+    // 1.0.12: nothing is lost by leaving (the run goes on, a review waits), so there is nothing to warn about.
     return DiscardGuard(
-      dirty: s.stage == AiStage.running || (s.stage == AiStage.review && s.rows.isNotEmpty),
+      dirty: false,
       onLeave: onBack,
       title: 'Leave without applying?',
       text: "The suggestions aren't saved, and the advanced feature uses they took are used.",
@@ -248,10 +286,11 @@ class _AiFrame<T> extends StatelessWidget {
                           style: text.bodyLarge!.copyWith(color: Theme.of(context).colorScheme.onSurface),
                         ),
                         const Muted(FunctionsAiGateway.workingMessage),
+                        const Muted(keepsGoing),
                         Align(
                           alignment: Alignment.centerLeft,
                           child: OutlinePillButton(
-                            s.stopping ? 'Stopping after this one…' : 'Stop',
+                            s.stopping ? 'Cancelling after this one…' : 'Cancel',
                             onPressed: vm.stopRun,
                             enabled: !s.stopping,
                           ),
@@ -378,6 +417,16 @@ List<Widget> _review<T>(
                 Text('Nothing to change.', style: text.bodyLarge!.copyWith(color: scheme.onSurface)),
               if (s.rows.isNotEmpty) ...header,
               if (s.error != null) Text(s.error!, style: text.bodyLarge!.copyWith(color: scheme.error)),
+              // 1.0.12: a review now waits until it is applied; this is the way to say no to all of it.
+              if (s.rows.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    key: const ValueKey<String>('tidy-discard'),
+                    onPressed: s.busy ? null : vm.reset,
+                    child: const Text('Throw these suggestions away'),
+                  ),
+                ),
             ], Spacing.md),
           ),
           for (final AiRow<T> r in s.rows) TidyCard(key: ValueKey<String>(r.recipe.id), children: row(r)),

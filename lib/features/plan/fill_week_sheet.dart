@@ -6,6 +6,7 @@ import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../design/type.dart';
 import '../../domain/kotlin_compat.dart';
+import '../../domain/model/meal_slot.dart';
 import '../../domain/plan/week_fill.dart';
 import 'plan_controller.dart';
 
@@ -17,6 +18,7 @@ class FillWeekSheet extends StatelessWidget {
     required this.fill,
     required this.onStyle,
     this.onMix,
+    this.onSlot,
     required this.onSwap,
     required this.onRemove,
     required this.onBack,
@@ -28,6 +30,9 @@ class FillWeekSheet extends StatelessWidget {
 
   /// Todd's change (1.0.7): the favorites/new slider's choice (0..100). Without it the two Kotlin options show.
   final ValueChanged<int>? onMix;
+
+  /// Todd's change (1.0.12): a course chip tapped.
+  final ValueChanged<MealSlot>? onSlot;
   final ValueChanged<int> onSwap;
   final ValueChanged<int> onRemove;
   final VoidCallback onBack;
@@ -52,7 +57,7 @@ class FillWeekSheet extends StatelessWidget {
             if (draft == null)
               Flexible(
                 child: SingleChildScrollView(
-                  child: onMix == null ? _Choose(fill: fill, onStyle: onStyle) : _ChooseMix(fill: fill, onMix: onMix!),
+                  child: onMix == null ? _Choose(fill: fill, onStyle: onStyle) : _ChooseMix(fill: fill, onMix: onMix!, onSlot: onSlot),
                 ),
               )
             else
@@ -104,10 +109,11 @@ class _Choose extends StatelessWidget {
 /// Todd's change (1.0.7): "Fill my week add slider for new and faves". One step per empty night, from all new to all
 /// favorites, with a live "3 favorites, 4 new"; the position is remembered (FillUi.favoritePercent).
 class _ChooseMix extends StatefulWidget {
-  const _ChooseMix({required this.fill, required this.onMix});
+  const _ChooseMix({required this.fill, required this.onMix, this.onSlot});
 
   final FillUi fill;
   final ValueChanged<int> onMix;
+  final ValueChanged<MealSlot>? onSlot;
 
   @override
   State<_ChooseMix> createState() => _ChooseMixState();
@@ -121,16 +127,32 @@ class _ChooseMixState extends State<_ChooseMix> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
     final FillUi fill = widget.fill;
-    final int nights = fill.nights.length;
+    final int nights = fill.openMeals;
     final String? problem = fill.problem;
     final int favs = WeekFill.split(nights, _percent).$1;
+    final ValueChanged<MealSlot>? onSlot = widget.onSlot;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: _spaced(<Widget>[
         Text(
-          'Pick dinners for $nights empty night${nights == 1 ? '' : 's'}. You see them before anything is added.',
+          fill.openBySlot.isEmpty || (fill.slots.length == 1 && fill.slots.contains(MealSlot.dinner))
+              ? 'Pick dinners for $nights empty night${nights == 1 ? '' : 's'}. You see them before anything is added.'
+              : 'Fills $nights empty meal${nights == 1 ? '' : 's'}. You see them before anything is added.',
           style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
         ),
+        if (onSlot != null && fill.openBySlot.isNotEmpty)
+          Wrap(
+            spacing: Spacing.xs,
+            children: <Widget>[
+              for (final MealSlot s in MealSlot.values)
+                FilterChip(
+                  key: ValueKey<String>('fill-slot-${s.wire}'),
+                  label: Text('${s.label} · ${fill.openBySlot[s]?.length ?? 0}'),
+                  selected: fill.slots.contains(s),
+                  onSelected: fill.working ? null : (_) => onSlot(s),
+                ),
+            ],
+          ),
         if (problem != null)
           Text(problem, style: text.bodyMedium!.copyWith(fontWeight: FontWeight.w600, color: scheme.onSurface)),
         Row(
@@ -166,8 +188,13 @@ class _ChooseMixState extends State<_ChooseMix> {
           'Favorites: rated 4 or 5 stars, hearted, or cooked lately. New: never cooked first, then the longest ago.',
           style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
         ),
-        PrimaryPillButton(fill.working ? 'Picking…' : 'Show dinners',
-            onPressed: () => widget.onMix(_percent), enabled: !fill.working),
+        PrimaryPillButton(
+          fill.working
+              ? 'Picking…'
+              : (fill.slots.length == 1 && fill.slots.contains(MealSlot.dinner) ? 'Show dinners' : 'Show meals'),
+          onPressed: () => widget.onMix(_percent),
+          enabled: !fill.working,
+        ),
       ], Spacing.sm),
     );
   }
@@ -310,7 +337,7 @@ class _PickRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text('$day ${date.dayOfMonth}', style: text.labelSmall!.copyWith(color: scheme.onSurfaceVariant)),
+                  Text(pick.slot == MealSlot.dinner ? '$day ${date.dayOfMonth}' : '$day ${date.dayOfMonth} · ${pick.slot.label}', style: text.labelSmall!.copyWith(color: scheme.onSurfaceVariant)),
                   Text(
                     pick.recipe.title,
                     style: text.bodyMedium!.copyWith(fontWeight: FontWeight.w600),
@@ -323,12 +350,12 @@ class _PickRow extends StatelessWidget {
           ),
           const SizedBox(width: Spacing.sm),
           IconButton(
-            onPressed: canSwap ? () => onSwap(pick.epochDay) : null,
+            onPressed: canSwap ? () => onSwap(pick.key) : null,
             icon: Icon(Icons.refresh_rounded, semanticLabel: "Swap $day's dinner"),
           ),
           const SizedBox(width: Spacing.sm),
           IconButton(
-            onPressed: () => onRemove(pick.epochDay),
+            onPressed: () => onRemove(pick.key),
             icon: Icon(Icons.close_rounded, semanticLabel: 'Leave $day empty'),
           ),
         ],

@@ -12,6 +12,8 @@ import '../../design/type.dart';
 import '../account/photo_backup_section.dart';
 import '../cooking/rate_later_prompt.dart';
 import '../importfile/import_file_screen.dart';
+import '../tidy/tidy_runs.dart';
+import '../tidy/tidy_up_screen.dart' show TidyTool, TidyToolWire;
 import 'app_router.dart';
 import 'providers.dart';
 import 'routes.dart';
@@ -97,6 +99,8 @@ class _TabScaffoldState extends ConsumerState<TabScaffold> {
             // Phase 5e: on the Recipes tab, the once-per-phone photo backup notice (a dialog; draws nothing itself).
             if (index == 0) const PhotoBackupNotice(),
             if (index == 0) ImportRunStrip(onOpen: () => pushSingleTop(context, Routes.importFile())),
+            // 1.0.12: Clean up / Organize going on (or waiting for review) after their screen was left.
+            TidyRunStrip(onOpen: (TidyTool t) => context.push(Routes.tidyUpTool(t.wire))),
             RecipeBottomBar(current: index, onSelect: (int i) => widget.shell.goBranch(i)),
           ],
         ),

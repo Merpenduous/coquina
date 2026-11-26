@@ -13,13 +13,20 @@ import '../firebase/firebase_provider.dart';
 import 'ai_callable.dart';
 
 class FunctionsAiGateway implements AiGateway {
-  FunctionsAiGateway({required this._callable, required this._signedIn});
+  FunctionsAiGateway({required this._callable, required this._signedIn, this.retryDelays = const <Duration>[]});
 
   /// App wiring: real callables; signed in = Firebase available and [auth] has a user (same Firebase app).
   factory FunctionsAiGateway.of(FirebaseProvider firebase, AuthService auth) => FunctionsAiGateway(
         callable: FirebaseAiCallable(firebase).call,
         signedIn: () => auth.signedInUser.value != null && firebase.isAvailable,
+        retryDelays: appRetryDelays,
       );
+
+  /// 1.0.12: a passing blip (no network for a moment, the model busy) is tried again after these waits. Never a
+  /// refused answer (asking again would not help) and never a timeout (the server may still be working on it). The
+  /// server gives the use back on every failure, so a retry costs the person nothing.
+  final List<Duration> retryDelays;
+  static const List<Duration> appRetryDelays = <Duration>[Duration(seconds: 2), Duration(seconds: 6)];
 
   final AiCallable _callable;
   final bool Function() _signedIn;
@@ -31,6 +38,17 @@ class FunctionsAiGateway implements AiGateway {
 
   @override
   Future<AiResult> ask(AiKind kind, String payload) async {
+    AiResult r = await _askOnce(kind, payload);
+    for (final Duration wait in retryDelays) {
+      if (!(r is AiResultError && (r.message == offlineMessage || r.message == modelDownMessage))) break;
+      await Future<void>.delayed(wait);
+      if (!_isSignedIn()) break;
+      r = await _askOnce(kind, payload);
+    }
+    return r;
+  }
+
+  Future<AiResult> _askOnce(AiKind kind, String payload) async {
     if (!_isSignedIn()) return const AiResultError(signInMessage);
     try {
       final Map<String, Object?> data = <String, Object?>{'kind': serverKind(kind), 'payload': payload};
@@ -98,6 +116,13 @@ class FunctionsAiGateway implements AiGateway {
       "Advanced features couldn't check this copy of Coquina. Update the app from Google Play and try again.";
   static const String timeoutMessage = 'Advanced features took too long this time. Try again in a minute.';
 
+  /// 1.0.12: the server's own check refused this answer. Nothing changed and the use was given back.
+  static const String refusedMessage = "Advanced features couldn't do this one safely, so nothing changed and no use was counted.";
+
+  /// 1.0.12: the server was reached but the model did not answer. Not the person's connection.
+  static const String modelDownMessage =
+      "Advanced features aren't answering right now (it's on our side, not your connection). Try again in a few minutes. No use was counted.";
+
   /// Shown while an AI request is in flight (it can take up to a minute).
   static const String workingMessage = 'Working on it. Advanced features can take up to a minute.';
   static const String genericMessage = "Advanced features didn't work this time. Try again in a minute.";
@@ -161,6 +186,8 @@ abstract final class AiResponses {
         AiCallError.resourceExhausted => const AiResultLimitReached(FunctionsAiGateway.limitFallbackMessage, null),
         AiCallError.unavailable => const AiResultError(FunctionsAiGateway.offlineMessage),
         AiCallError.timeout => const AiResultError(FunctionsAiGateway.timeoutMessage),
+        AiCallError.refused => const AiResultError(FunctionsAiGateway.refusedMessage),
+        AiCallError.modelDown => const AiResultError(FunctionsAiGateway.modelDownMessage),
         AiCallError.notDeployed => const AiResultError(FunctionsAiGateway.notReadyMessage),
         AiCallError.invalidArgument || AiCallError.other => const AiResultError(FunctionsAiGateway.genericMessage),
       };

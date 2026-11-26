@@ -334,6 +334,43 @@ void main() {
     );
   });
 
+  // Todd's change (1.0.12): course chips. Breakfast on as well: counts follow, picks match the course, it's remembered.
+  testScreen('fillMyWeek_courseChips_fillBreakfastToo_andAreRemembered', (WidgetTester tester) async {
+    phone(tester);
+    final CloudServices c = await testCloud(tester);
+    await tester.runAsync(() => c.data.recipes.saveAll(<Recipe>[
+          for (int i = 0; i < 8; i++) Recipe('b$i', 'Oats $i', courses: const <Course>[Course.breakfast]),
+          for (int i = 0; i < 8; i++) Recipe('d$i', 'Stew $i', courses: const <Course>[Course.dinner]),
+        ]));
+    await pumpApp(tester, c, start: Routes.plan);
+    await until(tester, 'Add a meal', () => shownSub('Add a meal'));
+    await openFill(tester);
+    await until(tester, '7 empty nights', () => shownSub('7 empty nights'));
+    final Finder breakfast = find.byKey(const ValueKey<String>('fill-slot-BREAKFAST'));
+    await tester.ensureVisible(breakfast);
+    await tester.pumpAndSettle();
+    await tester.tap(breakfast);
+    await tester.pumpAndSettle();
+    await until(tester, '14 empty meals', () => shownSub('Fills 14 empty meals'));
+    expect(await tester.runAsync(() => c.data.settings.fillSlots.first), <MealSlot>{MealSlot.breakfast, MealSlot.dinner});
+    await tester.ensureVisible(find.text('Show meals'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show meals'));
+    await tester.pump();
+    await until(tester, 'Add to plan', () => shownSub('Add to plan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to plan'));
+    await tester.pumpAndSettle();
+    await waitUntilAsync(tester, () async => (await c.data.plan.range(longMinValue, longMaxValue)).length == 14,
+        what: 'saved');
+    final List<PlanEntry> added = await entries(tester, c);
+    final List<PlanEntry> breakfasts = added.where((PlanEntry e) => e.course == MealSlot.breakfast).toList();
+    expect(breakfasts.length, 7);
+    expect(breakfasts.every((PlanEntry e) => e.recipeId!.startsWith('b')), isTrue);
+    expect(added.where((PlanEntry e) => e.course == MealSlot.dinner).every((PlanEntry e) => e.recipeId!.startsWith('d')),
+        isTrue);
+  });
+
   testScreen('fillMyWeek_saysWhenThereIsTooLittle', (WidgetTester tester) async {
     final CloudServices c = await showPlan(tester, <Recipe>[const Recipe('n', 'Never tried')]);
     await openFill(tester);

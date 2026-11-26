@@ -10,6 +10,7 @@ Update this file at every milestone. Newest status first.
 
 | Date | Phase | State |
 |---|---|---|
+| 2026-11-26 | **1.0.12: the 1.0.11 freeze (ANR) fixed, Tidy up in the background, Fill my week course chips, honest AI errors** | See "1.0.12" below: the cause (the "You might also like" row, not Tidy), how a Play ANR is read, the aiRequest error details, `tools\release.ps1` (keeps Dart symbols per release). |
 | 2026-11-26 | **Overnight build-out, 1.0.3 to 1.0.11 (Todd: "build everything in backlog")** | **All on the Play internal track.** See "Build-out 2026-11-26" below: what shipped in which version, the Firebase deploys, the Kroger steps for Todd. |
 | 2026-11-25 | **7 (iPhone code): Sign in with Apple, App Attest, native channels, Share Extension, resume sync, codemagic.yaml** | **Written, not built (Windows); not yet reviewed.** Info.plist / entitlements / privacy manifest, Apple + Google sign-in on iOS (no new package), CoquinaNative.swift (diagnostics, screen, battery, notifications as scheduled local notifications within the 64 limit, intake), ShareExtension target in project.pbxproj + App Group inbox, sync / photo backup on resume, `ios-testflight` workflow (TestFlight only), Team M8QF559MUV. Whole project **1872 pass, 11 skipped** (emulator only), `flutter analyze` clean (69 new tests). Also: the 1.0.1+101 pubspec bump (commit 9b7b957) left `fallbackAppVersion` at '1.0.0 (100)', so `android_build_test` theFallback_isPubspecsVersion failed at HEAD: `lib\app_version.dart` now says '1.0.1 (101)', and the two goldens that print the version (24-account-photo-backup, 25-account-delete-confirm) were regenerated; their only difference is the two version digits (diff image checked). See "Phase 7 (iPhone code)" for Todd's steps and the first-build checklist |
 | 2026-11-25 | **6 (build): Firebase, notifications, Share/Open with intake, package_info_plus, release signing, first Gradle builds** | **Done, not yet reviewed; nothing installed anywhere.** Real recipe-14bb2 via the google-services plugin + a copy of the Kotlin `google-services.json`; native timer alarms / notifications / reminders (Kotlin's code, class names and WorkManager names); intake with the Kotlin manifest's filters exactly; `appVersion` from package_info_plus; `android\keystore.properties`. Debug (216 s), profile (136 s) and release AAB (198 s) built through the lock on the first try; badging and upload-key signature (SHA-1 2B:DE:C3:AC..., same as the Kotlin release) checked. **1802** pass, 11 skipped (emulator only; the 2 intent twins un-skipped), analyze clean. See "Phase 6 (build)" |
@@ -33,6 +34,50 @@ frozen tree is fingerprinted in `test\architecture\kotlin_freeze.manifest` (407 
 `Claude\android\`. The only change after the 0.2.13 build is `tools\gradle-locked.ps1` (06:53), which is in the
 manifest. `Recipe\CLAUDE.md` carries the freeze notice for any Kotlin session. **Parity delta** (Kotlin changes after
 the freeze still to port): none.
+
+## 1.0.12 (2026-11-26): the freeze, Tidy up in the background, course chips
+
+**The 1.0.11 ANR (Pixel 9, during Tidy up > Clean up) was the "You might also like" row**, not Tidy itself. Symbolized
+stack: `Suggestions.rank -> similarity -> ingredientWords` from `_SuggestionsRowState._work`, on the main isolate.
+`similarity` re-read both recipes' ingredients with regexes for every candidate x liked pair (box size squared), and
+the row redid the whole pass on every `observeAll()` emission; Tidy up (and sync) change recipes one at a time, so a run
+queued dozens of full passes back to back. Fix: `SuggestFeatures` worked out once per pass (784 ms -> 51 ms for 400
+recipes on this PC; guard test in `test\domain\suggest\suggestions_test.dart`), the row waits out a burst (400 ms) and
+scores in another isolate (`lib\features\common\off_main.dart`; inline under `FLUTTER_TEST`). Find duplicates (every
+pair) also moved off the main thread.
+
+**Why Clean up said "check your connection" on working Wi-Fi.** aiRequest's own guard refused an answer ("tidy
+changed a number in the title", the "1 Dough=" recipe) and, as before, threw `unavailable`. The app tells a refusal
+from being offline by reading getQuota; that read never reached the server (the app was frozen), timed out, and the
+run stopped as offline. Now aiRequest sends `details: {reason: 'refused' | 'model', counted: false}`
+(`functions\lib\aiErrors.js`; emulator 149/149; **NOT deployed yet**: needs Todd's direct OK, then
+`firebase deploy --only functions:aiRequest --project recipe-14bb2` from `Recipe\Claude\firebase\`; source copy in
+`Recipe\Outputs\firebase-backups\2026-11-26-1.0.12\`); the code stays `unavailable` so 1.0.11 and TestFlight 116 behave as before. The app maps
+them to `AiCallError.refused` / `modelDown` (`ai_callable.dart withDetails`), skips a refused recipe without a quota
+read, says "it's on our side, not your connection" when the model is down, and retries a blip (network or model) after
+2 s and 6 s (`FunctionsAiGateway.retryDelays`; never a refusal or a timeout). The server already gave the use back on
+every failure.
+
+**Tidy up in the background** (Todd: "Can clean up work in background?"). Clean up and Organize controllers belong to
+the app (`lib\features\tidy\tidy_runs.dart`, `tidyRunsProvider`), not to their screens: leaving the screen does not
+stop a run; `TidyRunStrip` above the tab bar shows "Cleaning up 3 of 12" with Cancel, then "N changes ready to
+review". Every answer is saved to `<files>\tidy-run-cleanup.json` / `tidy-run-organize.json` (`tidy_run_file.dart`,
+tmp + rename), so a killed app reopens on the review of what was answered ("Coquina was closed before this
+finished..."); Apply or "Throw these suggestions away" deletes the file. Apply already records its undo list before
+writing. The AI wait is network time; the per-answer checks are small and stay on the main isolate.
+
+**Fill my week course chips**: Breakfast / Lunch / Dinner / Snack FilterChips with each slot's open count, multi-select,
+remembered (setting `fill_slots`, default dinner), the slider counts follow. `WeekFill.fitsSlot / openDays /
+draftMixSlots`; `WeekPick.slot` and `key` (the day for dinner, as Kotlin's swap/remove expect; negative otherwise).
+Dinner only keeps the old wording ("Pick dinners for 6 empty nights", "Show dinners").
+
+**Reading a Play ANR or crash from now on.** `tools\release.ps1` builds with `--split-debug-info` into
+`Recipe\Outputs\releases\symbols\<ver>\` (they fit that build only, so they are made at release time). Play shows
+`abs` PCs: `llvm-symbolizer --obj=<symbols>\app.android-arm64.symbols 0x<abs> ...` (NDK
+`toolchains\llvm\prebuilt\windows-x86_64\bin\`), or `flutter symbolize`. **1.0.11 had none**: they were recovered by
+rebuilding 220501d exactly as shipped (no split-debug-info, which changes the code) with
+`--extra-gen-snapshot-options=--save-debugging-info=<file>`; the build id's first half matched (04f31a67689d8392) and
+`.text` sat at the same 0x550000. That file is `symbols\1.0.11\app.android-arm64.matching.dbg`.
 
 ## Build-out 2026-11-26 (1.0.3 to 1.0.11, all on Play internal)
 

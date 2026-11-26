@@ -3,6 +3,7 @@
 import '../../domain/cloud_contracts.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
+import '../../domain/model/meal_slot.dart';
 import '../../domain/search/library_sort.dart';
 import 'preferences_file.dart';
 import 'preferences_proto.dart';
@@ -67,6 +68,11 @@ abstract class SettingsStore {
 
   Future<void> setFillFavoritePercent(int percent);
 
+  /// Todd's change (1.0.12): the meal slots Fill my week fills. Default: dinner only.
+  Stream<Set<MealSlot>> get fillSlots;
+
+  Future<void> setFillSlots(Set<MealSlot> slots);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
@@ -89,6 +95,9 @@ abstract final class SettingsKeys {
 
   /// Todd's change (1.0.7): not a Kotlin key.
   static const String fillFavoritePercent = 'fill_favorite_percent';
+
+  /// Todd's change (1.0.12): comma-separated MealSlot wires. Not a Kotlin key.
+  static const String fillSlots = 'fill_slots';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -205,6 +214,13 @@ class DataStoreSettings implements SettingsStore {
       _put(SettingsKeys.fillFavoritePercent, IntPreference(percent.clamp(0, 100)));
 
   @override
+  Stream<Set<MealSlot>> get fillSlots => _map((Map<String, PreferenceValue> p) => fillSlotsOf(p.string(SettingsKeys.fillSlots)));
+
+  @override
+  Future<void> setFillSlots(Set<MealSlot> slots) =>
+      _put(SettingsKeys.fillSlots, StringPreference(<String>[for (final MealSlot s in MealSlot.values) if (slots.contains(s)) s.wire].join(',')));
+
+  @override
   Future<void> clearAll() => store.edit((Map<String, PreferenceValue> p) => p.clear());
 }
 
@@ -302,6 +318,13 @@ class InMemorySettings implements SettingsStore {
   Future<void> setLibrarySort(LibrarySort sort) async => _sort.value = sort;
 
   final MutableStateFlow<int> _fillPercent = MutableStateFlow<int>(50);
+  final MutableStateFlow<Set<MealSlot>> _fillSlots = MutableStateFlow<Set<MealSlot>>(const <MealSlot>{MealSlot.dinner});
+
+  @override
+  Stream<Set<MealSlot>> get fillSlots => _fillSlots.stream;
+
+  @override
+  Future<void> setFillSlots(Set<MealSlot> slots) async => _fillSlots.value = slots.isEmpty ? const <MealSlot>{MealSlot.dinner} : slots;
 
   @override
   Stream<int> get fillFavoritePercent => _fillPercent.stream;
@@ -313,6 +336,7 @@ class InMemorySettings implements SettingsStore {
   Future<void> clearAll() async {
     _sort.value = LibrarySort.recent;
     _fillPercent.value = 50;
+    _fillSlots.value = const <MealSlot>{MealSlot.dinner};
     _photoBackup.value = true;
     _photoNetwork.value = false;
     _photoTold.value = false;
@@ -324,4 +348,14 @@ class InMemorySettings implements SettingsStore {
     _storePref.value = GroceryStorePreference.kroger;
     _lastSync.value = null;
   }
+}
+
+/// The saved Fill my week slots ("BREAKFAST,DINNER"); nothing valid = dinner only.
+Set<MealSlot> fillSlotsOf(String? saved) {
+  final Set<MealSlot> out = <MealSlot>{
+    for (final String w in (saved ?? '').split(','))
+      for (final MealSlot s in MealSlot.values)
+        if (s.wire == w.trim()) s,
+  };
+  return out.isEmpty ? const <MealSlot>{MealSlot.dinner} : out;
 }

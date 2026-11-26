@@ -121,6 +121,7 @@ class TidyAi {
     List<Recipe> recipes, {
     bool Function()? keepGoing,
     void Function(int done, int total)? onProgress,
+    void Function(AiRun<OrganizeSuggestion> soFar)? onStep,
   }) =>
       _run<OrganizeSuggestion>(
         _chunked(recipes, OrganizeLogic.batch),
@@ -128,6 +129,7 @@ class TidyAi {
         OrganizeLogic.payload,
         keepGoing ?? () => true,
         onProgress ?? (int _, int _) {},
+        onStep,
         (List<Recipe> batch, String text) {
           final AiAnswer<List<OrganizeSuggestion>> a = OrganizeLogic.parse(batch, text);
           return switch (a) {
@@ -146,6 +148,7 @@ class TidyAi {
     List<Recipe> recipes, {
     bool Function()? keepGoing,
     void Function(int done, int total)? onProgress,
+    void Function(AiRun<CleanedText> soFar)? onStep,
   }) async {
     final List<Recipe> fits = recipes.where(canCleanUp).toList();
     final List<Recipe> left = recipes.where((Recipe r) => !canCleanUp(r)).toList();
@@ -155,6 +158,7 @@ class TidyAi {
       (List<Recipe> b) => CleanUpLogic.payload(b.single),
       keepGoing ?? () => true,
       onProgress ?? (int _, int _) {},
+      onStep,
       (List<Recipe> batch, String text) {
         final Recipe recipe = batch.single;
         final AiAnswer<CleanedText> a = CleanUpLogic.parse(recipe, text);
@@ -182,6 +186,7 @@ class TidyAi {
     String Function(List<Recipe>) payload,
     bool Function() keepGoing,
     void Function(int, int) onProgress,
+    void Function(AiRun<T>)? onStep,
     AiAnswer<List<(Recipe, T)>> Function(List<Recipe>, String) check,
   ) async {
     final List<(Recipe, T)> results = <(Recipe, T)>[];
@@ -193,7 +198,14 @@ class TidyAi {
     // callback) stops it with the generic message and keeps the results already gathered.
     try {
       return await _runChecked(batches, kind, payload, keepGoing, onProgress, check, results, skipped, (int n) => used = n,
-          () => used, stop);
+          () => used, stop, (String? _) {
+        // 1.0.12: after each answer, what came so far (Tidy up saves it, so a killed app keeps the paid-for answers).
+        try {
+          onStep?.call(stop(null));
+        } on Object {
+          // saving is a bonus; the run goes on
+        }
+      });
     } on Object {
       return stop(FunctionsAiGateway.genericMessage);
     }
@@ -211,6 +223,7 @@ class TidyAi {
     void Function(int) setUsed,
     int Function() getUsed,
     AiRun<T> Function(String?) stop,
+    void Function(String?) step,
   ) async {
     int refusedInARow = 0;
     if (batches.isEmpty) return stop(null);
@@ -229,6 +242,16 @@ class TidyAi {
       switch (r) {
         case AiResultLimitReached():
           return stop(r.message);
+        case AiResultError() when r.message == FunctionsAiGateway.refusedMessage:
+          // 1.0.12 server: it says itself that its check refused this one (the use was given back). No quota read
+          // needed to tell that from being offline: leave it and go on, never ask again.
+          refusedInARow++;
+          for (final Recipe it in batch) {
+            skipped.add((it.title, notAnswered));
+          }
+          if (refusedInARow >= _maxRefused) return stop(keepsFailing);
+        case AiResultError() when r.message == FunctionsAiGateway.modelDownMessage:
+          return stop(r.message); // on our side, and nothing was counted: no "may still count"
         case AiResultError():
           if (r.message == FunctionsAiGateway.notOnYetMessage) return stop(r.message);
           final AiQuota? quota = await _gateway.remaining();
@@ -271,6 +294,7 @@ class TidyAi {
               if (refusedInARow >= _maxRefused) return stop(keepsFailing);
           }
       }
+      step(null);
     }
     onProgress(batches.length, batches.length);
     return stop(null);

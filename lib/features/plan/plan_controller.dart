@@ -54,7 +54,16 @@ class CourseOffer {
 /// "Fill my week", open: choosing (no [draft]) or the preview.
 @immutable
 class FillUi {
-  const FillUi(this.weekStart, this.nights, {this.draft, this.problem, this.working = false, this.favoritePercent = 50});
+  const FillUi(this.weekStart, this.nights,
+      {this.draft, this.problem, this.working = false, this.favoritePercent = 50, this.openBySlot = const <MealSlot, List<int>>{},
+      this.slots = const <MealSlot>{MealSlot.dinner}});
+
+  /// Todd's change (1.0.12): the open days of every slot, and the slots chosen (remembered).
+  final Map<MealSlot, List<int>> openBySlot;
+  final Set<MealSlot> slots;
+
+  /// Open meals in the chosen slots (what the slider counts).
+  int get openMeals => openBySlot.isEmpty ? nights.length : slots.fold(0, (int n, MealSlot s) => n + (openBySlot[s]?.length ?? 0));
 
   /// Todd's change (1.0.7): the slider, 0 (all new) .. 100 (all favorites), as it was last left.
   final int favoritePercent;
@@ -69,9 +78,12 @@ class FillUi {
   final String? problem;
   final bool working;
 
-  FillUi copyWith({Object? draft = unset, Object? problem = unset, bool? working, int? favoritePercent}) => FillUi(
+  FillUi copyWith({Object? draft = unset, Object? problem = unset, bool? working, int? favoritePercent, Set<MealSlot>? slots}) =>
+      FillUi(
         weekStart,
         nights,
+        openBySlot: openBySlot,
+        slots: slots ?? this.slots,
         draft: copyArg<WeekDraft?>(draft, this.draft),
         problem: copyArg<String?>(problem, this.problem),
         working: working ?? this.working,
@@ -476,14 +488,19 @@ class PlanController {
       return;
     }
     unawaited(() async {
-      final List<int> nights = WeekFill.openNights(start.toEpochDay(), now.toEpochDay(), await _weekOf(start));
+      final List<PlanEntry> week = await _weekOf(start);
+      final List<int> nights = WeekFill.openNights(start.toEpochDay(), now.toEpochDay(), week);
+      final Map<MealSlot, List<int>> open = <MealSlot, List<int>>{
+        for (final MealSlot s in MealSlot.values) s: WeekFill.openDays(start.toEpochDay(), now.toEpochDay(), week, s),
+      };
       if (_disposed) return;
-      if (nights.isEmpty) {
-        _send('Every night already has a dinner.');
+      if (open.values.every((List<int> d) => d.isEmpty)) {
+        _send('Every meal this week is already planned.');
       } else {
         final int percent = await _cloud.data.settings.fillFavoritePercent.first;
+        final Set<MealSlot> slots = await _cloud.data.settings.fillSlots.first;
         if (_disposed) return;
-        fill.value = FillUi(start, nights, favoritePercent: percent);
+        fill.value = FillUi(start, nights, favoritePercent: percent, openBySlot: open, slots: slots);
       }
     }());
   }
@@ -510,6 +527,16 @@ class PlanController {
     }());
   }
 
+  /// Todd's change (1.0.12): the course chips (at least one stays on); remembered.
+  void toggleFillSlot(MealSlot slot) {
+    final FillUi? open = fill.value;
+    if (open == null || open.working) return;
+    final Set<MealSlot> next = open.slots.contains(slot) ? (Set<MealSlot>.of(open.slots)..remove(slot)) : <MealSlot>{...open.slots, slot};
+    if (next.isEmpty) return;
+    fill.value = open.copyWith(slots: next, problem: null);
+    unawaited(_cloud.data.settings.setFillSlots(next).then((_) {}, onError: (Object _) {}));
+  }
+
   /// Todd's change (1.0.7): the slider's preview ([WeekFill.draftMix]); the position is remembered.
   void chooseFillMix(int favoritePercent) {
     final FillUi? open = fill.value;
@@ -521,7 +548,10 @@ class PlanController {
       final List<Recipe> mine = (await _firstBox()).mine;
       final Map<String, int> cooked = await _cloud.data.recipes.lastCooked();
       final WeekDraft draft = await _work<WeekDraft>(
-        () => WeekFill.draftMix(favoritePercent, open.nights, mine, entries, cooked, _cloud.data.clock(), random: _random),
+        () => open.openBySlot.isEmpty
+            ? WeekFill.draftMix(favoritePercent, open.nights, mine, entries, cooked, _cloud.data.clock(), random: _random)
+            : WeekFill.draftMixSlots(favoritePercent, <MealSlot, List<int>>{for (final MealSlot s in open.slots) s: open.openBySlot[s] ?? const <int>[]},
+                mine, entries, cooked, _cloud.data.clock(), random: _random),
       );
       if (_disposed) return;
       final FillUi? now = fill.value;
@@ -564,7 +594,7 @@ class PlanController {
         <PlanEntry>[
           for (final WeekPick it in draft.picks)
             PlanEntry(Ids.newId(), it.epochDay, PlanKind.recipe, it.recipe.title,
-                recipeId: it.recipe.id, course: MealSlot.dinner),
+                recipeId: it.recipe.id, course: it.slot),
         ],
         f.weekStart.toEpochDay(),
       );
