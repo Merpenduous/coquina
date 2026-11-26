@@ -164,6 +164,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       onQuery: _vm.setQuery,
                       onToggle: _vm.toggle,
                       onToggleField: _vm.toggleField,
+                      onClearFilters: _vm.clearFilters,
                       onClearSearch: () {
                         _search.clear();
                         _vm.clearSearch();
@@ -263,6 +264,7 @@ class LibraryContent extends StatefulWidget {
     this.onClearVote,
     this.onHoldRecipe,
     this.footer,
+    this.onClearFilters,
   });
 
   final LibraryUiState state;
@@ -278,6 +280,9 @@ class LibraryContent extends StatefulWidget {
   final ValueChanged<RecipeFilter> onToggle;
   final ValueChanged<SearchField> onToggleField;
   final VoidCallback onClearSearch;
+
+  /// Todd's change (1.0.19): the Filters panel's "Clear all".
+  final VoidCallback? onClearFilters;
   final ValueChanged<String> onOpenRecipe;
   final VoidCallback onImportLink;
   final VoidCallback onWriteOwn;
@@ -326,6 +331,7 @@ class _LibraryContentState extends State<LibraryContent> {
             onSearchText: widget.onQuery,
             onToggle: widget.onToggle,
             onToggleField: widget.onToggleField,
+            onClearFilters: widget.onClearFilters,
             maxHeight: c.maxHeight * searchPanelShare,
             padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
           ),

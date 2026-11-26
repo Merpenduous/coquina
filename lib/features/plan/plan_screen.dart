@@ -850,6 +850,7 @@ class _AddMealSheetState extends State<_AddMealSheet> {
                           onSearchText: widget.vm.setPickerText,
                           onToggle: widget.vm.togglePicker,
                           onToggleField: widget.vm.togglePickerField,
+                          onClearFilters: widget.vm.clearPickerFilters,
                           maxHeight: room,
                         ),
                         Expanded(child: _pickList(context, picker)),

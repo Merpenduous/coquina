@@ -12,6 +12,7 @@ import 'package:coquina/domain/search/recipe_search.dart';
 import 'package:coquina/features/library/library_screen.dart';
 import 'package:coquina/features/plan/plan_controller.dart';
 import 'package:coquina/features/plan/plan_screen.dart';
+import 'package:coquina/features/search/filters_panel.dart';
 import 'package:coquina/features/search/recipe_search_panel.dart';
 import 'package:coquina/features/shell/routes.dart';
 import 'package:coquina/services/cloud_services.dart';
@@ -41,6 +42,18 @@ void main() {
 
   bool displayed(Finder f) => f.hitTestable().evaluate().isNotEmpty;
 
+  // Todd's change (1.0.19): the filter chips moved into the Filters panel; these open and close it.
+  Future<void> openFilters(WidgetTester tester) async {
+    await tester.tap(find.byKey(SearchPanelKeys.filters));
+    await tester.pumpAndSettle();
+    expect(find.byKey(FiltersPanelKeys.panel), findsOneWidget);
+  }
+
+  Future<void> closeFilters(WidgetTester tester) async {
+    await tester.tap(find.byKey(FiltersPanelKeys.close));
+    await tester.pumpAndSettle();
+  }
+
   testScreen('recipesPanelStaysPut_andTheGridKeepsItsPlace', (WidgetTester tester) async {
     phone(tester);
     final CloudServices c = await manyRecipes(tester);
@@ -56,7 +69,7 @@ void main() {
     grid.position.jumpTo(8 + 48 + 14 + 14 * (rowH + 14));
     await tester.pump();
     expect(displayed(find.byType(TextField)), isTrue);
-    expect(displayed(find.byKey(SearchPanelKeys.course('Dinner'))), isTrue);
+    expect(displayed(find.byKey(SearchPanelKeys.filters)), isTrue);
     await shot(tester, '40-library-pinned');
     List<String> titles() => <String>[
           for (int i = 0; i < 40; i++)
@@ -70,7 +83,10 @@ void main() {
     await waitUntil(tester, () => find.byKey(LibraryKeys.grid).evaluate().isNotEmpty && _same(titles(), before),
         what: 'back');
     // A filter starts at the top.
-    await tester.tap(find.text('Tag 0'));
+    await openFilters(tester);
+    await tester.tap(find.byKey(FiltersPanelKeys.tag('Tag 0')));
+    await tester.pump();
+    await closeFilters(tester);
     await waitUntil(
       tester,
       () => displayed(find.text('Tidy up')) && textOnScreen('Meal', substring: true).evaluate().length <= 7,
@@ -87,8 +103,10 @@ void main() {
     expect(panelShareOfScreen(tester) <= 0.4, isTrue, reason: '${panelShareOfScreen(tester)}');
   });
 
+  // Todd's change (1.0.19): with one filter row instead of two, the ticks still fit at 520 high, so the twin runs on
+  // a shorter screen (Kotlin: 520).
   testScreen('largeFont_ticksCollapse_andStillWork', (WidgetTester tester) async {
-    phone(tester, height: 520, textScale: 2);
+    phone(tester, height: 460, textScale: 2);
     final CloudServices c = await manyRecipes(tester);
     await pumpApp(tester, c, start: Routes.library);
     await waitUntil(tester, () => shownSub('Meal'), what: 'Meal');
@@ -102,10 +120,11 @@ void main() {
     await waitForText(tester, 'Search: Meal name');
   });
 
+  // Todd's change (1.0.19): one filter row (the Filters button), so Kotlin's ONE_ROW step is gone.
   test('panelLayoutSteps', () {
-    expect(panelLayout(188, 48, 44, 48), PanelLayout.full);
-    expect(panelLayout(187, 48, 44, 48), PanelLayout.noTicks);
-    expect(panelLayout(143, 48, 44, 48), PanelLayout.oneRow);
+    expect(panelLayout(140, 48, 44, 48), PanelLayout.full);
+    expect(panelLayout(139, 48, 44, 48), PanelLayout.noTicks);
+    expect(panelLayout(96, 48, 44, 48), PanelLayout.noTicks);
     expect(panelLayout(95, 48, 44, 48), PanelLayout.beside);
   });
 
@@ -223,6 +242,7 @@ void main() {
     ]);
     await doubleTap(tester, dateCell());
     await until(tester, 'Pancakes', () => shownSub('Pancakes'));
+    await openFilters(tester);
     for (final Course course in Course.values) {
       expect(find.byKey(SearchPanelKeys.course(course.label)), findsOneWidget);
     }
@@ -230,8 +250,11 @@ void main() {
       expect(find.text(it), findsOneWidget);
     }
     await tester.tap(find.byKey(SearchPanelKeys.course('Lunch')));
+    await closeFilters(tester);
     await until(tester, 'lunch only', () => shownSub('Onion Pie') && !shownSub('Beef Stew') && !shownSub('Pancakes'));
-    await tester.tap(find.byKey(SearchPanelKeys.course('Lunch')));
+    // The picked course shows beside the Filters button; a tap there takes it off.
+    expect(shownSub('Filters · 1'), isTrue);
+    await tester.tap(find.byKey(SearchPanelKeys.active(RecipeFilter.byCourse(Course.lunch))));
     await tester.enterText(find.byType(TextField), 'ONÍON');
     await until(tester, 'everything', () => shownSub('Onion Pie') && shownSub('Beef Stew') && shownSub('Pancakes'));
     await tester.tap(find.byKey(SearchPanelKeys.tick(SearchField.ingredients)));
@@ -257,7 +280,7 @@ void main() {
     await tester.pumpAndSettle();
     await until(tester, 'scrolled', () => shownSub('Meal 36') && !shownSub('Meal 00'));
     expect(displayed(find.byKey(SearchPanelKeys.panel)), isTrue);
-    expect(displayed(find.byKey(SearchPanelKeys.course('Dinner'))), isTrue);
+    expect(displayed(find.byKey(SearchPanelKeys.filters)), isTrue);
   });
 
   Future<void> openFill(WidgetTester tester) async {
@@ -421,7 +444,7 @@ void main() {
     expect(layout(room(700, 700)), PanelLayout.full);
     expect(layout(room(405, 700)), PanelLayout.full);
     expect(layout(room(497, 810)), PanelLayout.full);
-    expect(layout(room(295, 560)), PanelLayout.oneRow);
+    expect(layout(room(295, 560)), PanelLayout.noTicks);
     expect(room(405, 700) <= 405 * 0.6, isTrue);
   });
 }

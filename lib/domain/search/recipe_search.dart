@@ -8,14 +8,18 @@
 //
 // Kotlin's overloaded `RecipeSearchQuery.toggle(filter)` / `toggle(field)` are [RecipeSearchQuery.toggle] and
 // [RecipeSearchQuery.toggleField] (Dart has no overloading).
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
+import '../grocery/grocery.dart';
 import '../kotlin_compat.dart';
 import '../model/course.dart';
 import '../model/models.dart';
+import '../pantry/pantry.dart';
+import 'diet_tags.dart';
 
 /// The two ticks under the search field. None ticked = search everything; ticked = only those fields.
 enum SearchField {
@@ -119,6 +123,30 @@ final class _Doc {
   final String name;
   final String ingredients;
   final String rest;
+
+  /// Todd's change (1.0.19): the recipe's ingredient keys ([IngredientKeys.of]), worked out on first use.
+  Set<String>? keys;
+}
+
+/// Todd's change (1.0.19): an ingredient as the Ingredient filter sees it, the grocery list's merge key
+/// ([GroceryMerger.keyOf]): "2 Large Eggs" and "egg" are both "egg", "ripe Roma tomatoes" is "roma tomato".
+abstract final class IngredientKeys {
+  /// The distinct keys of [recipe]'s ingredients, without water and ice ([PantryLogic.alwaysAssumed]).
+  static Set<String> of(Recipe recipe) {
+    final Set<String> out = <String>{};
+    for (final Ingredient i in recipe.ingredients) {
+      if (!i.name.kotlinIsNotBlank) continue;
+      final String key = keyOf(i.name);
+      if (key.kotlinIsNotBlank && !PantryLogic.alwaysAssumed.contains(key)) out.add(key);
+    }
+    return out;
+  }
+
+  /// One name's key (what a picked ingredient is stored as).
+  static String keyOf(String name) => GroceryMerger.keyOf(name);
+
+  /// "roma tomato" -> "Roma tomato".
+  static String label(String key) => key.isEmpty ? key : '${key[0].toUpperCase()}${key.substring(1)}';
 }
 
 /// Each recipe's searchable text, folded once and reused until that recipe changes (recipes are immutable and the
@@ -156,6 +184,12 @@ class RecipeSearchIndex {
           (ingredients && d.ingredients.contains(w)) ||
           (fields.isEmpty && d.rest.contains(w)),
     );
+  }
+
+  /// Todd's change (1.0.19): [IngredientKeys.of], kept with the recipe's search text.
+  Set<String> ingredientKeys(Recipe recipe) {
+    final _Doc d = _doc(recipe);
+    return d.keys ??= IngredientKeys.of(recipe);
   }
 
   _Doc _doc(Recipe r) {
@@ -224,6 +258,59 @@ sealed class RecipeFilter {
 
   /// Kotlin `RecipeFilter.ByCourse(course)`.
   const factory RecipeFilter.byCourse(Course course) = RecipeFilterByCourse;
+
+  /// Todd's change (1.0.19): recipes tagged with this diet ([DietTags]).
+  factory RecipeFilter.diet(String name) = RecipeFilterDiet;
+
+  /// Todd's change (1.0.19): recipes with this ingredient; [key] is an [IngredientKeys] key.
+  const factory RecipeFilter.ingredient(String key) = RecipeFilterIngredient;
+
+  /// Todd's change (1.0.19): how a filter is remembered in settings ("course:LUNCH", "diet:Gluten-free", ...).
+  static String toWire(RecipeFilter f) => switch (f) {
+        RecipeFilterFavorites() => 'favorites',
+        RecipeFilterUnder30() => 'under30',
+        RecipeFilterTag(:final String name) => 'tag:$name',
+        RecipeFilterByCourse(:final Course course) => 'course:${course.wire}',
+        RecipeFilterDiet(:final String name) => 'diet:$name',
+        RecipeFilterIngredient(:final String key) => 'ingredient:$key',
+      };
+
+  /// Null for anything this version does not know.
+  static RecipeFilter? fromWire(String wire) {
+    if (wire == 'favorites') return favorites;
+    if (wire == 'under30') return under30;
+    final int colon = wire.indexOf(':');
+    if (colon <= 0) return null;
+    final String kind = wire.substring(0, colon);
+    final String value = wire.substring(colon + 1);
+    if (value.kotlinIsBlank) return null;
+    return switch (kind) {
+      'tag' => RecipeFilter.tag(value),
+      'course' => switch (Course.fromWire(value)) { final Course c => RecipeFilter.byCourse(c), null => null },
+      'diet' => DietTags.key(value).isEmpty ? null : RecipeFilter.diet(value),
+      'ingredient' => RecipeFilter.ingredient(value),
+      _ => null,
+    };
+  }
+
+  /// A JSON list of [toWire] strings.
+  static String encodeAll(Iterable<RecipeFilter> filters) =>
+      jsonEncode(<String>[for (final RecipeFilter f in filters) toWire(f)]);
+
+  /// [encodeAll] read back; anything unreadable is left out (never an error).
+  static Set<RecipeFilter> decodeAll(String? saved) {
+    if (saved == null || saved.kotlinIsBlank) return const <RecipeFilter>{};
+    try {
+      final Object? list = jsonDecode(saved);
+      if (list is! List<Object?>) return const <RecipeFilter>{};
+      return Set<RecipeFilter>.unmodifiable(<RecipeFilter>{
+        for (final Object? w in list)
+          if (w is String) ...<RecipeFilter>[?fromWire(w)],
+      });
+    } on FormatException {
+      return const <RecipeFilter>{};
+    }
+  }
 }
 
 /// Kotlin `data object RecipeFilter.Favorites`.
@@ -290,6 +377,42 @@ final class RecipeFilterByCourse extends RecipeFilter {
   String toString() => 'ByCourse(course=$course)';
 }
 
+/// Todd's change (1.0.19): a diet. [name] is how it is shown; two spellings with the same [DietTags.key] are the same
+/// filter.
+final class RecipeFilterDiet extends RecipeFilter {
+  RecipeFilterDiet(this.name)
+      : key = DietTags.key(name),
+        super._();
+
+  final String name;
+  final String key;
+
+  @override
+  bool operator ==(Object other) => other is RecipeFilterDiet && other.key == key;
+
+  @override
+  int get hashCode => Object.hash('Diet', key);
+
+  @override
+  String toString() => 'Diet(name=$key)';
+}
+
+/// Todd's change (1.0.19): an ingredient, by its [IngredientKeys] key.
+final class RecipeFilterIngredient extends RecipeFilter {
+  const RecipeFilterIngredient(this.key) : super._();
+
+  final String key;
+
+  @override
+  bool operator ==(Object other) => other is RecipeFilterIngredient && other.key == key;
+
+  @override
+  int get hashCode => Object.hash('Ingredient', key);
+
+  @override
+  String toString() => 'Ingredient(key=$key)';
+}
+
 @immutable
 final class FilterChipUi {
   const FilterChipUi(this.filter, this.label, this.selected);
@@ -330,6 +453,9 @@ final class RecipeSearchQuery {
       '${kotlinToString(sortedBy(fields, (SearchField f) => f.index))}'
       '${kotlinToString(sortedNatural(<String>[for (final RecipeFilter f in filters) f.toString()]))}';
 
+  /// Todd's change (1.0.19): what the Filters button counts ("Filters · 3").
+  int get filterCount => filters.length;
+
   /// Kotlin `toggle(filter: RecipeFilter)`.
   RecipeSearchQuery toggle(RecipeFilter filter) => copyWith(
         filters: filters.contains(filter)
@@ -369,17 +495,28 @@ final class RecipeSearchResult {
     this.query = const RecipeSearchQuery(),
     this.chips = const <FilterChipUi>[],
     this.courseChips = const <FilterChipUi>[],
+    this.dietChips = const <FilterChipUi>[],
+    this.ingredientChips = const <FilterChipUi>[],
     this.all,
     this.visible = const <Recipe>[],
   });
 
   final RecipeSearchQuery query;
 
-  /// Favorites, the box's most common tags, Under 30.
+  /// Favorites, the box's most common tags, Under 30. Todd's change (1.0.19): a tag that reads as a diet is offered
+  /// under [dietChips] instead.
   final List<FilterChipUi> chips;
 
   /// One per [Course], always shown.
   final List<FilterChipUi> courseChips;
+
+  /// Todd's change (1.0.19): [DietTags.builtIn], then the box's other diet tags (most used first), then any selected
+  /// one the box no longer has.
+  final List<FilterChipUi> dietChips;
+
+  /// Todd's change (1.0.19): every ingredient in the box, in the most recipes first, then any selected one it no
+  /// longer has.
+  final List<FilterChipUi> ingredientChips;
 
   /// Null until the box has been read.
   final List<Recipe>? all;
@@ -391,6 +528,8 @@ final class RecipeSearchResult {
     RecipeSearchQuery? query,
     List<FilterChipUi>? chips,
     List<FilterChipUi>? courseChips,
+    List<FilterChipUi>? dietChips,
+    List<FilterChipUi>? ingredientChips,
     Object? all = unset,
     List<Recipe>? visible,
   }) =>
@@ -398,6 +537,8 @@ final class RecipeSearchResult {
         query: query ?? this.query,
         chips: chips ?? this.chips,
         courseChips: courseChips ?? this.courseChips,
+        dietChips: dietChips ?? this.dietChips,
+        ingredientChips: ingredientChips ?? this.ingredientChips,
         all: copyArg<List<Recipe>?>(all, this.all),
         visible: visible ?? this.visible,
       );
@@ -408,6 +549,8 @@ final class RecipeSearchResult {
       other.query == query &&
       const ListEquality<FilterChipUi>().equals(other.chips, chips) &&
       const ListEquality<FilterChipUi>().equals(other.courseChips, courseChips) &&
+      const ListEquality<FilterChipUi>().equals(other.dietChips, dietChips) &&
+      const ListEquality<FilterChipUi>().equals(other.ingredientChips, ingredientChips) &&
       const ListEquality<Recipe>().equals(other.all, all) &&
       const ListEquality<Recipe>().equals(other.visible, visible);
 
@@ -416,6 +559,8 @@ final class RecipeSearchResult {
         query,
         const ListEquality<FilterChipUi>().hash(chips),
         const ListEquality<FilterChipUi>().hash(courseChips),
+        const ListEquality<FilterChipUi>().hash(dietChips),
+        const ListEquality<FilterChipUi>().hash(ingredientChips),
         all == null ? null : const ListEquality<Recipe>().hash(all),
         const ListEquality<Recipe>().hash(visible),
       );
@@ -433,16 +578,17 @@ class RecipeFinder {
 
   static const int _maxTagChips = 6;
 
-  /// The tags of the last box seen: they only change with the box, not with every letter. Kotlin reuses them while the
-  /// same list object comes back; this also checks that its recipes are the same objects (a Dart list can be changed
-  /// in place), so the cache can never show another box's tags.
+  /// What the box offers (tags, diets, ingredients) for the last box seen: they only change with the box, not with
+  /// every letter. Kotlin reuses its tags while the same list object comes back; this also checks that its recipes are
+  /// the same objects (a Dart list can be changed in place), so the cache can never show another box's tags.
   List<Recipe>? _lastList;
   List<Recipe>? _lastSnapshot;
-  List<String>? _lastTags;
+  _BoxOffers? _lastOffers;
 
   RecipeSearchResult find(List<Recipe>? recipes, RecipeSearchQuery query) {
     final List<Recipe> all = recipes ?? const <Recipe>[];
-    final List<String> topTags = _cachedTags(all) ?? _remember(all, _mostCommonTags(all));
+    final _BoxOffers offers = _cachedOffers(all) ?? _remember(all, _offersOf(all));
+    final List<String> topTags = offers.tags;
     final List<String> selectedTags = <String>[
       for (final RecipeFilter f in query.filters)
         if (f is RecipeFilterTag) f.name,
@@ -458,9 +604,20 @@ class RecipeFinder {
       for (final RecipeFilter f in query.filters)
         if (f is RecipeFilterByCourse) f.course,
     };
+    // Todd's change (1.0.19): within one kind (courses, diets, ingredients, tags) any of them will do; the kinds and
+    // Favorites / Under 30 must all hold.
+    final Set<String> wantedDiets = <String>{
+      for (final RecipeFilter f in query.filters)
+        if (f is RecipeFilterDiet) f.key,
+    };
+    final Set<String> wantedIngredients = <String>{
+      for (final RecipeFilter f in query.filters)
+        if (f is RecipeFilterIngredient) f.key,
+    };
+    final List<String> wantedTags = selectedTags;
     final List<RecipeFilter> others = <RecipeFilter>[
       for (final RecipeFilter f in query.filters)
-        if (f is! RecipeFilterByCourse) f,
+        if (f is RecipeFilterFavorites || f is RecipeFilterUnder30) f,
     ];
     return RecipeSearchResult(
       query: query,
@@ -472,48 +629,113 @@ class RecipeFinder {
       courseChips: List<FilterChipUi>.unmodifiable(<FilterChipUi>[
         for (final Course c in Course.values) chip(RecipeFilter.byCourse(c), c.label),
       ]),
+      dietChips: List<FilterChipUi>.unmodifiable(<FilterChipUi>[
+        for (final String d in offers.diets) chip(RecipeFilter.diet(d), d),
+        for (final RecipeFilter f in query.filters)
+          if (f is RecipeFilterDiet && !offers.dietKeys.contains(f.key)) FilterChipUi(f, f.name, true),
+      ]),
+      ingredientChips: List<FilterChipUi>.unmodifiable(<FilterChipUi>[
+        for (final String k in offers.ingredients)
+          FilterChipUi(RecipeFilter.ingredient(k), IngredientKeys.label(k), wantedIngredients.contains(k)),
+        for (final RecipeFilter f in query.filters)
+          if (f is RecipeFilterIngredient && !offers.ingredientKeys.contains(f.key))
+            FilterChipUi(f, IngredientKeys.label(f.key), true),
+      ]),
       all: recipes,
       visible: List<Recipe>.unmodifiable(all.where(
         (Recipe r) =>
             (wantedCourses.isEmpty || r.courses.any(wantedCourses.contains)) &&
+            (wantedDiets.isEmpty || r.tags.any((String t) => wantedDiets.contains(DietTags.key(t)))) &&
+            (wantedIngredients.isEmpty || _index.ingredientKeys(r).any(wantedIngredients.contains)) &&
+            (wantedTags.isEmpty || wantedTags.any((String name) => _hasTag(r, name))) &&
             others.every((RecipeFilter f) => _matches(r, f)) &&
             _index.matches(r, words, query.fields),
       )),
     );
   }
 
-  List<String>? _cachedTags(List<Recipe> all) {
+  _BoxOffers? _cachedOffers(List<Recipe> all) {
     final List<Recipe>? snapshot = _lastSnapshot;
     if (!identical(_lastList, all) || snapshot == null || snapshot.length != all.length) return null;
     for (int i = 0; i < all.length; i++) {
       if (!identical(snapshot[i], all[i])) return null;
     }
-    return _lastTags;
+    return _lastOffers;
   }
 
-  List<String> _remember(List<Recipe> all, List<String> tags) {
+  _BoxOffers _remember(List<Recipe> all, _BoxOffers offers) {
     _lastList = all;
     _lastSnapshot = List<Recipe>.of(all, growable: false);
-    _lastTags = tags;
-    return tags;
+    _lastOffers = offers;
+    return offers;
   }
+
+  static bool _hasTag(Recipe r, String name) => r.tags.any((String t) => t.kotlinTrim().equalsIgnoreCase(name));
 
   static bool _matches(Recipe r, RecipeFilter f) => switch (f) {
         RecipeFilterFavorites() => r.favorite,
         RecipeFilterUnder30() => _under30(r.effectiveTotalMinutes),
-        RecipeFilterTag(:final String name) => r.tags.any((String t) => t.kotlinTrim().equalsIgnoreCase(name)),
+        RecipeFilterTag(:final String name) => _hasTag(r, name),
         RecipeFilterByCourse(:final Course course) => r.courses.contains(course),
+        RecipeFilterDiet(:final String key) => r.tags.any((String t) => DietTags.key(t) == key),
+        RecipeFilterIngredient(:final String key) => IngredientKeys.of(r).contains(key),
       };
 
   // Kotlin `effectiveTotalMinutes?.let { it <= 30 } == true`: no time is not under 30.
   static bool _under30(int? minutes) => minutes != null && minutes <= 30;
 
+  _BoxOffers _offersOf(List<Recipe> recipes) {
+    final List<String> tags = _mostCommonTags(recipes);
+    // Diets: the built-in ones, then the box's other diet tags by use (first-seen spelling).
+    final Map<String, (String, int)> diets = <String, (String, int)>{};
+    final Map<String, int> ingredients = <String, int>{};
+    for (final Recipe r in recipes) {
+      final Set<String> seen = <String>{};
+      for (final String raw in r.tags) {
+        final String t = raw.kotlinTrim();
+        if (!DietTags.isDiet(t)) continue;
+        final String k = DietTags.key(t);
+        if (!seen.add(k)) continue;
+        final (String label, int n) = diets[k] ?? (t, 0);
+        diets[k] = (label, n + 1);
+      }
+      for (final String k in _index.ingredientKeys(r)) {
+        ingredients[k] = (ingredients[k] ?? 0) + 1;
+      }
+    }
+    final Set<String> builtInKeys = <String>{for (final String d in DietTags.builtIn) DietTags.key(d)};
+    final List<String> dietLabels = <String>[
+      ...DietTags.builtIn,
+      ...sortedWith(
+        <(String, String, int)>[
+          for (final MapEntry<String, (String, int)> e in diets.entries)
+            if (!builtInKeys.contains(e.key)) (e.key, e.value.$1, e.value.$2),
+        ],
+        compareByDescending<(String, String, int)>(((String, String, int) p) => p.$3)
+            .thenBy(((String, String, int) p) => p.$1),
+      ).map(((String, String, int) p) => p.$2),
+    ];
+    final List<String> ingredientKeys = sortedWith(
+      ingredients.entries,
+      compareByDescending<MapEntry<String, int>>((MapEntry<String, int> e) => e.value)
+          .thenBy((MapEntry<String, int> e) => e.key),
+    ).map((MapEntry<String, int> e) => e.key).toList(growable: false);
+    return _BoxOffers(
+      tags,
+      List<String>.unmodifiable(dietLabels),
+      <String>{for (final String d in dietLabels) DietTags.key(d)},
+      List<String>.unmodifiable(ingredientKeys),
+      ingredientKeys.toSet(),
+    );
+  }
+
   static List<String> _mostCommonTags(List<Recipe> recipes) {
-    // Count case-insensitively; show the most common spelling's first-seen form.
+    // Count case-insensitively; show the most common spelling's first-seen form. Todd's change (1.0.19): a tag that
+    // reads as a diet is offered with the diets instead.
     final Map<String, (String, int)> counts = <String, (String, int)>{};
     for (final Recipe r in recipes) {
       final List<String> tags = distinctBy(
-        r.tags.map((String t) => t.kotlinTrim()).where((String t) => t.isNotEmpty),
+        r.tags.map((String t) => t.kotlinTrim()).where((String t) => t.isNotEmpty && !DietTags.isDiet(t)),
         (String t) => t.kotlinLowercase(),
       );
       for (final String tag in tags) {
@@ -527,4 +749,15 @@ class RecipeFinder {
       compareByDescending<(String, int)>(((String, int) p) => p.$2).thenBy(((String, int) p) => p.$1.kotlinLowercase()),
     ).take(_maxTagChips).map(((String, int) p) => p.$1));
   }
+}
+
+/// What one box offers in the Filters panel.
+final class _BoxOffers {
+  const _BoxOffers(this.tags, this.diets, this.dietKeys, this.ingredients, this.ingredientKeys);
+
+  final List<String> tags;
+  final List<String> diets;
+  final Set<String> dietKeys;
+  final List<String> ingredients;
+  final Set<String> ingredientKeys;
 }

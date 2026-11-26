@@ -376,6 +376,9 @@ class PlanController {
   void togglePickerField(SearchField field) => _setPicker(_pickerQuery.toggleField(field));
   void clearPicker() => _setPicker(RecipeSearchQuery(fields: _pickerQuery.fields));
 
+  /// Todd's change (1.0.19): the Filters panel's "Clear all" (the typed search stays).
+  void clearPickerFilters() => _setPicker(_pickerQuery.copyWith(filters: const <RecipeFilter>{}));
+
   // ---- the week ----------------------------------------------------------------------------------------------------
 
   void _showWeek(LocalDate start) {

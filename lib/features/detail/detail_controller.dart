@@ -9,6 +9,7 @@ import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
 import '../../domain/pantry/pantry.dart';
 import '../../domain/pantry/pantry_index.dart';
+import '../../domain/search/diet_tags.dart';
 import '../../services/cloud_services.dart';
 import 'ingredient_grocery.dart';
 import 'recipe_text.dart';
@@ -291,6 +292,11 @@ class DetailController {
   /// as no rating, which syncs as `rating: null`); Kotlin only ever set it.
   void rate(int stars) => unawaited(
       _cloud.data.recipes.update(recipeId, (Recipe it) => it.copyWith(rating: it.rating == stars ? null : stars)));
+
+  /// Todd's change (1.0.19): a Diet chip on the recipe page adds that diet to the recipe's own tags, or takes every
+  /// spelling of it out (the recipe box's Diet filter reads only these tags).
+  void toggleDiet(String diet) => unawaited(
+      _cloud.data.recipes.update(recipeId, (Recipe it) => it.copyWith(tags: DietTags.toggle(it.tags, diet))));
 
   /// Todd's change (1.0.2): the "Clear" button beside the stars.
   void clearRating() => unawaited(_cloud.data.recipes.setRating(recipeId, null));

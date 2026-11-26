@@ -5,29 +5,28 @@ import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../domain/search/recipe_search.dart';
 import '../common/size_reporter.dart';
+import 'filters_panel.dart';
 
 /// The pinned search panel takes at most this share of the height it sits in.
 const double searchPanelShare = 0.4;
 
 /// How much of the panel fits. Each step down drops a row; the search field itself never moves (it keeps its focus).
+/// Todd's change (1.0.19): the two rows of filter chips became one row (the Filters button and what is picked), so
+/// Kotlin's `ONE_ROW` step is gone.
 enum PanelLayout {
   full,
 
   /// The two ticks move into a "Search in" chip.
   noTicks,
 
-  /// And both filter rows become one.
-  oneRow,
-
-  /// And that row sits beside the search field.
+  /// And the Filters button sits beside the search field (the ticks move into the panel).
   beside,
 }
 
-/// Kotlin `panelLayout(max, search, ticks, row)`, in logical pixels.
+/// Kotlin `panelLayout(max, search, ticks, row)`, in logical pixels (one filter row since 1.0.19).
 PanelLayout panelLayout(double max, double search, double ticks, double row) {
-  if (search + ticks + row * 2 <= max) return PanelLayout.full;
-  if (search + row * 2 <= max) return PanelLayout.noTicks;
-  if (search + row <= max) return PanelLayout.oneRow;
+  if (search + ticks + row <= max) return PanelLayout.full;
+  if (search + row <= max) return PanelLayout.noTicks;
   return PanelLayout.beside;
 }
 
@@ -36,12 +35,18 @@ abstract final class SearchPanelKeys {
   static const Key panel = ValueKey<String>('search-panel');
   static const Key searchIn = ValueKey<String>('search-in');
   static Key tick(SearchField f) => ValueKey<String>('search-in-${f.wire}');
+
+  /// A course chip (in the Filters panel since 1.0.19).
   static Key course(String label) => ValueKey<String>('library-course-$label');
+
+  /// Todd's change (1.0.19): the Filters button, and a picked filter's chip beside it (a tap takes it off).
+  static const Key filters = ValueKey<String>('search-filters');
+  static Key active(RecipeFilter f) => ValueKey<String>('search-active-$f');
 }
 
-/// Search field, the Ingredients / Meal name ticks, and the two rows of filter chips: the recipe box and the plan's
-/// add-meal picker both pin this above their list. [maxHeight] is the most it may take. [controller] holds what is in
-/// the field: typed text shows at once and is never replaced by an older answer.
+/// Search field, the Ingredients / Meal name ticks, and the Filters button with what is picked: the recipe box and
+/// the plan's add-meal picker both pin this above their list. [maxHeight] is the most it may take. [controller] holds
+/// what is in the field: typed text shows at once and is never replaced by an older answer.
 class RecipeSearchPanel extends StatefulWidget {
   const RecipeSearchPanel({
     super.key,
@@ -51,6 +56,7 @@ class RecipeSearchPanel extends StatefulWidget {
     required this.onToggle,
     required this.onToggleField,
     required this.maxHeight,
+    this.onClearFilters,
     this.padding = EdgeInsets.zero,
   });
 
@@ -60,6 +66,9 @@ class RecipeSearchPanel extends StatefulWidget {
   final ValueChanged<RecipeFilter> onToggle;
   final ValueChanged<SearchField> onToggleField;
   final double maxHeight;
+
+  /// Todd's change (1.0.19): the panel's "Clear all". Null: each picked filter is toggled off.
+  final VoidCallback? onClearFilters;
   final EdgeInsetsGeometry padding;
 
   @override
@@ -75,8 +84,78 @@ class _RecipeSearchPanelState extends State<RecipeSearchPanel> {
   /// Held while the "Search in" menu is open: opening it hides the keyboard, and the chip it hangs from must not go.
   PanelLayout? _held;
 
+  /// Todd's change (1.0.19): what the open Filters panel follows. Set after the frame (the panel is another route, so
+  /// it must not be marked dirty while this one builds); kept until the panel closes.
+  late final ValueNotifier<RecipeSearchResult> _live = ValueNotifier<RecipeSearchResult>(widget.result);
+  bool _panelOpen = false;
+  bool _gone = false;
+
   void _set(void Function() change) {
     if (mounted) setState(change);
+  }
+
+  @override
+  void didUpdateWidget(RecipeSearchPanel old) {
+    super.didUpdateWidget(old);
+    if (_panelOpen && !identical(old.result, widget.result)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_gone) _live.value = widget.result;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    if (!_panelOpen) _live.dispose();
+    super.dispose();
+  }
+
+  void _clearAll() {
+    final VoidCallback? clear = widget.onClearFilters;
+    if (clear != null) {
+      clear();
+      return;
+    }
+    for (final RecipeFilter f in widget.result.query.filters.toList()) {
+      widget.onToggle(f);
+    }
+  }
+
+  Future<void> _openPanel(PanelLayout layout) async {
+    if (_panelOpen) return;
+    _panelOpen = true;
+    _live.value = widget.result;
+    FocusScope.of(context).unfocus();
+    try {
+      await showFiltersPanel(
+        context,
+        result: _live,
+        onToggle: (RecipeFilter f) => widget.onToggle(f),
+        onClearAll: _clearAll,
+        courseKey: SearchPanelKeys.course,
+        searchIn: layout == PanelLayout.beside
+            ? ValueListenableBuilder<RecipeSearchResult>(
+                valueListenable: _live,
+                builder: (BuildContext context, RecipeSearchResult r, _) => Wrap(
+                  spacing: 6,
+                  children: <Widget>[
+                    for (final SearchField f in SearchField.values)
+                      TagChip(
+                        key: SearchPanelKeys.tick(f),
+                        text: f.label,
+                        selected: r.query.fields.contains(f),
+                        onPressed: () => widget.onToggleField(f),
+                      ),
+                  ],
+                ),
+              )
+            : null,
+      );
+    } finally {
+      _panelOpen = false;
+      if (_gone) _live.dispose();
+    }
   }
 
   @override
@@ -92,8 +171,17 @@ class _RecipeSearchPanelState extends State<RecipeSearchPanel> {
             onToggleField: widget.onToggleField,
           ),
         ];
-    List<Widget> chips() => _chips(result.chips, widget.onToggle, course: false);
-    List<Widget> courseChips() => _chips(result.courseChips, widget.onToggle, course: true);
+    Widget filtersButton() => _FiltersButton(count: result.query.filterCount, onPressed: () => _openPanel(layout));
+    List<Widget> picked() => <Widget>[
+          for (final RecipeFilter f in result.query.filters)
+            TagChip(
+              key: SearchPanelKeys.active(f),
+              text: filterLabel(f),
+              selected: true,
+              icon: Icons.close_rounded,
+              onPressed: () => widget.onToggle(f),
+            ),
+        ];
 
     return Padding(
       key: SearchPanelKeys.panel,
@@ -111,7 +199,7 @@ class _RecipeSearchPanelState extends State<RecipeSearchPanel> {
                 Expanded(child: _SearchField(controller: widget.controller, onChanged: widget.onSearchText)),
                 if (layout == PanelLayout.beside) ...<Widget>[
                   const SizedBox(width: Spacing.sm),
-                  Expanded(child: _ChipRow(children: <Widget>[...searchIn(), ...chips(), ...courseChips()])),
+                  filtersButton(),
                 ],
               ],
             ),
@@ -130,21 +218,17 @@ class _RecipeSearchPanelState extends State<RecipeSearchPanel> {
                 ],
               ),
             ),
-          if (layout == PanelLayout.full || layout == PanelLayout.noTicks) ...<Widget>[
+          if (layout == PanelLayout.full || layout == PanelLayout.noTicks)
             SizeReporter(
               onSize: (Size s) {
                 if (s.height != _rowPx) _set(() => _rowPx = s.height);
               },
-              child: _ChipRow(children: <Widget>[if (layout == PanelLayout.noTicks) ...searchIn(), ...chips()]),
-            ),
-            _ChipRow(children: courseChips()),
-          ],
-          if (layout == PanelLayout.oneRow)
-            SizeReporter(
-              onSize: (Size s) {
-                if (s.height != _rowPx) _set(() => _rowPx = s.height);
-              },
-              child: _ChipRow(children: <Widget>[...searchIn(), ...chips(), ...courseChips()]),
+              // The Filters button first, so a large font never pushes it off the row.
+              child: _ChipRow(children: <Widget>[
+                filtersButton(),
+                if (layout == PanelLayout.noTicks) ...searchIn(),
+                ...picked(),
+              ]),
             ),
         ],
       ),
@@ -152,16 +236,27 @@ class _RecipeSearchPanelState extends State<RecipeSearchPanel> {
   }
 }
 
-List<Widget> _chips(List<FilterChipUi> chips, ValueChanged<RecipeFilter> onToggle, {required bool course}) => <Widget>[
-      for (final FilterChipUi chip in chips)
-        TagChip(
-          key: course ? SearchPanelKeys.course(chip.label) : ValueKey<String>('chip-${chip.filter}'),
-          text: chip.label,
-          selected: chip.selected,
-          onPressed: () => onToggle(chip.filter),
-          icon: chip.filter == RecipeFilter.favorites ? Icons.favorite_rounded : null,
+/// Todd's change (1.0.19): "Filters", or "Filters · 3" with three picked.
+class _FiltersButton extends StatelessWidget {
+  const _FiltersButton({required this.count, required this.onPressed});
+
+  final int count;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: count == 0 ? 'Filters' : 'Filters, $count on',
+        excludeSemantics: true,
+        child: TagChip(
+          key: SearchPanelKeys.filters,
+          text: count == 0 ? 'Filters' : 'Filters · $count',
+          selected: count > 0,
+          icon: Icons.tune_rounded,
+          onPressed: onPressed,
         ),
-    ];
+      );
+}
 
 class _Tick extends StatelessWidget {
   const _Tick({required this.field, required this.on, required this.onToggle});

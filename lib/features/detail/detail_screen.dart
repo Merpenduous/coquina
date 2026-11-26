@@ -11,6 +11,7 @@ import '../../design/spacing.dart';
 import '../../domain/contracts.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
+import '../../domain/search/diet_tags.dart';
 import '../../importer/recipekeeper/recipe_keeper_mapper.dart';
 import '../../services/ai/functions_ai_gateway.dart';
 import '../../services/cloud_services.dart';
@@ -417,6 +418,7 @@ class _DetailContent extends ConsumerWidget {
             ],
           ),
         ),
+      Padding(padding: side, child: _DietRow(recipe: recipe, onToggle: vm.toggleDiet)),
       if (suggestions != null) Padding(padding: side, child: suggestions),
       Padding(
         padding: const EdgeInsets.only(top: Spacing.xl),
@@ -613,6 +615,54 @@ class _SourceLine extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Todd's change (1.0.19): the diets this recipe is tagged with. A tap adds or removes the tag in the recipe's own
+/// `tags` (no new synced field); the recipe box's Diet filter finds only recipes tagged here, by import or Tidy up.
+class _DietRow extends StatelessWidget {
+  const _DietRow({required this.recipe, required this.onToggle});
+
+  final Recipe recipe;
+  final ValueChanged<String> onToggle;
+
+  static Key chipKey(String diet) => ValueKey<String>('detail-diet-${DietTags.key(diet)}');
+
+  @override
+  Widget build(BuildContext context) {
+    final Set<String> builtIn = <String>{for (final String d in DietTags.builtIn) DietTags.key(d)};
+    final Set<String> seen = <String>{};
+    final List<String> own = <String>[
+      for (final String t in recipe.tags)
+        if (DietTags.isDiet(t) && !builtIn.contains(DietTags.key(t)) && seen.add(DietTags.key(t))) t.trim(),
+    ];
+    final ThemeData theme = Theme.of(context);
+    return Column(
+      key: const ValueKey<String>('detail-diet'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const SectionHeader('Diet'),
+        Padding(
+          padding: const EdgeInsets.only(top: Spacing.xxs),
+          child: Text(
+            'Tag it so the Diet filter finds it',
+            style: theme.textTheme.bodySmall!.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ),
+        Wrap(
+          spacing: 6,
+          children: <Widget>[
+            for (final String d in <String>[...DietTags.builtIn, ...own])
+              TagChip(
+                key: chipKey(d),
+                text: d,
+                selected: DietTags.has(recipe.tags, d),
+                onPressed: () => onToggle(d),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

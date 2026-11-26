@@ -5,6 +5,7 @@ import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
 import '../../domain/model/meal_slot.dart';
 import '../../domain/search/library_sort.dart';
+import '../../domain/search/recipe_search.dart' show RecipeFilter;
 import 'preferences_file.dart';
 import 'preferences_proto.dart';
 
@@ -84,6 +85,11 @@ abstract class SettingsStore {
 
   Future<void> setAddToDayAlsoList(bool on);
 
+  /// Todd's change (1.0.19): the recipe box's Filters panel picks, as last left. Default none.
+  Stream<Set<RecipeFilter>> get libraryFilters;
+
+  Future<void> setLibraryFilters(Set<RecipeFilter> filters);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
@@ -115,6 +121,9 @@ abstract final class SettingsKeys {
 
   /// Todd's change (1.0.16): bool, default false. Not a Kotlin key.
   static const String addToDayAlsoList = 'add_to_day_also_list';
+
+  /// Todd's change (1.0.19): a JSON list of filter wires (RecipeFilter.encodeAll). Not a Kotlin key.
+  static const String libraryFilters = 'library_filters';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -252,6 +261,14 @@ class DataStoreSettings implements SettingsStore {
   Future<void> setAddToDayAlsoList(bool on) => _put(SettingsKeys.addToDayAlsoList, BoolPreference(on));
 
   @override
+  Stream<Set<RecipeFilter>> get libraryFilters =>
+      _map((Map<String, PreferenceValue> p) => RecipeFilter.decodeAll(p.string(SettingsKeys.libraryFilters)));
+
+  @override
+  Future<void> setLibraryFilters(Set<RecipeFilter> filters) => _put(
+      SettingsKeys.libraryFilters, filters.isEmpty ? null : StringPreference(RecipeFilter.encodeAll(filters)));
+
+  @override
   Future<void> clearAll() => store.edit((Map<String, PreferenceValue> p) => p.clear());
 }
 
@@ -381,10 +398,21 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<void> setAddToDayAlsoList(bool on) async => _alsoList.value = on;
 
+  // Todd's change (1.0.19): the recipe box's filters, default none. Kept as their wires, as the real store does.
+  final MutableStateFlow<String?> _filters = MutableStateFlow<String?>(null);
+
+  @override
+  Stream<Set<RecipeFilter>> get libraryFilters => _filters.stream.map(RecipeFilter.decodeAll);
+
+  @override
+  Future<void> setLibraryFilters(Set<RecipeFilter> filters) async =>
+      _filters.value = filters.isEmpty ? null : RecipeFilter.encodeAll(filters);
+
   @override
   Future<void> clearAll() async {
     _advanced.value = true;
     _alsoList.value = false;
+    _filters.value = null;
     _sort.value = LibrarySort.recent;
     _fillPercent.value = 50;
     _fillSlots.value = const <MealSlot>{MealSlot.dinner};

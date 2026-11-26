@@ -9,6 +9,7 @@ import 'package:coquina/features/add/form_fields.dart';
 import 'package:coquina/features/search/recipe_search_panel.dart';
 import 'package:coquina/features/shell/routes.dart';
 import 'package:coquina/services/cloud_services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
@@ -28,6 +29,9 @@ void main() {
     });
     await pumpApp(tester, c, start: Routes.library);
     await waitForText(tester, 'Beef Chili');
+    // Todd's change (1.0.19): the course chips are in the Filters panel; it stays open while picking.
+    await tester.tap(find.byKey(SearchPanelKeys.filters));
+    await tester.pumpAndSettle();
     for (final Course course in Course.values) {
       expect(find.byKey(SearchPanelKeys.course(course.label)), findsOneWidget);
     }
@@ -45,13 +49,13 @@ void main() {
     expect(shown('Plain Toast'), isFalse);
 
     // ... and other chips still narrow it (AND).
-    await tester.tap(find.text('Favorites'));
+    await tester.tap(find.byKey(const ValueKey<String>('chip-Favorites')));
     await waitGone(tester, 'Beef Chili');
     expect(shown('Fluffy Pancakes'), isFalse);
     expect(shown('Garden Frittata'), isTrue);
 
     // Lunch alone: only the frittata, which is both breakfast and lunch.
-    await tester.tap(find.text('Favorites'));
+    await tester.tap(find.byKey(const ValueKey<String>('chip-Favorites')));
     await tester.pump();
     await tester.tap(find.byKey(SearchPanelKeys.course('Breakfast')));
     await tester.pump();

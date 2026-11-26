@@ -249,7 +249,8 @@ void main() {
         'FilterChipUi(filter=ByCourse(course=DINNER), label=Dinner, selected=false)',
         'FilterChipUi(filter=ByCourse(course=SNACKS), label=Snacks, selected=false)',
       ]);
-      expect(res.visible.map((Recipe r) => r.id).toList(), <String>[]);
+      // Todd's change (1.0.19): several tags mean any of them (Kotlin: all of them, so none here).
+      expect(res.visible.map((Recipe r) => r.id).toList(), <String>['1', '2', '3', '4']);
       expect(finder.find(null, const RecipeSearchQuery()).all, isNull);
       expect(finder.find(null, const RecipeSearchQuery()).chips.length, 2);
     });

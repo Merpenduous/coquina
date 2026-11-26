@@ -1,6 +1,7 @@
 // Port of ui/library/LibraryViewModel.kt.
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../domain/groups/groups.dart';
@@ -86,6 +87,12 @@ class LibraryController {
       _sort = s;
       _schedule();
     });
+    // Todd's change (1.0.19): the Filters panel picks come back as they were left (read once; a pick made before
+    // they arrive wins).
+    unawaited(_cloud.data.settings.libraryFilters.first.then((Set<RecipeFilter> saved) {
+      if (_disposed || _filtersTouched || saved.isEmpty) return;
+      _update(_query.copyWith(filters: saved), save: false);
+    }, onError: (Object _) {}));
     _schedule();
   }
 
@@ -112,6 +119,7 @@ class LibraryController {
   bool _running = false;
   bool _dirty = false;
   bool _disposed = false;
+  bool _filtersTouched = false;
 
   /// M2-groups: a group box reads the group's shared copies (GroupsRepository); My box reads the database.
   void _followBox() {
@@ -253,10 +261,18 @@ class LibraryController {
   /// Clears what was typed and the chips; the ticks stay as they are.
   void clearSearch() => _update(RecipeSearchQuery(fields: _query.fields));
 
-  void _update(RecipeSearchQuery q) {
+  /// Todd's change (1.0.19): the Filters panel's "Clear all": every filter off, the typed search stays.
+  void clearFilters() => _update(_query.copyWith(filters: const <RecipeFilter>{}));
+
+  void _update(RecipeSearchQuery q, {bool save = true}) {
     if (q == _query) return;
+    final bool filtersChanged = !const SetEquality<RecipeFilter>().equals(q.filters, _query.filters);
     _query = q;
     _schedule();
+    if (save && filtersChanged) {
+      _filtersTouched = true;
+      unawaited(_cloud.data.settings.setLibraryFilters(q.filters).then((_) {}, onError: (Object _) {}));
+    }
   }
 
   void dispose() {
