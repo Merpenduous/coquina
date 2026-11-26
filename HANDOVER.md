@@ -115,6 +115,22 @@ Services ID, Apple Team ID (M8QF559MUV), Key ID and private key (a Sign in with 
 Keys, "Sign in with Apple" enabled, primary App ID digital.bluegrass.coquina). Paste the .p8 contents only into the
 Firebase console field, never into chat or a file here.
 
+## Synced doc schema changes
+
+Standing rule (2026-11-26): a Coquina web app reads and writes `users/{uid}/recipes`, `plan` and `grocery` in this
+app's exact sync format (per-field `_ts`, `isDeleted` tombstones, full fields on create, merge transactions; photos
+via `photoRef`). Never rename or reshape fields in those docs; additive optional fields only, listed here.
+
+| Since | Collection | Field | Type / meaning |
+|---|---|---|---|
+| 1.0.5 | recipes | `easeRating` | int 1..5 (1 hard .. 5 easy); written only when set, absent = not asked |
+| 1.0.8 | grocery | `store` | string, a name from the person's stores; absent/null = master list only. Since 1.0.14 an item in a known store shows only in that store's list (display rule) |
+
+Unchanged Kotlin fields often asked about: recipe `courses` (course wires), plan `course` (MealSlot wire
+`BREAKFAST`/`LUNCH`/`DINNER`/`SNACK`), grocery `checked` (= bought). Removing a grocery item deletes its doc (tombstone).
+Phone-only, never synced: stores list, store order and learned aisle paths (`grocery-stores.json`), settings
+(`fill_slots`, `advanced_features_enabled`, `add_to_day_also_list`, ...).
+
 ## 1.0.12 (2026-11-26): the freeze, Tidy up in the background, course chips
 
 **The 1.0.11 ANR (Pixel 9, during Tidy up > Clean up) was the "You might also like" row**, not Tidy itself. Symbolized
