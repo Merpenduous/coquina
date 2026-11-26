@@ -132,6 +132,7 @@ class GroceryUiState {
     this.skipped = const <GroceryRow>[],
     this.showSkipped = false,
     this.toBuy = const <GroceryItem>[],
+    this.onAll = const <GroceryItem>[],
     this.store = GroceryStorePreference.kroger,
     this.stores = const <String>[],
     this.counts = const <String, int>{},
@@ -147,14 +148,18 @@ class GroceryUiState {
   final bool loaded;
   final UnitSystem system;
 
-  /// Unchecked items to buy, by aisle in enum order (the master list: every store's too, each with its chip).
+  /// Unchecked items to buy, by aisle in enum order: the master list. Todd's change (1.0.14): only items in no store
+  /// (or in a store this phone does not know yet); an item added to a store lives in that store's list alone.
   final List<(AisleCategory, List<GroceryRow>)> groups;
   final List<GroceryRow> checked;
   final List<GroceryRow> skipped;
   final bool showSkipped;
 
-  /// Unchecked items for share / cart.
+  /// Unchecked items for share / cart: All and every store.
   final List<GroceryItem> toBuy;
+
+  /// Todd's change (1.0.14): the unchecked items the master list (All) shows.
+  final List<GroceryItem> onAll;
 
   /// Where "Search at ..." goes for an item in a store that is neither Kroger nor Meijer (settings storePreference).
   final GroceryStorePreference store;
@@ -178,11 +183,12 @@ class GroceryUiState {
   final Set<String> selected;
   final bool showChecked;
 
-  bool get isEmpty => groups.isEmpty && checked.isEmpty && skipped.isEmpty;
+  /// Nothing anywhere (All, any store, the pantry-covered ones). All alone can be empty when everything is in stores.
+  bool get isEmpty => toBuy.isEmpty && checked.isEmpty && skipped.isEmpty;
   bool get selecting => selected.isNotEmpty;
 
   /// Unchecked items not in any store yet.
-  int get unpushed => toBuy.where((GroceryItem it) => it.store == null).length;
+  int get unpushed => onAll.length;
 }
 
 class GroceryController {
@@ -259,6 +265,9 @@ class GroceryController {
     final List<GroceryItem> inStore = view == null
         ? const <GroceryItem>[]
         : b.ordered(view, <GroceryItem>[for (final GroceryItem it in open) if (b.find(it.store) == view) it]);
+    // Todd's change (1.0.14): "When adding to store, remove from master list." A store name this phone does not know
+    // (made on another phone, not here yet) keeps the item on All, so nothing can drop out of sight.
+    final List<GroceryItem> onAll = <GroceryItem>[for (final GroceryItem it in open) if (b.find(it.store) == null) it];
     final Set<String> ids = <String>{for (final GroceryItem it in open) it.id};
     _selected = _selected.where(ids.contains).toSet();
     state.value = GroceryUiState(
@@ -266,7 +275,7 @@ class GroceryController {
       system: system,
       groups: <(AisleCategory, List<GroceryRow>)>[
         for (final AisleCategory a in AisleCategory.values)
-          if (open.where((GroceryItem it) => it.category == a).toList() case final List<GroceryItem> l when l.isNotEmpty)
+          if (onAll.where((GroceryItem it) => it.category == a).toList() case final List<GroceryItem> l when l.isNotEmpty)
             (a, l.map(row).toList()),
       ],
       // Todd's change (1.0.13): bought is checked in a store's list only; bought items leave All (same items, one flag).
@@ -277,6 +286,7 @@ class GroceryController {
       skipped: skipped.map(row).toList(),
       showSkipped: _showSkipped,
       toBuy: open,
+      onAll: onAll,
       store: store,
       stores: b.stores,
       counts: <String, int>{
@@ -330,6 +340,16 @@ class GroceryController {
 
   /// The row's Remove: takes one item off the list.
   void remove(GroceryItem item) => _run(() => _cloud.data.grocery.remove(item.id));
+
+  /// Todd's change (1.0.14): "Be able to remove from lists." Takes them off the list outright: not bought, so no
+  /// aisle learning; it syncs like any other change. Clears the selection.
+  Future<void> removeAll(List<GroceryItem> items) async {
+    _selected = const <String>{};
+    for (final GroceryItem it in items) {
+      await _cloud.data.grocery.remove(it.id);
+    }
+    _emit();
+  }
 
   /// "Add anyway" on an item skipped because the pantry has it: manual items are never skipped.
   void addAnyway(GroceryItem item) => _run(() => _cloud.data.grocery.setManual(item.id));

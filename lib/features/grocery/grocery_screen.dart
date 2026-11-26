@@ -175,7 +175,7 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
               if (anyInStore)
                 ListTile(
                   leading: const Icon(Icons.undo_rounded),
-                  title: const Text('Back to All only'),
+                  title: const Text('Back to All'),
                   onTap: () => Navigator.of(ctx).pop('all'),
                 ),
             ],
@@ -192,13 +192,21 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
     final List<GroceryItem> before = await _vm.snapshot();
     await _vm.push(items, store);
     final String what = items.length == 1 ? items.single.name : '${items.length} items';
-    _say(store == null ? '$what back on All only' : 'Put $what in $store', undo: before);
+    _say(store == null ? '$what back on All' : 'Put $what in $store', undo: before);
   }
 
   Future<void> _check(GroceryItem item, bool checked) async {
     final List<GroceryItem> before = await _vm.snapshot();
     _vm.setChecked(item, checked);
     if (checked) _say('Bought ${item.name}', undo: before);
+  }
+
+  /// Todd's change (1.0.14): "Remove N" in the select bar; Undo puts them all back.
+  Future<void> _removeAll(List<GroceryItem> items) async {
+    if (items.isEmpty) return;
+    final List<GroceryItem> before = await _vm.snapshot();
+    await _vm.removeAll(items);
+    _say(items.length == 1 ? 'Removed ${items.single.name}' : 'Removed ${items.length} items', undo: before);
   }
 
   Future<void> _remove(GroceryItem item) async {
@@ -363,6 +371,16 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
       children: <Widget>[
         _AddItemRow(onAdd: _vm.addManual, suggest: _vm.stores.suggestions),
         if (state.loaded && state.isEmpty) const _EmptyList(),
+        // Todd's change (1.0.14): items added to a store leave All; say where they went.
+        if (state.loaded && !state.isEmpty && state.groups.isEmpty)
+          Padding(
+            key: const ValueKey<String>('all-in-stores'),
+            padding: const EdgeInsets.symmetric(vertical: Spacing.lg),
+            child: Text(
+              'Everything is in a store. Tap a store above to see its list.',
+              style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
         if (skipped > 0)
           Semantics(
             button: true,
@@ -518,20 +536,32 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
         for (final GroceryItem it in state.toBuy)
           if (state.selected.contains(it.id)) it,
       ];
+      // Todd's change (1.0.14): a Remove (trash) button beside Add / Put; Cancel became the close button to make room.
       buttons = <Widget>[
-        Expanded(flex: 10, child: OutlinePillButton('Cancel', onPressed: _vm.clearSelection)),
+        IconButton(
+          key: const ValueKey<String>('grocery-select-cancel'),
+          onPressed: _vm.clearSelection,
+          icon: const Icon(Icons.close_rounded, semanticLabel: 'Cancel'),
+        ),
+        // A trash can, not words: three labelled pills do not fit a 360dp phone. Tooltip + screen reader say Remove N.
+        IconButton(
+          key: const ValueKey<String>('grocery-select-remove'),
+          tooltip: 'Remove ${picked.length}',
+          onPressed: () => unawaited(_removeAll(picked)),
+          icon: Icon(Icons.delete_outline_rounded, semanticLabel: 'Remove ${picked.length}'),
+        ),
         const SizedBox(width: Spacing.sm),
         Expanded(
-          flex: 13,
+          // No icon (1.0.14): the words need the room on a 360dp phone.
           // Todd's change (1.0.13): "Add N to store" on All; in a store's list it moves them ("Put N in…").
           child: PrimaryPillButton(state.view == null ? 'Add ${picked.length} to store' : 'Put ${picked.length} in…',
-              onPressed: () => unawaited(_pickStore(picked)), icon: Icons.storefront_rounded),
+              onPressed: () => unawaited(_pickStore(picked))),
         ),
       ];
     } else if (state.isEmpty) {
       return const SizedBox.shrink();
     } else if (state.view == null && state.unpushed > 0) {
-      final List<GroceryItem> unpushed = <GroceryItem>[for (final GroceryItem it in state.toBuy) if (it.store == null) it];
+      final List<GroceryItem> unpushed = state.onAll;
       buttons = <Widget>[
         Expanded(
           child: OutlinePillButton(
@@ -591,7 +621,7 @@ class _StoreTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final int all = state.toBuy.length;
+    final int all = state.onAll.length;
     return SizedBox(
       height: 56,
       child: ListView(

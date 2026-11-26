@@ -20,7 +20,7 @@ const List<GroceryItem> _old = <GroceryItem>[
 ];
 
 Future<(CloudServices, StoreBookFile)> _open(WidgetTester tester,
-    {List<GroceryItem> items = _old, List<String> stores = const <String>[]}) async {
+    {List<GroceryItem> items = _old, List<String> stores = const <String>[], String? waitFor = 'Roma tomatoes'}) async {
   phone(tester, height: 1200);
   final CloudServices c = await testCloud(tester);
   await tester.runAsync(() => c.data.grocery.addItems(items));
@@ -31,7 +31,7 @@ Future<(CloudServices, StoreBookFile)> _open(WidgetTester tester,
   }
   book.book.value = b;
   await pumpScreen(tester, c, const GroceryScreen(), overrides: <Override>[storeBookProvider.overrideWithValue(book)]);
-  await waitForText(tester, 'Roma tomatoes', substring: true);
+  if (waitFor != null) await waitForText(tester, waitFor, substring: true);
   return (c, book);
 }
 
@@ -45,7 +45,7 @@ void main() {
     await _open(tester, items: <GroceryItem>[
       for (final GroceryItem g in _old) g.copyWith(store: 'Aldi'),
       const GroceryItem('g4', 'egg', 'Eggs', category: AisleCategory.dairyEggs, manual: true),
-    ], stores: <String>['Aldi', 'Costco']);
+    ], stores: <String>['Aldi', 'Costco'], waitFor: 'Eggs');
     await tester.tap(find.byKey(const ValueKey<String>('tab-Aldi')));
     await tester.pumpAndSettle();
     await shot(tester, '10b-grocery-store');
@@ -106,7 +106,8 @@ void main() {
   testScreen("in a store's list, checking marks it bought, takes it off All and teaches the path", (WidgetTester tester) async {
     final (CloudServices c, StoreBookFile book) = await _open(tester, items: <GroceryItem>[
       for (final GroceryItem g in _old) g.copyWith(store: 'Aldi'),
-    ], stores: <String>['Aldi']);
+    ], stores: <String>['Aldi'], waitFor: null);
+    await waitForText(tester, 'Aldi · 3');
     await tester.tap(find.byKey(const ValueKey<String>('tab-Aldi')));
     await tester.pumpAndSettle();
     await waitForText(tester, 'until it learns your path', substring: true);
@@ -133,12 +134,14 @@ void main() {
     await tester.pumpAndSettle();
     await shot(tester, '10d-grocery-store-bought');
 
-    // Bought items are off All: one source of truth (GroceryItem.checked), so All counts and shows only Tomatoes, Milk.
-    await tester.tap(find.text('All · 2'));
+    // Bought items are off All (GroceryItem.checked), and since 1.0.14 so is everything in a store: All is empty here
+    // and says where things are; the store keeps its 2 left.
+    expect(shown('Aldi · 2'), isTrue);
+    await tester.tap(find.text('All'));
     await tester.pumpAndSettle();
-    expect(shown('Bread'), isFalse);
+    expect(shown('Bread') || shown('Milk'), isFalse);
     expect(shown('Checked · 1', substring: true, ignoreCase: true), isFalse);
-    expect(shown('Milk'), isTrue);
+    expect(find.byKey(const ValueKey<String>('all-in-stores')), findsOneWidget);
   });
 
   // Todd's change (1.0.13): on All the checkbox selects; "Add N to store" puts them in a store and buys nothing.
@@ -164,7 +167,13 @@ void main() {
     expect(all.any((GroceryItem g) => g.checked), isFalse);
     await tester.pumpAndSettle();
     expect(shown('Add 2 to store'), isFalse, reason: 'the selection clears');
-    expect(shown('Milk') && shown('Bread'), isTrue, reason: 'still on All, now with their store');
+    // Todd's change (1.0.14): "When adding to store, remove from master list."
+    expect(shown('Milk') || shown('Bread'), isFalse, reason: 'added to Aldi: off All');
+    expect(shown('Roma tomatoes'), isTrue);
+    expect(shown('All · 1') && shown('Aldi · 2'), isTrue);
+    await tester.tap(find.byKey(const ValueKey<String>('tab-Aldi')));
+    await tester.pumpAndSettle();
+    expect(shown('Milk') && shown('Bread') && !shown('Roma tomatoes'), isTrue, reason: "they live in Aldi's list");
   });
 
   testScreen('Add N to store can make a new store', (WidgetTester tester) async {
@@ -217,13 +226,15 @@ void main() {
 
   testScreen('deleting a store sends its items back to All', (WidgetTester tester) async {
     final (CloudServices c, StoreBookFile book) =
-        await _open(tester, items: <GroceryItem>[_old[0].copyWith(store: 'Aldi'), _old[1]], stores: <String>['Aldi']);
+        await _open(tester, items: <GroceryItem>[_old[0].copyWith(store: 'Aldi'), _old[1]], stores: <String>['Aldi'], waitFor: 'Milk');
+    expect(shown('Roma tomatoes'), isFalse, reason: 'in Aldi, so not on All');
     await tester.longPress(find.byKey(const ValueKey<String>('tab-Aldi')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete store'));
     await waitUntilAsync(tester, () async => (await c.data.grocery.all()).every((GroceryItem g) => g.store == null),
         what: 'back on All');
     expect(book.book.value.stores, isEmpty);
+    await waitForText(tester, 'Roma tomatoes', substring: true);
   });
 
   testScreen('an aisle heading folds its items away and back', (WidgetTester tester) async {
@@ -238,8 +249,98 @@ void main() {
   });
 
   testScreen('a store named on a synced item joins the stores', (WidgetTester tester) async {
-    final (CloudServices _, StoreBookFile book) = await _open(tester, items: <GroceryItem>[_old[0].copyWith(store: 'Target')]);
+    final (CloudServices _, StoreBookFile book) =
+        await _open(tester, items: <GroceryItem>[_old[0].copyWith(store: 'Target')], waitFor: null);
     await waitUntil(tester, () => book.book.value.stores.contains('Target'), what: 'Target joined');
     await waitForText(tester, 'Target · 1');
   });
+
+  // Todd's change (1.0.14): "When adding to store, remove from master list."
+  testScreen('an item added to a store leaves All; back to All returns it; moving between stores keeps it off; Undo restores',
+      (WidgetTester tester) async {
+    final (CloudServices c, StoreBookFile _) = await _open(tester, stores: <String>['Aldi', 'Costco']);
+    await tester.tap(find.bySemanticsLabel('Put Milk in a store'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Aldi').last);
+    await waitUntilAsync(tester, () async => (await c.data.grocery.all()).any((GroceryItem g) => g.name == 'Milk' && g.store == 'Aldi'),
+        what: 'in Aldi');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('grocery-g2')), findsNothing, reason: 'off All');
+    expect(shown('All · 2') && shown('Aldi · 1'), isTrue);
+    // Undo: back on All.
+    await tester.tap(find.text('Undo'));
+    await waitUntilAsync(tester, () async => (await c.data.grocery.all()).every((GroceryItem g) => g.store == null), what: 'undone');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('grocery-g2')), findsOneWidget);
+    // Into Aldi again, then moved to Costco: still off All.
+    final GroceryItem milk = await _item(tester, c, 'Milk');
+    await tester.runAsync(() => c.data.grocery.setStore(<String>[milk.id], 'Aldi'));
+    await tester.tap(find.byKey(const ValueKey<String>('tab-Aldi')));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byKey(const ValueKey<String>('grocery-g2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Put in a store…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Costco').last);
+    await waitUntilAsync(tester, () async => (await _itemNow(c, 'Milk')).store == 'Costco', what: 'moved');
+    await tester.tap(find.byKey(const ValueKey<String>('tab-Costco')).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('grocery-g2')), findsOneWidget, reason: "in Costco's list");
+    // Back to All returns it.
+    await tester.longPress(find.byKey(const ValueKey<String>('grocery-g2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Put in a store…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back to All'));
+    await waitUntilAsync(tester, () async => (await _itemNow(c, 'Milk')).store == null, what: 'back on All');
+    await tester.tap(find.text('All · 3'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('grocery-g2')), findsOneWidget);
+  });
+
+  testScreen('everything in stores: All says so instead of an empty list', (WidgetTester tester) async {
+    await _open(tester, items: <GroceryItem>[for (final GroceryItem g in _old) g.copyWith(store: 'Aldi')], stores: <String>['Aldi'],
+        waitFor: null);
+    await waitUntil(tester, () => find.byKey(const ValueKey<String>('all-in-stores')).evaluate().isNotEmpty, what: 'note');
+    expect(shown('Your list is empty', ignoreCase: true), isFalse);
+  });
+
+  // Todd's change (1.0.14): "Be able to remove from lists."
+  testScreen('Remove N takes items off the list outright (not bought, no aisle learning) and Undo puts them back',
+      (WidgetTester tester) async {
+    final (CloudServices c, StoreBookFile book) = await _open(tester, stores: <String>['Aldi']);
+    await tester.tap(find.text('Milk'));
+    await tester.pump();
+    await tester.tap(find.text('Bread'));
+    await tester.pump();
+    await waitUntil(tester, () => find.byTooltip('Remove 2').evaluate().isNotEmpty, what: 'Remove 2');
+    await tester.tap(find.byKey(const ValueKey<String>('grocery-select-remove')));
+    await waitUntilAsync(tester, () async => (await c.data.grocery.all()).length == 1, what: 'removed');
+    await tester.pumpAndSettle();
+    expect(shown('Milk') || shown('Bread'), isFalse);
+    expect(book.book.value.pathOf('Aldi').learned, isFalse, reason: 'removing is not buying');
+    await tester.tap(find.text('Undo'));
+    await waitUntilAsync(tester, () async => (await c.data.grocery.all()).length == 3, what: 'restored');
+    expect((await tester.runAsync(() => c.data.grocery.all()))!.any((GroceryItem g) => g.checked), isFalse);
+  });
+
+  testScreen("in a store's list, hold an item and Remove takes it off; Undo puts it back", (WidgetTester tester) async {
+    final (CloudServices c, StoreBookFile _) =
+        await _open(tester, items: <GroceryItem>[_old[0].copyWith(store: 'Aldi'), _old[1]], stores: <String>['Aldi'], waitFor: 'Milk');
+    await tester.tap(find.byKey(const ValueKey<String>('tab-Aldi')));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byKey(const ValueKey<String>('grocery-g1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove from the list'));
+    await waitUntilAsync(tester, () async => (await c.data.grocery.all()).length == 1, what: 'removed');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Undo'));
+    await waitUntilAsync(tester, () async => (await c.data.grocery.all()).length == 2, what: 'restored');
+    final GroceryItem back = await _item(tester, c, 'Roma tomatoes');
+    expect(back.store, 'Aldi');
+    expect(back.checked, isFalse);
+  });
 }
+
+Future<GroceryItem> _itemNow(CloudServices c, String name) async =>
+    (await c.data.grocery.all()).firstWhere((GroceryItem g) => g.name == name);

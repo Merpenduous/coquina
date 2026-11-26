@@ -113,7 +113,10 @@ void main() {
         () async => (await c.data.grocery.all()).firstWhere((GroceryItem g) => g.name == 'Roma tomatoes').store == 'Meijer',
         what: 'pushed');
     await tester.pumpAndSettle();
-    await tester.longPress(textOnScreen('Roma tomatoes', substring: true).first);
+    // Todd's change (1.0.14): it left All with the push; it is in Meijer's list now.
+    await tester.tap(find.byKey(const ValueKey<String>('tab-Meijer')));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byKey(ValueKey<String>('grocery-${(await tester.runAsync(() => c.data.grocery.all()))!.firstWhere((GroceryItem g) => g.name == 'Roma tomatoes').id}')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Search at Meijer'));
     await tester.pumpAndSettle();
