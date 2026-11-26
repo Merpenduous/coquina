@@ -42,6 +42,16 @@ String _peek(File f) {
   }
 }
 
+/// Waits for the saves to land (never reading the file while one is being swapped in), then checks [done].
+Future<void> _settledUntil(TidyRunFile f, bool Function() done) async {
+  for (int i = 0; i < 500 && !done(); i++) {
+    await f.settled;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await f.settled;
+  }
+  expect(done(), isTrue);
+}
+
 Future<void> _until(bool Function() done) async {
   // Up to 10 s: under the full suite on this PC 1 s was not always enough (flaky in 1.0.15 runs).
   for (int i = 0; i < 5000 && !done(); i++) {
@@ -89,7 +99,7 @@ void main() {
     first.selectOnly(first.state.value.recipes);
     first.run();
     await _until(() => gateway.asked == 3); // two answered, the third never will
-    await _until(() => _peek(file).contains('Bean soup'));
+    await _settledUntil(first.runFile, () => _peek(file).contains('Bean soup'));
     expect(first.state.value.stage, AiStage.running);
     // The phone kills Coquina here: the first controller is simply never heard from again.
 
@@ -120,7 +130,7 @@ void main() {
     first.selectOnly(first.state.value.recipes);
     first.run();
     await _until(() => first.state.value.stage == AiStage.review);
-    await _until(() => _peek(file).contains('"finished":true'));
+    await _settledUntil(first.runFile, () => _peek(file).contains('"finished":true'));
 
     final CleanUpController again = await started();
     await _until(() => again.state.value.stage == AiStage.review);

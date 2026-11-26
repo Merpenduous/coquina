@@ -35,6 +35,9 @@ class TidyRunFile {
 
   Future<void> _queue = Future<void>.value();
 
+  /// Done when every save asked for so far has been written (tests wait on it instead of reading the file mid-write).
+  Future<void> get settled => _queue;
+
   Future<void> _write(Map<String, Object?> run) async {
     final Map<String, Object?> data = <String, Object?>{...run, 'v': version};
     final File? f = file;
@@ -46,7 +49,16 @@ class TidyRunFile {
       await f.parent.create(recursive: true);
       final File tmp = File('${f.path}.tmp');
       await tmp.writeAsString(jsonEncode(data), flush: true);
-      await tmp.rename(f.path);
+      // Windows can hold the old file for a moment (a reader, an antivirus scan): try the swap a few times.
+      for (int i = 0;; i++) {
+        try {
+          await tmp.rename(f.path);
+          break;
+        } on FileSystemException {
+          if (i >= 4) rethrow;
+          await Future<void>.delayed(Duration(milliseconds: 20 * (i + 1)));
+        }
+      }
     } on Object {
       // kept for this run only
     }
