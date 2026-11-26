@@ -43,7 +43,8 @@ String _peek(File f) {
 }
 
 Future<void> _until(bool Function() done) async {
-  for (int i = 0; i < 500 && !done(); i++) {
+  // Up to 10 s: under the full suite on this PC 1 s was not always enough (flaky in 1.0.15 runs).
+  for (int i = 0; i < 5000 && !done(); i++) {
     await Future<void>.delayed(const Duration(milliseconds: 2));
   }
   expect(done(), isTrue);
