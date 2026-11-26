@@ -54,9 +54,16 @@ final class DeleteOutcomeProblem extends DeleteOutcome {
 /// Signed in -> the `deleteAccount` callable -> sign out -> wipe the phone. Signed out -> wipe the phone only. Nothing
 /// local is touched unless the cloud half succeeded.
 class AccountDeleter {
-  AccountDeleter(this._auth, this._deletion, this._wipeLocal, {this._apple = const NoAppleRevoker()});
+  AccountDeleter(this._auth, this._deletion, this._wipeLocal,
+      {this._apple = const NoAppleRevoker(), this._stopSync, this._startSync});
 
   final AuthService _auth;
+
+  /// 1.0.16: sync is stopped while the server deletes, so nothing queued is pushed back up into an account being
+  /// deleted (the sign-in token stays valid for a while after the server removes the user); started again only when
+  /// the delete failed. On success the wipe halts it for good.
+  final void Function()? _stopSync;
+  final void Function()? _startSync;
   final AccountDeletion _deletion;
   final Future<void> Function() _wipeLocal;
   final AppleRevoker _apple;
@@ -67,7 +74,15 @@ class AccountDeleter {
     if (await _apple.revokeIfApple() == AppleRevokeOutcome.cancelled) {
       return const DeleteOutcomeProblem(appleConfirmNeeded);
     }
-    final AccountDeletionResult r = await _deletion.deleteCloudAccount();
+    _quietly(_stopSync);
+    final AccountDeletionResult r;
+    try {
+      r = await _deletion.deleteCloudAccount();
+    } on Object {
+      _quietly(_startSync);
+      rethrow;
+    }
+    if (r is! AccountDeletionResultDeleted) _quietly(_startSync);
     switch (r) {
       case AccountDeletionResultDeleted():
         // The Auth user is already gone server-side; these must not stop the local wipe.
@@ -84,6 +99,14 @@ class AccountDeleter {
         return const DeleteOutcomeProblem(AccountDeletionMessages.signInAgain);
       case AccountDeletionResultFailed(:final String message):
         return DeleteOutcomeProblem(message);
+    }
+  }
+
+  static void _quietly(void Function()? f) {
+    try {
+      f?.call();
+    } on Object {
+      // a sync that cannot stop or start must not block the delete or its message
     }
   }
 
@@ -224,7 +247,7 @@ class _DeleteSettingsSectionState extends ConsumerState<DeleteSettingsSection> {
     _deleter = AccountDeleter(cloud.auth, ref.read(accountDeletionProvider), () async {
       timers.cancelAll();
       await cloud.wipeLocalData();
-    }, apple: cloud.appleRevoker);
+    }, apple: cloud.appleRevoker, stopSync: cloud.sync.stop, startSync: cloud.sync.start);
     _runner.state.addListener(_onState);
     // A finished delete is acted on here, even if it finished while this screen was away.
     WidgetsBinding.instance.addPostFrameCallback((_) => _onState());

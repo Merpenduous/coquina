@@ -187,7 +187,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: stillWorkingAfterMs + 1000));
     await waitForText(tester, stillWorkingText, substring: true);
     deletion.gate.complete(const AccountDeletionResultOffline());
-    await waitForText(tester, 'Connect to the internet', substring: true, ignoreCase: true);
+    await waitForText(tester, 'no internet connection', substring: true, ignoreCase: true);
   });
 
   testScreen('deletionRunner_refusesASecondStartWhileWorking', (WidgetTester tester) async {

@@ -1,6 +1,11 @@
 // Twins of the Kotlin DeleteAccountTest (app/src/test/.../DeleteAccountTest.kt, 4 tests): Settings > Delete account
 // (Play requirement) with a fake `deleteAccount` callable (Kotlin LocalAccountDeletion = accountDeletionProvider).
 // Golden 25-account-delete-confirm.
+import 'dart:io';
+
+import 'package:coquina/data/app_paths.dart';
+import 'package:coquina/data/data_container.dart';
+import 'package:coquina/data/local_data_wipe.dart';
 import 'package:coquina/domain/account_deletion.dart';
 import 'package:coquina/domain/cloud_contracts.dart';
 import 'package:coquina/domain/fakes/cloud_fakes.dart';
@@ -122,6 +127,50 @@ void main() {
     expect(auth.signedInUser.value, isNull);
   });
 
+  // 1.0.16 (Todd's deleted account "came back"): sync is stopped while the server deletes, so nothing queued is pushed
+  // back up; it starts again only when the delete failed. A refused delete keeps everything and says NOT deleted.
+  test('syncIsStoppedDuringTheDelete_andStartsAgainOnlyWhenItFailed', () async {
+    final FakeAuthService auth = FakeAuthService(initialUser: _ada);
+    final List<String> log = <String>[];
+    AccountDeleter deleter(AccountDeletionResult r) => AccountDeleter(
+          auth,
+          _Logged(r, log),
+          () async => log.add('wipe'),
+          stopSync: () => log.add('stop'),
+          startSync: () => log.add('start'),
+        );
+    final DeleteOutcome refused =
+        await deleter(const AccountDeletionResultFailed(AccountDeletionMessages.notVerified)).deleteAccount();
+    expect(log, <String>['stop', 'server', 'start']);
+    expect((refused as DeleteOutcomeProblem).message, startsWith('Your account was NOT deleted'));
+    expect(auth.signedInUser.value, isNotNull, reason: 'a refused delete never signs out');
+    log.clear();
+    expect(await deleter(const AccountDeletionResultDeleted()).deleteAccount(), const DeleteOutcomeDone());
+    expect(log, <String>['stop', 'server', 'wipe'], reason: 'deleted: sync stays stopped and the phone is wiped');
+    expect(auth.signedInUser.value, isNull);
+  });
+
+  test('theWipeRemovesTheAppFilesAndTheCacheFolder', () async {
+    final Directory root = Directory.systemTemp.createTempSync('wipe16');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final AppPaths paths = AppPaths(
+        filesDir: Directory('${root.path}${Platform.pathSeparator}files')..createSync(),
+        cacheDir: Directory('${root.path}${Platform.pathSeparator}cache')..createSync());
+    for (final String name in LocalDataWipe.appFiles) {
+      File('${paths.filesDir.path}${Platform.pathSeparator}$name').writeAsStringSync('{}');
+    }
+    File('${paths.cacheDir.path}${Platform.pathSeparator}Coquina-2026-11-26.coquina').writeAsStringSync('zip');
+    Directory('${paths.cacheDir.path}${Platform.pathSeparator}images').createSync();
+    final DataContainer data = DataContainer.inMemory();
+    addTearDown(data.close);
+    await LocalDataWipe.wipe(
+        db: data.db, settings: data.settings, tidyStore: data.tidyStore, auth: FakeAuthService(initialUser: _ada), paths: paths);
+    for (final String name in LocalDataWipe.appFiles) {
+      expect(File('${paths.filesDir.path}${Platform.pathSeparator}$name').existsSync(), isFalse, reason: name);
+    }
+    expect(paths.cacheDir.listSync(), isEmpty);
+  });
+
   // 1.0.13 (Apple TN3194): an Apple account confirms with Apple and its tokens are revoked before anything goes.
   test('appleAccount_revokedFirst_cancelStopsWithNothingDeleted_aFailedRevokeStillDeletes', () async {
     for (final AppleRevokeOutcome o in AppleRevokeOutcome.values) {
@@ -147,6 +196,19 @@ void main() {
     expect(deleteAccountBody, contains('advanced feature actions'));
     expect(deleteAccountBody, isNot(contains('subscription')));
   });
+}
+
+class _Logged extends AccountDeletion {
+  _Logged(this.result, this.log);
+
+  final AccountDeletionResult result;
+  final List<String> log;
+
+  @override
+  Future<AccountDeletionResult> deleteCloudAccount() async {
+    log.add('server');
+    return result;
+  }
 }
 
 class _Apple implements AppleRevoker {

@@ -23,9 +23,11 @@ class FunctionsAccountDeletion implements AccountDeletion {
       return const AccountDeletionResultDeleted();
     } on AiCallException catch (e) {
       switch (e.error) {
+        // 1.0.16: signed in here, so the server refusing is App Check / verification, not "sign in again" (the 1.0.15
+        // wording made a refused delete look like a sign-in hiccup).
         case AiCallError.unauthenticated:
         case AiCallError.permissionDenied:
-          return const AccountDeletionResultSignInAgain();
+          return const AccountDeletionResultFailed(AccountDeletionMessages.notVerified);
         // UNAVAILABLE also covers the server's own "internal": only call it offline when the phone is.
         case AiCallError.unavailable:
         case AiCallError.timeout:

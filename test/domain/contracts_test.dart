@@ -194,7 +194,12 @@ void main() {
   group('AccountDeletion.kt', () {
     test('constants and results', () {
       expect(AccountDeletion.callable, 'deleteAccount');
-      expect(AccountDeletionMessages.offline, 'Connect to the internet to delete your account.');
+      // 1.0.16: every failure says first that the account was NOT deleted.
+      for (final String m in <String>[AccountDeletionMessages.offline, AccountDeletionMessages.signInAgain,
+        AccountDeletionMessages.failed, AccountDeletionMessages.notVerified]) {
+        expect(m, startsWith('Your account was NOT deleted'));
+      }
+      expect(AccountDeletionMessages.offline, contains('no internet connection'));
       expect(AccountDeletionMessages.notReady, contains('todd@bluegrass.digital'));
       expect(const AccountDeletionResultFailed('x'), const AccountDeletionResultFailed('x'));
       expect(const AccountDeletionResultFailed('x').toString(), 'Failed(message=x)');

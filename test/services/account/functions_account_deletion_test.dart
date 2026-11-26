@@ -50,8 +50,13 @@ void main() {
     expect(called, isEmpty);
   });
 
-  test('unauthenticatedMeansSignInAgain', () async {
-    expect(await deletion(fail: AiCallError.unauthenticated).deleteCloudAccount(), const AccountDeletionResultSignInAgain());
+  // 1.0.16 (Todd's account "came back"): signed in, a refusal from the server is App Check / verification, and it
+  // says plainly that nothing was deleted, not "sign in again".
+  test('aRefusalFromTheServerSaysNotDeleted', () async {
+    for (final AiCallError e in <AiCallError>[AiCallError.unauthenticated, AiCallError.permissionDenied]) {
+      expect(await deletion(fail: e).deleteCloudAccount(),
+          const AccountDeletionResultFailed(AccountDeletionMessages.notVerified), reason: e.wire);
+    }
   });
 
   test('serverInternalWhileOnlineIsAFailureNotOffline', () async {

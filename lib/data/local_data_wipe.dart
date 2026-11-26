@@ -6,6 +6,8 @@
 // the Kotlin database that KotlinTakeover made (databases/kotlin-backup/) holds the same family data, so it goes too.
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../domain/cloud_contracts.dart';
 import 'app_paths.dart';
 import 'database/recipe_database.dart';
@@ -50,6 +52,19 @@ abstract final class LocalDataWipe {
 
   /// FirebaseAuthService.PREFS.
   static const String authPrefs = 'coquina_auth';
+
+  /// 1.0.16: files under filesDir that hold the person's data and are not in the database.
+  static const List<String> appFiles = <String>[
+    'grocery-stores.json',
+    'learned-formats.json',
+    'not-interested.json',
+    'rate-later.json',
+    'agreements.json',
+    'tidy-run-cleanup.json',
+    'tidy-run-organize.json',
+    'tidy-run-cleanup.json.tmp',
+    'tidy-run-organize.json.tmp',
+  ];
 
   static Future<void> wipe({
     required RecipeDatabase db,
@@ -102,6 +117,20 @@ abstract final class LocalDataWipe {
       await _quietly(cache.clear);
     }
     if (paths != null) await _quietly(() async => LegacyAuthPrefs.clear(paths.authPrefsFile));
+    // 1.0.16: the app's own small files added since the port (stores, learned formats, saved Tidy up runs, "not
+    // interested", rate later, the AI consent answer), and everything in the cache folder (shared exports, image and
+    // import caches). Afterwards the phone holds nothing of the account.
+    if (paths != null) {
+      for (final String name in appFiles) {
+        await _quietly(() => _delete(File(p.join(paths.filesDir.path, name))));
+      }
+      await _quietly(() async {
+        if (!paths.cacheDir.existsSync()) return;
+        for (final FileSystemEntity e in paths.cacheDir.listSync()) {
+          await _quietly(() => _delete(e));
+        }
+      });
+    }
     await settings.clearAll();
   }
 
