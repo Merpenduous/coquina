@@ -17,13 +17,13 @@ const List<String> _monthsUs = <String>[
 String aiQuotaLabel(AiQuota quota) {
   final String plus = quota.plus ? ' · Plus' : '';
   if (quota.remaining > 0) {
-    final String month = '${quota.remaining} of ${quota.limit} AI helps left this month';
+    final String month = '${quota.remaining} of ${quota.limit} advanced feature uses left this month';
     final int? leftToday = quota.remainingToday;
     if (leftToday == null) return '$month$plus';
     // The soft daily cap is reached: say so first, the month's helps are still there tomorrow.
-    if (leftToday <= 0) return "Today's ${quota.dailyLimit} AI helps are used · more tomorrow · $month$plus";
+    if (leftToday <= 0) return "All ${quota.dailyLimit} of today's advanced feature uses are gone · more tomorrow · $month$plus";
     return '$month · ${quota.usedToday} of ${quota.dailyLimit} used today$plus';
   }
   final String? back = quota.resetsOn == null ? null : '${_monthsUs[quota.resetsOn!.month - 1]} ${quota.resetsOn!.dayOfMonth}';
-  return back != null ? 'No AI helps left this month · back on $back$plus' : 'No AI helps left this month$plus';
+  return back != null ? 'No advanced feature uses left this month · back on $back$plus' : 'No advanced feature uses left this month$plus';
 }

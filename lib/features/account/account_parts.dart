@@ -25,7 +25,7 @@ const List<(IconData, String, String)> signInBenefits = <(IconData, String, Stri
         ? 'Share a recipe box with family and plan meal trains together.'
         : 'Share a recipe box with family.',
   ),
-  (Icons.auto_awesome_rounded, 'AI help', 'Clean up imports, simplify steps and fill your week.'),
+  (Icons.auto_awesome_rounded, 'Advanced features', 'Clean up imports, simplify steps and fill your week.'),
 ];
 
 class SignInBenefits extends StatelessWidget {

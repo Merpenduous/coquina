@@ -15,6 +15,7 @@ import '../../design/spacing.dart';
 import '../../design/type.dart';
 import '../../domain/contracts.dart';
 import '../../domain/cooking/inline_amounts.dart';
+import '../../domain/cooking/voice_commands.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
 import '../common/messages.dart';
@@ -23,6 +24,7 @@ import '../detail/recipe_text.dart';
 import '../shell/providers.dart';
 import 'cooking_controller.dart';
 import 'rate_later.dart';
+import 'voice.dart';
 import 'made_it.dart';
 import 'timers.dart';
 
@@ -89,6 +91,11 @@ class CookingScreen extends ConsumerStatefulWidget {
 class _CookingScreenState extends ConsumerState<CookingScreen> {
   late final PlatformActions _platform = ref.read(platformActionsProvider);
   late final TimerManager _timers = ref.read(timerManagerProvider);
+  late final VoiceIO _voice = ref.read(voiceIOProvider);
+
+  /// Todd's change (1.0.6): hands-free. [_voiceRun] ends an older listening loop when it is turned off and on again.
+  bool _handsFree = false;
+  int _voiceRun = 0;
   late final CookingController _vm = CookingController(
     ref.read(cloudServicesProvider),
     widget.recipeId,
@@ -141,6 +148,12 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
 
   @override
   void dispose() {
+    if (_handsFree) {
+      _handsFree = false;
+      _voiceRun++;
+      unawaited(_voice.stopListening());
+      unawaited(_voice.stopSpeaking());
+    }
     _platform.keepScreenOn(false);
     _vm.state.removeListener(_onState);
     _timerSub?.cancel();
@@ -280,6 +293,86 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
   void _toPage(int page) =>
       _pager.animateToPage(page, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
 
+  /// Hands-free on or off (the mic in the top row).
+  Future<void> _toggleHandsFree() async {
+    if (_handsFree) {
+      setState(() => _handsFree = false);
+      _voiceRun++;
+      await _voice.stopListening();
+      await _voice.stopSpeaking();
+      return;
+    }
+    if (!await _voice.canListen()) {
+      if (mounted) showToast(context, "Hands-free isn't available on this phone");
+      return;
+    }
+    if (!await _voice.requestMic()) {
+      if (mounted) showToast(context, 'Hands-free needs the microphone. You can allow it in Settings.');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _handsFree = true);
+    showToast(context, 'Listening. Say "next step", "step 3" or "read step 2".');
+    unawaited(_listenLoop(++_voiceRun));
+  }
+
+  Future<void> _listenLoop(int run) async {
+    int failures = 0;
+    while (mounted && _handsFree && run == _voiceRun) {
+      List<String> heard;
+      try {
+        heard = await _voice.listen();
+        failures = 0;
+      } on VoiceProblem catch (p) {
+        // A busy recognizer comes back after a moment; a missing one or no permission does not.
+        if (p.code == 'speech' && ++failures < 4) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          continue;
+        }
+        if (mounted && run == _voiceRun) {
+          setState(() => _handsFree = false);
+          showToast(context, "Hands-free stopped: the phone couldn't listen");
+        }
+        return;
+      }
+      if (!mounted || !_handsFree || run != _voiceRun) return;
+      final VoiceCommand? command = VoiceCommands.parseAny(heard);
+      if (command != null) await _obey(command);
+    }
+  }
+
+  /// One spoken command. Steps are 1-based, as on screen; a step number out of range is ignored.
+  Future<void> _obey(VoiceCommand command) async {
+    final CookingUiState s = _vm.state.value;
+    final Recipe? recipe = s.recipe;
+    if (recipe == null) return;
+    final List<Step> steps = s.steps;
+    final int last = steps.isEmpty ? 0 : steps.length - 1;
+    final int current = _page > last ? last : _page;
+    String textOf(int i) {
+      final Step step = steps[i];
+      return InlineAmounts.build(step.text, recipe.ingredients, s.factor, s.unitSystem, step.section).text;
+    }
+
+    switch (command) {
+      case VoiceNext():
+        if (_page < steps.length) _toPage(_page + 1); // past the last step: "You made it!"
+      case VoiceBack():
+        if (_page > 0) _toPage(_page - 1);
+      case VoiceGoTo(:final int step):
+        if (step >= 1 && step <= steps.length) _toPage(step - 1);
+      case VoiceRead(:final int? step):
+        if (steps.isEmpty) return;
+        final int i = step == null ? current : step - 1;
+        if (i < 0 || i > last) return;
+        if (i != current) _toPage(i);
+        // Not listening while it talks, so it never hears itself.
+        await _voice.speak('Step ${i + 1}. ${textOf(i)}');
+      case VoiceQuiet():
+        await _voice.stopSpeaking();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -338,6 +431,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
                       ? 'No steps · screen stays on'
                       : 'Step ${page + 1} of ${steps.length} · screen stays on',
               onClose: widget.onClose,
+              handsFree: _handsFree,
+              onHandsFree: () => unawaited(_toggleHandsFree()),
             ),
             if (together?.banner != null)
               Padding(
@@ -565,10 +660,14 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
 }
 
 class _TopRow extends StatelessWidget {
-  const _TopRow({required this.title, required this.onClose});
+  const _TopRow({required this.title, required this.onClose, this.handsFree = false, this.onHandsFree});
 
   final String title;
   final VoidCallback onClose;
+
+  /// Todd's change (1.0.6): the hands-free mic (filled while listening).
+  final bool handsFree;
+  final VoidCallback? onHandsFree;
 
   @override
   Widget build(BuildContext context) {
@@ -593,7 +692,17 @@ class _TopRow extends StatelessWidget {
           ),
           // 0.2.8: the labelled Feedback button when the shell provides one; otherwise a spacer the width of the close
           // button, so the title stays centred.
-          if (trailing) TopBarTrailing.here(context) else const SizedBox(width: 48, height: 48),
+          if (onHandsFree != null)
+            IconButton(
+              onPressed: onHandsFree,
+              isSelected: handsFree,
+              icon: Icon(
+                handsFree ? Icons.mic_rounded : Icons.mic_none_rounded,
+                color: handsFree ? theme.colorScheme.primary : theme.colorScheme.onSurface,
+                semanticLabel: handsFree ? 'Stop hands-free' : 'Hands-free: control by voice',
+              ),
+            ),
+          if (trailing) TopBarTrailing.here(context) else if (onHandsFree == null) const SizedBox(width: 48, height: 48),
         ],
       ),
     );

@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Todd's change (1.0.6): hands-free Cook mode listens for "next step" (VoiceChannel.kt). Asked for only when
+         the cook turns hands-free on. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Matches the Kotlin app's <application>: label, icons, allowBackup, RTL. Auto Backup stays on (Todd,
          2026-11-24) with rules that back up what the Kotlin app did minus databases/kotlin-backup (Phase 6 prep):
@@ -136,6 +139,13 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Todd's change (1.0.6): the phone's speech recognizer and text-to-speech engine (VoiceChannel.kt). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

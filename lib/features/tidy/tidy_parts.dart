@@ -8,12 +8,12 @@ import '../../services/ai/functions_ai_gateway.dart';
 import '../../services/tidy/tidy_ai.dart';
 import '../../services/tidy/tidy_repository.dart';
 
-const String tidySignIn = 'Sign in to use AI help.';
-const String tidyOffline = "Can't reach AI help right now. Connect to the internet and try again.";
-const String tidyNoneLeft = 'You have no AI helps left for now.';
+const String tidySignIn = 'Sign in to use advanced features.';
+const String tidyOffline = "Can't reach advanced features right now. Connect to the internet and try again.";
+const String tidyNoneLeft = 'You have no advanced feature uses left for now.';
 const String tidyNotOn = "This isn't switched on yet.";
 
-String uses(int n) => n == 1 ? '1 AI help' : '$n AI helps';
+String uses(int n) => n == 1 ? '1 advanced feature use' : '$n advanced feature uses';
 String recipeCount(int n) => n == 1 ? '1 recipe' : '$n recipes';
 
 /// Paper, the sub-screen bar, then [children] (Kotlin TidyScaffold's ColumnScope content).
@@ -99,7 +99,7 @@ class AiCost extends StatelessWidget {
   Widget build(BuildContext context) {
     final AiReadiness? r = readiness;
     final List<Widget> children = switch (r) {
-      null => <Widget>[const Muted('Checking how many AI helps you have…')],
+      null => <Widget>[const Muted('Checking how many advanced feature uses you have…')],
       AiReadinessSignedOut() => _problem(tidySignIn, 'Sign in', onSignIn),
       AiReadinessOffline() => _problem(tidyOffline, 'Try again', onRetry),
       AiReadinessNotOnYet() => _problem(tidyNotOn, 'Try again', onRetry),

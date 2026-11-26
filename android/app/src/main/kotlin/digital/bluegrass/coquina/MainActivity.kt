@@ -19,11 +19,13 @@ class MainActivity : FlutterActivity() {
         BatteryChannel.register(flutterEngine, this)
         NotificationsChannel.register(flutterEngine, this)
         IntakeChannel.register(flutterEngine, this)
+        VoiceChannel.register(flutterEngine, this)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         NotificationsChannel.unregister()
         IntakeChannel.unregister()
+        VoiceChannel.unregister()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -37,5 +39,6 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         NotificationsChannel.onPermissionResult(this, requestCode)
+        VoiceChannel.onPermissionResult(this, requestCode)
     }
 }

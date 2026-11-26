@@ -279,12 +279,12 @@ class TidyAi {
   static bool canCleanUp(Recipe recipe) => CleanUpLogic.hasText(recipe) && !CleanUpLogic.tooLong(recipe);
 
   static const int _maxRefused = 2;
-  static const String mayCount = 'The last one may still count as 1 AI help.';
+  static const String mayCount = 'The last one may still count as 1 advanced feature use.';
   static const String stopped = 'You stopped it here.';
-  static const String tooLong = 'too long for AI help';
+  static const String tooLong = 'too long for advanced features';
   static const String nothingToTidy = 'no ingredients or steps';
-  static const String notAnswered = "AI help couldn't do this one, so it's unchanged";
+  static const String notAnswered = "Advanced features couldn't do this one, so it's unchanged";
   static const String notSafe = "the rewrite changed something it shouldn't, so it's unchanged";
   static const String keepsFailing =
-      "AI help isn't giving answers we can trust right now, so it stopped. Try again later.";
+      "Advanced features aren't giving answers we can trust right now, so it stopped. Try again later.";
 }

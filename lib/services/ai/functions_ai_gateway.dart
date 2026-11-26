@@ -92,22 +92,22 @@ class FunctionsAiGateway implements AiGateway {
   static const int askGuardMillis = (askTimeoutSeconds + 5) * 1000;
   static const int quotaTimeoutSeconds = 10;
 
-  static const String signInMessage = 'Sign in to use AI help.';
-  static const String offlineMessage = "Can't reach AI help right now. Check your connection and try again.";
+  static const String signInMessage = 'Sign in to use advanced features.';
+  static const String offlineMessage = "Can't reach advanced features right now. Check your connection and try again.";
   static const String verifyMessage =
-      "AI help couldn't check this copy of Coquina. Update the app from Google Play and try again.";
-  static const String timeoutMessage = 'AI help took too long this time. Try again in a minute.';
+      "Advanced features couldn't check this copy of Coquina. Update the app from Google Play and try again.";
+  static const String timeoutMessage = 'Advanced features took too long this time. Try again in a minute.';
 
   /// Shown while an AI request is in flight (it can take up to a minute).
-  static const String workingMessage = 'Working on it. AI help can take up to a minute.';
-  static const String genericMessage = "AI help didn't work this time. Try again in a minute.";
+  static const String workingMessage = 'Working on it. Advanced features can take up to a minute.';
+  static const String genericMessage = "Advanced features didn't work this time. Try again in a minute.";
   static const String notReadyMessage =
-      "AI help is still being switched on. Simplify uses Coquina's built-in kitchen rules for now.";
+      "Advanced features are still being switched on. Simplify uses Coquina's built-in kitchen rules for now.";
 
   /// 0.2.11's kinds: a server from before them refuses the kind.
   static const Set<AiKind> _newKinds = <AiKind>{AiKind.organize, AiKind.tidy};
-  static const String notOnYetMessage = "This isn't switched on yet. Nothing was changed and no AI help was used.";
-  static const String limitFallbackMessage = "You've used this month's AI helps. They come back on the 1st.";
+  static const String notOnYetMessage = "This isn't switched on yet. Nothing was changed and no advanced feature use was counted.";
+  static const String limitFallbackMessage = "You've used this month's advanced feature uses. They come back on the 1st.";
 
   /// App kinds onto the server's kinds (functions/config.js AI_KINDS).
   static String serverKind(AiKind kind) => switch (kind) {

@@ -56,7 +56,7 @@ class _OrganizeScreenState extends ConsumerState<OrganizeScreen> {
                 widget.onSignIn,
                 button: 'Suggest for ${recipeCount(s.selected.length)}',
                 header: <Widget>[
-                  Text('Suggests courses, tags and cuisine (saved as a tag). 20 recipes per AI help.',
+                  Text('Suggests courses, tags and cuisine (saved as a tag). 20 recipes per advanced feature use.',
                       style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
                   Segmented(
                     options: <String>['Missing details (${missing.length})', 'All (${s.recipes.length})'],
@@ -171,7 +171,7 @@ class _CleanUpScreenState extends ConsumerState<CleanUpScreen> {
               widget.onSignIn,
               button: 'Clean up ${recipeCount(s.selected.length)}',
               header: <Widget>[
-                Text('Pick recipes to clean up. 1 AI help per recipe.', style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
+                Text('Pick recipes to clean up. 1 advanced feature use per recipe.', style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
@@ -223,7 +223,7 @@ class _AiFrame<T> extends StatelessWidget {
       dirty: s.stage == AiStage.running || (s.stage == AiStage.review && s.rows.isNotEmpty),
       onLeave: onBack,
       title: 'Leave without applying?',
-      text: "The suggestions aren't saved, and the AI helps they took are used.",
+      text: "The suggestions aren't saved, and the advanced feature uses they took are used.",
       // While saving, leaving waits: the changes are being written and the next screen offers Undo.
       builder: (BuildContext context, VoidCallback leave) => PopScope(
         canPop: !s.busy,
@@ -243,8 +243,8 @@ class _AiFrame<T> extends StatelessWidget {
                         LinearProgressIndicator(value: s.progress.$2 == 0 ? 0 : s.progress.$1 / s.progress.$2),
                         Text(
                           s.progress.$2 > 1
-                              ? 'AI help ${(s.progress.$1 + 1).clamp(0, s.progress.$2)} of ${s.progress.$2}'
-                              : 'Asking AI help',
+                              ? 'Working on ${(s.progress.$1 + 1).clamp(0, s.progress.$2)} of ${s.progress.$2}'
+                              : 'Asking advanced features',
                           style: text.bodyLarge!.copyWith(color: Theme.of(context).colorScheme.onSurface),
                         ),
                         const Muted(FunctionsAiGateway.workingMessage),

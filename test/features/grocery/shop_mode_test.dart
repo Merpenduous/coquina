@@ -147,7 +147,7 @@ void main() {
     await pumpScreen(tester, c, PlusScreen(onBack: () {}));
     await _waitFor(tester, 'COQUINA PLUS');
     await _waitFor(tester, 'Free');
-    await _waitFor(tester, '300 AI helps a month');
+    await _waitFor(tester, '300 advanced feature uses a month');
     await _waitFor(tester, 'Family members get Plus free');
     await _waitFor(tester, plusNotOnSale);
   });

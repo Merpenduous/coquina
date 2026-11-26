@@ -1,6 +1,8 @@
+import AVFoundation
 import AudioToolbox
 import Flutter
 import UIKit
+import Speech
 import UserNotifications
 
 /// Phase 7 (iPhone): the iOS halves of the app's own platform channels. Each answers the same channel name and
@@ -11,6 +13,7 @@ import UserNotifications
 ///   digital.bluegrass.coquina/battery       isLow                      (BatteryChannel.kt)
 ///   digital.bluegrass.coquina/notifications cook timers + meal-train reminders as scheduled local notifications
 ///                                           (NotificationsChannel.kt, TimerAlarmReceiver.kt, MealTrainReminders.kt)
+///   digital.bluegrass.coquina/voice         hands-free Cook mode: listen, speak (VoiceChannel.kt; CoquinaVoice)
 ///   digital.bluegrass.coquina/intake        URLs and documents the app is opened with, plus where the Share
 ///                                           Extension's App Group inbox is (IntakeChannel.kt; Dart: ios_intake.dart)
 ///
@@ -26,6 +29,7 @@ final class CoquinaNative: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegat
   private static var shared: CoquinaNative?
 
   private var notifications: FlutterMethodChannel?
+  private let voice = CoquinaVoice()
   private var intake: FlutterMethodChannel?
 
   /// The URL the app was launched with, handed to Dart once ("initial"), as Android hands over the launch intent.
@@ -41,6 +45,7 @@ final class CoquinaNative: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegat
     instance.registerBattery(messenger)
     instance.registerNotifications(messenger)
     instance.registerIntake(messenger)
+    instance.voice.register(messenger)
     registrar.addSceneDelegate(instance)
     UNUserNotificationCenter.current().delegate = instance
   }
@@ -464,5 +469,154 @@ final class CoquinaNative: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegat
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
     return receive(URLContexts.map { $0.url })
+  }
+}
+
+// MARK: - voice (Todd's change 1.0.6: hands-free Cook mode; VoiceChannel.kt is the Android twin)
+
+/// digital.bluegrass.coquina/voice: one utterance at a time with SFSpeechRecognizer (on the device where the phone
+/// supports it: requiresOnDeviceRecognition), and AVSpeechSynthesizer to read a step aloud.
+final class CoquinaVoice: NSObject, AVSpeechSynthesizerDelegate {
+  private let synth = AVSpeechSynthesizer()
+  private let engine = AVAudioEngine()
+  private var request: SFSpeechAudioBufferRecognitionRequest?
+  private var task: SFSpeechRecognitionTask?
+  private var listening: FlutterResult?
+  private var speaking: FlutterResult?
+  private var silence: Timer?
+  private var guesses: [String] = []
+
+  override init() {
+    super.init()
+    synth.delegate = self
+  }
+
+  func register(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "digital.bluegrass.coquina/voice", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else { return result(nil) }
+      switch call.method {
+      case "available":
+        let r = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer()
+        result(["listen": r?.isAvailable ?? false, "speak": true])
+      case "requestMic": self.requestMic(result)
+      case "listen": self.listen(result)
+      case "stopListening":
+        self.finish(nil)
+        result(nil)
+      case "speak":
+        let args = call.arguments as? [String: Any]
+        self.speak(args?["text"] as? String ?? "", result)
+      case "stopSpeaking":
+        self.synth.stopSpeaking(at: .immediate)
+        self.speakDone()
+        result(nil)
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func requestMic(_ result: @escaping FlutterResult) {
+    SFSpeechRecognizer.requestAuthorization { status in
+      guard status == .authorized else {
+        DispatchQueue.main.async { result(false) }
+        return
+      }
+      AVAudioSession.sharedInstance().requestRecordPermission { ok in
+        DispatchQueue.main.async { result(ok) }
+      }
+    }
+  }
+
+  private func listen(_ result: @escaping FlutterResult) {
+    finish([])
+    guard SFSpeechRecognizer.authorizationStatus() == .authorized,
+          AVAudioSession.sharedInstance().recordPermission == .granted else {
+      return result(FlutterError(code: "mic", message: "no microphone permission", details: nil))
+    }
+    guard let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(), recognizer.isAvailable
+    else {
+      return result(FlutterError(code: "unavailable", message: "no speech recognizer", details: nil))
+    }
+    listening = result
+    guesses = []
+    do {
+      let session = AVAudioSession.sharedInstance()
+      try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+      try session.setActive(true, options: .notifyOthersOnDeactivation)
+      let req = SFSpeechAudioBufferRecognitionRequest()
+      req.shouldReportPartialResults = true
+      if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+      request = req
+      let input = engine.inputNode
+      let format = input.outputFormat(forBus: 0)
+      input.removeTap(onBus: 0)
+      input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in req.append(buffer) }
+      engine.prepare()
+      try engine.start()
+      task = recognizer.recognitionTask(with: req) { [weak self] res, error in
+        DispatchQueue.main.async {
+          guard let self = self else { return }
+          if let res = res {
+            self.guesses = res.transcriptions.map { $0.formattedString }
+            if res.isFinal { return self.finish(self.guesses) }
+            // A short pause after speech ends the utterance (the recognizer itself waits much longer).
+            self.silence?.invalidate()
+            self.silence = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
+              self?.finish(self?.guesses ?? [])
+            }
+          } else if error != nil {
+            self.finish(self.guesses)
+          }
+        }
+      }
+      // Nothing said for 8 s: give back nothing and let Dart listen again.
+      silence = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in self?.finish([]) }
+    } catch {
+      finish(nil)
+      result(FlutterError(code: "speech", message: "\(error)", details: nil))
+    }
+  }
+
+  /// Stops listening and answers the waiting call with [answer] (nil = [] ).
+  private func finish(_ answer: [String]?) {
+    silence?.invalidate()
+    silence = nil
+    if engine.isRunning {
+      engine.stop()
+      engine.inputNode.removeTap(onBus: 0)
+    }
+    request?.endAudio()
+    task?.cancel()
+    request = nil
+    task = nil
+    let res = listening
+    listening = nil
+    res?(answer ?? [])
+  }
+
+  private func speak(_ text: String, _ result: @escaping FlutterResult) {
+    speakDone()
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return result(nil) }
+    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+    try? AVAudioSession.sharedInstance().setActive(true)
+    speaking = result
+    let u = AVSpeechUtterance(string: text)
+    u.voice = AVSpeechSynthesisVoice(language: Locale.current.identifier)
+    synth.speak(u)
+  }
+
+  private func speakDone() {
+    let res = speaking
+    speaking = nil
+    res?(nil)
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    DispatchQueue.main.async { self.speakDone() }
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    DispatchQueue.main.async { self.speakDone() }
   }
 }

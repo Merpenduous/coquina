@@ -45,7 +45,7 @@ void main() {
     await _show(tester, auth);
     await _wait(tester, 'Sign in to unlock more');
     await _wait(tester, 'Sync between phones');
-    await _wait(tester, 'AI help');
+    await _wait(tester, 'Advanced features'); // Todd's change (1.0.6): was "AI help"
     expect(find.text('Groups'), findsOneWidget);
     await _wait(tester, 'Not on Plus');
     await shot(tester, '23-account-signed-out');

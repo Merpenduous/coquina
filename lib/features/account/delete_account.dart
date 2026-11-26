@@ -92,7 +92,7 @@ const String deleteAccountBody = 'This permanently removes:\n'
     '• Everything synced to the cloud: recipes, meal plan, pantry, grocery list, cook notes and backed-up photos\n'
     '• Recipes you shared to groups, and your place in those groups (a group left with no one in it is deleted)\n'
     '• Meal trains you organized, and the days you signed up for (they open up again for others)\n'
-    '• Your AI usage counts\n'
+    '• Your advanced feature usage counts\n'
     '• Every recipe, photo and setting on this phone\n\n'
     "This can't be undone. A Coquina Plus subscription is not cancelled by this: cancel it in Google Play.";
 const String deleteLocalTitle = 'Delete everything on this phone?';

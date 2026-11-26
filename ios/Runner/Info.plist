@@ -78,6 +78,10 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Hands-free Cook mode turns what you say into "next step" or "read step 2", on your iPhone where it can.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Coquina uses the camera only if you choose to take a photo of a recipe or a dish.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

@@ -1,4 +1,6 @@
 // Port of ui/library/LibraryScreen.kt.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -19,6 +21,7 @@ import '../groups/group_vote_row.dart';
 import '../search/recipe_search_panel.dart';
 import '../shell/providers.dart';
 import 'library_controller.dart';
+import 'quick_actions.dart';
 
 /// Test keys (Kotlin testTags).
 abstract final class LibraryKeys {
@@ -108,9 +111,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surface,
-      child: Stack(
+    // Todd's change (1.0.6): a Scaffold (no resize, same colour) so the long-press menu's Undo snackbar has a home.
+    return ScaffoldMessenger(
+      child: Scaffold(
+      backgroundColor: scheme.surface,
+      resizeToAvoidBottomInset: false,
+      body: Stack(
         children: <Widget>[
           Column(
             children: <Widget>[
@@ -138,6 +144,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       state: state,
                       search: _search,
                       onSelectBox: _vm.selectBox,
+                      // Todd's change (1.0.6): long-press a recipe for the shopping list or a day.
+                      onHoldRecipe: (Recipe r) => unawaited(showRecipeQuickActions(context, _cloud, r)),
                       onQuery: _vm.setQuery,
                       onToggle: _vm.toggle,
                       onToggleField: _vm.toggleField,
@@ -178,6 +186,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 }
@@ -237,11 +246,15 @@ class LibraryContent extends StatefulWidget {
     required this.onOpenTidyUp,
     this.onSort,
     this.onClearVote,
+    this.onHoldRecipe,
   });
 
   final LibraryUiState state;
   final TextEditingController search;
   final ValueChanged<int> onSelectBox;
+
+  /// A long press on one of your recipes (not on a group box's copies).
+  final ValueChanged<Recipe>? onHoldRecipe;
   final ValueChanged<String> onQuery;
   final ValueChanged<RecipeFilter> onToggle;
   final ValueChanged<SearchField> onToggleField;
@@ -442,7 +455,13 @@ class _LibraryContentState extends State<LibraryContent> {
         ],
       );
     }
-    return _RecipeCard(key: ValueKey<String>(recipe.id), recipe: recipe, onPressed: () => widget.onOpenRecipe(recipe.id));
+    final ValueChanged<Recipe>? hold = widget.onHoldRecipe;
+    return _RecipeCard(
+      key: ValueKey<String>(recipe.id),
+      recipe: recipe,
+      onPressed: () => widget.onOpenRecipe(recipe.id),
+      onLongPress: hold == null ? null : () => hold(recipe),
+    );
   }
 }
 
@@ -504,10 +523,11 @@ class _SortMenu extends StatelessWidget {
 }
 
 class _RecipeCard extends StatelessWidget {
-  const _RecipeCard({super.key, required this.recipe, required this.onPressed});
+  const _RecipeCard({super.key, required this.recipe, required this.onPressed, this.onLongPress});
 
   final Recipe recipe;
   final VoidCallback onPressed;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -517,12 +537,14 @@ class _RecipeCard extends StatelessWidget {
     return Semantics(
       button: true,
       onTapHint: 'Open recipe',
+      onLongPressHint: onLongPress == null ? null : 'Add to the list or a day',
       child: Material(
         type: MaterialType.transparency,
         borderRadius: Radii.card,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPressed,
+          onLongPress: onLongPress,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -659,7 +681,7 @@ class _AddRecipeSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final List<_AddOption> options = <_AddOption>[
       _AddOption(Icons.link_rounded, 'Import from a recipe site', 'Paste a link, or tap Share in Chrome', onImportLink),
-      const _AddOption(Icons.photo_camera_rounded, 'Snap a cookbook page', 'AI reads the page for you', null),
+      const _AddOption(Icons.photo_camera_rounded, 'Snap a cookbook page', 'Advanced features read the page for you', null),
       const _AddOption(Icons.draw_rounded, 'Scan a handwritten card', 'Keeps a photo of the original, too', null),
       _AddOption(Icons.edit_note_rounded, 'Write my own', 'Type it in, or paste the whole recipe', onWriteOwn),
       // Todd's change (1.0.5): "Drop the recipe keeper import and just do the general one that figures it out." A

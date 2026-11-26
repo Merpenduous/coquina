@@ -83,7 +83,7 @@ class _PlusScreenState extends ConsumerState<PlusScreen> {
                       ),
                       const _Benefit(
                         icon: Icons.auto_awesome_rounded,
-                        title: '$plusAiHelps AI helps a month',
+                        title: '$plusAiHelps advanced feature uses a month',
                         text: 'Free gets $freeAiHelps. Clean up imports, simplify steps and swap ingredients.',
                       ),
                       const _Benefit(

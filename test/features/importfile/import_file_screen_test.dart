@@ -203,11 +203,11 @@ void main() {
     await see(tester, 'Not sure what this is');
     await see(tester, 'Check each recipe before you import it.');
     await see(tester, '1 cup oats'); // open without asking
-    expect(shownSub('Use AI to tidy'), isFalse);
+    expect(shownSub('Tidy with advanced features'), isFalse);
     await shot(tester, '84-import-not-sure');
     await tap(tester, 'Import 1 recipe');
-    await see(tester, 'Use AI to tidy');
-    await tap(tester, 'Use AI to tidy');
+    await see(tester, 'Tidy with advanced features');
+    await tap(tester, 'Tidy with advanced features');
     expect(tidy, 1);
     expect((await box(tester)).single.title, 'Test Porridge');
   });

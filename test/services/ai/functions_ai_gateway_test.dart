@@ -37,7 +37,7 @@ void main() {
   });
 
   test('limitAnswerKeepsServerMessageAndResetDate', () async {
-    const String msg = "You've used all 30 AI helps for November. They reset on December 1.";
+    const String msg = "You've used all 30 advanced feature uses for November. They reset on December 1.";
     final (_, FunctionsAiGateway gw) = gateway((String _, Map<String, Object?>? _) => <String, Object?>{
           'ok': false,
           'reason': 'limit',
@@ -55,7 +55,7 @@ void main() {
   });
 
   test('dailyCapIsALimitWithoutTheMonthlyResetDate', () async {
-    const String msg = "That's all 15 AI helps for today. More tomorrow.";
+    const String msg = "That's all 15 advanced feature uses for today. More tomorrow.";
     final (_, FunctionsAiGateway gw) = gateway((String _, Map<String, Object?>? _) => <String, Object?>{
           'ok': false,
           'reason': 'daily',

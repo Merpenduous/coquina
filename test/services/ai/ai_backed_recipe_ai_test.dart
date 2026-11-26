@@ -112,21 +112,21 @@ void main() {
 
   test('quotaLabels', () {
     final LocalDate dec1 = LocalDate.of(2026, 12, 1);
-    expect(aiQuotaLabel(AiQuota(12, 30, dec1, false)), '18 of 30 AI helps left this month');
-    expect(aiQuotaLabel(AiQuota(18, 300, dec1, true)), '282 of 300 AI helps left this month · Plus');
-    expect(aiQuotaLabel(AiQuota(30, 30, dec1, false)), 'No AI helps left this month · back on December 1');
-    expect(aiQuotaLabel(const AiQuota(31, 30, null, false)), 'No AI helps left this month');
+    expect(aiQuotaLabel(AiQuota(12, 30, dec1, false)), '18 of 30 advanced feature uses left this month');
+    expect(aiQuotaLabel(AiQuota(18, 300, dec1, true)), '282 of 300 advanced feature uses left this month · Plus');
+    expect(aiQuotaLabel(AiQuota(30, 30, dec1, false)), 'No advanced feature uses left this month · back on December 1');
+    expect(aiQuotaLabel(const AiQuota(31, 30, null, false)), 'No advanced feature uses left this month');
   });
 
   test('quotaLabelsShowTheDailyCapWhenKnown', () {
     final LocalDate dec1 = LocalDate.of(2026, 12, 1);
     expect(aiQuotaLabel(AiQuota(12, 30, dec1, false, usedToday: 3, dailyLimit: 15)),
-        '18 of 30 AI helps left this month · 3 of 15 used today');
+        '18 of 30 advanced feature uses left this month · 3 of 15 used today');
     expect(aiQuotaLabel(AiQuota(60, 300, dec1, true, usedToday: 60, dailyLimit: 60)),
-        "Today's 60 AI helps are used · more tomorrow · 240 of 300 AI helps left this month · Plus");
+        "All 60 of today's advanced feature uses are gone · more tomorrow · 240 of 300 advanced feature uses left this month · Plus");
     // The monthly limit wins over the daily line.
     expect(aiQuotaLabel(AiQuota(30, 30, dec1, false, usedToday: 15, dailyLimit: 15)),
-        'No AI helps left this month · back on December 1');
+        'No advanced feature uses left this month · back on December 1');
     expect(const AiQuota(3, 30, null, false, usedToday: 3, dailyLimit: 15).remainingToday, 12);
     expect(const AiQuota(3, 30, null, false).remainingToday, null);
   });

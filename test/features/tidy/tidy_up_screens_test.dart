@@ -90,14 +90,14 @@ void main() {
     await tester.pump();
     for (final String it in <String>[
       'Organize recipes',
-      '1 AI help for every 20 recipes',
+      '1 advanced feature use for every 20 recipes',
       'Clean up recipes',
-      '1 AI help per recipe',
+      '1 advanced feature use per recipe',
       'Find duplicates',
       'Tidy pantry',
       'Restore missing photos',
       '1 recipe lost its photo',
-      '18 of 30 AI helps left',
+      '18 of 30 advanced feature uses left',
     ]) {
       await _wait(tester, it);
     }
@@ -124,7 +124,7 @@ void main() {
     await _add(tester, c, 'z', 'Done already', <String>['1 egg'],
         (Recipe r) => r.copyWith(courses: const <Course>[Course.lunch], tags: const <String>['Egg']));
     await _show(tester, c, _tool(TidyTool.organize));
-    await _wait(tester, 'Uses 1 AI help.');
+    await _wait(tester, 'Uses 1 advanced feature use.');
     await _wait(tester, 'Missing details (2)');
     await shot(tester, '62-organize-pick');
     expect(_enabled(tester, 'Suggest for 2 recipes'), isTrue);
@@ -146,7 +146,7 @@ void main() {
   testScreen('cleanUp_acceptOneSkipOne_andQuotaStop', (WidgetTester tester) async {
     AiResult ok(String title) => AiResultOk(
         '{"title":"$title","ingredients":["½ cup flour"],"steps":["Cook it."],"changes":["Fixed capitals."]}', 1);
-    final _Script ai = _Script(_quota, <AiResult>[ok('Bread'), ok('Cake'), const AiResultLimitReached('No AI helps left today.', null)]);
+    final _Script ai = _Script(_quota, <AiResult>[ok('Bread'), ok('Cake'), const AiResultLimitReached('No advanced feature uses left today.', null)]);
     final CloudServices c = await _container(tester, ai: ai);
     for (final String it in <String>['bread', 'cake', 'pie']) {
       await _add(tester, c, it, it, <String>['1/2 c. flour']);
@@ -154,9 +154,9 @@ void main() {
     await _show(tester, c, _tool(TidyTool.cleanUp));
     await _wait(tester, 'Pick some recipes first.');
     await _tap(tester, find.text('Select all'));
-    await _wait(tester, 'Uses 3 AI helps.');
+    await _wait(tester, 'Uses 3 advanced feature uses.');
     await _tap(tester, find.text('Clean up 3 recipes'));
-    await _wait(tester, 'No AI helps left today.');
+    await _wait(tester, 'No advanced feature uses left today.');
     await _wait(tester, '½ cup flour');
     await shot(tester, '64-cleanup-review');
     expect(_enabled(tester, 'Save 0 recipes'), isFalse);
@@ -212,15 +212,15 @@ void main() {
       await _add(tester, c, 'r$it', 'Recipe $it', <String>['1 egg']);
     }
     await _show(tester, c, _tool(TidyTool.organize));
-    await _wait(tester, 'You have 1 AI help left, so it will stop after that many.');
-    await _wait(tester, 'Uses up to 1 AI help.');
+    await _wait(tester, 'You have 1 advanced feature use left, so it will stop after that many.');
+    await _wait(tester, 'Uses up to 1 advanced feature use.');
   });
 
   testScreen('noUsesLeftDisablesTheButton', (WidgetTester tester) async {
     final CloudServices c = await _container(tester, ai: _Script(const AiQuota(30, 30, null, false)));
     await _add(tester, c, 'a', 'Chili', <String>['1 lb beef']);
     await _show(tester, c, _tool(TidyTool.organize));
-    await _wait(tester, 'You have no AI helps left for now.');
+    await _wait(tester, 'You have no advanced feature uses left for now.');
     expect(_enabled(tester, 'Suggest for 1 recipe'), isFalse);
   });
 
@@ -229,7 +229,7 @@ void main() {
         await _container(tester, ai: _Script(_quota, <AiResult>[const AiResultError(FunctionsAiGateway.notOnYetMessage)]));
     await _add(tester, c, 'a', 'Chili', <String>['1 lb beef']);
     await _show(tester, c, _tool(TidyTool.organize));
-    await _wait(tester, 'Uses 1 AI help.');
+    await _wait(tester, 'Uses 1 advanced feature use.');
     await _tap(tester, find.text('Suggest for 1 recipe'));
     await _wait(tester, "This isn't switched on yet.");
     expect((await _get(tester, c, 'a')).tags, isEmpty);

@@ -133,12 +133,12 @@ class _TidyUpScreenState extends ConsumerState<TidyUpScreen> {
                   children: spaced(<Widget>[
                     Text("You see every change before it's made, and you can undo it.",
                         style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
-                    Semantics(header: true, child: const CategoryHeading('With AI help')),
+                    Semantics(header: true, child: const CategoryHeading('Advanced features')),
                     _Option(
                       icon: Icons.auto_awesome_rounded,
                       title: 'Organize recipes',
                       body: 'Suggests courses, tags and cuisine.',
-                      cost: '1 AI help for every 20 recipes',
+                      cost: '1 advanced feature use for every 20 recipes',
                       onPressed: () => widget.onOpen(TidyTool.organize),
                     ),
                     _Option(
@@ -146,7 +146,7 @@ class _TidyUpScreenState extends ConsumerState<TidyUpScreen> {
                       title: 'Clean up recipes',
                       body: 'Fixes spelling, capitals, stray web text and messy ingredient lines. Amounts, times and '
                           'temperatures stay.',
-                      cost: '1 AI help per recipe',
+                      cost: '1 advanced feature use per recipe',
                       onPressed: () => widget.onOpen(TidyTool.cleanUp),
                     ),
                     AiQuotaLine(gateway: _cloud.aiGateway, auth: _cloud.auth),

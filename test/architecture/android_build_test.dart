@@ -50,7 +50,9 @@ void main() {
     }, skip: kotlinHere ? false : noKotlin);
 
     test('thePermissions_areExactlyKotlins_andNoUseExactAlarm', () {
-      expect(_permissions(_read(flutterManifest)), _permissions(_read(kotlinManifest.path)));
+      // Todd's change (1.0.6): plus RECORD_AUDIO, for hands-free Cook mode only (the Kotlin app never listened).
+      expect(_permissions(_read(flutterManifest)),
+          <String>[..._permissions(_read(kotlinManifest.path)), 'android.permission.RECORD_AUDIO']..sort());
       expect(_code(_read(flutterManifest)), isNot(contains('USE_EXACT_ALARM')));
     }, skip: kotlinHere ? false : noKotlin);
 

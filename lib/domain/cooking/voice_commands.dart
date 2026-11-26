@@ -1,0 +1,119 @@
+// Todd's change (1.0.6): hands-free Cook mode. "Can you listen while in the steps so I can say next step or step 3?
+// Is it possible to ask read step 2 to me?" What was heard (the phone's own speech recognizer, on the device) becomes
+// one of these commands; anything else is ignored, so kitchen chatter does nothing.
+import 'package:meta/meta.dart';
+
+sealed class VoiceCommand {
+  const VoiceCommand();
+}
+
+/// "next", "next step", "go on"
+final class VoiceNext extends VoiceCommand {
+  const VoiceNext();
+}
+
+/// "back", "previous step", "go back"
+final class VoiceBack extends VoiceCommand {
+  const VoiceBack();
+}
+
+/// "step 3", "go to step three" (1-based, as on screen)
+@immutable
+final class VoiceGoTo extends VoiceCommand {
+  const VoiceGoTo(this.step);
+  final int step;
+
+  @override
+  bool operator ==(Object other) => other is VoiceGoTo && other.step == step;
+  @override
+  int get hashCode => step.hashCode;
+  @override
+  String toString() => 'VoiceGoTo($step)';
+}
+
+/// "read step 2" (step set) or "read it" / "read this step" / "repeat" (step null = the one on screen)
+@immutable
+final class VoiceRead extends VoiceCommand {
+  const VoiceRead([this.step]);
+  final int? step;
+
+  @override
+  bool operator ==(Object other) => other is VoiceRead && other.step == step;
+  @override
+  int get hashCode => step.hashCode;
+  @override
+  String toString() => 'VoiceRead($step)';
+}
+
+/// "stop", "quiet", "be quiet": stops reading aloud.
+final class VoiceQuiet extends VoiceCommand {
+  const VoiceQuiet();
+}
+
+abstract final class VoiceCommands {
+  static const Map<String, int> _words = <String, int>{
+    'one': 1, 'won': 1, 'first': 1, //
+    'two': 2, 'to': 2, 'too': 2, 'second': 2,
+    'three': 3, 'third': 3, 'tree': 3,
+    'four': 4, 'for': 4, 'fourth': 4,
+    'five': 5, 'fifth': 5,
+    'six': 6, 'sixth': 6,
+    'seven': 7, 'seventh': 7,
+    'eight': 8, 'ate': 8, 'eighth': 8,
+    'nine': 9, 'ninth': 9,
+    'ten': 10, 'tenth': 10,
+    'eleven': 11, 'eleventh': 11,
+    'twelve': 12, 'twelfth': 12,
+    'thirteen': 13, 'fourteen': 14, 'fifteen': 15, 'sixteen': 16, 'seventeen': 17, 'eighteen': 18,
+    'nineteen': 19, 'twenty': 20,
+  };
+
+  static int? _number(String w) {
+    final int? n = int.tryParse(w.replaceAll(RegExp(r'(st|nd|rd|th)$'), ''));
+    return n ?? _words[w];
+  }
+
+  /// The step number right after "step" in [words], or null.
+  static int? _stepNumber(List<String> words) {
+    for (int i = 0; i < words.length - 1; i++) {
+      if (words[i] == 'step' || words[i] == 'steps' || words[i] == 'number') {
+        final int? n = _number(words[i + 1]);
+        if (n != null && n > 0) return n;
+      }
+    }
+    return null;
+  }
+
+  /// One recognizer result (it may offer several guesses; the first that is a command wins: see [parseAny]).
+  static VoiceCommand? parse(String heard) {
+    final List<String> w = heard
+        .toLowerCase()
+        .replaceAll(RegExp(r"[^a-z0-9' ]"), ' ')
+        .split(RegExp(r'\s+'))
+        .where((String s) => s.isNotEmpty)
+        .toList();
+    if (w.isEmpty) return null;
+    final Set<String> set = w.toSet();
+    final int? n = _stepNumber(w);
+    if (set.contains('read') || set.contains('repeat') || set.contains('say') || set.contains('again')) {
+      return VoiceRead(n);
+    }
+    if (set.contains('stop') || set.contains('quiet') || set.contains('shush') || set.contains('silence')) {
+      return const VoiceQuiet();
+    }
+    if (n != null) return VoiceGoTo(n);
+    if (set.contains('next') || (set.contains('go') && set.contains('on')) || set.contains('forward')) {
+      return const VoiceNext();
+    }
+    if (set.contains('back') || set.contains('previous') || set.contains('last')) return const VoiceBack();
+    return null;
+  }
+
+  static VoiceCommand? parseAny(Iterable<String> guesses) {
+    for (final String g in guesses) {
+      final VoiceCommand? c = parse(g);
+      if (c != null) return c;
+    }
+    return null;
+  }
+}

@@ -129,7 +129,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                               title: entitlementLabel(plus),
                               body: plus.active
                                   ? 'Thanks for supporting Coquina.'
-                                  : "More AI help each month. Tap to see what's included.",
+                                  : "More advanced feature uses each month. Tap to see what's included.",
                               onPressed: widget.onOpenPlus,
                             ),
                             if (user != null) ...<Widget>[

@@ -874,9 +874,9 @@ class _RunViewState extends State<_RunView> {
                   const NoteCard(
                     icon: Icons.auto_awesome_rounded,
                     bold: 'Want help tidying?',
-                    text: 'AI help can clean up the text. You pick the recipes and see every change first.',
+                    text: 'Advanced features can clean up the text. You pick the recipes and see every change first.',
                   ),
-                  _left(OutlinePillButton('Use AI to tidy', onPressed: widget.onOpenTidy)),
+                  _left(OutlinePillButton('Tidy with advanced features', onPressed: widget.onOpenTidy)),
                 ],
               ],
               if (result.failed.isNotEmpty)

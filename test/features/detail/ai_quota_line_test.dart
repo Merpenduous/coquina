@@ -27,8 +27,8 @@ void main() {
     final Recipe recipe = SampleRecipes.all().first;
     await tester.runAsync(() => c.data.recipes.saveAll(<Recipe>[recipe]));
     await pumpScreen(tester, c, DetailScreen(recipeId: recipe.id, onBack: () {}, onStartCooking: (_, _) {}));
-    await waitForText(tester, 'AI helps left this month', substring: true);
-    expect(shown('30 of 30 AI helps left this month', substring: true), isTrue);
+    await waitForText(tester, 'advanced feature uses left this month', substring: true);
+    expect(shown('30 of 30 advanced feature uses left this month', substring: true), isTrue);
     expect(shown('Simplify and standardize', substring: true), isTrue);
   });
 
@@ -40,7 +40,7 @@ void main() {
     await pumpScreen(tester, c, DetailScreen(recipeId: recipe.id, onBack: () {}, onStartCooking: (_, _) {}));
     await waitForText(tester, 'Simplify and standardize', substring: true);
     await tester.pump(const Duration(milliseconds: 100));
-    expect(shown('AI helps', substring: true), isFalse);
+    expect(shown('advanced feature uses', substring: true), isFalse);
   });
 
   testScreen('lineRefreshesFromTheGateway', (WidgetTester tester) async {
@@ -54,6 +54,6 @@ void main() {
       c,
       Material(child: AiQuotaLine(gateway: gw, auth: FakeAuthService(initialUser: user))),
     );
-    await waitForText(tester, '18 of 30 AI helps left this month', substring: true);
+    await waitForText(tester, '18 of 30 advanced feature uses left this month', substring: true);
   });
 }

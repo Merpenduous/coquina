@@ -34,7 +34,7 @@ void main() {
       c,
       Material(child: AiQuotaLine(gateway: gw, auth: FakeAuthService(initialUser: _user), onOpenPlus: () => opened++)),
     );
-    await waitForText(tester, 'No AI helps left this month', substring: true);
+    await waitForText(tester, 'No advanced feature uses left this month', substring: true);
     await tester.tap(find.text(plusOfferLabel));
     expect(opened, 1);
   });
@@ -48,7 +48,7 @@ void main() {
       c,
       Material(child: AiQuotaLine(gateway: gw, auth: FakeAuthService(initialUser: _user), onOpenPlus: () {})),
     );
-    await waitForText(tester, '30 of 30 AI helps left this month', substring: true);
+    await waitForText(tester, '30 of 30 advanced feature uses left this month', substring: true);
     expect(shown(plusOfferLabel, substring: true), isFalse);
   });
 }
