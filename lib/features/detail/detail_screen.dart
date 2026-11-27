@@ -438,17 +438,8 @@ class _DetailContent extends ConsumerWidget {
       if (AdaptLogic.notesWithoutBanner(recipe.notes).kotlinIsNotBlank)
         Padding(
           padding: side,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const SectionHeader('Notes'),
-              Padding(
-                padding: const EdgeInsets.only(top: Spacing.xs),
-                child: Text(AdaptLogic.notesWithoutBanner(recipe.notes),
-                    style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
-              ),
-            ],
-          ),
+          // Todd's change (1.0.28): "Notes collapsed by default": one tap opens them.
+          child: _CollapsedNotes(text: AdaptLogic.notesWithoutBanner(recipe.notes)),
         ),
       if (recipe.description.kotlinIsNotBlank)
         Padding(
@@ -1063,6 +1054,53 @@ class _IngredientLine extends StatelessWidget {
   }
 }
 
+/// Todd's change (1.0.28): the recipe's notes, closed until tapped.
+class _CollapsedNotes extends StatefulWidget {
+  const _CollapsedNotes({required this.text});
+
+  final String text;
+
+  @override
+  State<_CollapsedNotes> createState() => _CollapsedNotesState();
+}
+
+class _CollapsedNotesState extends State<_CollapsedNotes> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Semantics(
+          button: true,
+          expanded: _open,
+          child: InkWell(
+            key: const ValueKey<String>('detail-notes-toggle'),
+            onTap: () => setState(() => _open = !_open),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                children: <Widget>[
+                  const Expanded(child: SectionHeader('Notes')),
+                  Icon(_open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: scheme.onSurfaceVariant),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_open)
+          Padding(
+            padding: const EdgeInsets.only(top: Spacing.xs),
+            child: Text(widget.text, style: theme.textTheme.bodyMedium!.copyWith(color: scheme.onSurface)),
+          ),
+      ],
+    );
+  }
+}
+
 class _PantryMarker extends StatelessWidget {
   const _PantryMarker({required this.mark});
 
@@ -1075,7 +1113,8 @@ class _PantryMarker extends StatelessWidget {
     final (IconData?, String, Color)? look = switch (mark) {
       PantryMark.haveIt => (Icons.home_rounded, 'Have it', scheme.primary),
       PantryMark.low => (null, 'Low', extra.amber),
-      PantryMark.need => (Icons.shopping_basket_rounded, 'Need', extra.amber),
+      // Todd's change (1.0.28): "Drop need from recipe": a missing ingredient shows nothing (Have it / Low stay).
+      PantryMark.need => null,
       PantryMark.unknown => null,
     };
     if (look == null) return const SizedBox.shrink();

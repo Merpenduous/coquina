@@ -334,6 +334,11 @@ class _LibraryContentState extends State<LibraryContent> {
             onClearFilters: widget.onClearFilters,
             maxHeight: c.maxHeight * searchPanelShare,
             padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
+            // Todd's change (1.0.28): "Move sort and tidy up to filter line".
+            rowTrailing: <Widget>[
+              if (widget.onSort != null) _SortMenu(sort: state.sort, onSort: widget.onSort!),
+              if (state.currentBox?.isGroup != true) _tidyButton(context),
+            ],
           ),
           if (_everRead)
             Expanded(
@@ -359,7 +364,6 @@ class _LibraryContentState extends State<LibraryContent> {
 
   Widget _header(BuildContext context) {
     final LibraryUiState state = widget.state;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Column(
       key: const ValueKey<String>('boxes'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -381,28 +385,30 @@ class _LibraryContentState extends State<LibraryContent> {
                 child: widget.syncStatus is SyncStatusSignedOut ? null : SyncBadge(widget.syncStatus),
               ),
             ),
-            if (widget.onSort != null) _SortMenu(sort: state.sort, onSort: widget.onSort!),
-            if (state.currentBox?.isGroup != true)
-              TextButton(
-                onPressed: widget.onOpenTidyUp,
-                style: TextButton.styleFrom(
-                  foregroundColor: scheme.primary,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  minimumSize: const Size(58, 40),
-                  textStyle: Theme.of(context).textTheme.labelLarge,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    const Icon(Icons.auto_fix_high_rounded, size: 18),
-                    const SizedBox(width: 6),
-                    Text('Tidy up', style: Theme.of(context).textTheme.labelLarge!.copyWith(color: scheme.primary)),
-                  ],
-                ),
-              ),
           ],
         ),
       ],
+    );
+  }
+
+  Widget _tidyButton(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return TextButton(
+      onPressed: widget.onOpenTidyUp,
+      style: TextButton.styleFrom(
+        foregroundColor: scheme.primary,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        minimumSize: const Size(58, 40),
+        textStyle: Theme.of(context).textTheme.labelLarge,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const Icon(Icons.auto_fix_high_rounded, size: 18),
+          const SizedBox(width: 6),
+          Text('Tidy up', style: Theme.of(context).textTheme.labelLarge!.copyWith(color: scheme.primary)),
+        ],
+      ),
     );
   }
 

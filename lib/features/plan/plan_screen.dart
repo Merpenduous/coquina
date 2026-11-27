@@ -300,10 +300,21 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             ],
           ),
         ),
+        // Todd's change (1.0.28): "Mention website on plan tab for easy updates".
+        Padding(
+          key: const ValueKey<String>('plan-web-note'),
+          padding: const EdgeInsets.only(top: Spacing.md),
+          child: Text(planWebNote,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall!.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ),
       ],
     );
   }
 }
+
+/// Todd's change (1.0.28).
+const String planWebNote = 'Plan from a computer too: coquina.classical.coffee, signed in with the same account.';
 
 /// Builds the fill sheet from [PlanController.fill] and pops it when that closes.
 class _FollowFill extends StatelessWidget {

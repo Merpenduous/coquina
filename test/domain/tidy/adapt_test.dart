@@ -54,7 +54,7 @@ void main() {
 
   test('suggestion chips and the note use plain words, never a promise', () {
     expect(AdaptLogic.suggestions,
-        <String>['No dairy', 'Vegetarian swap', 'Less spicy', 'No mushrooms', 'Use chicken instead of beef']);
+        <String>['No dairy', 'No gluten', 'No eggs', 'Vegetarian swap', 'Vegan swap', 'Less spicy', 'No mushrooms', 'Use chicken instead of beef']);
     // Todd's change (1.0.22): his exact words (functions config.js ADAPT_DISCLAIMER holds the same text).
     expect(AdaptLogic.disclaimerText,
         'Adapted recipes are created automatically as a convenience. They may miss ingredients, substitutions or '

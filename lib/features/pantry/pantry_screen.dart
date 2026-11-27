@@ -224,7 +224,9 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
         ));
       }
       children.add(Text(
-        'Tap an item as you use it up: each tap empties a bar. Hold it for more options.',
+        // Todd's change (1.0.28): "Mention pantry empties a bit each time you make a meal".
+        'Each time you make a meal, the pantry empties a bit of what it used. Tap an item as you use it up: each tap '
+        'empties a bar. Hold it for more options.',
         style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
       ));
       if (state.groups.isEmpty) {

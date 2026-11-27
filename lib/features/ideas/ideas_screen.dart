@@ -262,7 +262,8 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
                       icon: Icons.how_to_vote_rounded,
                       // Todd's change (1.0.22): up and down votes.
                       bold: "Vote up what you want, down what you don't.",
-                      text: "Votes help Todd see what matters to you, but they don't decide what gets built: he does.",
+                      // Todd's change (1.0.28): "Votes help us decide what gets built. Don't say Todd".
+                      text: 'Votes help us decide what gets built.',
                     ),
                     const SizedBox(height: Spacing.sm),
                     if (user == null)

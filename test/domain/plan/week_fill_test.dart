@@ -132,6 +132,22 @@ void main() {
     expect(removed.swap(2), removed);
   });
 
+  // Todd's bug (1.0.28): "Fill my week, refresh grabbed 4 things at once, should just refresh one meal".
+  test('swap refreshes only the one meal tapped, and keeps its slot', () {
+    final WeekDraft d = WeekDraft(FillStyle.somethingNew, <WeekPick>[
+      WeekPick(5, r('b'), slot: MealSlot.breakfast),
+      WeekPick(5, r('l'), slot: MealSlot.lunch),
+      WeekPick(5, r('d')),
+      WeekPick(6, r('d2')),
+    ], <Recipe>[r('s1'), r('s2')], 2);
+    final WeekDraft lunch = d.swap(d.picks[1].key);
+    expect(lunch.picks.map((WeekPick p) => p.recipe.id).toList(), <String>['b', 's1', 'd', 'd2']);
+    expect(lunch.picks[1].slot, MealSlot.lunch);
+    final WeekDraft dinner = d.swap(5);
+    expect(dinner.picks.map((WeekPick p) => p.recipe.id).toList(), <String>['b', 'l', 's1', 'd2']);
+    expect(dinner.picks[2].slot, MealSlot.dinner);
+  });
+
   test('nothingToPick', () {
     final WeekDraft d = draft(FillStyle.recentFavorites, <Recipe>[r('plain')]);
     expect(d.picks.isEmpty, isTrue);

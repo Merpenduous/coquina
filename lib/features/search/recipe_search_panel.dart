@@ -58,7 +58,11 @@ class RecipeSearchPanel extends StatefulWidget {
     required this.maxHeight,
     this.onClearFilters,
     this.padding = EdgeInsets.zero,
+    this.rowTrailing = const <Widget>[],
   });
+
+  /// Todd's change (1.0.28): "Move sort and tidy up to filter line": extra buttons at the end of the Filters row.
+  final List<Widget> rowTrailing;
 
   final RecipeSearchResult result;
   final TextEditingController controller;
@@ -228,6 +232,7 @@ class _RecipeSearchPanelState extends State<RecipeSearchPanel> {
                 filtersButton(),
                 if (layout == PanelLayout.noTicks) ...searchIn(),
                 ...picked(),
+                ...widget.rowTrailing,
               ]),
             ),
         ],

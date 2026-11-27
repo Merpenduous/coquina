@@ -89,7 +89,7 @@ void main() {
     await closeFilters(tester);
     await waitUntil(
       tester,
-      () => displayed(find.text('Tidy up')) && textOnScreen('Meal', substring: true).evaluate().length <= 7,
+      () => (tester.widget<CustomScrollView>(find.byKey(LibraryKeys.grid)).controller?.offset ?? 0) == 0 && textOnScreen('Meal', substring: true).evaluate().length <= 7,
       what: 'top',
     );
     expect(displayed(find.byKey(SearchPanelKeys.panel)), isTrue);

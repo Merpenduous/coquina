@@ -43,7 +43,12 @@ abstract final class AdaptLogic {
   /// Todd's change (1.0.21): the suggestion chips. Plain words; none of them is a diet name with a promise.
   static const List<String> suggestions = <String>[
     'No dairy',
+    // Todd's change (1.0.28): "Make these common ones, dairy free gluten free, vegan etc". Worded as swaps, never as
+    // a promise about the result (the server still refuses any added diet claim).
+    'No gluten',
+    'No eggs',
     'Vegetarian swap',
+    'Vegan swap',
     'Less spicy',
     'No mushrooms',
     'Use chicken instead of beef',

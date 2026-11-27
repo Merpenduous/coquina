@@ -127,7 +127,7 @@ void main() {
 
   testScreen('post an idea; vote up, clear, down, switch, clear; the note says Todd decides', (WidgetTester tester) async {
     final InMemoryIdeasRemote r = await _open(tester, _ann);
-    await waitForText(tester, "they don't decide what gets built", substring: true);
+    await waitForText(tester, 'Votes help us decide what gets built.', substring: true); // 1.0.28: no name
     await waitForText(tester, 'No ideas yet', substring: true);
     await tester.tap(find.text('Share an idea'));
     await _agreeToTermsIfAsked(tester);

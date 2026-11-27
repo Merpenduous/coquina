@@ -64,7 +64,8 @@ final class WeekPick {
   /// Swap / remove key: the day for dinner (as Kotlin), a separate negative key for the other slots.
   int get key => slot == MealSlot.dinner ? epochDay : -(epochDay * 10 + slot.index + 1);
 
-  WeekPick copyWith({int? epochDay, Recipe? recipe}) => WeekPick(epochDay ?? this.epochDay, recipe ?? this.recipe);
+  WeekPick copyWith({int? epochDay, Recipe? recipe}) =>
+      WeekPick(epochDay ?? this.epochDay, recipe ?? this.recipe, slot: slot); // 1.0.28: keeps its slot
 
   @override
   bool operator ==(Object other) => other is WeekPick && other.epochDay == epochDay && other.recipe == recipe;
@@ -100,7 +101,9 @@ final class WeekDraft {
 
   bool get canSwap => spare.isNotEmpty;
 
-  /// Another recipe for that night; the one it had goes to the back of the line.
+  /// Another recipe for that night; the one it had goes to the back of the line. [epochDay] is the pick's [WeekPick.key]
+  /// (the day for dinner, its own key for another slot). Todd's bug (1.0.28): "refresh grabbed 4 things at once":
+  /// every pick on that day used to be replaced (and lose its slot); now only the one tapped is.
   WeekDraft swap(int epochDay) {
     final Recipe? next = spare.firstOrNull;
     if (next == null) return this;
@@ -108,7 +111,7 @@ final class WeekDraft {
     if (old == null) return this;
     return copyWith(
       picks: List<WeekPick>.unmodifiable(<WeekPick>[
-        for (final WeekPick p in picks) p.epochDay == epochDay ? p.copyWith(recipe: next) : p,
+        for (final WeekPick p in picks) identical(p, old) ? p.copyWith(recipe: next) : p,
       ]),
       spare: List<Recipe>.unmodifiable(<Recipe>[...spare.skip(1), old.recipe]),
     );

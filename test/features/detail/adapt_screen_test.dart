@@ -162,6 +162,12 @@ void main() {
     // The banner shows at the top of the saved copy's page, once; the notes leave the marker line out.
     expect(find.byKey(const ValueKey<String>('adapted-banner'), skipOffstage: false), findsOneWidget);
     expect(find.text(AdaptLogic.bannerText, skipOffstage: false), findsOneWidget);
+    // Todd's change (1.0.28): the notes start closed; one tap opens them.
+    expect(find.textContaining('You asked for: No dairy, No onions.', skipOffstage: false), findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey<String>('detail-notes-toggle')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey<String>('detail-notes-toggle')));
+    await tester.pump();
     expect(find.textContaining('You asked for: No dairy, No onions.', skipOffstage: false), findsOneWidget);
     // Only adaptable: nothing paid on Save.
     expect(ai.asked.length, 1);
