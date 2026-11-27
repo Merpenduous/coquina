@@ -24,6 +24,7 @@ import '../add/snap/snap_photos.dart' show NoTextReader, TextReader;
 import '../cooking/rate_later.dart';
 import '../cooking/timers.dart';
 import '../cooking/voice.dart';
+import '../cooking/voice_pack.dart';
 import '../grocery/grocery_controller.dart' show StoreBookFile;
 import '../suggest/suggestions_row.dart';
 import '../../services/billing/packs.dart';
@@ -149,6 +150,10 @@ final Provider<RateLater> rateLaterProvider = Provider<RateLater>((Ref ref) {
 /// Todd's change (1.0.6): hands-free Cook mode's ears and voice. None by default (tests); main.dart installs the
 /// phone's own (VoiceChannel.kt / CoquinaVoice).
 final Provider<VoiceIO> voiceIOProvider = Provider<VoiceIO>((Ref ref) => const NoVoice());
+
+/// Todd's change (1.0.22): the offline voice pack for phones with no speech recognizer. None by default (tests, iPhone);
+/// main.dart installs it on Android.
+final Provider<VoicePack?> voicePackProvider = Provider<VoicePack?>((Ref ref) => null);
 
 /// Todd's change (1.0.7): "You might also like" suggestions waved away ("Not interested").
 final Provider<NotInterested> notInterestedProvider =

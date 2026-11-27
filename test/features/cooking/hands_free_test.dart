@@ -1,6 +1,9 @@
 // Todd's change (1.0.6): hands-free Cook mode ("next step", "step 3", "read step 2").
+import 'dart:io';
+
 import 'package:coquina/domain/model/models.dart';
 import 'package:coquina/features/cooking/voice.dart';
+import 'package:coquina/features/cooking/voice_pack.dart';
 import 'package:coquina/features/shell/providers.dart';
 import 'package:coquina/features/shell/routes.dart';
 import 'package:coquina/services/cloud_services.dart';
@@ -47,6 +50,27 @@ void main() {
     await _open(tester, FakeVoiceIO(listens: false));
     await tester.tap(find.bySemanticsLabel('Hands-free: control by voice'));
     await waitForText(tester, "Hands-free isn't available on this phone");
+  });
+
+  // Todd's change (1.0.22): a phone with no recognizer is told why and offered the offline voice pack.
+  testScreen('no recognizer offers the voice pack, with its size', (WidgetTester tester) async {
+    final Directory tmp = Directory.systemTemp.createTempSync('hands_free_pack_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    phone(tester);
+    final CloudServices c = await testCloud(tester);
+    await tester.runAsync(() => c.data.recipes.save(_r));
+    await pumpApp(tester, c, start: Routes.cooking('r'), overrides: <Override>[
+      voiceIOProvider.overrideWithValue(FakeVoiceIO(listens: false, offline: true)),
+      voicePackProvider.overrideWithValue(VoicePack(dir: Directory('${tmp.path}/voice-pack'))),
+    ]);
+    await waitForText(tester, 'Chop the onion.');
+    await tester.tap(find.bySemanticsLabel('Hands-free: control by voice'));
+    await waitForText(tester, "Hands-free isn't available on this phone");
+    expect(find.textContaining('no speech recognizer'), findsOneWidget);
+    expect(find.text('Download (40 MB)'), findsOneWidget);
+    await tester.tap(find.text('Not now'));
+    await tester.pump();
+    expect(find.bySemanticsLabel('Stop hands-free'), findsNothing);
   });
 
   testScreen('no microphone permission says so and stays off', (WidgetTester tester) async {

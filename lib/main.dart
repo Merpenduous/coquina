@@ -17,6 +17,7 @@ import 'features/common/notifications.dart';
 import 'features/cooking/rate_later.dart';
 import 'features/cooking/timers.dart';
 import 'features/cooking/voice.dart';
+import 'features/cooking/voice_pack.dart';
 import 'features/shell/app_router.dart';
 import 'features/shell/providers.dart';
 import 'services/billing/packs.dart';
@@ -64,6 +65,8 @@ Future<void> main() async {
     ]);
   }
   if (Platform.isAndroid) {
+    // Todd's change (1.0.22): the offline voice pack (hands-free on a phone with no speech recognizer).
+    android.add(voicePackProvider.overrideWithValue(VoicePack(dir: VoicePack.dirIn(paths.filesDir))));
     unawaited(AppIntake(
       platform: ChannelIntakePlatform(),
       share: share,

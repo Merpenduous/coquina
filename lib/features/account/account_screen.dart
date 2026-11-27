@@ -20,6 +20,7 @@ import '../common/google_sign_in_button.dart';
 import '../common/legal_links.dart';
 import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
+import '../cooking/voice_pack_section.dart';
 import '../export/export_flow.dart';
 import '../feedback/your_feedback.dart';
 import '../shell/providers.dart';
@@ -192,6 +193,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                   : 'Find duplicates, tidy the pantry, restore photos. You approve every change.',
                               onPressed: deleting ? null : widget.onOpenTidyUp,
                             ),
+                            // Todd's change (1.0.22): the offline voice pack for hands-free (Android only).
+                            if (ref.watch(voicePackProvider) != null) VoicePackSection(enabled: !deleting),
                             if (widget.onOpenIdeas != null) ...<Widget>[
                               Semantics(header: true, child: const CategoryHeading('Ideas')),
                               _StatusRow(

@@ -5,6 +5,7 @@
 // no "For this step" ingredient drawer at the bottom (the amounts are in the step text).
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Step;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +26,8 @@ import '../detail/recipe_text.dart';
 import '../shell/providers.dart';
 import 'cooking_controller.dart';
 import 'rate_later.dart';
-import 'voice.dart';
+import 'hands_free.dart';
+import 'voice_pack.dart';
 import 'made_it.dart';
 import 'timers.dart';
 
@@ -92,11 +94,14 @@ class CookingScreen extends ConsumerStatefulWidget {
 class _CookingScreenState extends ConsumerState<CookingScreen> {
   late final PlatformActions _platform = ref.read(platformActionsProvider);
   late final TimerManager _timers = ref.read(timerManagerProvider);
-  late final VoiceIO _voice = ref.read(voiceIOProvider);
+  /// Todd's change (1.0.22): the listening loop is hands_free.dart (keeps listening, pauses while reading aloud, the
+  /// offline voice pack on a phone with no recognizer).
+  /// Built on first use, never in [dispose]: reading `ref` there throws once the widget is unmounted.
+  HandsFree? _handsMade;
+  HandsFree get _hands => _handsMade ??= HandsFree(ref.read(voiceIOProvider), pack: ref.read(voicePackProvider));
 
-  /// Todd's change (1.0.6): hands-free. [_voiceRun] ends an older listening loop when it is turned off and on again.
+  /// Todd's change (1.0.6): hands-free.
   bool _handsFree = false;
-  int _voiceRun = 0;
   late final CookingController _vm = CookingController(
     ref.read(cloudServicesProvider),
     widget.recipeId,
@@ -172,12 +177,9 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
 
   @override
   void dispose() {
-    if (_handsFree) {
-      _handsFree = false;
-      _voiceRun++;
-      unawaited(_voice.stopListening());
-      unawaited(_voice.stopSpeaking());
-    }
+    _handsFree = false;
+    final HandsFree? hands = _handsMade;
+    if (hands != null) unawaited(hands.stop());
     _platform.keepScreenOn(false);
     _vm.state.removeListener(_onState);
     _timerSub?.cancel();
@@ -321,48 +323,72 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
   Future<void> _toggleHandsFree() async {
     if (_handsFree) {
       setState(() => _handsFree = false);
-      _voiceRun++;
-      await _voice.stopListening();
-      await _voice.stopSpeaking();
+      await _hands.stop();
       return;
     }
-    if (!await _voice.canListen()) {
-      if (mounted) showToast(context, "Hands-free isn't available on this phone");
+    final HandsFreeTrouble? trouble = await _hands.start(
+      onCommand: _obey,
+      onStopped: (HandsFreeTrouble why) {
+        if (!mounted) return;
+        setState(() => _handsFree = false);
+        unawaited(_explainHandsFree(why));
+      },
+    );
+    if (!mounted) {
+      unawaited(_hands.stop());
       return;
     }
-    if (!await _voice.requestMic()) {
-      if (mounted) showToast(context, 'Hands-free needs the microphone. You can allow it in Settings.');
+    if (trouble != null) {
+      await _explainHandsFree(trouble);
       return;
     }
-    if (!mounted) return;
     setState(() => _handsFree = true);
-    showToast(context, 'Listening. Say "next step", "step 3" or "read step 2".');
-    unawaited(_listenLoop(++_voiceRun));
+    showToast(
+      context,
+      _hands.engine == HandsFreeEngine.offline
+          ? 'Listening with the offline voice pack. Say "next step", "step 3" or "read step 2".'
+          : 'Listening. Say "next step", "step 3" or "read step 2".',
+    );
   }
 
-  Future<void> _listenLoop(int run) async {
-    int failures = 0;
-    while (mounted && _handsFree && run == _voiceRun) {
-      List<String> heard;
-      try {
-        heard = await _voice.listen();
-        failures = 0;
-      } on VoiceProblem catch (p) {
-        // A busy recognizer comes back after a moment; a missing one or no permission does not.
-        if (p.code == 'speech' && ++failures < 4) {
-          await Future<void>.delayed(const Duration(milliseconds: 600));
-          continue;
-        }
-        if (mounted && run == _voiceRun) {
-          setState(() => _handsFree = false);
-          showToast(context, "Hands-free stopped: the phone couldn't listen");
-        }
-        return;
-      }
-      if (!mounted || !_handsFree || run != _voiceRun) return;
-      final VoiceCommand? command = VoiceCommands.parseAny(heard);
-      if (command != null) await _obey(command);
+  /// Todd's change (1.0.22): why hands-free can't run and how to fix it, with "Download" when the voice pack would help.
+  Future<void> _explainHandsFree(HandsFreeTrouble why) async {
+    final bool offered = await _hands.packOffered();
+    if (!mounted) return;
+    final HandsFreeMessage m =
+        handsFreeMessage(why, packOffered: offered, iPhone: defaultTargetPlatform == TargetPlatform.iOS);
+    final TextTheme t = Theme.of(context).textTheme;
+    final bool? download = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(m.title, style: t.headlineSmall),
+        content: Text(m.body, style: t.bodyMedium),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(m.offerPack ? 'Not now' : 'OK')),
+          if (m.offerPack)
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Download (${VoicePack.sizeLabel})'),
+            ),
+        ],
+      ),
+    );
+    if ((download ?? false) && mounted) unawaited(_downloadVoicePack());
+  }
+
+  /// Todd's change (1.0.22): gets the voice pack, then turns hands-free on with it.
+  Future<void> _downloadVoicePack() async {
+    final VoicePack? pack = _hands.pack;
+    if (pack == null) return;
+    showToast(context, 'Downloading the voice pack (${VoicePack.sizeLabel}). Hands-free starts when it is ready.');
+    final bool ok = await pack.download();
+    if (!mounted) return;
+    if (!ok) {
+      final VoicePackState s = pack.state.value;
+      showToast(context, s is VoicePackFailed ? s.message : "Couldn't download the voice pack");
+      return;
     }
+    if (!_handsFree) await _toggleHandsFree();
   }
 
   /// One spoken command. Steps are 1-based, as on screen; a step number out of range is ignored.
@@ -391,9 +417,9 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
         if (i < 0 || i > last) return;
         if (i != current) _toPage(i);
         // Not listening while it talks, so it never hears itself.
-        await _voice.speak('Step ${i + 1}. ${textOf(i)}');
+        await _hands.say('Step ${i + 1}. ${textOf(i)}');
       case VoiceQuiet():
-        await _voice.stopSpeaking();
+        await _hands.io.stopSpeaking();
     }
   }
 

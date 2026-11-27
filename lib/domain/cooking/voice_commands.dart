@@ -109,6 +109,22 @@ abstract final class VoiceCommands {
     return null;
   }
 
+  /// Todd's change (1.0.22): every phrase the offline engine (Vosk, for phones with no speech recognizer) may hear.
+  /// It only ever picks one of these (or "[unk]"), so kitchen chatter still does nothing. Each one parses to a command.
+  static List<String> phrases() {
+    const List<String> numbers = <String>[
+      'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', //
+      'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty',
+    ];
+    return <String>[
+      'next', 'next step', 'go on', 'forward', //
+      'back', 'go back', 'previous', 'previous step', 'last step',
+      'read it', 'read this step', 'read the step', 'repeat', 'repeat that', 'say it again', 'again',
+      'stop', 'quiet', 'be quiet', 'silence',
+      for (final String n in numbers) ...<String>['step $n', 'go to step $n', 'read step $n'],
+    ];
+  }
+
   static VoiceCommand? parseAny(Iterable<String> guesses) {
     for (final String g in guesses) {
       final VoiceCommand? c = parse(g);
