@@ -70,11 +70,16 @@ Future<void> main() async {
     unawaited(AppIntake(
       platform: ChannelIntakePlatform(),
       share: share,
-      offerJoinLink: cloud.groups.offerJoinLink,
+      // Family (2026-11-27): a family invite link first, then a group one.
+      offerJoinLink: (String? l) => (cloud.family?.offerLink(l) ?? false) || cloud.groups.offerJoinLink(l),
       cacheDir: paths.cacheDir,
     ).start());
   } else if (Platform.isIOS) {
-    unawaited(IosIntake(share: share, offerJoinLink: cloud.groups.offerJoinLink, cacheDir: paths.cacheDir).start());
+    unawaited(IosIntake(
+            share: share,
+            offerJoinLink: (String? l) => (cloud.family?.offerLink(l) ?? false) || cloud.groups.offerJoinLink(l),
+            cacheDir: paths.cacheDir)
+        .start());
     // Phase 7: nothing runs in the background on iOS (Todd deferred background work), so sync and photo backup are
     // asked for again whenever the app comes back to the front (and at start, as on Android).
     _iosResume = AppLifecycleListener(onResume: () => unawaited(cloud.onAppResumed()));

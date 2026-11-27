@@ -9,9 +9,9 @@ import '../kotlin_compat.dart';
 import '../model/models.dart';
 import '../parse/parsing.dart';
 
-/// Parked behind this switch until the Family rules and functions are deployed (Todd's typed OK). False hides every
-/// way in, and nothing family-related runs.
-const bool kFamilyEnabled = false;
+/// The Family switch. Parked until the rules and functions were deployed (Todd's typed OK, 2026-11-27 17:36Z); on since
+/// 1.0.31. False hides every way in, and nothing family-related runs.
+const bool kFamilyEnabled = true;
 
 /// "One pack covers the family" (Todd on the card, 2026-11-27 15:47Z). The ONE switch for who makes a family sync;
 /// the server's FAMILY_SYNC_POLICY in functions/families.js must say the same.

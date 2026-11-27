@@ -81,6 +81,7 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
   late final CloudServices _cloud = ref.read(cloudServicesProvider);
   late final PendingShare _share = ref.read(pendingShareProvider);
   AppLifecycleListener? _lifecycle;
+  StreamSubscription<String?>? _familyLink;
 
   @override
   void initState() {
@@ -95,6 +96,8 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
     }, onHide: _cloud.sync.stop);
     _share.addListener(_openShared);
     _router.routerDelegate.addListener(_openShared);
+    // Family (2026-11-27): an invite link opens Settings > Family with its code filled in.
+    _familyLink = _cloud.family?.pendingCode.stream.listen((_) => _openShared());
     // 1.0.13: the advanced features gate asks through the app's navigator (consent sheet; no actions -> the packs
     // screen with its example).
     final AiGate? gate = _cloud.aiGate;
@@ -128,6 +131,10 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
       final String to = Routes.writeOwnText(text);
       top == Routes.writeOwn ? _router.pushReplacement(to) : _router.push(to);
     }
+    if (_cloud.family?.pendingCode.value != null) {
+      final String? code = _cloud.family!.consumeCode();
+      if (code != null) _router.push(Routes.family(code));
+    }
     final String? zip = _share.zip;
     if (zip != null) {
       _share.zip = null;
@@ -144,6 +151,7 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
     _share.removeListener(_openShared);
     _router.routerDelegate.removeListener(_openShared);
     _lifecycle?.dispose();
+    unawaited(_familyLink?.cancel());
     _router.dispose();
     super.dispose();
   }

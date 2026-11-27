@@ -48,6 +48,24 @@ class FamilyService {
       MutableStateFlow<Map<String, FamilyRecipe>>(const <String, FamilyRecipe>{});
   final MutableStateFlow<List<MealWish>> _wishes = MutableStateFlow<List<MealWish>>(const <MealWish>[]);
   final MutableStateFlow<bool> _mergeOffer = MutableStateFlow<bool>(false);
+  final MutableStateFlow<String?> _pendingCode = MutableStateFlow<String?>(null);
+
+  /// A family invite opened from a link (coquina://family/CODE), waiting for the app to show Settings > Family.
+  late final StateFlow<String?> pendingCode = _pendingCode.asStateFlow();
+
+  /// Called with any opened link; true when it was a family invite (then it waits in [pendingCode]).
+  bool offerLink(String? link) {
+    final String? code = FamilyLinks.codeFrom(link);
+    if (code == null) return false;
+    _pendingCode.value = code;
+    return true;
+  }
+
+  String? consumeCode() {
+    final String? code = _pendingCode.value;
+    _pendingCode.value = null;
+    return code;
+  }
 
   /// The signed-in person's family, or null.
   late final StateFlow<Family?> family = _family.asStateFlow();

@@ -52,11 +52,19 @@ void main() {
         for (final SyncOutboxEntity e in await data.db.syncOutboxDao().nextAfter(0, 500)) e.collection,
       ];
 
-  test('the switch: off until the deploy is live, and one pack covers the family', () {
-    expect(kFamilyEnabled, isFalse);
+  test('the switch: on since the deploy (1.0.31), and one pack covers the family', () {
+    expect(kFamilyEnabled, isTrue);
     expect(FamilySync.policy, FamilySyncPolicy.anyMemberEntitled);
     expect(FamilySync.syncs(false), isFalse);
     expect(FamilySync.syncs(true), isTrue);
+  });
+
+  test('an opened family invite link waits for the app; a group link is left for the groups', () {
+    expect(family.offerLink('coquina://family/ABCD2345'), isTrue);
+    expect(family.pendingCode.value, 'ABCD2345');
+    expect(family.consumeCode(), 'ABCD2345');
+    expect(family.pendingCode.value, isNull);
+    expect(family.offerLink('coquina://join/ABCD2345'), isFalse);
   });
 
   test('family invite links: both web addresses and the app link', () {

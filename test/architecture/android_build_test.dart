@@ -46,7 +46,12 @@ void main() {
 
   group('manifest = the Kotlin manifest', () {
     test('everyIntentFilterOfMainActivity_isTheKotlinOne', () {
-      expect(_filters(_read(flutterManifest)), _filters(_read(kotlinManifest.path)));
+      // Family (2026-11-27): plus coquina://family/<code> invites, in the group-invite filter (the Kotlin app has no
+      // families). Everything else stays exactly Kotlin's.
+      const String family = '<data android:scheme="coquina" android:host="family" />';
+      final String flutter = _read(flutterManifest);
+      expect(flutter, contains(family));
+      expect(_filters(flutter.replaceFirst(family, '')), _filters(_read(kotlinManifest.path)));
     }, skip: kotlinHere ? false : noKotlin);
 
     test('thePermissions_areExactlyKotlins_andNoUseExactAlarm', () {
