@@ -664,7 +664,7 @@ class _DietRow extends StatelessWidget {
       key: const ValueKey<String>('detail-diet'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const SectionHeader('Diet'),
+        const SectionHeader('Lifestyle'), // Todd's change (1.0.22): "lifestyle" (the stored tags are unchanged)
         Padding(
           padding: const EdgeInsets.only(top: Spacing.xxs),
           child: Text(

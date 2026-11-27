@@ -219,7 +219,7 @@ class _FiltersSheetState extends State<_FiltersSheet> {
         ]),
         const SectionHeader('Course'),
         _wrap(<Widget>[for (final FilterChipUi c in r.courseChips) _chip(c, key: widget.courseKey(c.label))]),
-        const SectionHeader('Diet'),
+        const SectionHeader('Lifestyle'), // Todd's change (1.0.22): "lifestyle" (the stored tags are unchanged)
         Padding(
           padding: const EdgeInsets.only(top: Spacing.xxs),
           child: Text("Matches recipes you've tagged", style: note),

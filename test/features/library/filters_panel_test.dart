@@ -70,7 +70,7 @@ void main() {
     expect(find.byKey(SearchPanelKeys.course('Lunch')), findsNothing);
     expect(shown('Filters'), isTrue);
     await openFilters(tester);
-    for (final String s in <String>['SHOW ONLY', 'COURSE', 'DIET', 'INGREDIENT']) {
+    for (final String s in <String>['SHOW ONLY', 'COURSE', 'LIFESTYLE', 'INGREDIENT']) {
       expect(shown(s), isTrue, reason: s);
     }
     expect(shown("Matches recipes you've tagged"), isTrue);
@@ -152,7 +152,7 @@ void main() {
     await tester.scrollUntilVisible(dairy, 200,
         scrollable: find.descendant(of: find.byKey(const ValueKey<String>('detail-list')), matching: find.byType(Scrollable)));
     await tester.pumpAndSettle();
-    expect(shown('DIET'), isTrue);
+    expect(shown('LIFESTYLE'), isTrue);
     await tester.tap(dairy);
     await waitUntilAsync(tester, () async => (await c.data.recipes.get('c'))!.tags.contains('Dairy-free'), what: 'tagged');
     expect((await tester.runAsync(() => c.data.recipes.get('c')))!.tags, <String>['Dairy-free']);
