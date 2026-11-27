@@ -26,6 +26,7 @@ import '../data/repositories.dart';
 import '../data/family_route.dart';
 import '../domain/family/family.dart';
 import 'family/family_service.dart';
+import 'mealtrain/meal_train_delivery.dart';
 import 'family/firestore_family_remote.dart';
 import '../domain/account_deletion.dart';
 import '../domain/cloud_contracts.dart';
@@ -156,6 +157,9 @@ class CloudServices {
   /// Family (2026-11-27): the shared plan, grocery list and wishes. Null while kFamilyEnabled is off, where there is no
   /// cloud, and in tests that don't ask for it.
   FamilyService? family;
+
+  /// Todd's change (1.0.33): the meal train's when-and-where (recipient + day notes). Null without a cloud.
+  MealTrainDeliveryRemote? mealTrainDelivery;
 
   /// Real groups (signed out = none) and the box switcher fed by them.
   final GroupsRepository groups;
@@ -297,6 +301,7 @@ class CloudServices {
       encoder: const IsolatePhotoEncoder(),
       network: ConnectivityPhotoNetwork(),
     );
+    if (fb.isAvailable) c.mealTrainDelivery = FirestoreMealTrainDelivery(fb);
     if (kFamilyEnabled && fb.isAvailable) {
       c.family = c.makeFamily(FirestoreFamilyRemote(fb), onFamilySyncs: syncGate.setFamilySyncs)..start();
     }

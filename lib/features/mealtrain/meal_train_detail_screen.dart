@@ -8,6 +8,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'delivery_section.dart';
+import '../../services/mealtrain/meal_train_delivery.dart';
+import '../../domain/groups/groups.dart';
 import '../../data/meal_train_repository.dart';
 import '../../design/components.dart';
 import '../../design/spacing.dart';
@@ -257,6 +260,50 @@ class _MealTrainDetailScreenState extends ConsumerState<MealTrainDetailScreen> {
           icon: Icons.lock_rounded,
           bold: 'Address and drop-off details',
           text: 'are shared with you once you sign up for a day.',
+        ),
+      // Todd's change (1.0.33): the person the meals are for adds the when and where (and a note on any day).
+      if (_cloud.mealTrainDelivery case final MealTrainDeliveryRemote delivery when train.groupId != phoneGroupId)
+        DeliveryBuilder(
+          remote: delivery,
+          groupId: train.groupId,
+          trainId: train.id,
+          builder: (BuildContext context, DeliveryInfo info) {
+            final bool isRecipient = info.recipientUid != null && myIds.contains(info.recipientUid);
+            if (!isOrganizer && !isRecipient && !canSeePrivate && info.dayNotes.isEmpty) return const SizedBox.shrink();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (isOrganizer || isRecipient || canSeePrivate)
+                  DeliverySection(
+                    remote: delivery,
+                    groupId: train.groupId,
+                    trainId: train.id,
+                    info: info,
+                    isOrganizer: isOrganizer,
+                    isRecipient: isRecipient,
+                    members: _cloud.groups.group(train.groupId)?.members ?? const <GroupMember>[],
+                  ),
+                for (final LocalDate d in dayRows)
+                  if (byDay[d] case final MealTrainSlot slot)
+                    if (info.dayNotes[slot.id] != null || isRecipient || isOrganizer)
+                      ListTile(
+                        key: ValueKey<String>('day-note-${slot.id}'),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.sticky_note_2_outlined),
+                        title: Text(MealTrainLogic.longDay(d)),
+                        subtitle: Text(info.dayNotes[slot.id] ?? 'No delivery note'),
+                        trailing: isRecipient || isOrganizer
+                            ? TextButton(
+                                onPressed: () => unawaited(editDayNote(context, delivery, train.groupId, train.id,
+                                    slot.id, info.dayNotes[slot.id], MealTrainLogic.longDay(d))),
+                                child: Text(info.dayNotes[slot.id] == null ? 'Add note' : 'Edit'),
+                              )
+                            : null,
+                      ),
+              ],
+            );
+          },
         ),
       if (_message != null) NoteCard(icon: Icons.info_rounded, bold: '', text: _message!, tone: NoteTone.warn),
       SectionHeader(

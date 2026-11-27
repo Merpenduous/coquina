@@ -45,9 +45,11 @@ void main() {
     });
 
     test('linkShareTextAndDisplay', () {
-      expect(InviteCodes.link('ABCD2345'), 'https://recipe-14bb2.web.app/join/ABCD2345');
+      // Todd's change (1.0.33): links point at the web app; the old ones (above) still read.
+      expect(InviteCodes.link('ABCD2345'), 'https://coquina.classical.coffee/join/ABCD2345');
+      expect(InviteCodes.fromLink('https://coquina.classical.coffee/join/abcd2345'), 'ABCD2345');
       final String text = InviteCodes.shareText('Family', 'ABCD2345');
-      expect(text.contains('https://recipe-14bb2.web.app/join/ABCD2345'), isTrue);
+      expect(text.contains('https://coquina.classical.coffee/join/ABCD2345'), isTrue);
       expect(text.contains('ABCD2345'), isTrue);
       expect(InviteCodes.display('ABCD2345'), 'ABCD 2345');
       expect('ABCD2345', InviteCodes.normalize(InviteCodes.display('ABCD2345')));
@@ -183,13 +185,14 @@ void main() {
       expect(InviteCodes.length, 8);
       expect(InviteCodes.expiryDays, 30);
       expect(InviteCodes.expiryMillis, 2592000000);
-      expect(InviteCodes.linkBase, 'https://recipe-14bb2.web.app/join/');
+      expect(InviteCodes.linkBase, 'https://coquina.classical.coffee/join/');
+      expect(InviteCodes.oldLinkBase, 'https://recipe-14bb2.web.app/join/');
       expect(InviteCodes.appLinkBase, 'coquina://join/');
       expect(InviteCodes.playUrl, 'https://play.google.com/store/apps/details?id=digital.bluegrass.coquina');
       expect(GroupNames.max, 40);
       expect(
         InviteCodes.shareText('Family', 'ABCD2345'),
-        'Join "Family" on Coquina, our shared recipe box: https://recipe-14bb2.web.app/join/ABCD2345\n'
+        'Join "Family" on Coquina, our shared recipe box: https://coquina.classical.coffee/join/ABCD2345\n'
         'No link? Open Coquina > Groups > Join with a code, and type ABCD2345',
       );
     });

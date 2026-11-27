@@ -97,17 +97,16 @@ final class FamilyInvite {
 
 /// Links that open a family invite: https://recipe-14bb2.web.app/family/CODE or coquina://family/CODE.
 abstract final class FamilyLinks {
-  static const String linkBase = 'https://recipe-14bb2.web.app/family/';
+  /// Todd's change (1.0.33): what familyInvite hands out now; [oldLinkBase] links keep working.
+  static const String linkBase = 'https://coquina.classical.coffee/family/';
+  static const String oldLinkBase = 'https://recipe-14bb2.web.app/family/';
   static const String appLinkBase = 'coquina://family/';
-
-  /// The web app's own route (coquina.classical.coffee serves it too).
-  static const String webLinkBase = 'https://coquina.classical.coffee/family/';
 
   /// The code inside a family invite link, or null when [link] is not one.
   static String? codeFrom(String? link) {
     if (link == null) return null;
     final String t = link.trim();
-    for (final String base in <String>[linkBase, webLinkBase, appLinkBase]) {
+    for (final String base in <String>[linkBase, oldLinkBase, appLinkBase]) {
       if (t.toLowerCase().startsWith(base)) {
         String rest = t.substring(base.length);
         for (final String stop in <String>['?', '#', '/']) {

@@ -392,8 +392,12 @@ abstract final class InviteCodes {
   /// Kotlin `EXPIRY_MILLIS` (a Long): 2,592,000,000.
   static const int expiryMillis = expiryDays * 24 * 60 * 60 * 1000;
 
-  /// Kotlin `LINK_BASE`.
-  static const String linkBase = 'https://recipe-14bb2.web.app/join/';
+  /// Todd's change (1.0.33): invite links point at the web app. Kotlin's `LINK_BASE` was [oldLinkBase], whose links
+  /// keep working.
+  static const String linkBase = 'https://coquina.classical.coffee/join/';
+
+  /// Kotlin `LINK_BASE`: links shared before 1.0.33.
+  static const String oldLinkBase = 'https://recipe-14bb2.web.app/join/';
 
   /// Kotlin `APP_LINK_BASE`.
   static const String appLinkBase = 'coquina://join/';
@@ -438,6 +442,10 @@ abstract final class InviteCodes {
       rest = s.substring(linkBase.length);
     } else if (s.startsWithIgnoreCase(linkBase.replaceAll('https://', 'http://'))) {
       rest = s.substring(linkBase.length - 1);
+    } else if (s.startsWithIgnoreCase(oldLinkBase)) {
+      rest = s.substring(oldLinkBase.length);
+    } else if (s.startsWithIgnoreCase(oldLinkBase.replaceAll('https://', 'http://'))) {
+      rest = s.substring(oldLinkBase.length - 1);
     } else {
       return null;
     }
