@@ -118,6 +118,8 @@ class PacksController {
           if ((q?.balance ?? 0) >= before + pack.actions) break;
           await Future<void>.delayed(pollEvery);
         }
+        // Todd's change (1.0.27): any pack turns cloud backup on: ask the gate again now the ledger moved.
+        unawaited(_cloud.syncGate?.recheck());
         if (_disposed) return;
         _set(_copy(quota: q, quotaChecked: true, busy: null));
         _onMessage((q?.balance ?? 0) >= before + pack.actions ? PackWords.added(pack.actions) : PackWords.thanks);

@@ -25,7 +25,7 @@ import 'plus_controller.dart';
 const String advancedTitle = 'Advanced features';
 const String demoBanner = 'Example: this is what Advanced features did to this recipe.';
 const String demoBannerDetail =
-    'It was made ahead of time and comes with the app, so nothing is sent and no action is used.';
+    'It was made ahead of time and comes with the app, so nothing is sent and no action is used. $packsWhy';
 const String seeExample = 'See an example';
 
 /// What one action buys (functions/config.js ACTION_COSTS).
@@ -89,10 +89,15 @@ class _PlusScreenState extends ConsumerState<PlusScreen> {
                         child: Text(upper(advancedTitle), style: text.displaySmall!.copyWith(color: scheme.primary)),
                       ),
                       Text(
-                        'Clean up imported recipes, simplify steps, organize your box and read handwritten cards. '
-                        'Everything else in Coquina is free.',
+                        'Clean up imported recipes, simplify steps, organize your box and read handwritten cards.',
                         style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
                       ),
+                      Text(packsWhy,
+                          key: const ValueKey<String>('packs-why'),
+                          style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
+                      Text(packsBackup,
+                          key: const ValueKey<String>('packs-backup'),
+                          style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
                       _BalanceCard(s),
                       if (widget.onOpenDemo != null)
                         OutlinePillButton(seeExample, onPressed: widget.onOpenDemo!, icon: Icons.auto_awesome_rounded),

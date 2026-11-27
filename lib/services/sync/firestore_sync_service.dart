@@ -70,6 +70,7 @@ class FirestoreSyncService implements SyncService {
     SyncScheduler? scheduler,
     bool observeAuth = true,
     LocalPhotoMemory? photoMemory,
+    StateFlow<String?>? syncUser,
   })  : _db = db,
         _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch),
         _remoteOf = remote,
@@ -82,7 +83,10 @@ class FirestoreSyncService implements SyncService {
     if (observeAuth) {
       String? last;
       bool first = true;
-      _subs.add(_auth.signedInUser.stream.map((AuthUser? u) => u?.uid).listen((String? u) {
+      // Todd's change (1.0.27): with [syncUser] (CloudSyncGate.effectiveUid) sync follows the account allowed to sync,
+      // which reads null (= signed out for sync: nothing pulled, pushed or deleted) for an account without a pack.
+      final Stream<String?> users = syncUser?.stream ?? _auth.signedInUser.stream.map((AuthUser? u) => u?.uid);
+      _subs.add(users.listen((String? u) {
         if (!first && u == last) return;
         first = false;
         last = u;

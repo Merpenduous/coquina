@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/spacing.dart';
+import '../../services/billing/packs.dart';
 import '../shell/providers.dart';
 import 'legal_links.dart';
 
@@ -62,6 +63,8 @@ class AiConsentSheet extends ConsumerWidget {
             line(Icons.upload_rounded, aiConsentSent),
             line(Icons.school_outlined, aiConsentTraining),
             line(Icons.front_hand_outlined, aiConsentAsk),
+            // Todd's change (1.0.27): why Advanced features are paid for, and that there is no subscription.
+            line(Icons.savings_outlined, packsWhy),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(

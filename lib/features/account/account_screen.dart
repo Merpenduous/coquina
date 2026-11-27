@@ -14,6 +14,7 @@ import '../../design/type.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../domain/feedback/feedback_status.dart' show NoFeedbackStatus;
 import '../../services/cloud_services.dart';
+import '../../services/sync/cloud_sync_gate.dart';
 import '../common/advanced_features.dart';
 import '../common/apple_sign_in_button.dart';
 import '../common/google_sign_in_button.dart';
@@ -135,6 +136,20 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                 ),
                               ),
                               SyncBadge(sync), // M2-sync: quiet indicator
+                              // Todd's change (1.0.27): "Cloud sync needs a pack". Shown while it is paused for that.
+                              if (_cloud.syncGate case final CloudSyncGate gate)
+                                StateFlowBuilder<bool>(
+                                  flow: gate.needsPack,
+                                  builder: (BuildContext context, bool needsPack) => needsPack
+                                      ? _StatusRow(
+                                          key: const ValueKey<String>('settings-sync-needs-pack'),
+                                          icon: Icons.cloud_off_rounded,
+                                          title: cloudSyncNeedsPack,
+                                          body: cloudSyncNeedsPackDetail,
+                                          onPressed: widget.onOpenPlus,
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
                             ],
                             // 1.0.13: Plus became Advanced features (packs of actions; the family allowlist stays).
                             Semantics(header: true, child: const CategoryHeading('Advanced features')),

@@ -63,6 +63,7 @@ import 'photos/photo_backup_scheduler.dart';
 import 'photos/photo_encoder.dart';
 import 'safety/safety.dart';
 import 'sync/firestore_field_sync.dart';
+import 'sync/cloud_sync_gate.dart';
 import 'sync/firestore_sync_service.dart';
 import 'sync/sync_scheduler.dart';
 import 'tidy/tidy_ai.dart';
@@ -76,6 +77,7 @@ class CloudServices {
     required this.data,
     required this.auth,
     required this.sync,
+    this.syncGate,
     required this.accountDeletion,
     required this.feedback,
     required this.takeover,
@@ -110,6 +112,10 @@ class CloudServices {
 
   /// The real service whenever Firebase is available; FakeSyncService (SignedOut) otherwise.
   final SyncService sync;
+
+  /// Todd's change (1.0.27): "Cloud sync needs a pack". Null where there is no cloud (tests, no Firebase): sync then
+  /// follows sign-in as before.
+  final CloudSyncGate? syncGate;
   final AccountDeletion accountDeletion;
   final FeedbackSender feedback;
   final TakeoverReport takeover;
@@ -204,6 +210,19 @@ class CloudServices {
       accountPulledForSeeding: (String uid) async => await cloudSync?.pullBeforeSeeding(uid) ?? true,
     );
     InProcessSyncScheduler? scheduler;
+    // Todd's change (1.0.27): "Cloud sync needs a pack" (cloud_sync_gate.dart). The AI gateway is made below; the gate
+    // only calls it once started, by which time it exists.
+    AiGate? gateAi;
+    final CloudSyncGate syncGate = CloudSyncGate(
+      auth: auth,
+      settings: data.settings,
+      remote: (String uid) => CloudSyncGateRemote.ask(
+          uid,
+          family: () async => (await gateAi?.remaining())?.family,
+          ledger: fb.isAvailable
+              ? () async => (await fb.firestore.doc('users/$uid/entitlements/actions').get()).data()
+              : null),
+    );
     if (fb.isAvailable) {
       scheduler = InProcessSyncScheduler(() async => await cloudSync?.drainOnce() ?? true);
       cloudSync = FirestoreSyncService(
@@ -213,7 +232,9 @@ class CloudServices {
         remote: () => FirestoreFieldSync(() => fb.firestore),
         scheduler: scheduler,
         photoMemory: LocalPhotoMemory(paths.photoMemoryFile),
+        syncUser: syncGate.effectiveUid,
       );
+      syncGate.start();
     }
     final SyncService sync = cloudSync ?? FakeSyncService();
     final FirestoreGroupsRemote groupsRemote = FirestoreGroupsRemote(fb);
@@ -226,6 +247,7 @@ class CloudServices {
     );
     final AiGate aiGateway =
         AiGate(FunctionsAiGateway.of(fb, auth), agreements: agreements, uid: () => auth.signedInUser.value?.uid);
+    gateAi = aiGateway;
     final FakeBillingGateway billing = FakeBillingGateway();
     final PlusEntitlementService plus = PlusEntitlementService(billing: billing, cache: data.entitlementCache);
 
@@ -234,6 +256,7 @@ class CloudServices {
       data: data,
       auth: auth,
       sync: sync,
+      syncGate: fb.isAvailable ? syncGate : null,
       scheduler: scheduler,
       accountDeletion: fb.isAvailable
           ? FunctionsAccountDeletion(
@@ -285,6 +308,7 @@ class CloudServices {
     required DataContainer data,
     required AuthService auth,
     required SyncService sync,
+    CloudSyncGate? syncGate,
     InProcessSyncScheduler? scheduler,
     required AccountDeletion accountDeletion,
     required FeedbackSender feedback,
@@ -360,6 +384,7 @@ class CloudServices {
     // 1.0.13: a blocked person's shared recipes are hidden in every group.
     safety.blocked.stream.listen((Map<String, String> m) => groups.setBlocked(m.keys.toSet()));
     return CloudServices._(
+      syncGate: syncGate,
       firebase: firebase,
       safety: safety,
       appleRevoker: appleRevoker,
@@ -526,6 +551,7 @@ class CloudServices {
 
   /// Tests: stop listening and close the database.
   Future<void> close() async {
+    await syncGate?.dispose();
     await safety.dispose();
     await photoBackup.stop();
     await groups.dispose();

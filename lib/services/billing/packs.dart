@@ -143,3 +143,12 @@ class FakePackStore implements PackStore {
   @override
   Future<void> identify(String? uid) async => this.uid = uid;
 }
+
+
+/// Todd's change (1.0.27): "Mention advanced features are only for things that cost us money and that we don't charge a
+/// subscription". The same line on the packs screen, the example and the consent sheet.
+const String packsWhy = 'Coquina is free. Advanced features are only the things that cost us money to run each time '
+    'you use them, so we sell them in packs that never expire. No subscription, ever.';
+
+/// Todd's change (1.0.27): cloud backup comes with any pack.
+const String packsBackup = 'Packs also turn on cloud backup.';

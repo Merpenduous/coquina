@@ -1,4 +1,6 @@
 // MainActivity + RecipeTheme + the shared-link half of RecipeNavHost.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -85,7 +87,12 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
     super.initState();
     // M2-sync: live Firestore listeners only while the app is on screen (no-op when signed out or with the fake).
     _cloud.sync.start();
-    _lifecycle = AppLifecycleListener(onShow: _cloud.sync.start, onHide: _cloud.sync.stop);
+    // Todd's change (1.0.27): coming back to the app asks again whether this account may sync (a pack bought on the
+    // web or another phone turns backup on here too).
+    _lifecycle = AppLifecycleListener(onShow: () {
+      _cloud.sync.start();
+      unawaited(_cloud.syncGate?.recheck());
+    }, onHide: _cloud.sync.stop);
     _share.addListener(_openShared);
     _router.routerDelegate.addListener(_openShared);
     // 1.0.13: the advanced features gate asks through the app's navigator (consent sheet; no actions -> the packs

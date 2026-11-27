@@ -101,6 +101,12 @@ abstract class SettingsStore {
 
   Future<void> setReadingTextPercent(int percent);
 
+  /// Todd's change (1.0.27, "Cloud sync needs a pack"): the last account the server confirmed may sync (ever bought a
+  /// pack, or on the family allowlist), so an offline start keeps syncing for it. Null = none confirmed.
+  Future<String?> cloudSyncEntitledUid();
+
+  Future<void> setCloudSyncEntitledUid(String? uid);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
@@ -145,6 +151,9 @@ abstract final class SettingsKeys {
 
   /// Todd's change (1.0.25): int percent, default 100. Not a Kotlin key.
   static const String readingTextPercent = 'reading_text_percent';
+
+  /// Todd's change (1.0.27): string uid. Not a Kotlin key.
+  static const String cloudSyncEntitledUid = 'cloud_sync_entitled_uid';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -220,6 +229,13 @@ class DataStoreSettings implements SettingsStore {
 
   @override
   Future<String?> syncOwnerUid() async => (await store.current()).string(SettingsKeys.syncOwnerUid);
+
+  @override
+  Future<String?> cloudSyncEntitledUid() async => (await store.current()).string(SettingsKeys.cloudSyncEntitledUid);
+
+  @override
+  Future<void> setCloudSyncEntitledUid(String? uid) =>
+      _put(SettingsKeys.cloudSyncEntitledUid, uid == null ? null : StringPreference(uid));
 
   @override
   Future<void> setSyncOwnerUid(String? uid) =>
@@ -373,6 +389,14 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<String?> syncOwnerUid() async => _syncOwner;
 
+  String? _cloudSyncEntitled;
+
+  @override
+  Future<String?> cloudSyncEntitledUid() async => _cloudSyncEntitled;
+
+  @override
+  Future<void> setCloudSyncEntitledUid(String? uid) async => _cloudSyncEntitled = uid;
+
   @override
   Future<void> setSyncOwnerUid(String? uid) async => _syncOwner = uid;
 
@@ -474,6 +498,7 @@ class InMemorySettings implements SettingsStore {
     _photoNetwork.value = false;
     _photoTold.value = false;
     _syncOwner = null;
+    _cloudSyncEntitled = null;
     _units.value = UnitSystem.us;
     _starter.value = false;
     _seeded = false;

@@ -62,6 +62,10 @@ void main() {
     expect(shown('best value', substring: true), isTrue);
     expect(shown('Privacy policy'), isTrue);
     expect(shown('Terms of Use'), isTrue);
+    // Todd's change (1.0.27): why packs exist, no subscription, and backup comes with any pack.
+    expect(shown(packsWhy), isTrue);
+    expect(shown(packsBackup), isTrue);
+    expect(packsWhy, contains('No subscription, ever.'));
   });
 
   testScreen('notConfigured_calmNotAvailable_noBuy', (WidgetTester tester) async {
