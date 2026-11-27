@@ -7,13 +7,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/spacing.dart';
 import '../../domain/feedback/feedback_status.dart';
 import '../shell/providers.dart';
+import 'feedback_button.dart' show ideasFromEveryone;
 
 const String yourFeedbackTag = 'your-feedback';
 
+/// Todd's change (1.0.22): the "Ideas from everyone" link at the top of the section.
+const String yourFeedbackIdeasTag = 'your-feedback-ideas';
+
 class YourFeedbackSection extends ConsumerStatefulWidget {
-  const YourFeedbackSection({super.key, required this.uid});
+  const YourFeedbackSection({super.key, required this.uid, this.onOpenIdeas});
 
   final String uid;
+
+  /// Todd's change (1.0.22): opens the ideas board; null = no link.
+  final VoidCallback? onOpenIdeas;
 
   @override
   ConsumerState<YourFeedbackSection> createState() => _YourFeedbackSectionState();
@@ -40,7 +47,7 @@ class _YourFeedbackSectionState extends ConsumerState<YourFeedbackSection> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
-    return FutureBuilder<List<MyFeedback>?>(
+    final Widget list = FutureBuilder<List<MyFeedback>?>(
       future: _mine,
       builder: (BuildContext context, AsyncSnapshot<List<MyFeedback>?> snap) {
         if (snap.connectionState != ConnectionState.done) return const SizedBox.shrink();
@@ -61,6 +68,23 @@ class _YourFeedbackSectionState extends ConsumerState<YourFeedbackSection> {
           ],
         );
       },
+    );
+    if (widget.onOpenIdeas == null) return list;
+    // Todd's change (1.0.22): everyone's ideas, one tap from your own feedback (shown while the list still loads).
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: const ValueKey<String>(yourFeedbackIdeasTag),
+            onPressed: widget.onOpenIdeas,
+            icon: const Icon(Icons.lightbulb_outline_rounded, size: 18),
+            label: const Text(ideasFromEveryone),
+          ),
+        ),
+        list,
+      ],
     );
   }
 }

@@ -1,5 +1,7 @@
 // Todd's change (1.0.10): the ideas board. Top (most votes) and Newest; post an idea; one vote each, tap again to take
 // it back; first names only. Todd can set a status or hide an idea. A note says votes help, but Todd decides.
+// Todd's change (1.0.22): up and down arrows with the net score between them; one vote each (the same arrow again
+// clears it, the other switches it); Top sorts by score. Hidden ideas (Todd sees them) take no votes.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -33,7 +35,8 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
   late final CloudServices _cloud = ref.read(cloudServicesProvider);
   late final IdeasRemote _ideas = ref.read(ideasRemoteProvider);
   bool _newest = false;
-  Set<String> _mine = const <String>{};
+  /// Todd's change (1.0.22): idea id -> my vote (1 up, -1 down); no entry = no vote.
+  Map<String, int> _mine = const <String, int>{};
   final Set<String> _busy = <String>{};
   StreamSubscription<List<Idea>>? _sub;
   List<Idea>? _list;
@@ -60,7 +63,7 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
     _list = null;
     if (user == null) return;
     _sub = _ideas.watch(all: isIdeaAdmin(user)).listen((List<Idea> l) async {
-      final Set<String> mine = await _ideas.votedFor(user.uid, l.map((Idea i) => i.id));
+      final Map<String, int> mine = await _ideas.myVotes(user.uid, l.map((Idea i) => i.id));
       if (!mounted) return;
       setState(() {
         _list = l;
@@ -72,18 +75,22 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
     });
   }
 
-  Future<void> _vote(AuthUser user, Idea idea) async {
+  /// Todd's change (1.0.22): [tapped] is the arrow (1 up, -1 down).
+  Future<void> _vote(AuthUser user, Idea idea, int tapped) async {
     if (_busy.contains(idea.id)) return;
-    final bool on = !_mine.contains(idea.id);
+    final int from = _mine[idea.id] ?? IdeaVote.none;
+    final int to = IdeaVote.next(from, tapped);
+    Map<String, int> withVote(int v) =>
+        v == IdeaVote.none ? (Map<String, int>.of(_mine)..remove(idea.id)) : <String, int>{..._mine, idea.id: v};
     setState(() {
       _busy.add(idea.id);
-      _mine = on ? <String>{..._mine, idea.id} : (Set<String>.of(_mine)..remove(idea.id));
+      _mine = withVote(to);
     });
     try {
-      await _ideas.vote(user.uid, idea.id, on: on);
+      await _ideas.vote(user.uid, idea, from: from, to: to);
     } on IdeaProblem catch (e) {
       if (mounted) {
-        setState(() => _mine = on ? (Set<String>.of(_mine)..remove(idea.id)) : <String>{..._mine, idea.id});
+        setState(() => _mine = withVote(from));
         showToast(context, e.message);
       }
     } finally {
@@ -212,7 +219,8 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
                   children: <Widget>[
                     const NoteCard(
                       icon: Icons.how_to_vote_rounded,
-                      bold: 'Vote for what you want most.',
+                      // Todd's change (1.0.22): up and down votes.
+                      bold: "Vote up what you want, down what you don't.",
                       text: "Votes help Todd see what matters to you, but they don't decide what gets built: he does.",
                     ),
                     const SizedBox(height: Spacing.sm),
@@ -240,9 +248,10 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
                         _IdeaRow(
                           key: ValueKey<String>('idea-${i.id}'),
                           idea: i,
-                          voted: _mine.contains(i.id),
+                          vote: _mine[i.id] ?? IdeaVote.none,
                           busy: _busy.contains(i.id),
-                          onVote: () => unawaited(_vote(user, i)),
+                          // Todd's change (1.0.22): a hidden idea takes no votes (the rules refuse them).
+                          onVote: i.hidden ? null : (int tapped) => unawaited(_vote(user, i, tapped)),
                           onAdmin: admin ? () => unawaited(_admin(i)) : null,
                           onMore: i.uid == user.uid ? null : () => unawaited(_more(i)),
                         ),
@@ -261,12 +270,14 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
 
 class _IdeaRow extends StatelessWidget {
   const _IdeaRow(
-      {super.key, required this.idea, required this.voted, required this.busy, required this.onVote, this.onAdmin, this.onMore});
+      {super.key, required this.idea, required this.vote, required this.busy, required this.onVote, this.onAdmin, this.onMore});
 
   final Idea idea;
-  final bool voted;
+
+  /// Todd's change (1.0.22): my vote (1 up, -1 down, 0 none), and [onVote] gets the arrow tapped (null = no voting).
+  final int vote;
   final bool busy;
-  final VoidCallback onVote;
+  final void Function(int tapped)? onVote;
   final VoidCallback? onAdmin;
 
   /// 1.0.13: Report / Block (someone else's idea).
@@ -283,30 +294,28 @@ class _IdeaRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Semantics(
-              button: true,
-              selected: voted,
-              label: voted ? 'Take back your vote for ${idea.title}' : 'Vote for ${idea.title}',
-              excludeSemantics: true,
-              child: InkWell(
-                key: ValueKey<String>('vote-${idea.id}'),
-                onTap: busy ? null : onVote,
+            // Todd's change (1.0.22): up arrow, net score, down arrow.
+            Container(
+              width: 56,
+              decoration: BoxDecoration(
+                color: vote == IdeaVote.none ? scheme.surfaceContainerLow : scheme.primaryContainer,
                 borderRadius: Radii.card,
-                child: Container(
-                  width: 56,
-                  padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
-                  decoration: BoxDecoration(
-                    color: voted ? scheme.primaryContainer : scheme.surfaceContainerLow,
-                    borderRadius: Radii.card,
-                    border: Border.all(color: voted ? scheme.primary : scheme.outlineVariant),
+                border: Border.all(color: vote == IdeaVote.none ? scheme.outlineVariant : scheme.primary),
+              ),
+              child: Column(
+                children: <Widget>[
+                  _VoteArrow(idea: idea, arrow: IdeaVote.up, on: vote == IdeaVote.up, onTap: busy ? null : onVote),
+                  Semantics(
+                    label: 'Score ${idea.score}: ${idea.up} up, ${idea.down} down',
+                    excludeSemantics: true,
+                    child: Text(
+                      '${idea.score}',
+                      key: ValueKey<String>('score-${idea.id}'),
+                      style: text.titleMedium!.copyWith(color: vote == IdeaVote.none ? scheme.onSurface : scheme.primary),
+                    ),
                   ),
-                  child: Column(
-                    children: <Widget>[
-                      Icon(Icons.keyboard_arrow_up_rounded, color: voted ? scheme.primary : scheme.onSurfaceVariant),
-                      Text('${idea.votes}', style: text.titleMedium!.copyWith(color: voted ? scheme.primary : scheme.onSurface)),
-                    ],
-                  ),
-                ),
+                  _VoteArrow(idea: idea, arrow: IdeaVote.down, on: vote == IdeaVote.down, onTap: busy ? null : onVote),
+                ],
               ),
             ),
             const SizedBox(width: Spacing.md),
@@ -343,6 +352,44 @@ class _IdeaRow extends StatelessWidget {
                 icon: Icon(Icons.more_vert_rounded, color: scheme.onSurfaceVariant),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Todd's change (1.0.22): one arrow (up or down), a 56 x 48 tap area; coloured when it is my vote.
+class _VoteArrow extends StatelessWidget {
+  const _VoteArrow({required this.idea, required this.arrow, required this.on, required this.onTap});
+
+  final Idea idea;
+  final int arrow;
+  final bool on;
+  final void Function(int tapped)? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool up = arrow == IdeaVote.up;
+    final String word = up ? 'up' : 'down';
+    return Semantics(
+      button: true,
+      selected: on,
+      enabled: onTap != null,
+      label: on ? 'Take back your $word vote for ${idea.title}' : 'Vote $word ${idea.title}',
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey<String>('vote-$word-${idea.id}'),
+        onTap: onTap == null ? null : () => onTap!(arrow),
+        borderRadius: Radii.card,
+        child: SizedBox(
+          width: 56,
+          height: 48,
+          child: Icon(
+            up ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+            size: 28,
+            color: on ? scheme.primary : scheme.onSurfaceVariant,
+          ),
         ),
       ),
     );
