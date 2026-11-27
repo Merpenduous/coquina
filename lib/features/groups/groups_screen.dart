@@ -12,16 +12,19 @@ import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../design/type.dart';
 import '../../domain/cloud_contracts.dart';
+import '../../domain/family/family.dart';
 import '../../domain/groups/groups.dart';
 import '../../domain/mealtrain/meal_train.dart';
 import '../../domain/safety/content_filter.dart';
 import '../../services/cloud_services.dart';
+import '../../services/family/family_service.dart';
 import '../common/apple_sign_in_button.dart';
 import '../common/feature_flags.dart';
 import '../common/google_sign_in_button.dart';
 import '../common/safety_ui.dart';
 import '../common/state_flow_builder.dart';
 import '../cooktogether/cook_together_parts.dart';
+import '../family/family_screen.dart';
 import '../shell/providers.dart';
 import 'group_parts.dart';
 
@@ -46,6 +49,10 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
   final List<StreamSubscription<Object?>> _subs = <StreamSubscription<Object?>>[];
 
   bool _creating = false;
+
+  /// Todd's change (1.0.32): "Create a group" first asks which kind (Family, Cooking Class, Meal Train).
+  bool _choosingKind = false;
+  GroupKind _kind = GroupKind.cookingClass;
   bool _joining = false;
   String _joinInitial = '';
   int _formSerial = 0;
@@ -99,6 +106,28 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
     }
     if (!await ensureTermsAccepted(context, _cloud) || !mounted) return;
     setState(() => _busy = true);
+    final FamilyService? family = _cloud.family;
+    if (_kind == GroupKind.family && family != null) {
+      String? problem;
+      try {
+        await family.create(name);
+      } on FamilyException catch (e) {
+        problem = e.message;
+      } on Object {
+        problem = "That didn't work. Try again.";
+      }
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        if (problem == null) {
+          _creating = false;
+          _message = 'Your family is ready. Invite them from the family card.';
+        } else {
+          _dialogError = problem;
+        }
+      });
+      return;
+    }
     final GroupResult r = await _cloud.groups.create(name);
     if (!mounted) return;
     setState(() {
@@ -120,6 +149,33 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
     // 1.0.13 (UGC): the Terms of Use once, before joining anyone's group.
     if (!await ensureTermsAccepted(context, _cloud) || !mounted) return;
     setState(() => _busy = true);
+    // Todd's change (1.0.32): one "Join with a code" for every kind: a family invite first, else a group's.
+    final FamilyService? family = _cloud.family;
+    final String? normalized = InviteCodes.normalize(code) ?? FamilyLinks.codeFrom(code);
+    if (family != null && normalized != null && _cloud.auth.signedInUser.value != null) {
+      try {
+        final String name = await family.join(normalized);
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _joining = false;
+          _message = 'You joined $name.';
+        });
+        return;
+      } on FamilyException catch (e) {
+        if (e.code != 'not-found' && e.code != 'invalid-argument') {
+          if (!mounted) return;
+          setState(() {
+            _busy = false;
+            _dialogError = e.message;
+          });
+          return;
+        }
+        // not a family code: try it as a group's
+      } on Object {
+        // fall through to the group join
+      }
+    }
     final GroupResult r = await _cloud.groups.join(code);
     if (!mounted) return;
     setState(() {
@@ -246,8 +302,8 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
                       onPressed: () => setState(() {
                         _dialogError = null;
                         _joining = false;
-                        _creating = true;
-                        _formSerial++;
+                        _creating = false;
+                        _choosingKind = true;
                       }),
                       icon: Icons.add_rounded,
                     ),
@@ -259,13 +315,27 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
             ],
           ),
         ),
+        if (_choosingKind)
+          GroupKindChooser(
+            inFamily: _cloud.family?.family.value != null,
+            familyAvailable: _cloud.family != null,
+            onPick: (GroupKind k) => setState(() {
+              _kind = k;
+              _choosingKind = false;
+              _creating = true;
+              _formSerial++;
+            }),
+            onDismiss: () => setState(() => _choosingKind = false),
+          ),
         if (_creating)
           TextFieldForm(
             key: ValueKey<String>('create-$_formSerial'),
-            title: 'New group',
-            label: 'Group name',
+            title: _kind == GroupKind.family ? 'New family' : 'New cooking class',
+            label: _kind == GroupKind.family ? 'Family name' : 'Group name',
             confirm: 'Create',
-            help: 'Like "Family" or "Supper Club". You can rename it later.',
+            help: _kind == GroupKind.family
+                ? 'Like "The Clarks". One meal plan and one grocery list for all of you.'
+                : 'Like "Supper Club". Share recipes, vote, and cook together.',
             error: _dialogError,
             busy: _busy,
             onConfirm: (String name) => unawaited(_create(name)),
@@ -285,6 +355,8 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
             onConfirm: (String code) => unawaited(_join(code)),
             onDismiss: () => setState(() => _joining = false),
           ),
+        // Todd's change (1.0.32): the family lives in Groups.
+        if (_cloud.family case final FamilyService family) FamilyCard(family: family, me: user.uid),
         if (groups.isNotEmpty) ...<Widget>[
           Semantics(header: true, child: const CategoryHeading('Your groups')),
           // Cook Together lives in the group (group > Cook Together > recipe). The card only says one is running.

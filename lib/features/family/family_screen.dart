@@ -510,3 +510,104 @@ class _SoundsGoodButtonState extends State<SoundsGoodButton> {
               ),
       );
 }
+
+/// Todd's change (1.0.32): "Create a group (Family, Cooking Class, Meal Train)".
+enum GroupKind { family, cookingClass, mealTrain }
+
+/// The first step of "Create a group": which kind.
+class GroupKindChooser extends StatelessWidget {
+  const GroupKindChooser({
+    super.key,
+    required this.onPick,
+    required this.onDismiss,
+    required this.inFamily,
+    required this.familyAvailable,
+  });
+
+  final ValueChanged<GroupKind> onPick;
+  final VoidCallback onDismiss;
+
+  /// Already in a family (you can be in only one).
+  final bool inFamily;
+  final bool familyAvailable;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    Widget tile(GroupKind kind, IconData icon, String title, String body, {bool enabled = true, String? note}) => Card(
+          key: ValueKey<String>('group-kind-${kind.name}'),
+          margin: const EdgeInsets.only(bottom: Spacing.sm),
+          child: ListTile(
+            enabled: enabled,
+            leading: Icon(icon, color: enabled ? scheme.primary : scheme.outline),
+            title: Text(title),
+            subtitle: Text(note ?? body),
+            onTap: enabled ? () => onPick(kind) : null,
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Spacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(child: Text('What kind of group?', style: text.titleMedium)),
+              IconButton(onPressed: onDismiss, icon: const Icon(Icons.close_rounded, semanticLabel: 'Cancel')),
+            ],
+          ),
+          if (familyAvailable)
+            tile(GroupKind.family, Icons.family_restroom_rounded, 'Family',
+                'One meal plan and one grocery list for everyone at home. Everyone keeps their own recipes.',
+                enabled: !inFamily, note: inFamily ? "You're already in a family." : null),
+          tile(GroupKind.cookingClass, Icons.groups_rounded, 'Cooking Class',
+              'Share recipes with friends, vote on favorites, and cook together.'),
+          tile(GroupKind.mealTrain, Icons.volunteer_activism_rounded, 'Meal Train',
+              'Organize meals for someone who needs a hand.', enabled: false, note: 'Coming soon'),
+        ],
+      ),
+    );
+  }
+}
+
+/// Groups: your family, at the top (opens the family page: people, Invite, Leave).
+class FamilyCard extends StatelessWidget {
+  const FamilyCard({super.key, required this.family, required this.me});
+
+  final FamilyService family;
+  final String me;
+
+  @override
+  Widget build(BuildContext context) => StateFlowBuilder<Family?>(
+        flow: family.family,
+        builder: (BuildContext context, Family? f) {
+          if (f == null) return const SizedBox.shrink();
+          final TextTheme text = Theme.of(context).textTheme;
+          final ColorScheme scheme = Theme.of(context).colorScheme;
+          final String people = <String>[for (final FamilyMember m in f.members) m.uid == me ? 'you' : m.name].join(', ');
+          return Padding(
+            padding: const EdgeInsets.only(bottom: Spacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Semantics(header: true, child: Text('Your family', style: text.titleMedium)),
+                const SizedBox(height: Spacing.xs),
+                Card(
+                  key: const ValueKey<String>('family-card'),
+                  margin: EdgeInsets.zero,
+                  child: ListTile(
+                    leading: Icon(Icons.family_restroom_rounded, color: scheme.primary),
+                    title: Text(f.name),
+                    subtitle: Text(f.syncs ? '$people\nShared meal plan and grocery list' : '$people\n$familyNeedsPack'),
+                    isThreeLine: true,
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => unawaited(context.push(Routes.family())),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+}

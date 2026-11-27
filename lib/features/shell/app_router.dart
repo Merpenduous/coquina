@@ -8,7 +8,6 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../family/family_screen.dart';
-import '../../domain/family/family.dart';
 import '../account/account_screen.dart';
 import '../add/browser/browser_screen.dart';
 import '../add/check_screen.dart';
@@ -389,7 +388,6 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               onImportFile: () => pushSingleTop(context, Routes.importFile()),
               onOpenTidyUp: () => context.push(Routes.tidyUp),
               onOpenIdeas: () => context.push(Routes.ideas),
-              onOpenFamily: kFamilyEnabled ? () => context.push(Routes.family()) : null,
               // M2-cooking/account: after deletion the app is a fresh install; clear the stack, show Welcome.
               onAccountDeleted: () => context.go(Routes.firstRun),
             ),

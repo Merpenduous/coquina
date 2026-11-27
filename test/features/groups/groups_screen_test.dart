@@ -80,7 +80,10 @@ void main() {
     await pumpApp(tester, c, start: Routes.groups);
     await _waitFor(tester, 'Create a group');
     await _click(tester, 'Create a group');
-    await _waitFor(tester, 'New group');
+    // Todd's change (1.0.32): first the kind (Family, Cooking Class, Meal Train).
+    await _waitFor(tester, 'What kind of group?');
+    await _click(tester, 'Cooking Class');
+    await _waitFor(tester, 'New cooking class');
     await tester.enterText(find.byType(EditableText), 'Family');
     await tester.pump();
     await _click(tester, 'Create');

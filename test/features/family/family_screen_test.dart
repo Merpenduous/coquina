@@ -1,6 +1,7 @@
 // Family (2026-11-27): Settings > Family. Start a family, see yourself, invite (a code), join with a code, remove
 // someone and leave. Behind kFamilyEnabled, so the screen is reached by its route here.
 import 'package:coquina/domain/cloud_contracts.dart';
+import 'package:coquina/services/agreements/agreements.dart';
 import 'package:coquina/domain/family/fake_family_remote.dart';
 import 'package:coquina/domain/fakes/cloud_fakes.dart';
 import 'package:coquina/features/shell/routes.dart';
@@ -66,5 +67,74 @@ void main() {
     await tester.tap(find.text('Join'));
     await waitForText(tester, 'Ann (you)');
     expect(shown('Bob'), isTrue);
+  });
+
+  testScreen("Todd's change (1.0.32): Groups > Create a group > Family; the family card; one Join for both kinds",
+      (WidgetTester tester) async {
+    phone(tester);
+    final FakeFamilyRemote remote = FakeFamilyRemote(uid: 'ann', name: 'Ann');
+    final CloudServices c = await testCloud(tester, auth: FakeAuthService(initialUser: ann), familyRemote: remote);
+    await tester.runAsync(() => c.agreements.record('ann', Agreement.terms));
+    await pumpApp(tester, c, start: Routes.groups);
+    await waitForText(tester, 'Create a group');
+    await tester.tap(find.text('Create a group'));
+    await tester.pumpAndSettle();
+    await waitForText(tester, 'What kind of group?');
+    expect(shown('Cooking Class'), isTrue);
+    expect(shown('Coming soon'), isTrue, reason: 'Meal Train waits for Todd');
+    await tester.tap(find.text('Family'));
+    await tester.pumpAndSettle();
+    await waitForText(tester, 'New family');
+    await tester.enterText(find.byType(EditableText), 'Clarks');
+    await tester.pump();
+    await revealCentered(tester, find.text('Create'));
+    await tester.pump();
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+    if (find.text('I agree').evaluate().isNotEmpty) {
+      await tester.tap(find.text('I agree')); // 1.0.13 (UGC): the Terms of Use once
+      await tester.pumpAndSettle();
+    }
+    await waitUntil(tester, () => remote.memberOf['ann'] != null, what: 'family created');
+    await waitForText(tester, 'Your family');
+    expect(find.byKey(const ValueKey<String>('family-card')), findsOneWidget);
+
+    // Already in a family: the Family kind says so.
+    await tester.tap(find.text('Create a group'));
+    await tester.pumpAndSettle();
+    await waitForText(tester, "You're already in a family.");
+
+    await tester.tap(find.bySemanticsLabel('Cancel').first);
+    await tester.pumpAndSettle();
+    // The card opens the family page.
+    await revealCentered(tester, find.byKey(const ValueKey<String>('family-card')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey<String>('family-card')));
+    await waitForText(tester, 'Invite someone');
+  });
+
+  testScreen("Todd's change (1.0.32): Groups' Join with a code takes a family invite too", (WidgetTester tester) async {
+    phone(tester);
+    final FakeFamilyRemote remote = FakeFamilyRemote(uid: 'ann', name: 'Ann');
+    remote.seed('f1', 'Clarks', <String, String>{'bob': 'Bob'});
+    remote.invites['ABCD2345'] = 'f1';
+    final CloudServices c = await testCloud(tester, auth: FakeAuthService(initialUser: ann), familyRemote: remote);
+    await tester.runAsync(() => c.agreements.record('ann', Agreement.terms));
+    await pumpApp(tester, c, start: Routes.groups);
+    await waitForText(tester, 'Join with a code');
+    await tester.tap(find.text('Join with a code').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'abcd 2345');
+    await tester.pump();
+    await revealCentered(tester, find.text('Join').last);
+    await tester.tap(find.text('Join').last);
+    await tester.pumpAndSettle();
+    if (find.text('I agree').evaluate().isNotEmpty) {
+      await tester.tap(find.text('I agree'));
+      await tester.pumpAndSettle();
+    }
+    await waitForText(tester, 'You joined Clarks.');
+    expect(remote.memberOf['ann'], 'f1');
+    await waitForText(tester, 'Your family');
   });
 }
