@@ -107,7 +107,12 @@ Shop the list became a list of stores (`shop_stores_screen.dart`; shop_mode_* de
   (ledger, packs only, + the 1.0.12 refused/down details), deleteAccount (App Check OFF: Todd's GrapheneOS delete was
   refused by App Check at 17:51Z on 11-26 and nothing was deleted), joinGroup (App Check OFF), hosting (privacy, terms,
   delete-account). Live rules before the deploy were saved to `Recipe\Outputs\firebase-backups\2026-11-27-deploy\`.
-- **revenueCatWebhook NOT deployed**: its export is gated by `functions/config.js` `REVENUECAT_WEBHOOK_ENABLED = false`,
+- **revenueCatWebhook DEPLOYED 2026-11-27 ~02:40Z** (Todd: "set the webhook secret and deploy the webhook"): Secret
+  Manager API enabled, `REVENUECAT_WEBHOOK_AUTH` v1 (generated on the PC, never printed; DPAPI copy
+  `coquina-revenuecat-webhook`; `Claude\firebase\tools\copy-revenuecat-secret.ps1` puts it on the clipboard),
+  `REVENUECAT_WEBHOOK_ENABLED = true`. URL https://us-central1-recipe-14bb2.cloudfunctions.net/revenueCatWebhook;
+  RevenueCat must send the bare secret as Authorization. Smoke: 401 / 401 / TEST event 200. Earlier note:
+  its export was gated by `functions/config.js` `REVENUECAT_WEBHOOK_ENABLED = false`,
   because while it is exported every deploy checks its secret and the Secret Manager API is off in recipe-14bb2. After
   the secret is set (billing-setup.md step 4): flip to true, deploy `--only functions:revenueCatWebhook` (Todd's OK).
   RevenueCat Android key is in `android-dart-defines.json` (gitignored): **don't sell or test-buy packs before the
