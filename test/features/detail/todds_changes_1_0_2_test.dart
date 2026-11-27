@@ -26,7 +26,7 @@ void main() {
     final CloudServices c = await show(tester, Routes.detail(soup));
     await waitForText(tester, 'ripe tomatoes', substring: true);
     final Finder row = find.byKey(const ValueKey<String>('ing-0'));
-    await tester.ensureVisible(row);
+    await revealCentered(tester, row);
     await tester.pumpAndSettle();
     await tester.longPress(row);
     await waitForText(tester, 'Added ripe tomatoes to your list');
@@ -48,6 +48,7 @@ void main() {
     final Finder row = find.byKey(const ValueKey<String>('ing-4'));
     await tester.scrollUntilVisible(row, 200,
         scrollable: find.descendant(of: find.byKey(const ValueKey<String>('detail-list')), matching: find.byType(Scrollable)));
+    await revealCentered(tester, row);
     await tester.pumpAndSettle();
     await tester.longPress(row);
     await waitForText(tester, 'Added kosher salt to your list');

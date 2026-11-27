@@ -30,7 +30,7 @@ Future<(CloudServices, FakeGroupsRemote, Recipe)> _setUp(WidgetTester tester, {A
 Future<void> _tap(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
   final Finder f = find.text(text).last;
-  await tester.ensureVisible(f);
+  await revealCentered(tester, f);
   await tester.pumpAndSettle();
   await tester.tap(f);
   await tester.pump();

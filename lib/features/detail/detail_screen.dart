@@ -8,6 +8,7 @@ import '../../data/sample_recipes.dart';
 import '../../design/colors.dart';
 import '../../design/components.dart';
 import '../../design/spacing.dart';
+import '../../design/type.dart' show upper;
 import '../../domain/contracts.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
@@ -252,11 +253,16 @@ class _DetailContent extends ConsumerWidget {
     final List<Step>? simplified = recipe.simplifiedSteps;
     final (String, String)? sub = state.substitution;
 
+    // Todd's change (1.0.22): read here, outside the list's removePadding (inside it the top inset reads 0, which is
+    // what put the header buttons under the status bar).
+    final EdgeInsets insets = MediaQuery.paddingOf(context);
+    void share() => _shareRecipe(platform, recipe);
     final List<Widget> children = <Widget>[
       _Hero(
         recipe: recipe,
+        insets: insets,
         onBack: onBack,
-        onShare: () => _shareRecipe(platform, recipe),
+        onShare: share,
         onFavorite: vm.toggleFavorite,
       ),
       Padding(
@@ -456,13 +462,18 @@ class _DetailContent extends ConsumerWidget {
       ),
     ];
 
-    return MediaQuery.removePadding(
-      context: context,
-      removeTop: true,
-      child: ListView(
-        key: const ValueKey<String>('detail-list'),
-        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Spacing.fabClearance),
-        children: children,
+    // Todd's change (1.0.22): once the photo's buttons would slide under the status bar, a compact bar takes over.
+    return _CollapsingHeader(
+      collapseAt: _Hero.photoHeight - _Hero.rowHeight - _CompactBar.height,
+      bar: _CompactBar(recipe: recipe, onBack: onBack, onShare: share, onFavorite: vm.toggleFavorite),
+      child: MediaQuery.removePadding(
+        context: context,
+        removeTop: true,
+        child: ListView(
+          key: const ValueKey<String>('detail-list'),
+          padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Spacing.fabClearance),
+          children: children,
+        ),
       ),
     );
   }
@@ -492,9 +503,22 @@ class _DetailContent extends ConsumerWidget {
 }
 
 class _Hero extends StatelessWidget {
-  const _Hero({required this.recipe, required this.onBack, required this.onShare, required this.onFavorite});
+  const _Hero({
+    required this.recipe,
+    required this.insets,
+    required this.onBack,
+    required this.onShare,
+    required this.onFavorite,
+  });
+
+  /// Todd's change (1.0.22): the photo's own height; it also runs up under the status bar ([insets].top more).
+  static const double photoHeight = 240;
+
+  /// The button row on the photo's bottom edge (48dp targets plus a little air).
+  static const double rowHeight = 56;
 
   final Recipe recipe;
+  final EdgeInsets insets;
   final VoidCallback onBack;
   final VoidCallback onShare;
   final VoidCallback onFavorite;
@@ -503,8 +527,13 @@ class _Hero extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool hasTrailing = TopBarTrailing.maybeOf(context) != null;
+    // Todd's change (1.0.22): "the buttons at the top of the screen in a recipe should move to the bottom of the image
+    // (they overlap the battery and status stuff)". One row on the photo's bottom edge over a dark fade; nothing
+    // tappable under the status bar or cutout. Under the compact bar (scrolled) the row is left out for screen readers.
+    final bool collapsed = _HeaderCollapsed.of(context);
     return SizedBox(
-      height: 240,
+      key: const ValueKey<String>('detail-hero'),
+      height: photoHeight + insets.top,
       child: Stack(
         children: <Widget>[
           Positioned.fill(
@@ -515,17 +544,39 @@ class _Hero extends StatelessWidget {
               borderRadius: BorderRadius.zero,
             ),
           ),
+          // Todd's change (1.0.22): a paper fade behind the status bar so its icons (dark on light, light on dark,
+          // as the system draws them for the theme) stay readable over a busy photo.
+          if (insets.top > 0)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: insets.top + Spacing.lg,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[scheme.surface.withValues(alpha: 0.72), scheme.surface.withValues(alpha: 0)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Positioned(
             left: 0,
             right: 0,
-            top: 0,
-            height: 110,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: <Color>[scheme.scrim.withValues(alpha: 0.45), Colors.transparent],
+            bottom: 0,
+            height: rowHeight + Spacing.xxl,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: <Color>[scheme.scrim.withValues(alpha: 0), scheme.scrim.withValues(alpha: 0.5)],
+                  ),
                 ),
               ),
             ),
@@ -533,37 +584,48 @@ class _Hero extends StatelessWidget {
           Positioned(
             left: 0,
             right: 0,
-            top: MediaQuery.paddingOf(context).top,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Spacing.sm, vertical: Spacing.xs),
-              child: Row(
-                children: <Widget>[
-                  _PaperButton(onPressed: onBack, child: const Icon(Icons.arrow_back_rounded, semanticLabel: 'Back')),
-                  const Spacer(),
-                  _PaperButton(
-                    onPressed: onShare,
-                    child: const Icon(Icons.ios_share_rounded, semanticLabel: 'Share recipe'),
-                  ),
-                  _PaperButton(
-                    onPressed: onFavorite,
-                    child: recipe.favorite
-                        ? Icon(Icons.favorite_rounded, color: scheme.primary, semanticLabel: 'Remove from favorites')
-                        : const Icon(Icons.favorite_border_rounded, semanticLabel: 'Add to favorites'),
-                  ),
-                  // 0.2.8: the labelled Feedback button, far right, on a paper chip so it reads over any photo.
-                  if (hasTrailing)
-                    Padding(
-                      padding: const EdgeInsets.only(left: Spacing.xxs),
-                      child: Material(
-                        shape: Radii.pill,
-                        color: scheme.surface.withValues(alpha: 0.94),
-                        child: IconTheme.merge(
-                          data: IconThemeData(color: scheme.onSurface),
-                          child: TopBarTrailing.here(context),
-                        ),
+            bottom: 0,
+            child: ExcludeSemantics(
+              excluding: collapsed,
+              child: SizedBox(
+                key: const ValueKey<String>('detail-hero-actions'),
+                height: rowHeight,
+                child: Padding(
+                  padding: EdgeInsets.only(left: Spacing.sm + insets.left, right: Spacing.sm + insets.right),
+                  child: Row(
+                    children: <Widget>[
+                      _PaperButton(
+                        key: const ValueKey<String>('detail-back'),
+                        onPressed: onBack,
+                        child: const Icon(Icons.arrow_back_rounded, semanticLabel: 'Back'),
                       ),
-                    ),
-                ],
+                      const Spacer(),
+                      _PaperButton(
+                        key: const ValueKey<String>('detail-share'),
+                        onPressed: onShare,
+                        child: const Icon(Icons.ios_share_rounded, semanticLabel: 'Share recipe'),
+                      ),
+                      _PaperButton(
+                        key: const ValueKey<String>('detail-favorite'),
+                        onPressed: onFavorite,
+                        child: _FavoriteIcon(favorite: recipe.favorite),
+                      ),
+                      // 0.2.8: the labelled Feedback button, far right, on a paper chip so it reads over any photo.
+                      if (hasTrailing)
+                        Padding(
+                          padding: const EdgeInsets.only(left: Spacing.xxs),
+                          child: Material(
+                            shape: Radii.pill,
+                            color: scheme.surface.withValues(alpha: 0.94),
+                            child: IconTheme.merge(
+                              data: IconThemeData(color: scheme.onSurface),
+                              child: TopBarTrailing.here(context),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -573,8 +635,143 @@ class _Hero extends StatelessWidget {
   }
 }
 
+class _FavoriteIcon extends StatelessWidget {
+  const _FavoriteIcon({required this.favorite});
+
+  final bool favorite;
+
+  @override
+  Widget build(BuildContext context) => favorite
+      ? Icon(Icons.favorite_rounded, color: Theme.of(context).colorScheme.primary, semanticLabel: 'Remove from favorites')
+      : const Icon(Icons.favorite_border_rounded, semanticLabel: 'Add to favorites');
+}
+
+/// Todd's change (1.0.22): whether the recipe page has scrolled far enough for the compact bar to show.
+class _HeaderCollapsed extends InheritedNotifier<ValueNotifier<bool>> {
+  const _HeaderCollapsed({required super.notifier, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_HeaderCollapsed>()?.notifier?.value ?? false;
+}
+
+/// Todd's change (1.0.22): watches the page's own scroll and lays [bar] over the top once it passes [collapseAt]
+/// (the point where the photo's button row would start to slide under the bar), so back stays in reach.
+class _CollapsingHeader extends StatefulWidget {
+  const _CollapsingHeader({required this.collapseAt, required this.bar, required this.child});
+
+  final double collapseAt;
+  final Widget bar;
+  final Widget child;
+
+  @override
+  State<_CollapsingHeader> createState() => _CollapsingHeaderState();
+}
+
+class _CollapsingHeaderState extends State<_CollapsingHeader> {
+  final ValueNotifier<bool> _collapsed = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _collapsed.dispose();
+    super.dispose();
+  }
+
+  bool _onScroll(ScrollNotification n) {
+    // Only the page itself, not a sideways row inside it.
+    if (n.depth == 0 && n.metrics.axis == Axis.vertical) _collapsed.value = n.metrics.pixels > widget.collapseAt;
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => _HeaderCollapsed(
+        notifier: _collapsed,
+        child: Stack(
+          children: <Widget>[
+            NotificationListener<ScrollNotification>(onNotification: _onScroll, child: widget.child),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _collapsed,
+                builder: (BuildContext context, bool collapsed, _) => AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 150),
+                  child: collapsed ? widget.bar : const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+/// Todd's change (1.0.22): the compact bar once the photo has scrolled away: paper, painted behind the status bar,
+/// with back, the title, share, favourite and Feedback below it (the [SubTopBar] layout, with the page's actions).
+class _CompactBar extends StatelessWidget {
+  const _CompactBar({required this.recipe, required this.onBack, required this.onShare, required this.onFavorite});
+
+  static const double height = 56;
+
+  final Recipe recipe;
+  final VoidCallback onBack;
+  final VoidCallback onShare;
+  final VoidCallback onFavorite;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final EdgeInsets insets = MediaQuery.paddingOf(context);
+    return Material(
+      key: const ValueKey<String>('detail-bar'),
+      color: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 3,
+      child: Padding(
+        padding: EdgeInsets.only(top: insets.top, left: insets.left, right: insets.right),
+        child: SizedBox(
+          height: height,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4, end: 6),
+            child: IconTheme.merge(
+              data: IconThemeData(color: scheme.onSurface),
+              child: Row(
+                children: <Widget>[
+                  IconButton(
+                    key: const ValueKey<String>('detail-bar-back'),
+                    onPressed: onBack,
+                    icon: const Icon(Icons.arrow_back_rounded, semanticLabel: 'Back'),
+                  ),
+                  Expanded(
+                    child: Text(
+                      upper(recipe.title),
+                      style: Theme.of(context).textTheme.headlineSmall!.copyWith(color: scheme.onSurface),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey<String>('detail-bar-share'),
+                    onPressed: onShare,
+                    icon: const Icon(Icons.ios_share_rounded, semanticLabel: 'Share recipe'),
+                  ),
+                  IconButton(
+                    key: const ValueKey<String>('detail-bar-favorite'),
+                    onPressed: onFavorite,
+                    icon: _FavoriteIcon(favorite: recipe.favorite),
+                  ),
+                  TopBarTrailing.here(context),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PaperButton extends StatelessWidget {
-  const _PaperButton({required this.onPressed, required this.child});
+  const _PaperButton({super.key, required this.onPressed, required this.child});
 
   final VoidCallback onPressed;
   final Widget child;
