@@ -18,6 +18,7 @@ import '../../domain/groups/groups.dart' show InviteCodes;
 import '../../domain/model/models.dart';
 import '../../services/cloud_services.dart';
 import '../../services/family/family_service.dart';
+import '../common/feature_flags.dart';
 import '../common/state_flow_builder.dart';
 import '../shell/providers.dart';
 import '../shell/routes.dart';
@@ -564,7 +565,8 @@ class GroupKindChooser extends StatelessWidget {
           tile(GroupKind.cookingClass, Icons.groups_rounded, 'Cooking Class',
               'Share recipes with friends, vote on favorites, and cook together.'),
           tile(GroupKind.mealTrain, Icons.volunteer_activism_rounded, 'Meal Train',
-              'Organize meals for someone who needs a hand.', enabled: false, note: 'Coming soon'),
+              'A sign-up calendar: people pick a day to bring someone a meal.',
+              enabled: kMealTrainsEnabled, note: kMealTrainsEnabled ? null : 'Coming soon'),
         ],
       ),
     );

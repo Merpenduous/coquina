@@ -1,5 +1,6 @@
 // Todd's changes (1.0.2), the screen half: long-press an ingredient onto the grocery list, take back a star rating,
 // sort the recipe box, and meal trains parked off the Groups screen. (Cook mode's are in cooking_mode_test.dart.)
+import 'package:coquina/features/common/feature_flags.dart';
 import 'package:coquina/domain/model/models.dart';
 import 'package:coquina/domain/search/library_sort.dart';
 import 'package:coquina/features/shell/routes.dart';
@@ -110,12 +111,12 @@ void main() {
     await waitForText(tester, 'Time');
   });
 
-  testScreen('meal trains are parked: the Groups screen offers none', (WidgetTester tester) async {
+  // Parked in 1.0.2, back in 1.0.33 (Todd, 2026-11-27: "a sign-up calendar where people pick a day to bring someone a
+  // meal"): the Groups screen offers them again.
+  testScreen('meal trains are back (1.0.33): the Groups screen offers them', (WidgetTester tester) async {
+    expect(kMealTrainsEnabled, isTrue);
     await show(tester, Routes.groups);
     await waitForText(tester, 'Groups need you to sign in', substring: true, ignoreCase: true);
-    await waitForText(tester, 'Continue with Google', substring: true);
-    expect(shown('Start a meal train'), isFalse);
-    expect(shown('Meal trains'), isFalse);
-    expect(shown('plan meal trains', substring: true), isFalse);
+    await waitForText(tester, 'Meal trains', substring: true, ignoreCase: true);
   });
 }

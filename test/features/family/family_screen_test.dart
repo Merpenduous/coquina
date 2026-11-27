@@ -81,7 +81,7 @@ void main() {
     await tester.pumpAndSettle();
     await waitForText(tester, 'What kind of group?');
     expect(shown('Cooking Class'), isTrue);
-    expect(shown('Coming soon'), isTrue, reason: 'Meal Train waits for Todd');
+    expect(shown('A sign-up calendar: people pick a day to bring someone a meal.'), isTrue, reason: 'Meal Train is back');
     await tester.tap(find.text('Family'));
     await tester.pumpAndSettle();
     await waitForText(tester, 'New family');

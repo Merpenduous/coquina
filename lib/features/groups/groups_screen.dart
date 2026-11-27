@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../design/components.dart';
 import '../../design/spacing.dart';
@@ -26,6 +27,7 @@ import '../common/state_flow_builder.dart';
 import '../cooktogether/cook_together_parts.dart';
 import '../family/family_screen.dart';
 import '../shell/providers.dart';
+import '../shell/routes.dart';
 import 'group_parts.dart';
 
 class GroupsScreen extends ConsumerStatefulWidget {
@@ -319,12 +321,20 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
           GroupKindChooser(
             inFamily: _cloud.family?.family.value != null,
             familyAvailable: _cloud.family != null,
-            onPick: (GroupKind k) => setState(() {
-              _kind = k;
-              _choosingKind = false;
-              _creating = true;
-              _formSerial++;
-            }),
+            onPick: (GroupKind k) {
+              if (k == GroupKind.mealTrain) {
+                // A meal train is its own sign-up calendar (pick a day to bring a meal); it has its own start screen.
+                setState(() => _choosingKind = false);
+                unawaited(context.push(Routes.mealTrainCreate()));
+                return;
+              }
+              setState(() {
+                _kind = k;
+                _choosingKind = false;
+                _creating = true;
+                _formSerial++;
+              });
+            },
             onDismiss: () => setState(() => _choosingKind = false),
           ),
         if (_creating)
