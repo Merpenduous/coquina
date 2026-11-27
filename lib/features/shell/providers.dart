@@ -9,6 +9,9 @@ import '../../app_version.dart';
 import '../../data/data_container.dart';
 import '../../domain/account_deletion.dart';
 import '../../domain/feedback/feedback.dart';
+import '../../domain/feedback/feedback_status.dart';
+import '../../services/feedback/firestore_feedback_status.dart';
+import '../../services/firebase/firebase_provider.dart' show FirebaseProvider;
 import '../../domain/search/recipe_search.dart';
 import '../../domain/model/models.dart';
 import '../../importer/impl.dart';
@@ -58,6 +61,13 @@ final Provider<Widget Function(BuildContext context, String screen)?> topBarTrai
 /// FakeFeedbackSender.
 final Provider<FeedbackSender> feedbackSenderProvider =
     Provider<FeedbackSender>((Ref ref) => ref.watch(cloudServicesProvider).feedback);
+
+/// Todd's change (1.0.20): reads the person's own feedback and its status (Settings > Feedback). Firestore when this
+/// build has Firebase, otherwise never available. Tests override it with a FakeFeedbackStatus.
+final Provider<FeedbackStatusReader> feedbackStatusProvider = Provider<FeedbackStatusReader>((Ref ref) {
+  final FirebaseProvider? fb = ref.watch(cloudServicesProvider).firebase;
+  return fb != null && fb.isAvailable ? FirestoreFeedbackStatus.of(fb) : const NoFeedbackStatus();
+});
 
 /// Kotlin `currentDeviceInfo()`: what the phone says about itself (auto-filled into feedback, never typed). Read from
 /// the diagnostics channel's phone facts; tests override it with a fixed phone (Robolectric's Build values).

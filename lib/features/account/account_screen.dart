@@ -12,6 +12,7 @@ import '../../design/spacing.dart';
 import '../../design/sync_badge.dart';
 import '../../design/type.dart';
 import '../../domain/cloud_contracts.dart';
+import '../../domain/feedback/feedback_status.dart' show NoFeedbackStatus;
 import '../../services/cloud_services.dart';
 import '../common/advanced_features.dart';
 import '../common/apple_sign_in_button.dart';
@@ -20,6 +21,7 @@ import '../common/legal_links.dart';
 import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
 import '../export/export_flow.dart';
+import '../feedback/your_feedback.dart';
 import '../shell/providers.dart';
 import 'account_parts.dart';
 import 'delete_account.dart';
@@ -198,6 +200,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                 body: 'See what others would like Coquina to do, vote, and share your own.',
                                 onPressed: deleting ? null : widget.onOpenIdeas,
                               ),
+                            ],
+                            // Todd's change (1.0.20): what became of the feedback you sent ("Shipped in 1.0.x"). Not
+                            // shown at all in a build with no Firebase (nothing could ever be read).
+                            if (user != null && ref.watch(feedbackStatusProvider) is! NoFeedbackStatus) ...<Widget>[
+                              Semantics(header: true, child: const CategoryHeading('Feedback')),
+                              YourFeedbackSection(uid: user.uid),
                             ],
                             // 1.0.13 (UGC): people blocked on the ideas board or in a group, with Unblock.
                             if (user != null)

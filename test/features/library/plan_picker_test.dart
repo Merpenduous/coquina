@@ -394,6 +394,43 @@ void main() {
         isTrue);
   });
 
+  // Todd's change (1.0.20): "Mixed". The switch is remembered and the preview keeps proteins apart day to day.
+  testScreen('fillMyWeek_mixed_isRemembered_andSpreadsProteins', (WidgetTester tester) async {
+    phone(tester);
+    final CloudServices c = await testCloud(tester);
+    const List<String> meats = <String>['Chicken', 'Beef', 'Pork', 'Salmon'];
+    await tester.runAsync(() => c.data.recipes.saveAll(<Recipe>[
+          for (int i = 0; i < 12; i++)
+            Recipe('m$i', '${meats[i % 4]} supper $i', courses: const <Course>[Course.dinner], favorite: i.isEven),
+        ]));
+    expect(await tester.runAsync(() => c.data.settings.fillMixed.first), isFalse);
+    await pumpApp(tester, c, start: Routes.plan);
+    await until(tester, 'Add a meal', () => shownSub('Add a meal'));
+    await openFill(tester);
+    await until(tester, '7 empty nights', () => shownSub('7 empty nights'));
+    final Finder mixed = find.byKey(const ValueKey<String>('fill-mixed'));
+    await tester.ensureVisible(mixed);
+    await tester.pumpAndSettle();
+    await tester.tap(mixed);
+    await tester.pumpAndSettle();
+    expect(await tester.runAsync(() => c.data.settings.fillMixed.first), isTrue);
+    expect(tester.widget<SwitchListTile>(mixed).value, isTrue);
+    await tester.ensureVisible(find.text('Show dinners'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show dinners'));
+    await tester.pump();
+    await until(tester, 'Add to plan', () => shownSub('Add to plan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to plan'));
+    await tester.pumpAndSettle();
+    await waitUntilAsync(tester, () async => (await c.data.plan.range(longMinValue, longMaxValue)).length == 7,
+        what: 'saved');
+    final List<PlanEntry> added = (await entries(tester, c))..sort((PlanEntry a, PlanEntry b) => a.epochDay.compareTo(b.epochDay));
+    for (int i = 1; i < added.length; i++) {
+      expect(added[i].title.split(' ').first, isNot(added[i - 1].title.split(' ').first), reason: '${added[i - 1].title} then ${added[i].title}');
+    }
+  });
+
   testScreen('fillMyWeek_saysWhenThereIsTooLittle', (WidgetTester tester) async {
     final CloudServices c = await showPlan(tester, <Recipe>[const Recipe('n', 'Never tried')]);
     await openFill(tester);

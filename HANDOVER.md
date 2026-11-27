@@ -129,7 +129,7 @@ via `photoRef`). Never rename or reshape fields in those docs; additive optional
 Unchanged Kotlin fields often asked about: recipe `courses` (course wires), plan `course` (MealSlot wire
 `BREAKFAST`/`LUNCH`/`DINNER`/`SNACK`), grocery `checked` (= bought). Removing a grocery item deletes its doc (tombstone).
 Phone-only, never synced: stores list, store order and learned aisle paths (`grocery-stores.json`), settings
-(`fill_slots`, `advanced_features_enabled`, `add_to_day_also_list`, `library_filters`, ...). 1.0.19: a diet is
+(`fill_slots`, `fill_mixed` (1.0.20), `advanced_features_enabled`, `add_to_day_also_list`, `library_filters`, ...). 1.0.19: a diet is
 only ever read from / written to the recipe's existing `tags` (no new field).
 
 ## 1.0.12 (2026-11-26): the freeze, Tidy up in the background, course chips
