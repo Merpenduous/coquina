@@ -17,6 +17,7 @@ import '../common/feature_flags.dart';
 import '../cooking/cooking_screen.dart';
 import '../cooktogether/cook_together_cook_screen.dart';
 import '../cooktogether/cook_together_host_screen.dart';
+import '../detail/adapt_screen.dart';
 import '../detail/detail_screen.dart';
 import '../firstrun/welcome_screen.dart';
 import '../../domain/model/models.dart';
@@ -274,6 +275,25 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
                       DraftStore.put(PendingRecipe(recipe, DraftOrigin.written, editingId: recipe.id));
                   context.push(Routes.check(key, editing: true));
                 },
+                // Todd's change (1.0.21): "Adapt to my preferences".
+                onAdapt: () => context.push(Routes.adapt(id)),
+              ),
+            );
+          },
+        ),
+        // Todd's change (1.0.21): "Adapt to my preferences"; Save opens the new copy in place of this screen.
+        GoRoute(
+          path: '/recipe/:id/adapt',
+          builder: (BuildContext context, GoRouterState state) {
+            final String id = state.pathParameters['id']!;
+            return Chrome(
+              screen: FeedbackScreens.adapt,
+              child: AdaptScreen(
+                key: ValueKey<String>('adapt-$id'),
+                recipeId: id,
+                onBack: () => popBack(context),
+                onSaved: (String newId) => context.pushReplacement(Routes.detail(newId)),
+                onOpenPlus: () => context.push(Routes.plus),
               ),
             );
           },

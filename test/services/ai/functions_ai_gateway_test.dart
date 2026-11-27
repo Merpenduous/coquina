@@ -212,10 +212,24 @@ void main() {
     expect(await gw2.remaining(), isNull);
   });
 
+  // Todd's change (1.0.21): "Adapt to my preferences" is sent as the server kind 'adapt'; a server from before it
+  // (INVALID_ARGUMENT for an unknown kind, or no function at all) says "not switched on yet", with nothing counted.
+  test('adaptIsSentAsAdapt_andAnOlderServerSaysNotSwitchedOnYet', () async {
+    final (_FakeCallable c, FunctionsAiGateway gw) =
+        gateway((String _, Map<String, Object?>? _) => <String, Object?>{'ok': true, 'text': '{}', 'remaining': 4});
+    expect(await gw.ask(AiKind.adapt, '{"title":"Soup"}'), const AiResultOk('{}', 4));
+    expect(c.calls.single.$2, <String, Object?>{'kind': 'adapt', 'payload': '{"title":"Soup"}'});
+    for (final AiCallError e in <AiCallError>[AiCallError.invalidArgument, AiCallError.notDeployed]) {
+      final (_, FunctionsAiGateway old) = gateway((String _, Map<String, Object?>? _) => throw AiCallException(e));
+      expect(await old.ask(AiKind.adapt, '{}'), const AiResultError(FunctionsAiGateway.notOnYetMessage), reason: '$e');
+    }
+  });
+
   test('everyAppKindHasAServerKind', () {
     const Set<String> server = <String>{
       'simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain', 'organize', 'tidy', //
       'scan', 'learnformat', // Todd's changes (1.0.10 / 1.0.11)
+      'adapt', // Todd's change (1.0.21)
     };
     for (final AiKind it in AiKind.values) {
       expect(server.contains(FunctionsAiGateway.serverKind(it)), isTrue, reason: it.wire);

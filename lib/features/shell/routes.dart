@@ -24,6 +24,9 @@ abstract final class Routes {
   static String check(String draftKey, {bool editing = false, bool fromBrowser = false}) => _q('/check/${_e(draftKey)}',
       <String, String?>{'editing': editing ? 'true' : null, 'from': fromBrowser ? 'browser' : null});
   static String detail(String id) => '/recipe/${_e(id)}';
+
+  /// Todd's change (1.0.21): "Adapt to my preferences" for recipe [id] (saves a new copy).
+  static String adapt(String id) => '/recipe/${_e(id)}/adapt';
   /// [simplified] = open on the simplified steps (Todd 1.0.3: Cook mode opens the view the recipe page shows).
   static String cooking(String id, {int servings = 0, bool simplified = false}) => _q('/cook/${_e(id)}',
       <String, String?>{'servings': servings == 0 ? null : '$servings', 'view': simplified ? 'simplified' : null});
@@ -130,10 +133,14 @@ abstract final class FeedbackScreens {
   static const String snap = 'Snap a recipe';
   static const String browse = 'Browse';
 
+  /// Todd's change (1.0.21).
+  static const String adapt = 'Adapt to my preferences';
+
   static const List<String> all = <String>[
     recipes, plan, pantry, list, groups, recipe, cookMode, checkRecipe, editRecipe, importLink, writeOwn, //
     pantryStarter, welcome, welcomeSignIn, welcomeStarter, welcomeSamples, settings, plus, advancedDemo, mealTrains, mealTrain,
     newMealTrain, mealTrainSummary, recipeKeeper, importFile, shopMode, group, groupRecipe, cookTogetherHost,
     cookTogetherCook, tidyUp, tidyOrganize, tidyClean, tidyDuplicates, tidyPantry, canMake, ideas, snap, browse,
+    adapt,
   ];
 }

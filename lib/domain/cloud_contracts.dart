@@ -303,7 +303,10 @@ enum AiKind {
   scan('SCAN'),
 
   /// Todd's change (1.0.11): work out an unknown import file format once, as a mapping the phone keeps.
-  learnFormat('LEARN_FORMAT');
+  learnFormat('LEARN_FORMAT'),
+
+  /// Todd's change (1.0.21): "Adapt to my preferences": swaps per the cook's wishes, saved as a new copy (1 use).
+  adapt('ADAPT');
 
   const AiKind(this.wire);
 
