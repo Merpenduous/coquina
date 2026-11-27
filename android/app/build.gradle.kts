@@ -184,4 +184,9 @@ dependencies {
     implementation("androidx.core:core:1.17.0")
     // Todd's change (1.0.10): Snap a recipe reads text on the phone (bundled Latin model: works offline, no Play services).
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Todd's change (1.0.22): offline hands-free on phones with no speech recognizer (VoiceChannel.kt). Vosk is
+    // Apache-2.0, JNA Apache-2.0/LGPL-2.1; native code is 16 KB page aligned; minSdk 21. The ~40 MB English model is NOT bundled: the app
+    // downloads it only when asked (features/cooking/voice_pack.dart).
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
 }

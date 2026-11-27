@@ -44,4 +44,16 @@ void main() {
     expect(VoiceCommands.parseAny(<String>['necks deep', 'next step']), isA<VoiceNext>());
     expect(VoiceCommands.parseAny(<String>[]), isNull);
   });
+
+  // Todd's change (1.0.22): the offline engine hears only these, so each must be a command.
+  test('every offline phrase is a command', () {
+    final List<String> all = VoiceCommands.phrases();
+    for (final String s in all) {
+      expect(p(s), isNotNull, reason: s);
+    }
+    expect(all.toSet(), hasLength(all.length));
+    expect(p('read step twenty'), const VoiceRead(20));
+    expect(p('go to step seven'), const VoiceGoTo(7));
+    expect(all, containsAll(<String>['next step', 'go back', 'repeat', 'stop']));
+  });
 }
