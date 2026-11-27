@@ -306,7 +306,10 @@ enum AiKind {
   learnFormat('LEARN_FORMAT'),
 
   /// Todd's change (1.0.21): "Adapt to my preferences": swaps per the cook's wishes, saved as a new copy (1 use).
-  adapt('ADAPT');
+  adapt('ADAPT'),
+
+  /// Todd's change (1.0.22): Save of a "partly" Adapt answer: pays 1 use on the server, no model call.
+  adaptSave('ADAPT_SAVE');
 
   const AiKind(this.wire);
 
@@ -455,17 +458,23 @@ final class AiResultLimitReached extends AiResult {
 
 @immutable
 final class AiResultError extends AiResult {
-  const AiResultError(this.message);
+  const AiResultError(this.message, {this.reason, this.detail});
 
   final String message;
 
-  AiResultError copyWith({String? message}) => AiResultError(message ?? this.message);
+  /// Todd's change (1.0.22): the server's `reason` for a refusal it answered with ok:false (e.g. 'notAdaptable',
+  /// 'consent', 'expired'), and its one-line `why` for 'notAdaptable'. Null for everything else.
+  final String? reason;
+  final String? detail;
+
+  AiResultError copyWith({String? message}) => AiResultError(message ?? this.message, reason: reason, detail: detail);
 
   @override
-  bool operator ==(Object other) => other is AiResultError && other.message == message;
+  bool operator ==(Object other) =>
+      other is AiResultError && other.message == message && other.reason == reason && other.detail == detail;
 
   @override
-  int get hashCode => message.hashCode;
+  int get hashCode => Object.hash(message, reason, detail);
 
   @override
   String toString() => 'Error(message=$message)';

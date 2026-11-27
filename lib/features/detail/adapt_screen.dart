@@ -3,6 +3,11 @@
 // review before / after per line (like Clean up), then Save as a NEW copy "<title> (adapted)". The review and the
 // saved copy say "Check every ingredient label if you have an allergy."; nothing here says the result is safe for an
 // allergy or meets a diet.
+//
+// Todd's change (1.0.22): the one-time disclaimer sheet ("I understand") before the first Adapt; the review shows the
+// same text in a box (it replaced the shorter allergy note); "Probably not adaptable. Try anyway?" from the phone's
+// own pre-check; "This recipe can't be adapted for that" with the server's reason; a "partly" review lists what could
+// not be changed and says Save pays the one use; Cancel leaves without paying.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -37,7 +42,8 @@ class AdaptScreen extends ConsumerStatefulWidget {
 
 class _AdaptScreenState extends ConsumerState<AdaptScreen> {
   late final CloudServices _cloud = ref.read(cloudServicesProvider);
-  late final AdaptController _vm = AdaptController(_cloud, widget.recipeId);
+  late final AdaptController _vm =
+      AdaptController(_cloud, widget.recipeId, confirmDisclaimer: () async => mounted && await showAdaptDisclaimer(context));
   final TextEditingController _typed = TextEditingController();
 
   @override
@@ -143,6 +149,35 @@ class _AdaptScreenState extends ConsumerState<AdaptScreen> {
           ),
           AiQuotaLine(gateway: _cloud.aiGateway, auth: _cloud.auth, refreshKey: s.stage, onOpenPlus: widget.onOpenPlus),
           if (s.message != null) Text(s.message!, style: text.bodyLarge!.copyWith(color: scheme.error)),
+          // Todd's change (1.0.22): the phone's own pre-check. Nothing was sent and nothing is counted.
+          if (s.probablyNot != null)
+            TidyCard(children: <Widget>[
+              Text(AdaptWords.probablyNot, style: text.titleMedium!.copyWith(color: scheme.onSurface)),
+              Muted(AdaptWords.probablyNotWhy(s.probablyNot!)),
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                spacing: Spacing.sm,
+                children: <Widget>[
+                  TextButton(
+                    key: const ValueKey<String>('adapt-precheck-cancel'),
+                    onPressed: _vm.cancelProbablyNot,
+                    child: const Text(AdaptWords.cancel),
+                  ),
+                  FilledButton(
+                    key: const ValueKey<String>('adapt-precheck-anyway'),
+                    onPressed: () => unawaited(_vm.ask(anyway: true)),
+                    child: const Text(AdaptWords.tryAnyway),
+                  ),
+                ],
+              ),
+            ]),
+          // Todd's change (1.0.22): the server judged it can't be adapted; no use was counted.
+          if (s.notAdaptable != null)
+            TidyCard(children: <Widget>[
+              Text(AdaptWords.notAdaptable, style: text.titleMedium!.copyWith(color: scheme.onSurface)),
+              if (s.notAdaptable!.isNotEmpty) _Body(s.notAdaptable!),
+              const Muted(AdaptWords.noUse),
+            ]),
         ]),
       ),
       Padding(
@@ -159,14 +194,30 @@ class _AdaptScreenState extends ConsumerState<AdaptScreen> {
   List<Widget> _review(BuildContext context, AdaptState s) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
-    final CleanedText answer = s.answer!;
+    final AdaptAnswer adapted = s.answer!;
+    final CleanedText answer = adapted.text;
     final List<LineChange> lines = AdaptLogic.diff(s.recipe!, answer);
     return <Widget>[
       Expanded(
         child: _Padded(children: <Widget>[
-          const NoteCard(icon: Icons.error_outline_rounded, bold: 'Allergies:', text: AdaptLogic.allergyNote, tone: NoteTone.warn),
+          // Todd's change (1.0.22): the full disclaimer in a visible box (it replaced the shorter allergy note).
+          const NoteCard(
+            key: ValueKey<String>('adapt-disclaimer-box'),
+            icon: Icons.error_outline_rounded,
+            bold: 'Please note:',
+            text: AdaptLogic.disclaimerText,
+            tone: NoteTone.warn,
+          ),
           const Muted(AdaptWords.reviewHead),
           const Muted(AdaptWords.savesCopy),
+          // Todd's change (1.0.22): a "partly" answer says what it could not change, and that Save pays.
+          if (adapted.unmet.isNotEmpty || adapted.paysOnSave)
+            TidyCard(children: <Widget>[
+              Text(AdaptWords.partlyHead, style: text.titleMedium!.copyWith(color: scheme.onSurface)),
+              if (adapted.unmet.isNotEmpty) _Body(AdaptWords.notChanged(adapted.unmet)),
+              if (adapted.reason.isNotEmpty) Muted(adapted.reason),
+              if (adapted.paysOnSave) const Muted(AdaptWords.paysOnSave),
+            ]),
           TidyCard(children: <Widget>[
             Text(AdaptLogic.copyTitle(answer.title), style: text.titleMedium!.copyWith(color: scheme.onSurface)),
             Muted('You asked for: ${s.sent.join(', ')}'),
@@ -178,13 +229,21 @@ class _AdaptScreenState extends ConsumerState<AdaptScreen> {
             ),
           ]),
           if (s.message != null) Text(s.message!, style: text.bodyLarge!.copyWith(color: scheme.error)),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const ValueKey<String>('adapt-again'),
-              onPressed: s.saving ? null : _vm.tryAgain,
-              child: const Text(AdaptWords.again),
-            ),
+          OverflowBar(
+            spacing: Spacing.sm,
+            children: <Widget>[
+              TextButton(
+                key: const ValueKey<String>('adapt-again'),
+                onPressed: s.saving ? null : _vm.tryAgain,
+                child: const Text(AdaptWords.again),
+              ),
+              // Todd's change (1.0.22): leave without saving (a "partly" answer then costs nothing).
+              TextButton(
+                key: const ValueKey<String>('adapt-cancel'),
+                onPressed: s.saving ? null : widget.onBack,
+                child: const Text(AdaptWords.cancel),
+              ),
+            ],
           ),
         ]),
       ),
@@ -193,6 +252,53 @@ class _AdaptScreenState extends ConsumerState<AdaptScreen> {
         child: PrimaryPillButton(AdaptWords.save, onPressed: () => unawaited(_save()), enabled: !s.saving),
       ),
     ];
+  }
+}
+
+/// Todd's change (1.0.22): the one-time disclaimer before the first Adapt. True = "I understand"; closing the sheet
+/// sends nothing.
+Future<bool> showAdaptDisclaimer(BuildContext context) async {
+  final bool? yes = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useRootNavigator: true,
+    builder: (BuildContext ctx) => const AdaptDisclaimerSheet(),
+  );
+  return yes ?? false;
+}
+
+class AdaptDisclaimerSheet extends StatelessWidget {
+  const AdaptDisclaimerSheet({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Spacing.lg, 0, Spacing.lg, Spacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Semantics(header: true, child: Text(AdaptWords.disclaimerTitle, style: text.headlineSmall)),
+            const SizedBox(height: Spacing.md),
+            Text(AdaptLogic.disclaimerText, style: text.bodyLarge!.copyWith(color: scheme.onSurface)),
+            const SizedBox(height: Spacing.lg),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(
+                key: const ValueKey<String>('adapt-understand'),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(AdaptWords.understand, style: text.labelLarge!.copyWith(color: scheme.onPrimary)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

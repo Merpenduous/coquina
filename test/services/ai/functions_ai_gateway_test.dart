@@ -230,9 +230,28 @@ void main() {
       'simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain', 'organize', 'tidy', //
       'scan', 'learnformat', // Todd's changes (1.0.10 / 1.0.11)
       'adapt', // Todd's change (1.0.21)
+      'adaptsave', // Todd's change (1.0.22): handled by aiRequest before its AI_KINDS check (no model call)
     };
     for (final AiKind it in AiKind.values) {
       expect(server.contains(FunctionsAiGateway.serverKind(it)), isTrue, reason: it.wire);
     }
+  });
+
+  // Todd's change (1.0.22): an ok:false refusal keeps the server's reason and (for notAdaptable) its one-line why.
+  test('adaptRefusalsKeepTheServersReasonAndWhy', () async {
+    final (_FakeCallable c, FunctionsAiGateway gw) = gateway((String _, Map<String, Object?>? _) => <String, Object?>{
+          'ok': false, 'reason': 'notAdaptable', 'message': "This recipe can't be adapted for that. X. No use was counted.",
+          'why': ' X. ', 'counted': false, 'balance': 3,
+        });
+    expect(await gw.ask(AiKind.adapt, '{}'),
+        const AiResultError("This recipe can't be adapted for that. X. No use was counted.", reason: 'notAdaptable', detail: 'X.'));
+    expect(AiResponses.toResult(<String, Object?>{'ok': false, 'reason': 'consent', 'message': 'Read it first.'}),
+        const AiResultError('Read it first.', reason: 'consent'));
+    expect(AiResponses.toResult(<String, Object?>{'ok': false, 'message': 'x'}), const AiResultError('x'));
+    expect(c.calls.single.$2!['kind'], 'adapt');
+    final (_FakeCallable s, FunctionsAiGateway save) =
+        gateway((String _, Map<String, Object?>? _) => <String, Object?>{'ok': true, 'text': '{"saved":true}', 'remaining': 2});
+    expect(await save.ask(AiKind.adaptSave, '{"token":"t"}'), const AiResultOk('{"saved":true}', 2));
+    expect(s.calls.single.$2, <String, Object?>{'kind': 'adaptsave', 'payload': '{"token":"t"}'});
   });
 }

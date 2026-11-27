@@ -157,7 +157,9 @@ void main() {
             // Todd's changes (1.0.10 / 1.0.11): not in Kotlin.
             'SCAN', 'LEARN_FORMAT',
             // Todd's change (1.0.21): "Adapt to my preferences".
-            'ADAPT']);
+            'ADAPT',
+            // Todd's change (1.0.22): Save of a "partly" Adapt answer.
+            'ADAPT_SAVE']);
       expect(AiKind.fromWire('MEAL_TRAIN_IDEAS'), AiKind.mealTrainIdeas);
     });
 

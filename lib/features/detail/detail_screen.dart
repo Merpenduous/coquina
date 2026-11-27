@@ -13,6 +13,7 @@ import '../../domain/contracts.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
 import '../../domain/search/diet_tags.dart';
+import '../../domain/tidy/adapt.dart' show AdaptLogic;
 import '../../importer/recipekeeper/recipe_keeper_mapper.dart';
 import '../../services/ai/functions_ai_gateway.dart';
 import '../../services/cloud_services.dart';
@@ -270,6 +271,18 @@ class _DetailContent extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
+            // Todd's change (1.0.22): an adapted copy (its notes start with the marker line) shows the banner first.
+            if (AdaptLogic.hasBanner(recipe.notes))
+              const Padding(
+                padding: EdgeInsets.only(bottom: Spacing.sm),
+                child: NoteCard(
+                  key: ValueKey<String>('adapted-banner'),
+                  icon: Icons.warning_amber_rounded,
+                  bold: AdaptLogic.bannerBold,
+                  text: AdaptLogic.bannerRest,
+                  tone: NoteTone.warn,
+                ),
+              ),
             Text(recipe.title, style: text.headlineMedium!.copyWith(color: scheme.onSurface)),
             _SourceLine(recipe: recipe, platform: platform),
             if (credit != null)
@@ -418,7 +431,8 @@ class _DetailContent extends ConsumerWidget {
           padding: side + const EdgeInsets.only(top: Spacing.md),
           child: NoteCard(icon: Icons.swap_horiz_rounded, bold: 'Out of ${sub.$1}?', text: sub.$2),
         ),
-      if (recipe.notes.kotlinIsNotBlank)
+      // Todd's change (1.0.22): the banner line already shows at the top, so the notes leave it out.
+      if (AdaptLogic.notesWithoutBanner(recipe.notes).kotlinIsNotBlank)
         Padding(
           padding: side,
           child: Column(
@@ -427,7 +441,8 @@ class _DetailContent extends ConsumerWidget {
               const SectionHeader('Notes'),
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.xs),
-                child: Text(recipe.notes, style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
+                child: Text(AdaptLogic.notesWithoutBanner(recipe.notes),
+                    style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
               ),
             ],
           ),
