@@ -56,11 +56,14 @@ class CourseOffer {
 class FillUi {
   const FillUi(this.weekStart, this.nights,
       {this.draft, this.problem, this.working = false, this.favoritePercent = 50, this.openBySlot = const <MealSlot, List<int>>{},
-      this.slots = const <MealSlot>{MealSlot.dinner}});
+      this.slots = const <MealSlot>{MealSlot.dinner}, this.mixed = false});
 
   /// Todd's change (1.0.12): the open days of every slot, and the slots chosen (remembered).
   final Map<MealSlot, List<int>> openBySlot;
   final Set<MealSlot> slots;
+
+  /// Todd's change (1.0.20): "Mixed" is on (remembered).
+  final bool mixed;
 
   /// Open meals in the chosen slots (what the slider counts).
   int get openMeals => openBySlot.isEmpty ? nights.length : slots.fold(0, (int n, MealSlot s) => n + (openBySlot[s]?.length ?? 0));
@@ -78,12 +81,13 @@ class FillUi {
   final String? problem;
   final bool working;
 
-  FillUi copyWith({Object? draft = unset, Object? problem = unset, bool? working, int? favoritePercent, Set<MealSlot>? slots}) =>
+  FillUi copyWith({Object? draft = unset, Object? problem = unset, bool? working, int? favoritePercent, Set<MealSlot>? slots, bool? mixed}) =>
       FillUi(
         weekStart,
         nights,
         openBySlot: openBySlot,
         slots: slots ?? this.slots,
+        mixed: mixed ?? this.mixed,
         draft: copyArg<WeekDraft?>(draft, this.draft),
         problem: copyArg<String?>(problem, this.problem),
         working: working ?? this.working,
@@ -502,8 +506,9 @@ class PlanController {
       } else {
         final int percent = await _cloud.data.settings.fillFavoritePercent.first;
         final Set<MealSlot> slots = await _cloud.data.settings.fillSlots.first;
+        final bool mixed = await _cloud.data.settings.fillMixed.first;
         if (_disposed) return;
-        fill.value = FillUi(start, nights, favoritePercent: percent, openBySlot: open, slots: slots);
+        fill.value = FillUi(start, nights, favoritePercent: percent, openBySlot: open, slots: slots, mixed: mixed);
       }
     }());
   }
@@ -540,6 +545,14 @@ class PlanController {
     unawaited(_cloud.data.settings.setFillSlots(next).then((_) {}, onError: (Object _) {}));
   }
 
+  /// Todd's change (1.0.20): the "Mixed" switch; remembered.
+  void setFillMixed(bool on) {
+    final FillUi? open = fill.value;
+    if (open == null || open.working) return;
+    fill.value = open.copyWith(mixed: on, problem: null);
+    unawaited(_cloud.data.settings.setFillMixed(on).then((_) {}, onError: (Object _) {}));
+  }
+
   /// Todd's change (1.0.7): the slider's preview ([WeekFill.draftMix]); the position is remembered.
   void chooseFillMix(int favoritePercent) {
     final FillUi? open = fill.value;
@@ -552,9 +565,9 @@ class PlanController {
       final Map<String, int> cooked = await _cloud.data.recipes.lastCooked();
       final WeekDraft draft = await _work<WeekDraft>(
         () => open.openBySlot.isEmpty
-            ? WeekFill.draftMix(favoritePercent, open.nights, mine, entries, cooked, _cloud.data.clock(), random: _random)
+            ? WeekFill.draftMix(favoritePercent, open.nights, mine, entries, cooked, _cloud.data.clock(), random: _random, mixed: open.mixed)
             : WeekFill.draftMixSlots(favoritePercent, <MealSlot, List<int>>{for (final MealSlot s in open.slots) s: open.openBySlot[s] ?? const <int>[]},
-                mine, entries, cooked, _cloud.data.clock(), random: _random),
+                mine, entries, cooked, _cloud.data.clock(), random: _random, mixed: open.mixed),
       );
       if (_disposed) return;
       final FillUi? now = fill.value;

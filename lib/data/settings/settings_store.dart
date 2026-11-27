@@ -74,6 +74,11 @@ abstract class SettingsStore {
 
   Future<void> setFillSlots(Set<MealSlot> slots);
 
+  /// Todd's change (1.0.20): Fill my week's "Mixed" switch (spread cuisines and main proteins). Default off.
+  Stream<bool> get fillMixed;
+
+  Future<void> setFillMixed(bool on);
+
   /// Todd's change (1.0.15): the Settings switch "Advanced features". Default on. Off: no AI button, prompt or count
   /// anywhere and nothing is sent (services/ai/advanced_features_gate.dart). Per phone: settings never sync.
   Stream<bool> get advancedFeaturesEnabled;
@@ -115,6 +120,9 @@ abstract final class SettingsKeys {
 
   /// Todd's change (1.0.12): comma-separated MealSlot wires. Not a Kotlin key.
   static const String fillSlots = 'fill_slots';
+
+  /// Todd's change (1.0.20): bool, default false. Not a Kotlin key.
+  static const String fillMixed = 'fill_mixed';
 
   /// Todd's change (1.0.15): bool, default true. Not a Kotlin key.
   static const String advancedFeaturesEnabled = 'advanced_features_enabled';
@@ -245,6 +253,12 @@ class DataStoreSettings implements SettingsStore {
   @override
   Future<void> setFillSlots(Set<MealSlot> slots) =>
       _put(SettingsKeys.fillSlots, StringPreference(<String>[for (final MealSlot s in MealSlot.values) if (slots.contains(s)) s.wire].join(',')));
+
+  @override
+  Stream<bool> get fillMixed => _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.fillMixed) ?? false);
+
+  @override
+  Future<void> setFillMixed(bool on) => _put(SettingsKeys.fillMixed, BoolPreference(on));
 
   @override
   Stream<bool> get advancedFeaturesEnabled =>
@@ -380,6 +394,15 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<void> setFillFavoritePercent(int percent) async => _fillPercent.value = percent.clamp(0, 100);
 
+  // Todd's change (1.0.20): Fill my week's "Mixed", default off.
+  final MutableStateFlow<bool> _fillMixed = MutableStateFlow<bool>(false);
+
+  @override
+  Stream<bool> get fillMixed => _fillMixed.stream;
+
+  @override
+  Future<void> setFillMixed(bool on) async => _fillMixed.value = on;
+
   // Todd's change (1.0.15): the Advanced features switch, default on.
   final MutableStateFlow<bool> _advanced = MutableStateFlow<bool>(true);
 
@@ -416,6 +439,7 @@ class InMemorySettings implements SettingsStore {
     _sort.value = LibrarySort.recent;
     _fillPercent.value = 50;
     _fillSlots.value = const <MealSlot>{MealSlot.dinner};
+    _fillMixed.value = false;
     _photoBackup.value = true;
     _photoNetwork.value = false;
     _photoTold.value = false;

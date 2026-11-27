@@ -325,6 +325,7 @@ class _FollowFill extends StatelessWidget {
             onStyle: vm.chooseFill,
             onMix: vm.chooseFillMix,
             onSlot: vm.toggleFillSlot,
+            onMixed: vm.setFillMixed,
             onSwap: vm.swapFill,
             onRemove: vm.removeFill,
             onBack: vm.backFill,

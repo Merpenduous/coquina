@@ -19,6 +19,7 @@ class FillWeekSheet extends StatelessWidget {
     required this.onStyle,
     this.onMix,
     this.onSlot,
+    this.onMixed,
     required this.onSwap,
     required this.onRemove,
     required this.onBack,
@@ -33,6 +34,9 @@ class FillWeekSheet extends StatelessWidget {
 
   /// Todd's change (1.0.12): a course chip tapped.
   final ValueChanged<MealSlot>? onSlot;
+
+  /// Todd's change (1.0.20): the "Mixed" switch flipped (spread cuisines and main proteins).
+  final ValueChanged<bool>? onMixed;
   final ValueChanged<int> onSwap;
   final ValueChanged<int> onRemove;
   final VoidCallback onBack;
@@ -57,7 +61,7 @@ class FillWeekSheet extends StatelessWidget {
             if (draft == null)
               Flexible(
                 child: SingleChildScrollView(
-                  child: onMix == null ? _Choose(fill: fill, onStyle: onStyle) : _ChooseMix(fill: fill, onMix: onMix!, onSlot: onSlot),
+                  child: onMix == null ? _Choose(fill: fill, onStyle: onStyle) : _ChooseMix(fill: fill, onMix: onMix!, onSlot: onSlot, onMixed: onMixed),
                 ),
               )
             else
@@ -109,11 +113,12 @@ class _Choose extends StatelessWidget {
 /// Todd's change (1.0.7): "Fill my week add slider for new and faves". One step per empty night, from all new to all
 /// favorites, with a live "3 favorites, 4 new"; the position is remembered (FillUi.favoritePercent).
 class _ChooseMix extends StatefulWidget {
-  const _ChooseMix({required this.fill, required this.onMix, this.onSlot});
+  const _ChooseMix({required this.fill, required this.onMix, this.onSlot, this.onMixed});
 
   final FillUi fill;
   final ValueChanged<int> onMix;
   final ValueChanged<MealSlot>? onSlot;
+  final ValueChanged<bool>? onMixed;
 
   @override
   State<_ChooseMix> createState() => _ChooseMixState();
@@ -188,6 +193,16 @@ class _ChooseMixState extends State<_ChooseMix> {
           'Favorites: rated 4 or 5 stars, hearted, or cooked lately. New: never cooked first, then the longest ago.',
           style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
         ),
+        // Todd's change (1.0.20): "call it mixed".
+        if (widget.onMixed != null)
+          SwitchListTile(
+            key: const ValueKey<String>('fill-mixed'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Mixed'),
+            subtitle: const Text('Spread cuisines and proteins over the week'),
+            value: fill.mixed,
+            onChanged: fill.working ? null : widget.onMixed,
+          ),
         PrimaryPillButton(
           fill.working
               ? 'Picking…'

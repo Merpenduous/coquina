@@ -13,6 +13,7 @@ import '../model/course.dart';
 import '../model/meal_slot.dart';
 import '../model/models.dart';
 import '../search/recipe_search.dart';
+import 'meal_variety.dart';
 
 /// What "Fill my week" picks from.
 enum FillStyle {
@@ -194,6 +195,7 @@ abstract final class WeekFill {
     Map<String, int> lastCooked,
     int now, {
     KotlinRandom? random,
+    bool mixed = false,
   }) {
     final List<WeekPick> picks = <WeekPick>[];
     final List<Recipe> spare = <Recipe>[];
@@ -204,7 +206,7 @@ abstract final class WeekFill {
       if (days == null || days.isEmpty) continue;
       open += days.length;
       final WeekDraft d =
-          draftMix(favoritePercent, days, recipes, taken, lastCooked, now, random: random, slot: slot);
+          draftMix(favoritePercent, days, recipes, taken, lastCooked, now, random: random, slot: slot, mixed: mixed);
       picks.addAll(d.picks);
       for (final WeekPick p in d.picks) {
         taken.add(PlanEntry('fill-${p.key}', p.epochDay, PlanKind.recipe, p.recipe.title, recipeId: p.recipe.id, course: slot));
@@ -289,6 +291,8 @@ abstract final class WeekFill {
   /// The slider's draft: [split] of the nights from the Recent favorites line and the rest from the Something new line
   /// (the same two lines [draft] uses; a recipe on both counts as a favorite). When one line runs short the other fills
   /// in. Favorites and new are spread through the week rather than bunched. [WeekDraft.style] is the larger share.
+  /// Todd's change (1.0.20): [mixed] ("Mixed") keeps the same counts but takes, from the line due, the first recipe
+  /// whose main protein and cuisine differ from the day before and after (best effort: the least repeating one).
   static WeekDraft draftMix(
     int favoritePercent,
     List<int> nights,
@@ -298,6 +302,7 @@ abstract final class WeekFill {
     int now, {
     KotlinRandom? random,
     MealSlot slot = MealSlot.dinner,
+    bool mixed = false,
   }) {
     final KotlinRandom rnd = random ?? KotlinRandom.defaultRandom;
     final Set<String> usedIds = <String>{
@@ -329,19 +334,44 @@ abstract final class WeekFill {
     nu += (newLine.length - nu) < short ? newLine.length - nu : short;
     final int total = fav + nu;
     final List<WeekPick> picks = <WeekPick>[];
+    // Todd's change (1.0.20): the two lines as queues, so Mixed can take a later one of the same line (the
+    // favorites/new counts stay exactly the slider's). Off, it always takes the first: the same picks as before.
+    final List<Recipe> favQ = List<Recipe>.of(favLine);
+    final List<Recipe> newQ = List<Recipe>.of(newLine);
+    final _Neighbours? near = mixed ? _Neighbours(weekEntries, recipes) : null;
     int fi = 0, ni = 0;
     for (int i = 0; i < total; i++) {
       // Spread: the i-th night is a favorite when the running share of favorites falls behind.
       final bool takeFav = ni >= nu || (fi < fav && (fi * total) <= (i * fav));
-      picks.add(WeekPick(nights[i], takeFav ? favLine[fi++] : newLine[ni++], slot: slot));
+      if (takeFav) {
+        fi++;
+      } else {
+        ni++;
+      }
+      final List<Recipe> q = takeFav ? favQ : newQ;
+      final Recipe r = q.removeAt(near == null ? 0 : near.bestIndex(q, nights[i]));
+      near?.add(nights[i], r);
+      picks.add(WeekPick(nights[i], r, slot: slot));
     }
-    final List<Recipe> spare = <Recipe>[...favLine.skip(fi), ...newLine.skip(ni)];
+    final List<Recipe> spare = <Recipe>[...favQ, ...newQ];
     return WeekDraft(
       favoritePercent >= 50 ? FillStyle.recentFavorites : FillStyle.somethingNew,
       List<WeekPick>.unmodifiable(picks),
       List<Recipe>.unmodifiable(spare),
       nights.length,
     );
+  }
+
+  /// Todd's change (1.0.20): how often [picks] repeat a main protein or a cuisine from one day to the next (every
+  /// slot of both days counts). 0 = nothing back to back.
+  static int clashes(List<WeekPick> picks) {
+    int n = 0;
+    for (final WeekPick a in picks) {
+      for (final WeekPick b in picks) {
+        if (b.epochDay == a.epochDay + 1) n += MealVariety.of(a.recipe).clash(MealVariety.of(b.recipe));
+      }
+    }
+    return n;
   }
 
   static List<Recipe> _ordered(
@@ -425,4 +455,47 @@ abstract final class WeekFill {
     'jams', 'preserves', 'marinade', 'marinades', 'rub', 'rubs', 'seasoning', 'seasonings', 'coffee', 'icing',
     'frosting',
   };
+}
+
+/// Todd's change (1.0.20): Mixed. What is already on each day of the week (planned meals and this fill's picks, in
+/// every slot), so a pick can keep away from the main protein and cuisine of the day before and the day after.
+final class _Neighbours {
+  _Neighbours(List<PlanEntry> weekEntries, List<Recipe> recipes) {
+    final Map<String, Recipe> byId = <String, Recipe>{for (final Recipe r in recipes) r.id: r};
+    for (final PlanEntry e in weekEntries) {
+      final Recipe? r = e.recipeId == null ? null : byId[e.recipeId];
+      if (r != null) add(e.epochDay, r);
+    }
+  }
+
+  final Map<int, List<MealKind>> _days = <int, List<MealKind>>{};
+  final Map<String, MealKind> _kinds = <String, MealKind>{};
+
+  MealKind _kind(Recipe r) => _kinds.putIfAbsent(r.id, () => MealVariety.of(r));
+
+  void add(int epochDay, Recipe r) => (_days[epochDay] ??= <MealKind>[]).add(_kind(r));
+
+  int _score(Recipe r, int epochDay) {
+    final MealKind k = _kind(r);
+    int n = 0;
+    for (final MealKind o in <MealKind>[...?_days[epochDay - 1], ...?_days[epochDay + 1]]) {
+      n += k.clash(o);
+    }
+    return n;
+  }
+
+  /// The first in [line] that repeats nothing next door; when every one does, the first that repeats least.
+  int bestIndex(List<Recipe> line, int epochDay) {
+    int best = 0;
+    int bestScore = -1;
+    for (int i = 0; i < line.length; i++) {
+      final int s = _score(line[i], epochDay);
+      if (s == 0) return i;
+      if (bestScore < 0 || s < bestScore) {
+        best = i;
+        bestScore = s;
+      }
+    }
+    return best;
+  }
 }
