@@ -1,8 +1,12 @@
 // Todd's change (1.0.6): long-press a recipe in the box to add it to the shopping list or to a day.
+import 'package:coquina/data/database/entities.dart';
+import 'package:coquina/domain/cloud_contracts.dart';
+import 'package:coquina/domain/fakes/cloud_fakes.dart';
 import 'package:coquina/domain/model/meal_slot.dart';
 import 'package:coquina/domain/model/models.dart';
 import 'package:coquina/domain/parse/parsing.dart';
 import 'package:coquina/services/cloud_services.dart';
+import 'package:flutter/material.dart' hide Step;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
@@ -106,5 +110,54 @@ void main() {
     await waitForText(tester, 'Added 2 items to your list');
     expect((await tester.runAsync(() => c.data.plan.range(-1 << 40, 1 << 40)))!.single.recipeId, 'pancakes');
     await waitUntilAsync(tester, () => c.data.settings.addToDayAlsoList.first, what: 'remembered');
+  });
+
+  // Todd's change (1.0.24): "Long press also give option to delete recipe". The recipe page's confirmation and its delete
+  // path (a sync tombstone); the recipe page offers no Undo, so neither does the menu.
+  Future<CloudServices> signedInBox(WidgetTester tester) async {
+    phone(tester);
+    final CloudServices c = await testCloud(tester,
+        auth: FakeAuthService(initialUser: const AuthUser('ann', 'ann@example.com', 'Ann', null)));
+    await tester.runAsync(() async {
+      await c.data.recipes.save(_r);
+      await c.data.db.syncOutboxDao().clear();
+    });
+    return c;
+  }
+
+  testScreen('Delete recipe is in the menu, in the error colour, and Cancel keeps the recipe', (WidgetTester tester) async {
+    final CloudServices c = await signedInBox(tester);
+    await pumpApp(tester, c);
+    await _hold(tester);
+    final Finder item = find.text('Delete recipe');
+    expect(item, findsOneWidget);
+    expect(tester.widget<Text>(item).style?.color, Theme.of(tester.element(item)).colorScheme.error);
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete this recipe?'), findsOneWidget);
+    expect(find.text('"Pancakes" will be removed from your box.'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete this recipe?'), findsNothing);
+    expect((await tester.runAsync(() => c.data.recipes.get('pancakes')))?.title, 'Pancakes');
+    expect(await tester.runAsync(() => c.data.db.syncOutboxDao().count()), 0);
+    expect(find.text('Pancakes'), findsOneWidget);
+  });
+
+  testScreen('Delete recipe, confirmed: gone from the box and queued as a tombstone, with no Undo', (WidgetTester tester) async {
+    final CloudServices c = await signedInBox(tester);
+    await pumpApp(tester, c);
+    await _hold(tester);
+    await tester.tap(find.text('Delete recipe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await waitUntilAsync(tester, () async => await c.data.recipes.get('pancakes') == null, what: 'deleted');
+    await waitUntil(tester, () => find.text('Pancakes').evaluate().isEmpty, what: 'gone from the box');
+    final List<SyncOutboxEntity> out = (await tester.runAsync(() => c.data.db.syncOutboxDao().next(10)))!;
+    expect(out.single.collection, 'users/ann/recipes');
+    expect(out.single.docId, 'pancakes');
+    expect(out.single.fieldsJson, '{"isDeleted":true}');
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsNothing);
   });
 }

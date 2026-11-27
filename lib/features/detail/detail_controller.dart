@@ -397,12 +397,18 @@ class DetailController {
   void messageShown() => _update(_local.copyWith(message: null));
 
   Future<void> delete(VoidCallback onDone) async {
+    await deleteRecipe(_cloud, recipeId);
+    if (!_disposed) onDone();
+  }
+
+  /// Todd's change (1.0.24): "Long press also give option to delete recipe". The one delete path, shared by the recipe
+  /// page and the box's long-press menu (library/quick_actions.dart), so both queue the same sync tombstone.
+  static Future<void> deleteRecipe(CloudServices cloud, String recipeId) async {
     try {
-      await _cloud.data.recipes.delete(recipeId);
+      await cloud.data.recipes.delete(recipeId);
     } on Object {
       // Kotlin runCatching: back out anyway.
     }
-    if (!_disposed) onDone();
   }
 
   void dispose() {

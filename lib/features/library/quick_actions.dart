@@ -12,9 +12,11 @@ import '../../domain/model/models.dart';
 import '../../domain/misc.dart';
 import '../../services/cloud_services.dart';
 import '../common/messages.dart';
+import '../detail/detail_controller.dart';
+import '../detail/detail_screen.dart' show confirmDeleteRecipe;
 import '../plan/meal_day_picker.dart';
 
-enum QuickAction { list, day }
+enum QuickAction { list, day, delete }
 
 /// The long-press menu for [recipe]; runs what was picked.
 Future<void> showRecipeQuickActions(BuildContext context, CloudServices cloud, Recipe recipe,
@@ -43,6 +45,13 @@ Future<void> showRecipeQuickActions(BuildContext context, CloudServices cloud, R
             title: const Text('Add to a day'),
             onTap: () => Navigator.of(ctx).pop(QuickAction.day),
           ),
+          // Todd's change (1.0.24): "Long press also give option to delete recipe". Destructive, so it is last and in the
+          // error colour; it asks first, in the recipe page's words.
+          ListTile(
+            leading: Icon(Icons.delete_outline_rounded, color: Theme.of(ctx).colorScheme.error),
+            title: Text('Delete recipe', style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+            onTap: () => Navigator.of(ctx).pop(QuickAction.delete),
+          ),
           const SizedBox(height: Spacing.sm),
         ],
       ),
@@ -54,6 +63,9 @@ Future<void> showRecipeQuickActions(BuildContext context, CloudServices cloud, R
       await _addToList(context, cloud, recipe);
     case QuickAction.day:
       await _addToDay(context, cloud, recipe, (today ?? () => LocalDate.fromDateTime(DateTime.now()))());
+    case QuickAction.delete:
+      // Todd's change (1.0.24): the recipe page's confirmation and delete path (no Undo there, so none here).
+      if (await confirmDeleteRecipe(context, recipe.title)) await DetailController.deleteRecipe(cloud, recipe.id);
   }
 }
 

@@ -221,19 +221,7 @@ class _DetailContent extends ConsumerWidget {
   final ValueChanged<Recipe>? onEdit;
 
   Future<void> _confirmDelete(BuildContext context) async {
-    final TextTheme t = Theme.of(context).textTheme;
-    final bool? yes = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: Text('Delete this recipe?', style: t.headlineSmall),
-        content: Text('"${recipe.title}" will be removed from your box.', style: t.bodyMedium),
-        actions: <Widget>[
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Delete')),
-        ],
-      ),
-    );
-    if (yes ?? false) await vm.delete(onBack);
+    if (await confirmDeleteRecipe(context, recipe.title)) await vm.delete(onBack);
   }
 
   @override
@@ -1211,6 +1199,24 @@ class _StepRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Todd's change (1.0.24): the recipe page's delete confirmation, shared with the box's long-press "Delete recipe" so
+/// both ask in the same words. True when Delete was tapped.
+Future<bool> confirmDeleteRecipe(BuildContext context, String title) async {
+  final TextTheme t = Theme.of(context).textTheme;
+  final bool? yes = await showDialog<bool>(
+    context: context,
+    builder: (BuildContext ctx) => AlertDialog(
+      title: Text('Delete this recipe?', style: t.headlineSmall),
+      content: Text('"$title" will be removed from your box.', style: t.bodyMedium),
+      actions: <Widget>[
+        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Delete')),
+      ],
+    ),
+  );
+  return yes ?? false;
 }
 
 void _shareRecipe(PlatformActions platform, Recipe recipe) {
