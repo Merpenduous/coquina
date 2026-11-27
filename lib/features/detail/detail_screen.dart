@@ -24,6 +24,7 @@ import '../common/platform_actions.dart';
 import '../common/safety_ui.dart';
 import '../shell/providers.dart';
 import '../suggest/suggestions_row.dart';
+import 'adapt_controller.dart' show AdaptWords;
 import 'detail_controller.dart';
 import 'recipe_text.dart';
 
@@ -50,7 +51,11 @@ class DetailScreen extends ConsumerStatefulWidget {
     this.onEdit,
     this.onOpenRecipe,
     this.onOpenGroupRecipe,
+    this.onAdapt,
   });
+
+  /// Todd's change (1.0.21): "Adapt to my preferences" (no button without it; hidden while Advanced features are off).
+  final VoidCallback? onAdapt;
 
   /// Todd's change (1.0.7): "You might also like" opens these (no row without them).
   final ValueChanged<String>? onOpenRecipe;
@@ -144,6 +149,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
             vm: _vm,
             onBack: widget.onBack,
             onEdit: widget.onEdit,
+            onAdapt: widget.onAdapt,
             // Todd's change (1.0.16): the row is parked behind kYouMightAlsoLikeEnabled (off).
             suggestions: !kYouMightAlsoLikeEnabled || widget.onOpenRecipe == null
                 ? null
@@ -200,8 +206,10 @@ class _DetailContent extends ConsumerWidget {
     required this.quotaLine,
     this.onEdit,
     this.suggestions,
+    this.onAdapt,
   });
 
+  final VoidCallback? onAdapt;
   final Widget? suggestions;
   final Recipe recipe;
   final DetailUiState state;
@@ -351,6 +359,20 @@ class _DetailContent extends ConsumerWidget {
             if (advanced) ...<Widget>[
               const SizedBox(height: Spacing.sm),
               _SimplifyCard(on: state.simplifyOn, busy: state.simplifying, onToggle: vm.setSimplify),
+              // Todd's change (1.0.21): "Adapt to my preferences", beside Simplify; only with Advanced features on.
+              if (onAdapt != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: Spacing.sm),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinePillButton(
+                      AdaptWords.button,
+                      key: const ValueKey<String>('adapt-open'),
+                      onPressed: onAdapt!,
+                      icon: Icons.tune_rounded,
+                    ),
+                  ),
+                ),
             ],
             // Todd's change (1.0.15): no use count while Advanced features are off.
             AdvancedOnly(child: Padding(padding: const EdgeInsets.only(top: Spacing.sm), child: quotaLine)),

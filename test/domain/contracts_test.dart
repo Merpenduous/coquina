@@ -155,7 +155,9 @@ void main() {
       expect(AiKind.values.map((AiKind k) => k.wire).toList(),
           <String>['CLEAN_UP', 'SIMPLIFY', 'SUGGEST_TAGS', 'SUBSTITUTE', 'FILL_WEEK', 'MEAL_TRAIN_IDEAS', 'ASK', 'ORGANIZE', 'TIDY',
             // Todd's changes (1.0.10 / 1.0.11): not in Kotlin.
-            'SCAN', 'LEARN_FORMAT']);
+            'SCAN', 'LEARN_FORMAT',
+            // Todd's change (1.0.21): "Adapt to my preferences".
+            'ADAPT']);
       expect(AiKind.fromWire('MEAL_TRAIN_IDEAS'), AiKind.mealTrainIdeas);
     });
 
