@@ -46,6 +46,7 @@ void main() {
     final Finder card = find.text('Simplify and standardize', skipOffstage: false);
     await tester.scrollUntilVisible(card, 200,
         scrollable: find.descendant(of: find.byKey(const ValueKey<String>('detail-list')), matching: find.byType(Scrollable)));
+    await revealCentered(tester, card);
     await tester.pumpAndSettle();
     await tester.tap(card);
     await waitUntil(tester, () => find.textContaining(simpleOne, skipOffstage: false).evaluate().isNotEmpty,

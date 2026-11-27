@@ -39,7 +39,7 @@ Future<void> _waitFor(WidgetTester tester, String text) => waitForText(tester, t
 
 Future<void> _click(WidgetTester tester, String text) async {
   final Finder f = find.text(text).first;
-  await tester.ensureVisible(f);
+  await revealCentered(tester, f);
   await tester.pump();
   await tester.tap(f);
   await tester.pump();

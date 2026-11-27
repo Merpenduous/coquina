@@ -93,6 +93,8 @@ void main() {
     await waitFor(tester, 'Brown Butter Banana Bread');
     await tester.scrollUntilVisible(find.text('Simplify and standardize'), 200,
         scrollable: find.byType(Scrollable).first);
+    // Todd's change (1.0.22): scrolled to the very top, the card would sit under the compact bar; bring it clear.
+    await tester.drag(find.byKey(const ValueKey<String>('detail-list')), const Offset(0, 160));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Simplify and standardize'));
     await waitFor(tester, 'down from 7', substring: true);

@@ -241,6 +241,13 @@ Future<void> waitForText(WidgetTester tester, String text, {bool substring = fal
 Future<void> waitGone(WidgetTester tester, String text) =>
     waitUntil(tester, () => !shown(text), what: 'text "$text" to go');
 
+/// Todd's change (1.0.22): `tester.ensureVisible` scrolls its target to the very top of the scroll view, where the
+/// recipe page's compact bar (laid over the top once the photo has scrolled away) covers it. This centres it instead.
+Future<void> revealCentered(WidgetTester tester, Finder finder) async {
+  await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
+  await tester.pump();
+}
+
 /// Kotlin `onAllNodesWithContentDescription(desc)`: a semantics label on screen.
 bool described(String label) => find.bySemanticsLabel(label).hitTestable().evaluate().isNotEmpty ||
     find.bySemanticsLabel(label).evaluate().isNotEmpty;
