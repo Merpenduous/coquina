@@ -564,6 +564,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
                 controller: _pager,
                 itemCount: cookingPageCount(steps.length),
                 onPageChanged: (int p) {
+                  if (p >= madeItPage) _vm.reachedMadeIt(); // Todd's change (1.0.29): the cook's time stops here
                   setState(() => _page = p);
                   _reportPage(_vm.state.value);
                 },
@@ -577,6 +578,9 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
                     unitSystem: state.unitSystem,
                     onTimer: (DetectedTimer t) => _startTimer(t, '$prefix:$index:${t.start}'),
                     onAddIngredient: (int i) => unawaited(_addIngredient(i)),
+                    // Todd's change (1.0.29): swipe up at the end of a step goes on, like swiping left (the last
+                    // step goes to "You made it!").
+                    onSwipeUpAtEnd: () => _toPage(index + 1),
                   );
                 },
               ),
@@ -847,6 +851,9 @@ class _ProgressBars extends StatelessWidget {
 }
 
 /// One step: the big number, the step text with the amounts written in (bold) and its time phrases as links.
+/// How far (logical pixels) a swipe up must pull past the end of a step to go to the next one (1.0.29).
+const double cookSwipeUpDistance = 48;
+
 class _StepPage extends StatefulWidget {
   const _StepPage({
     required this.number,
@@ -856,6 +863,7 @@ class _StepPage extends StatefulWidget {
     required this.unitSystem,
     required this.onTimer,
     required this.onAddIngredient,
+    this.onSwipeUpAtEnd,
   });
 
   final int number;
@@ -868,12 +876,41 @@ class _StepPage extends StatefulWidget {
   /// Todd's change (1.0.18): a long press on a written-in amount; the index is into Recipe.ingredients.
   final ValueChanged<int> onAddIngredient;
 
+  /// Todd's change (1.0.29): a swipe up that starts with the step already scrolled to its end (a short step always is).
+  final VoidCallback? onSwipeUpAtEnd;
+
   @override
   State<_StepPage> createState() => _StepPageState();
 }
 
 class _StepPageState extends State<_StepPage> {
   final List<GestureRecognizer> _recognizers = <GestureRecognizer>[];
+
+  /// Swipe up past the end: armed only when the drag starts at the end, so scrolling a long step down never skips it.
+  bool _startedAtEnd = false;
+  double _pull = 0;
+  bool _fired = false;
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.depth != 0 || widget.onSwipeUpAtEnd == null) return false;
+    if (n is ScrollStartNotification) {
+      _startedAtEnd = n.dragDetails != null && n.metrics.pixels >= n.metrics.maxScrollExtent - 1;
+      _pull = 0;
+      _fired = false;
+    } else if (n is OverscrollNotification) {
+      if (_startedAtEnd && !_fired && n.dragDetails != null && n.overscroll > 0) {
+        _pull += n.overscroll;
+        if (_pull >= cookSwipeUpDistance) {
+          _fired = true;
+          widget.onSwipeUpAtEnd!();
+        }
+      }
+    } else if (n is ScrollEndNotification) {
+      _startedAtEnd = false;
+      _pull = 0;
+    }
+    return false;
+  }
 
   void _dropRecognizers() {
     for (final GestureRecognizer r in _recognizers) {
@@ -934,7 +971,11 @@ class _StepPageState extends State<_StepPage> {
       spans.add(TextSpan(text: r.text, style: style, recognizer: tap));
     }
     final String? detail = step.detail;
-    return SingleChildScrollView(
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: SingleChildScrollView(
+      // Always scrollable (and clamped) so a short step still sees the drag and reports the pull past its end.
+      physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
       padding: const EdgeInsets.symmetric(horizontal: Spacing.xl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -961,6 +1002,7 @@ class _StepPageState extends State<_StepPage> {
             ),
           const SizedBox(height: Spacing.lg),
         ],
+      ),
       ),
     );
   }

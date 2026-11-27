@@ -55,18 +55,18 @@ void main() {
     expect((await tester.runAsync(() => c.data.grocery.all()))!.single.name, 'Kosher salt');
   });
 
-  testScreen('a star rating can be cleared, with Clear or by tapping the given star again', (WidgetTester tester) async {
+  testScreen('a rating can be cleared, with Clear or by tapping the given face again', (WidgetTester tester) async {
     final CloudServices c = await show(tester, Routes.detail(soup));
-    await waitForText(tester, 'You: 5');
+    await waitForText(tester, 'You: loved it');
     await tester.tap(find.byKey(const ValueKey<String>('clear-rating')));
     await waitForText(tester, 'Tap to rate');
     expect((await soupNow(tester, c)).rating, isNull);
     expect(find.byKey(const ValueKey<String>('clear-rating')), findsNothing);
 
-    await tester.tap(find.bySemanticsLabel('3 stars').first);
-    await waitForText(tester, 'You: 3');
+    await tester.tap(find.bySemanticsLabel('3 of 5, it was OK').first);
+    await waitForText(tester, 'You: it was OK');
     expect((await soupNow(tester, c)).rating, 3);
-    await tester.tap(find.bySemanticsLabel('3 stars').first);
+    await tester.tap(find.bySemanticsLabel('3 of 5, it was OK').first);
     await waitForText(tester, 'Tap to rate');
     expect((await soupNow(tester, c)).rating, isNull);
   });

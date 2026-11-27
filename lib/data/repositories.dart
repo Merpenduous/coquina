@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 
+import '../domain/cooking/make_time.dart';
 import '../domain/grocery/grocery.dart';
 import '../domain/kotlin_compat.dart';
 import '../domain/kotlinx_json.dart';
@@ -269,13 +270,16 @@ class RecipeRepository {
       });
 
   /// [ease] (Todd's change 1.0.5): "how easy was this to make", kept on the recipe like the stars.
-  Future<void> logCook(CookLog log, {int? ease}) async {
+  /// [makeSeconds] (Todd's change 1.0.29): how long this cook took (MakeTime), added to the recipe's average.
+  Future<void> logCook(CookLog log, {int? ease, int? makeSeconds}) async {
     await _db.cookLogDao().upsert(CookLogEntity(log.id.kotlinIsBlank ? Ids.newId() : log.id, log.recipeId, log.cookedAt,
         log.rating, log.note, log.photo, ownerUid: _outbox.owner));
     await update(
         log.recipeId,
-        (Recipe it) => it.copyWith(
-            cookedCount: it.cookedCount + 1, rating: log.rating ?? it.rating, easeRating: ease ?? it.easeRating));
+        (Recipe it) => MakeTime.add(
+            it.copyWith(
+                cookedCount: it.cookedCount + 1, rating: log.rating ?? it.rating, easeRating: ease ?? it.easeRating),
+            makeSeconds));
   }
 
   /// Todd's change (1.0.15): every cook on this phone (Export my recipes), oldest first.

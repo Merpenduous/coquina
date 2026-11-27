@@ -2,6 +2,7 @@
 // code, share from the recipe page, vote in the group box. Plus tests for the Phase 5d Fable-pass fixes (share is
 // confirmed and can be undone, the average shown apart from your vote, a missing group recipe, US spelling).
 import 'package:coquina/data/database/entities.dart';
+import 'package:coquina/design/components.dart';
 import 'package:coquina/domain/cloud_contracts.dart';
 import 'package:coquina/domain/fakes/cloud_fakes.dart';
 import 'package:coquina/domain/groups/fake_groups_remote.dart';
@@ -149,7 +150,7 @@ void main() {
     await _waitFor(tester, "Grandma's Pie");
     // Fable-pass fix: the line reads "Group 2 · 1 vote · tap to vote" (the average, apart from your stars).
     await _waitFor(tester, '2 · 1 vote · tap to vote');
-    await tester.tap(find.bySemanticsLabel('4 stars').first);
+    await tester.tap(find.bySemanticsLabel('4 of 5, liked it').first);
     await tester.pump();
     await _waitFor(tester, '3 · 2 votes · you 4');
     final SyncOutboxEntity vote =
@@ -207,12 +208,14 @@ void main() {
     final CloudServices c = await testCloud(tester);
     const GroupRecipe gr = GroupRecipe('g1', Recipe('r1', 'Pie'), 'cat', votes: <String, int>{'cat': 4, 'dan': 5});
     await pumpScreen(tester, c, Scaffold(body: GroupVoteRow(recipe: gr, myUid: 'ann', onVote: (_) {})));
-    // Not voted: no star is filled, although the group's average is 4.5.
-    expect(find.byIcon(Icons.star_border_rounded), findsNWidgets(5));
+    // Not voted: no face is picked (all five in colour, none greyed), although the group's average is 4.5.
+    for (int i = 1; i <= 5; i++) {
+      expect(tester.widget<Icon>(find.byKey(ValueKey<String>('vote-face-$i'))).color, ratingFaceColors[i - 1]);
+    }
     expect(shown('Group 4.5 · 2 votes · tap to vote'), isTrue);
     expect(find.bySemanticsLabel(RegExp('^Group average 4.5')), findsOneWidget);
-    // Each star is a 48dp-high target.
-    expect(tester.getSize(find.bySemanticsLabel('1 star')).height, greaterThanOrEqualTo(48));
+    // Each face is a 48dp-high target.
+    expect(tester.getSize(find.bySemanticsLabel('1 of 5, did not like it')).height, greaterThanOrEqualTo(48));
   });
 
   testScreen('Fable-pass fix: a missing group recipe says so instead of Loading forever', (WidgetTester tester) async {
@@ -260,13 +263,13 @@ void main() {
     await _waitFor(tester, 'Family');
     await _click(tester, 'Family');
     await _waitFor(tester, '3 · 2 votes · you 4');
-    await tester.tap(find.bySemanticsLabel('4 stars').first);
+    await tester.tap(find.bySemanticsLabel('4 of 5, liked it').first);
     await tester.pump();
     await _waitFor(tester, '2 · 1 vote · tap to vote');
     expect((await _outbox(tester, c)).where((SyncOutboxEntity it) => it.collection == 'groups/g1/recipes/r1/ratings'),
         isEmpty);
     // Another star still votes.
-    await tester.tap(find.bySemanticsLabel('5 stars').first);
+    await tester.tap(find.bySemanticsLabel('5 of 5, loved it').first);
     await tester.pump();
     await _waitFor(tester, 'you 5');
   });
@@ -281,7 +284,7 @@ void main() {
     await pumpApp(tester, c, start: Routes.groupRecipe('g1', 'r1'));
     await _waitFor(tester, 'you 4');
     remote.offline = true;
-    await tester.tap(find.bySemanticsLabel('4 stars').first);
+    await tester.tap(find.bySemanticsLabel('4 of 5, liked it').first);
     await tester.pump();
     await _waitFor(tester, "Couldn't clear your vote");
     expect(shown('you 4', substring: true), isTrue);

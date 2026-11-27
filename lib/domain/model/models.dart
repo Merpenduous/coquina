@@ -345,6 +345,8 @@ final class Recipe {
     this.createdAt = 0,
     this.updatedAt = 0,
     this.easeRating,
+    this.makeSecondsTotal = 0,
+    this.makeTimedCount = 0,
   });
 
   factory Recipe.fromJson(Map<String, Object?> json) => Recipe(
@@ -392,6 +394,8 @@ final class Recipe {
         createdAt: KotlinJson.optional(json, 'createdAt', KotlinJson.decodeLong, () => 0),
         updatedAt: KotlinJson.optional(json, 'updatedAt', KotlinJson.decodeLong, () => 0),
         easeRating: KotlinJson.nullable(json, 'easeRating', KotlinJson.decodeInt),
+        makeSecondsTotal: KotlinJson.optional(json, 'makeSecondsTotal', KotlinJson.decodeLong, () => 0),
+        makeTimedCount: KotlinJson.optional(json, 'makeTimedCount', KotlinJson.decodeInt, () => 0),
       );
 
   static Recipe decode(Object? value, String path) => Recipe.fromJson(_obj(value, path));
@@ -436,6 +440,13 @@ final class Recipe {
   /// (green smile), null = not asked yet. Not in Kotlin: written only when set (defaults included or not), so every
   /// JSON the Kotlin app recorded still encodes byte for byte, and older app versions ignore the field.
   final int? easeRating;
+
+  /// Todd's change (1.0.29): "your average time to make it". Each timed cook (Cook mode opened to "You made it!", see
+  /// MakeTime) adds its seconds to [makeSecondsTotal] and 1 to [makeTimedCount]; the average is total / count. Not in
+  /// Kotlin: written only when non-zero (defaults included or not), like [easeRating], so older apps and the web app
+  /// simply ignore them.
+  final int makeSecondsTotal;
+  final int makeTimedCount;
   final String notes;
   final String boxId;
   final int cookedCount;
@@ -483,6 +494,8 @@ final class Recipe {
       if (d || createdAt != 0) 'createdAt': createdAt,
       if (d || updatedAt != 0) 'updatedAt': updatedAt,
       if (easeRating != null) 'easeRating': easeRating,
+      if (makeSecondsTotal != 0) 'makeSecondsTotal': makeSecondsTotal,
+      if (makeTimedCount != 0) 'makeTimedCount': makeTimedCount,
     };
   }
 
@@ -512,6 +525,8 @@ final class Recipe {
     int? createdAt,
     int? updatedAt,
     Object? easeRating = unset,
+    int? makeSecondsTotal,
+    int? makeTimedCount,
   }) =>
       Recipe(
         id ?? this.id,
@@ -539,6 +554,8 @@ final class Recipe {
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
         easeRating: copyArg<int?>(easeRating, this.easeRating),
+        makeSecondsTotal: makeSecondsTotal ?? this.makeSecondsTotal,
+        makeTimedCount: makeTimedCount ?? this.makeTimedCount,
       );
 
   @override
@@ -568,7 +585,9 @@ final class Recipe {
       other.cookedCount == cookedCount &&
       other.createdAt == createdAt &&
       other.updatedAt == updatedAt &&
-      other.easeRating == easeRating;
+      other.easeRating == easeRating &&
+      other.makeSecondsTotal == makeSecondsTotal &&
+      other.makeTimedCount == makeTimedCount;
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -597,9 +616,11 @@ final class Recipe {
         createdAt,
         updatedAt,
         easeRating,
+        makeSecondsTotal,
+        makeTimedCount,
       ]);
 
-  // easeRating (1.0.5) is left out, so the string matches Kotlin's data-class toString.
+  // easeRating (1.0.5) and the make times (1.0.29) are left out, so the string matches Kotlin's data-class toString.
   @override
   String toString() => 'Recipe(id=$id, title=$title, description=$description, photo=${kotlinToString(photo)}, '
       'photoRef=${kotlinToString(photoRef)}, prepMinutes=${kotlinToString(prepMinutes)}, '

@@ -61,7 +61,7 @@ void main() {
       children: <Widget>[
         TagChip(key: const Key('chip'), text: 'Vegetarian', selected: false, onPressed: () => chip++),
         TogglePill(key: const Key('pill'), text: 'Basil', selected: true, onPressed: () => pill++),
-        StarRow(key: const Key('stars'), rating: 2, size: 16, onRate: (int i) => star = i),
+        FaceRating(key: const Key('stars'), rating: 2, size: 16, onRate: (int i) => star = i),
         SizedBox(
           width: 300,
           child: Segmented(key: const Key('seg'), options: const <String>['My box', 'Family'], selected: 0, onSelect: (int i) => seg = i),

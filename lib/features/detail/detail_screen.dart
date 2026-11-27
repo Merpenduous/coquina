@@ -10,6 +10,7 @@ import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../design/type.dart' show upper;
 import '../../domain/contracts.dart';
+import '../../domain/cooking/make_time.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
 import '../../domain/search/diet_tags.dart';
@@ -280,17 +281,17 @@ class _DetailContent extends ConsumerWidget {
               padding: const EdgeInsets.only(top: Spacing.xs),
               child: Row(
                 children: <Widget>[
-                  StarRow(rating: recipe.rating, size: 20, onRate: vm.rate),
+                  FaceRating(rating: recipe.rating, size: 22, onRate: vm.rate),
                   const SizedBox(width: Spacing.sm),
                   Flexible(
                     child: Text(
-                      recipe.rating != null ? 'You: ${recipe.rating}' : 'Tap to rate',
+                      recipe.rating != null ? 'You: ${ratingWord(recipe.rating!)}' : 'Tap to rate',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ),
-                  // Todd's change (1.0.2): a rating can be taken back (also by tapping the given star again).
+                  // Todd's change (1.0.2): a rating can be taken back (also by tapping the given face again).
                   if (recipe.rating != null)
                     TextButton(
                       key: const ValueKey<String>('clear-rating'),
@@ -308,6 +309,16 @@ class _DetailContent extends ConsumerWidget {
                 ],
               ),
             ),
+            // Todd's change (1.0.29): your average time to make it, from the cooks timed in Cook mode.
+            if (MakeTime.summary(recipe) case final String made)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Spacing.xs),
+                child: Text(
+                  made,
+                  key: const ValueKey<String>('make-time-average'),
+                  style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ),
             _StatRow(recipe: recipe),
             // Phase 5d: the button pads itself (Spacing.sm above), so a signed-out page has no gap.
             if (shareToGroup != null) shareToGroup(context, recipe),

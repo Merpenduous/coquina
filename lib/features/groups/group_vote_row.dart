@@ -7,6 +7,7 @@
 // card above it.
 import 'package:flutter/material.dart';
 
+import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../domain/groups/groups.dart';
 
@@ -45,7 +46,7 @@ class GroupVoteRow extends StatelessWidget {
             child: Row(
               children: <Widget>[
                 if (avg != null) ...<Widget>[
-                  Icon(Icons.star_rounded, size: 12, color: scheme.onSurfaceVariant),
+                  Icon(ratingFaceFor(avg), size: 12, color: scheme.onSurfaceVariant),
                   const SizedBox(width: 2),
                 ],
                 Flexible(child: Text(avg == null ? Ratings.summary(recipe, myUid) : 'Group ${Ratings.summary(recipe, myUid)}', style: line)),
@@ -58,8 +59,9 @@ class GroupVoteRow extends StatelessWidget {
   }
 }
 
-/// Five stars showing [vote] only (never an average), each a 48dp-high target labelled "1 star", "2 stars", ... and
-/// as wide as the row allows, up to 48dp.
+/// Five faces showing [vote] only (never an average), each a 48dp-high target labelled "1 of 5, did not like it", ...
+/// and as wide as the row allows, up to 48dp. Todd's change (1.0.29): faces, not stars (the vote is the same 1..5).
+/// The face you gave is in its colour, the others grey; all are in colour until you vote.
 class YourVoteStars extends StatelessWidget {
   const YourVoteStars({super.key, required this.vote, required this.onVote, this.onClear, this.size = 18});
 
@@ -72,7 +74,7 @@ class YourVoteStars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color accent = Theme.of(context).colorScheme.primary;
+    final Color off = Theme.of(context).colorScheme.outlineVariant;
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {
         final double each = c.hasBoundedWidth ? (c.maxWidth / 5).clamp(size + 8, 48.0) : 48.0;
@@ -83,9 +85,9 @@ class YourVoteStars extends StatelessWidget {
             children: <Widget>[
               for (int i = 1; i <= 5; i++)
                 Semantics(
-                  label: '$i star${i > 1 ? 's' : ''}',
+                  label: ratingFaceLabel(i),
                   button: true,
-                  selected: (vote ?? 0) >= i,
+                  selected: vote == i,
                   onTapHint: vote == i && onClear != null ? 'Clear your vote' : null,
                   excludeSemantics: true,
                   child: SizedBox(
@@ -98,8 +100,9 @@ class YourVoteStars extends StatelessWidget {
                         onTap: () => vote == i && onClear != null ? onClear!() : onVote(i),
                         child: Center(
                           child: Icon(
-                            (vote ?? 0) >= i ? Icons.star_rounded : Icons.star_border_rounded,
-                            color: accent,
+                            ratingFaces[i - 1],
+                            key: ValueKey<String>('vote-face-$i'),
+                            color: vote == null || vote == i ? ratingFaceColors[i - 1] : off,
                             size: size,
                           ),
                         ),

@@ -23,7 +23,7 @@ void main() {
       final RateLater r = RateLater(notifier: n, now: () => now);
       await r.ask(_toast);
       final int due = 1000 + const Duration(minutes: 30).inMilliseconds;
-      expect(n.scheduled['rate-toast'], (due, 'How was Cinnamon Toast?', 'Tap to give it stars.'));
+      expect(n.scheduled['rate-toast'], (due, 'How was Cinnamon Toast?', 'Tap to rate it.'));
       expect(await r.due(), isNull);
       expect(await r.next(), due);
       now = due;
@@ -82,7 +82,7 @@ void main() {
     await tester.tap(find.text('I made this'));
     await tester.pumpAndSettle();
     await waitForText(tester, 'How easy was Cinnamon Toast to make?');
-    expect(find.bySemanticsLabel('5 stars'), findsNothing); // the stars wait half an hour
+    expect(find.bySemanticsLabel('5 of 5, loved it'), findsNothing); // the meal rating waits half an hour
     await tester.tap(find.byKey(const ValueKey<String>('ease-5')));
     await tester.pump();
     await waitForText(tester, 'Very easy to make');
@@ -105,7 +105,8 @@ void main() {
     await pumpApp(tester, c, overrides: <Override>[rateLaterProvider.overrideWithValue(later)]);
     await waitForText(tester, 'How was Cinnamon Toast?');
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byIcon(Icons.star_border_rounded)).at(3));
+    // Todd's change (1.0.29): faces, not stars.
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.bySemanticsLabel('4 of 5, liked it')));
     await tester.pump();
     await tester.tap(find.text('Save').last);
     await waitUntilAsync(tester, () async => (await c.data.recipes.get('toast'))?.rating == 4, what: 'rated');

@@ -604,10 +604,44 @@ class TouchTarget48 extends StatelessWidget {
       );
 }
 
-/// Read-only or tappable five stars in accent red. Tappable stars are (size + 12) circles labelled "1 star",
-/// "2 stars", ...
-class StarRow extends StatelessWidget {
-  const StarRow({super.key, required this.rating, this.size = 18, this.onRate});
+/// Todd's change (1.0.29): "Rating for meals should include happy face rating." Ratings (the meal's own and a group
+/// vote) are five faces, frown in red to big smile in green, like the made-it page's "How easy" faces. The value is the
+/// same 1..5 as the stars were, so nothing synced changes.
+const List<IconData> ratingFaces = <IconData>[
+  Icons.sentiment_very_dissatisfied_rounded,
+  Icons.sentiment_dissatisfied_rounded,
+  Icons.sentiment_neutral_rounded,
+  Icons.sentiment_satisfied_rounded,
+  Icons.sentiment_very_satisfied_rounded,
+];
+
+/// Red to green, one per face.
+const List<Color> ratingFaceColors = <Color>[
+  Color(0xFFD32F2F),
+  Color(0xFFEF6C00),
+  Color(0xFFF9A825),
+  Color(0xFF7CB342),
+  Color(0xFF2E7D32),
+];
+
+const List<String> _ratingWords = <String>['did not like it', 'not great', 'it was OK', 'liked it', 'loved it'];
+
+/// What face [i] (1..5) means: "liked it".
+String ratingWord(int i) => _ratingWords[i.clamp(1, 5) - 1];
+
+/// The spoken label of face [i] (1..5): "4 of 5, liked it".
+String ratingFaceLabel(int i) => '$i of 5, ${ratingWord(i)}';
+
+/// The face for a rating or an average (rounded), or null for none.
+IconData? ratingFaceFor(num? rating) {
+  if (rating == null || rating <= 0) return null;
+  return ratingFaces[(rating.round().clamp(1, 5)) - 1];
+}
+
+/// Five faces showing [rating]: the given face in its colour, the others grey (all in colour until one is given).
+/// Tappable faces are (size + 12) circles in a 48dp-high target, labelled "1 of 5, did not like it", ...
+class FaceRating extends StatelessWidget {
+  const FaceRating({super.key, required this.rating, this.size = 18, this.onRate});
 
   final int? rating;
   final double size;
@@ -615,30 +649,30 @@ class StarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color accent = Theme.of(context).colorScheme.primary;
+    final Color off = Theme.of(context).colorScheme.outlineVariant;
     final ValueChanged<int>? rate = onRate;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         for (int i = 1; i <= 5; i++) ...<Widget>[
           if (i > 1) const SizedBox(width: 2),
-          _star(i, accent, rate),
+          _face(i, off, rate),
         ],
       ],
     );
   }
 
-  Widget _star(int i, Color accent, ValueChanged<int>? rate) {
-    final bool filled = (rating ?? 0) >= i;
-    final Widget icon = Icon(filled ? Icons.star_rounded : Icons.star_border_rounded, color: accent, size: size);
+  Widget _face(int i, Color off, ValueChanged<int>? rate) {
+    final bool given = rating == i;
+    final Color color = rating == null || given ? ratingFaceColors[i - 1] : off;
+    final Widget icon = Icon(ratingFaces[i - 1], key: ValueKey<String>('rating-face-$i'), color: color, size: size);
     if (rate == null) return SizedBox(width: size, height: size, child: icon);
     return Semantics(
-      label: '$i star${i > 1 ? 's' : ''}',
+      label: ratingFaceLabel(i),
       button: true,
-      selected: filled,
+      selected: given,
       excludeSemantics: true,
-      // Fable-pass fix: 48dp high. Five 48dp-wide stars would not fit a 160dp card, so each stays size + 12 wide (the
-      // circle Kotlin drew).
+      // 48dp high; each stays size + 12 wide so five fit a 160dp card.
       child: TouchTarget48(
         onTap: () => rate(i),
         child: SizedBox(

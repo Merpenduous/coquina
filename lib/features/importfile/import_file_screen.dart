@@ -688,7 +688,7 @@ class _Details extends StatelessWidget {
       if (r.prepMinutes != null) 'Prep ${r.prepMinutes} min',
       if (r.cookMinutes != null) 'Cook ${r.cookMinutes} min',
       if (r.totalMinutes != null) 'Total ${r.totalMinutes} min',
-      if (r.rating != null) '${r.rating} of 5 stars',
+      if (r.rating != null) 'rated ${r.rating} of 5',
       if (r.favorite) 'Favorite',
       if (r.sourceName != null) r.sourceName! else if (r.sourceUrl != null) r.sourceUrl!,
     ];

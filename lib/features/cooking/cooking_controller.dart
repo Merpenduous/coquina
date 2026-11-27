@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../../data/local_data_wipe.dart';
+import '../../domain/cooking/make_time.dart';
 import '../../domain/grocery/grocery.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/misc.dart';
@@ -104,6 +105,7 @@ class CookingController {
     bool simplified = false,
   })  : _now = now ?? (() => DateTime.now().millisecondsSinceEpoch),
         _showSimplified = simplified {
+    _startedAt = _now();
     _subs.add((recipeSource ?? _cloud.data.recipes.observe(recipeId)).listen((Recipe? r) {
       _recipe = r;
       _recipeRead = true;
@@ -144,6 +146,13 @@ class CookingController {
 
   /// One id per screen, so a retried Save upserts the same log row.
   final String _cookLogId = Ids.newId();
+
+  /// Todd's change (1.0.29): the cook is timed from Cook mode opening to its first "You made it!" (MakeTime).
+  late final int _startedAt;
+  int? _madeItAt;
+
+  /// The screen reached "You made it!" (only the first time counts).
+  void reachedMadeIt() => _madeItAt ??= _now();
   File? _photoFile;
   bool _saved = false;
 
@@ -252,7 +261,7 @@ class CookingController {
           rating: rating,
           note: note.kotlinTrim().kotlinIsBlank ? null : note.kotlinTrim(),
           photo: photo,
-        ), ease: ease);
+        ), ease: ease, makeSeconds: MakeTime.secondsBetween(_startedAt, _madeItAt ?? _now()));
         // The cook is logged; a pantry hiccup must not make the user log it twice.
         try {
           uses = await _cloud.data.pantry.drawDown(recipe, factor: factor);

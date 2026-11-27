@@ -190,7 +190,7 @@ class _ChooseMixState extends State<_ChooseMix> {
           ),
         ),
         Text(
-          'Favorites: rated 4 or 5 stars, hearted, or cooked lately. New: never cooked first, then the longest ago.',
+          'Favorites: rated a smile or better, hearted, or cooked lately. New: never cooked first, then the longest ago.',
           style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
         ),
         // Todd's change (1.0.20): "call it mixed".

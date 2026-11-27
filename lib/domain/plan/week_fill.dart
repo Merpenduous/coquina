@@ -20,7 +20,7 @@ enum FillStyle {
   recentFavorites(
     'RECENT_FAVORITES',
     'Recent favorites',
-    'Favorites, rated 4 or 5 stars, or cooked lately',
+    'Favorites, rated a smile or better, or cooked lately',
     'No favorite dinners to pick from. Heart or rate a few, or try Something new.',
   ),
   somethingNew(

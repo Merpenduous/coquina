@@ -72,7 +72,7 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
             Semantics(header: true, child: Text(exportLabel, style: text.headlineSmall)),
             const SizedBox(height: Spacing.sm),
             Text(
-              'Every recipe goes in, with its photos, stars, notes, tags, courses and the times you made it. '
+              'Every recipe goes in, with its photos, ratings, notes, tags, courses and the times you made it. '
               'Also include:',
               style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
             ),

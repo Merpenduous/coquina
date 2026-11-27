@@ -116,7 +116,7 @@ class RateLater {
     final Map<String, int> m = Map<String, int>.of(await _read());
     m[recipe.id] = due;
     await _write(m);
-    notifier.schedule(reminderId(recipe.id), due, 'How was ${recipe.title}?', 'Tap to give it stars.');
+    notifier.schedule(reminderId(recipe.id), due, 'How was ${recipe.title}?', 'Tap to rate it.');
   }
 
   /// The oldest meal whose time has come, or null.

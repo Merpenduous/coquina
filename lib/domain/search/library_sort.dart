@@ -7,7 +7,7 @@ enum LibrarySort {
   /// Today's order: the box as the database gives it (last changed first).
   recent('recent', 'Recently changed'),
   alphabetical('az', 'A–Z'),
-  stars('stars', 'Stars, high to low'),
+  stars('stars', 'Rating, best first'),
   cookTime('time', 'Cook time, short to long');
 
   const LibrarySort(this.wire, this.label);

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../domain/cooking/make_time.dart';
 import '../../domain/model/models.dart';
 import '../../services/cloud_services.dart';
 import '../shell/providers.dart';
@@ -99,9 +100,14 @@ class _RateMealDialogState extends State<RateMealDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Text('Give the meal itself some stars.', style: t.bodyMedium),
+          Text('How did you like the meal itself?', style: t.bodyMedium),
           const SizedBox(height: 12),
-          StarRow(rating: _stars, size: 28, onRate: (int s) => setState(() => _stars = s)),
+          FaceRating(rating: _stars, size: 32, onRate: (int s) => setState(() => _stars = s)),
+          // Todd's change (1.0.29): the average time to make it sits with the rating.
+          if (MakeTime.summary(widget.recipe) case final String made) ...<Widget>[
+            const SizedBox(height: 12),
+            Text(made, key: const ValueKey<String>('rate-make-time'), style: t.bodySmall),
+          ],
         ],
       ),
       actions: <Widget>[
