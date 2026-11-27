@@ -248,5 +248,10 @@ void main() {
         find.ancestor(of: find.text(firstRunPromise), matching: find.byType(Container)).first);
     expect((band.decoration! as ShapeDecoration).color, welcomeTextBand);
     expect(FeedbackButtonFill.maybeOf(tester.element(find.text('Feedback'))), welcomeTextBand);
+    // Todd's change (1.0.25): "Lose the white circle around the feedback pill": no outline anywhere.
+    final Material pill = tester.widget<Material>(
+        find.ancestor(of: find.text('Feedback'), matching: find.byType(Material)).first);
+    expect(pill.shape, isA<StadiumBorder>());
+    expect((pill.shape! as StadiumBorder).side, BorderSide.none);
   });
 }

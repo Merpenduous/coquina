@@ -356,13 +356,13 @@ void main() {
   test('applyRunsToTheEndAndStaysUndoable_whenTheScreenIsLeft', () async {
     final List<Recipe> all = <Recipe>[for (int i = 1; i <= 5; i++) await save('R$i', <String>['1 egg'])];
     final Future<ApplyResult> apply = c.tidy.applyOrganize(<(Recipe, OrganizeSuggestion)>[
-      for (final Recipe it in all) (it, OrganizeSuggestion(it.id, const <Course>[Course.dinner], const <String>['T'], '')),
+      for (final Recipe it in all) (it, OrganizeSuggestion(it.id, const <Course>[Course.dinner], const <String>['Quick'] /* 1.0.25: one letter is a junk tag */, '')),
     ], replace: false);
     // Left in the middle: the undo list is written before the first recipe is, and leaving stops nothing.
     await c.data.tidyStore.data.stream.firstWhere((TidyData it) => it.batches.isNotEmpty);
     await apply;
     for (final Recipe it in all) {
-      expect((await c.data.recipes.get(it.id))!.tags, <String>['T']);
+      expect((await c.data.recipes.get(it.id))!.tags, <String>['Quick']);
     }
     final UndoBatch batch = (await c.tidy.undoable()).single;
     expect(batch.recipes.length, 5);

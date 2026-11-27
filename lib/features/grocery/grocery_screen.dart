@@ -209,6 +209,42 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
     _say(items.length == 1 ? 'Removed ${items.single.name}' : 'Removed ${items.length} items', undo: before);
   }
 
+  /// Todd's change (1.0.25): Clear all, after a confirmation with the count; the same remove path as Remove (so the
+  /// removals sync), and Undo puts the list back exactly as it was.
+  Future<void> _clearAll(String? view) async {
+    final List<GroceryItem> items = _vm.clearAllTargets();
+    if (items.isEmpty) {
+      _say(view == null ? 'All is already empty.' : '$view is already empty.');
+      return;
+    }
+    final String count = items.length == 1 ? '1 item' : '${items.length} items';
+    final TextTheme t = Theme.of(context).textTheme;
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(view == null ? 'Clear All?' : 'Clear $view?', style: t.headlineSmall),
+        content: Text(
+          view == null
+              ? 'Takes $count off the list. Items in your stores stay.'
+              : 'Takes $count off the $view list.',
+          style: t.bodyMedium,
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(
+            key: const ValueKey<String>('grocery-clear-all-confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('Clear $count'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final List<GroceryItem> before = await _vm.snapshot();
+    await _vm.removeAll(items);
+    _say('Cleared $count', undo: before);
+  }
+
   Future<void> _remove(GroceryItem item) async {
     final List<GroceryItem> before = await _vm.snapshot();
     _vm.remove(item);
@@ -286,6 +322,12 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
               BrandTopBar(
                 'Grocery list',
                 actions: <Widget>[
+                  if (state.loaded && !state.isEmpty)
+                    IconButton(
+                      key: const ValueKey<String>('grocery-clear-all'),
+                      onPressed: () => unawaited(_clearAll(state.view)),
+                      icon: const Icon(Icons.delete_sweep_rounded, semanticLabel: 'Clear all'),
+                    ),
                   IconButton(
                     onPressed: () {
                       if (state.toBuy.isEmpty) {

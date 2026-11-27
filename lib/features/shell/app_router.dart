@@ -522,7 +522,13 @@ StatefulShellBranch _tabRoute(String path, GoRouterWidgetBuilder builder) => Sta
 
 /// Kotlin `navController.popBackStack()`: back one screen; nothing happens when this is the only one.
 void popBack(BuildContext context) {
-  if (context.canPop()) context.pop();
+  // Todd's change (1.0.25): a screen at the bottom of the stack (Todd's stopped Organize run on 1.0.11) used to
+  // ignore the back arrow and the swipe; it now goes home instead of doing nothing.
+  if (context.canPop()) {
+    context.pop();
+  } else {
+    context.go(Routes.library);
+  }
 }
 
 /// Kotlin `NavHostController.toRecipes()`: back to the recipe box, with everything above it gone.

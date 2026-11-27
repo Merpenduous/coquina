@@ -149,7 +149,7 @@ void main() {
     final _Script ai = _Script(_quota, <AiResult>[ok('Bread'), ok('Cake'), const AiResultLimitReached('No advanced feature uses left today.', null)]);
     final CloudServices c = await _container(tester, ai: ai);
     for (final String it in <String>['bread', 'cake', 'pie']) {
-      await _add(tester, c, it, it, <String>['1/2 c. flour']);
+      await _add(tester, c, it, it, <String>['1/2 c. flor']);
     }
     await _show(tester, c, _tool(TidyTool.cleanUp));
     await _wait(tester, 'Pick some recipes first.');
@@ -164,7 +164,7 @@ void main() {
     await _tap(tester, find.text('Save 1 recipe'));
     await _wait(tester, 'Changed 1 recipe.');
     final List<String> titles = (await tester.runAsync(c.data.recipes.all))!.map((Recipe it) => it.title).toList()..sort();
-    expect(titles, <String>['Bread', 'cake', 'pie']);
+    expect(titles, <String>['bread', 'cake', 'pie'] /* 1.0.25: a capital alone is put back */);
     expect((await _get(tester, c, 'bread')).ingredients.single.raw, '½ cup flour');
   });
 
@@ -306,7 +306,7 @@ void main() {
     final _Script ai = _Script(_quota, <AiResult>[ok('Bread')]); // the second ask throws (nothing left to answer)
     final CloudServices c = await _container(tester, ai: ai);
     for (final String it in <String>['bread', 'cake']) {
-      await _add(tester, c, it, it, <String>['1/2 c. flour']);
+      await _add(tester, c, it, it, <String>['1/2 c. flor']);
     }
     await _show(tester, c, _tool(TidyTool.cleanUp));
     await _wait(tester, 'Pick some recipes first.');

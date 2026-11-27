@@ -128,7 +128,7 @@ String syncStatusLabel(SyncStatus status) => switch (status) {
 String entitlementLabel(Entitlement e) => switch (e.source) {
       EntitlementSource.none => 'Advanced features',
       EntitlementSource.play => 'Advanced features are on',
-      EntitlementSource.family => 'Advanced features: unlimited (family)',
+      EntitlementSource.family => 'Advanced features: unlimited',
     };
 
 /// Kotlin `DateUtils.getRelativeTimeSpanString(time, now, MINUTE_IN_MILLIS)` in English: "Last synced 5 minutes ago".

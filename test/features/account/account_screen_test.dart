@@ -89,7 +89,7 @@ void main() {
     await _wait(tester, 'Ada Lovelace');
     await _wait(tester, 'ada@example.com');
     await _wait(tester, 'Up to date');
-    await _wait(tester, 'Advanced features: unlimited (family)');
+    await _wait(tester, 'Advanced features: unlimited');
     await shot(tester, '24-account-signed-in');
     await _scrollTap(tester, 'Sign out');
     await _wait(tester, 'Sign in to unlock more');

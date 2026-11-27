@@ -351,6 +351,16 @@ class GroceryController {
     _emit();
   }
 
+  /// Todd's change (1.0.25): "Add clear all to grocery list". What Clear all takes off: on All, every item that is
+  /// in no store this phone knows (to buy, bought or covered by the pantry); in a store's list, every item in that
+  /// store. Items in other stores are never touched.
+  List<GroceryItem> clearAllTargets() {
+    final List<GroceryItem> items = _items ?? const <GroceryItem>[];
+    final StoreBook b = book;
+    final String? view = b.find(_view);
+    return <GroceryItem>[for (final GroceryItem it in items) if (b.find(it.store) == view) it];
+  }
+
   /// "Add anyway" on an item skipped because the pantry has it: manual items are never skipped.
   void addAnyway(GroceryItem item) => _run(() => _cloud.data.grocery.setManual(item.id));
 

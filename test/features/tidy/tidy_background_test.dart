@@ -73,7 +73,8 @@ void main() {
     gateway = _Hang(<AiResult>[_ok('Apple pie'), _ok('Bean soup')]);
     int now = 1000;
     cloud = CloudServices.inMemory(clock: () => now++, auth: auth, aiGateway: gateway);
-    for (final String t in <String>['apple pie', 'bean soup', 'carrot cake']) {
+    // Misspelled on purpose: since 1.0.25 a capital letter alone is a trivial edit and is put back.
+    for (final String t in <String>['aple pie', 'bean sop', 'carot cake']) {
       await cloud.data.recipes.save(
           Recipe('', t, ingredients: <Ingredient>[IngredientParser.parse('1 egg')], steps: const <Step>[Step('Cook.')]));
     }
@@ -117,7 +118,7 @@ void main() {
     await _until(() => second.state.value.stage == AiStage.done);
     expect(second.state.value.result!.changed, 2);
     await _until(() => !file.existsSync());
-    expect((await cloud.data.recipes.all()).map((Recipe r) => r.title).toSet(), <String>{'Apple pie', 'Bean soup', 'carrot cake'});
+    expect((await cloud.data.recipes.all()).map((Recipe r) => r.title).toSet(), <String>{'Apple pie', 'Bean soup', 'carot cake'});
 
     final CleanUpController third = await started();
     await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -125,7 +126,7 @@ void main() {
   });
 
   test('a finished run waits for review across a restart until it is thrown away', () async {
-    gateway.answers.add(_ok('Carrot cake'));
+    gateway.answers.add(_ok('Carrot cake')); // fixes 'carot cake'
     final CleanUpController first = await started();
     first.selectOnly(first.state.value.recipes);
     first.run();

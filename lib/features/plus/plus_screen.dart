@@ -98,11 +98,6 @@ class _PlusScreenState extends ConsumerState<PlusScreen> {
                         OutlinePillButton(seeExample, onPressed: widget.onOpenDemo!, icon: Icons.auto_awesome_rounded),
                       if (!s.family) PacksPanel(state: s, onBuy: (ActionPack p) => unawaited(_vm.buy(p))),
                       const ActionCostList(),
-                      const NoteCard(
-                        icon: Icons.favorite_rounded,
-                        bold: 'Family members use them free.',
-                        text: 'Sign in with the account the family uses and they turn on by themselves.',
-                      ),
                       const LegalLinkRow(),
                       OutlinePillButton(
                         s.quotaChecked || !s.signedIn ? 'Check again' : 'Checking…',

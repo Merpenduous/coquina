@@ -19,6 +19,7 @@ import '../../domain/cooking/inline_amounts.dart';
 import '../../domain/cooking/voice_commands.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
+import '../common/reading_text_scale.dart';
 import '../common/advanced_features.dart';
 import '../common/messages.dart';
 import '../common/platform_actions.dart';
@@ -533,7 +534,9 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
               ),
             ),
             Expanded(
-              child: PageView.builder(
+              // Todd's change (1.0.25): pinch the step text bigger or smaller (kept for the recipe page too).
+              child: PinchTextScale(
+                child: PageView.builder(
                 controller: _pager,
                 itemCount: cookingPageCount(steps.length),
                 onPageChanged: (int p) {
@@ -552,6 +555,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
                     onAddIngredient: (int i) => unawaited(_addIngredient(i)),
                   );
                 },
+              ),
               ),
             ),
             if (!onMadeIt) ...<Widget>[
@@ -917,16 +921,19 @@ class _StepPageState extends State<_StepPage> {
           ),
           Padding(
             padding: const EdgeInsets.only(top: Spacing.sm),
-            child: Text.rich(
-              TextSpan(children: spans),
-              key: const ValueKey<String>('cook-step-text'),
-              style: cookingBody.copyWith(color: scheme.onSurface),
+            child: ReadingText(
+              child: Text.rich(
+                TextSpan(children: spans),
+                key: const ValueKey<String>('cook-step-text'),
+                style: cookingBody.copyWith(color: scheme.onSurface),
+              ),
             ),
           ),
           if (detail != null && detail.kotlinIsNotBlank)
             Padding(
               padding: const EdgeInsets.only(top: Spacing.sm),
-              child: Text(detail, style: theme.textTheme.bodyLarge!.copyWith(color: scheme.onSurfaceVariant)),
+              child: ReadingText(
+                  child: Text(detail, style: theme.textTheme.bodyLarge!.copyWith(color: scheme.onSurfaceVariant))),
             ),
           const SizedBox(height: Spacing.lg),
         ],

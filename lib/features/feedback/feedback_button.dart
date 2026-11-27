@@ -56,8 +56,12 @@ class FeedbackButton extends ConsumerWidget {
         child: TouchTarget48(
           onTap: open,
           child: Material(
-            color: FeedbackButtonFill.maybeOf(context) ?? Colors.transparent,
-            shape: StadiumBorder(side: BorderSide(color: fg.withValues(alpha: 0.7))),
+            // Todd's change (1.0.25): "Lose the white circle around the feedback pill": no outline, just a soft
+            // tint so it still reads as a button. White text (the red bars) gets a darker tint, which raises its
+            // contrast; dark text (paper bars) a faint wash of its own colour.
+            color: FeedbackButtonFill.maybeOf(context) ??
+                (fg.computeLuminance() > 0.5 ? Colors.black.withValues(alpha: 0.16) : fg.withValues(alpha: 0.08)),
+            shape: const StadiumBorder(),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: open,

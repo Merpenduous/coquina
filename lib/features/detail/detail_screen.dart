@@ -17,6 +17,7 @@ import '../../domain/tidy/adapt.dart' show AdaptLogic;
 import '../../importer/recipekeeper/recipe_keeper_mapper.dart';
 import '../../services/ai/functions_ai_gateway.dart';
 import '../../services/cloud_services.dart';
+import '../common/reading_text_scale.dart';
 import '../common/advanced_features.dart';
 import '../common/ai_quota_line.dart';
 import '../common/feature_flags.dart';
@@ -472,10 +473,13 @@ class _DetailContent extends ConsumerWidget {
       child: MediaQuery.removePadding(
         context: context,
         removeTop: true,
-        child: ListView(
-          key: const ValueKey<String>('detail-list'),
-          padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Spacing.fabClearance),
-          children: children,
+        // Todd's change (1.0.25): pinch the ingredients and steps bigger or smaller (kept for Cook mode too).
+        child: PinchTextScale(
+          child: ListView(
+            key: const ValueKey<String>('detail-list'),
+            padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Spacing.fabClearance),
+            children: children,
+          ),
         ),
       ),
     );
@@ -1001,7 +1005,8 @@ class _IngredientLine extends StatelessWidget {
     final ColorScheme scheme = theme.colorScheme;
     final Color muted = scheme.onSurfaceVariant;
     final DisplayIngredient d = row.display;
-    return Semantics(
+    return ReadingText(
+        child: Semantics(
       checked: checked,
       onLongPressHint: 'Add to your shopping list',
       child: InkWell(
@@ -1040,7 +1045,7 @@ class _IngredientLine extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -1159,7 +1164,8 @@ class _StepRow extends StatelessWidget {
     );
     final String? section = step.section;
     final String? detail = step.detail;
-    return Column(
+    return ReadingText(
+        child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (section != null && section.kotlinIsNotBlank) CategoryHeading(section),
@@ -1197,7 +1203,7 @@ class _StepRow extends StatelessWidget {
         ),
         if (!last) Divider(height: 1, thickness: 1, color: scheme.outlineVariant),
       ],
-    );
+    ));
   }
 }
 

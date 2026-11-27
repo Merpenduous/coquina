@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/spacing.dart';
+import '../../domain/tidy/organize.dart';
 import '../../services/cloud_services.dart';
 import '../shell/providers.dart';
 import 'ai_tidy_controller.dart';
@@ -135,9 +136,10 @@ class _TidyRunStripState extends ConsumerState<TidyRunStrip> {
       final (int done, int total) = s.progress;
       text = s.stopping
           ? '${_name(t)}: cancelling after this one…'
-          : total > 1
-              ? '${t == TidyTool.cleanUp ? 'Cleaning up' : 'Organizing'} ${(done + 1).clamp(1, total)} of $total…'
-              : '${_name(t)}: asking advanced features…';
+          : switch (batchProgressLabel(done, total, t == TidyTool.organize ? OrganizeLogic.batch : 1, s.selected.length)) {
+              final String range => '${t == TidyTool.cleanUp ? 'Cleaning up' : 'Organizing'}: ${range.toLowerCase()}…',
+              null => '${_name(t)}: asking advanced features…',
+            };
     } else if (s.stage == AiStage.review && s.rows.isNotEmpty) {
       text = '${_name(t)}: ${s.rows.length == 1 ? '1 change' : '${s.rows.length} changes'} ready to review';
     } else {

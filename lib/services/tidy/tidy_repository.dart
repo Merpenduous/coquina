@@ -17,6 +17,7 @@ import '../../domain/model/models.dart';
 import '../../domain/tidy/clean_up.dart';
 import '../../domain/tidy/duplicates.dart';
 import '../../domain/tidy/organize.dart';
+import '../../domain/tidy/tidy_filters.dart';
 import '../../domain/tidy/pantry_tidy.dart';
 
 /// [changed] = how many were written; [stale] = names left alone because they changed since the review.
@@ -113,7 +114,7 @@ class TidyRepository {
             reviewed,
             (Recipe now, Recipe seen) =>
                 _listEq(now.courses, seen.courses) && _listEq(now.tags, seen.tags) && now.title == seen.title,
-            (Recipe now, OrganizeSuggestion s) => OrganizeLogic.apply(now, s, replace),
+            (Recipe now, OrganizeSuggestion s) => TidyFilters.applyOrganize(now, s, replace),
           ));
 
   Future<ApplyResult> applyCleanUp(List<(Recipe, CleanedText)> reviewed) => _toTheEnd(() => _applyToRecipes<CleanedText>(

@@ -95,9 +95,19 @@ abstract class SettingsStore {
 
   Future<void> setLibraryFilters(Set<RecipeFilter> filters);
 
+  /// Todd's change (1.0.25): "Pinch and zoom font size". The recipe page's and Cook mode's text size, as a percent
+  /// of normal ([readingTextMin]..[readingTextMax], default 100). One value for both screens, kept on this phone.
+  Stream<int> get readingTextPercent;
+
+  Future<void> setReadingTextPercent(int percent);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
+
+/// Todd's change (1.0.25): the pinch-zoom text size range, in percent of normal.
+const int readingTextMin = 80;
+const int readingTextMax = 200;
 
 /// The DataStore keys (`stringPreferencesKey("units")` and so on), with their protobuf kinds.
 abstract final class SettingsKeys {
@@ -132,6 +142,9 @@ abstract final class SettingsKeys {
 
   /// Todd's change (1.0.19): a JSON list of filter wires (RecipeFilter.encodeAll). Not a Kotlin key.
   static const String libraryFilters = 'library_filters';
+
+  /// Todd's change (1.0.25): int percent, default 100. Not a Kotlin key.
+  static const String readingTextPercent = 'reading_text_percent';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -256,6 +269,14 @@ class DataStoreSettings implements SettingsStore {
 
   @override
   Stream<bool> get fillMixed => _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.fillMixed) ?? false);
+
+  @override
+  Stream<int> get readingTextPercent => _map((Map<String, PreferenceValue> p) =>
+      (p.integer(SettingsKeys.readingTextPercent) ?? 100).clamp(readingTextMin, readingTextMax));
+
+  @override
+  Future<void> setReadingTextPercent(int percent) =>
+      _put(SettingsKeys.readingTextPercent, IntPreference(percent.clamp(readingTextMin, readingTextMax)));
 
   @override
   Future<void> setFillMixed(bool on) => _put(SettingsKeys.fillMixed, BoolPreference(on));
@@ -396,6 +417,14 @@ class InMemorySettings implements SettingsStore {
 
   // Todd's change (1.0.20): Fill my week's "Mixed", default off.
   final MutableStateFlow<bool> _fillMixed = MutableStateFlow<bool>(false);
+  final MutableStateFlow<int> _readingText = MutableStateFlow<int>(100);
+
+  @override
+  Stream<int> get readingTextPercent => _readingText.stream;
+
+  @override
+  Future<void> setReadingTextPercent(int percent) async =>
+      _readingText.value = percent.clamp(readingTextMin, readingTextMax);
 
   @override
   Stream<bool> get fillMixed => _fillMixed.stream;
@@ -440,6 +469,7 @@ class InMemorySettings implements SettingsStore {
     _fillPercent.value = 50;
     _fillSlots.value = const <MealSlot>{MealSlot.dinner};
     _fillMixed.value = false;
+    _readingText.value = 100;
     _photoBackup.value = true;
     _photoNetwork.value = false;
     _photoTold.value = false;

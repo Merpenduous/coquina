@@ -8,6 +8,7 @@ import '../../domain/model/course.dart';
 import '../../domain/model/models.dart';
 import '../../domain/tidy/clean_up.dart';
 import '../../domain/tidy/organize.dart';
+import '../../domain/tidy/tidy_filters.dart';
 import '../../services/ai/functions_ai_gateway.dart';
 import '../common/discard_guard.dart';
 import '../common/safety_ui.dart';
@@ -47,7 +48,10 @@ class _OrganizeScreenState extends ConsumerState<OrganizeScreen> {
   /// time.
   void _leave() {
     final AiStage stage = _vm.state.value.stage;
-    if (stage == AiStage.pick || stage == AiStage.done) _vm.reset();
+    // Todd's change (1.0.25): a review with nothing to apply (a stopped or empty run) is not kept either.
+    if (stage == AiStage.pick || stage == AiStage.done || (stage == AiStage.review && _vm.state.value.rows.isEmpty)) {
+      _vm.reset();
+    }
     widget.onBack();
   }
 
@@ -92,6 +96,7 @@ class _OrganizeScreenState extends ConsumerState<OrganizeScreen> {
                 _vm,
                 s,
                 button: 'Apply to ${recipeCount(_vm.toApply(s).length)}',
+                onDone: _leave,
                 reportKind: 'organize',
                 header: <Widget>[
                   MergeSemantics(
@@ -115,7 +120,7 @@ class _OrganizeScreenState extends ConsumerState<OrganizeScreen> {
                   ),
                 ],
                 row: (AiRow<OrganizeSuggestion> row) {
-                  final Recipe next = OrganizeLogic.apply(row.recipe, row.value, s.replace);
+                  final Recipe next = TidyFilters.applyOrganize(row.recipe, row.value, s.replace);
                   return <Widget>[
                     Semantics(
                       checked: row.accepted == true,
@@ -183,7 +188,10 @@ class _CleanUpScreenState extends ConsumerState<CleanUpScreen> {
   /// time.
   void _leave() {
     final AiStage stage = _vm.state.value.stage;
-    if (stage == AiStage.pick || stage == AiStage.done) _vm.reset();
+    // Todd's change (1.0.25): a review with nothing to apply (a stopped or empty run) is not kept either.
+    if (stage == AiStage.pick || stage == AiStage.done || (stage == AiStage.review && _vm.state.value.rows.isEmpty)) {
+      _vm.reset();
+    }
     widget.onBack();
   }
 
@@ -221,6 +229,7 @@ class _CleanUpScreenState extends ConsumerState<CleanUpScreen> {
               _vm,
               s,
               button: 'Save ${recipeCount(s.rows.where((AiRow<CleanedText> r) => r.accepted == true).length)}',
+              onDone: _leave,
               reportKind: 'tidy',
               header: const <Widget>[],
               row: (AiRow<CleanedText> row) => <Widget>[
@@ -283,12 +292,17 @@ class _AiFrame<T> extends StatelessWidget {
                       children: spaced(<Widget>[
                         LinearProgressIndicator(value: s.progress.$2 == 0 ? 0 : s.progress.$1 / s.progress.$2),
                         Text(
-                          s.progress.$2 > 1
-                              ? 'Working on ${(s.progress.$1 + 1).clamp(0, s.progress.$2)} of ${s.progress.$2}'
-                              : 'Asking advanced features',
+                          batchProgressLabel(s.progress.$1, s.progress.$2, vm.batchSize, s.selected.length) ??
+                              'Asking advanced features',
                           style: text.bodyLarge!.copyWith(color: Theme.of(context).colorScheme.onSurface),
                         ),
-                        const Muted(FunctionsAiGateway.workingMessage),
+                        // Todd's change (1.0.25): a long run says so, with a rough time left.
+                        if (s.progress.$2 > 1) ...<Widget>[
+                          const Muted(manyBatchesMessage),
+                          if (timeLeftLabel(s.progress.$1, s.progress.$2, vm.runElapsed) case final String left)
+                            Muted(left, key: const ValueKey<String>('tidy-time-left')),
+                        ] else
+                          const Muted(FunctionsAiGateway.workingMessage),
                         const Muted(keepsGoing),
                         Align(
                           alignment: Alignment.centerLeft,
@@ -351,6 +365,9 @@ List<Widget> _pickList<T>(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: spaced(<Widget>[
               ...header,
+              if (s.selected.isNotEmpty)
+                Text(runSizeLabel(s.selected.length, needed),
+                    key: const ValueKey<String>('run-size'), style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
               AiCost(readiness: s.readiness, needed: needed, onRetry: vm.check, onSignIn: onSignIn),
               if (s.loaded && s.recipes.isEmpty) const Muted('Your box is empty.'),
             ], Spacing.md),
@@ -404,6 +421,7 @@ List<Widget> _review<T>(
   required List<Widget> header,
   required List<Widget> Function(AiRow<T> row) row,
   required String reportKind,
+  required VoidCallback onDone,
 }) {
   final ColorScheme scheme = Theme.of(context).colorScheme;
   final TextTheme text = Theme.of(context).textTheme;
@@ -450,6 +468,12 @@ List<Widget> _review<T>(
       Padding(
         padding: const EdgeInsets.all(Spacing.lg),
         child: PrimaryPillButton(button, onPressed: vm.applyAccepted, enabled: !s.busy && vm.toApply(s).isNotEmpty),
+      )
+    else
+      // Todd's change (1.0.25): a stopped or empty review always has a way out, and leaving forgets the run.
+      Padding(
+        padding: const EdgeInsets.all(Spacing.lg),
+        child: PrimaryPillButton('Done', key: const ValueKey<String>('review-done'), onPressed: onDone),
       ),
   ];
 }

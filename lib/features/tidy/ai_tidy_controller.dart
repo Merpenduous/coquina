@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import '../../domain/model/models.dart';
 import '../../domain/tidy/clean_up.dart';
 import '../../domain/tidy/organize.dart';
+import '../../domain/tidy/tidy_filters.dart';
 import '../../services/ai/functions_ai_gateway.dart';
 import '../../services/cloud_services.dart';
 import '../../services/tidy/tidy_ai.dart';
@@ -154,6 +155,14 @@ abstract class AiTidyController<T> {
 
   int needed(AiTidyState<T> s) => usesFor(<Recipe>[for (final Recipe r in s.recipes) if (s.selected.contains(r.id)) r]);
 
+  /// Recipes per use (Organize sends 20 at a time; Clean up one).
+  int get batchSize => 1;
+
+  DateTime? _runStarted;
+
+  /// Todd's change (1.0.25): how long the current run has been going (for the time-left estimate).
+  Duration get runElapsed => _runStarted == null ? Duration.zero : DateTime.now().difference(_runStarted!);
+
   void _update(AiTidyState<T> Function(AiTidyState<T>) f) {
     if (!_disposed) state.value = f(state.value);
   }
@@ -253,6 +262,7 @@ abstract class AiTidyController<T> {
   void run() {
     final AiTidyState<T> s = state.value;
     if (s.stage != AiStage.pick || !canRun(s.readiness, needed(s))) return;
+    _runStarted = DateTime.now();
     _update((AiTidyState<T> it) => it.copyWith(stage: AiStage.running, progress: (0, 0), stopping: false, error: null));
     unawaited(() async {
       AiRun<T> run;
@@ -296,6 +306,9 @@ abstract class AiTidyController<T> {
           used: run.used,
           replace: replace,
         ));
+    // Todd's change (1.0.25): a review with nothing to apply is not kept for later, so it never comes back on the
+    // next visit or launch (the screen still shows it until it is left).
+    if (changed.isEmpty) unawaited(runFile.clear());
   }
 
   void applyAccepted() {
@@ -348,6 +361,9 @@ class OrganizeController extends AiTidyController<OrganizeSuggestion> {
   int usesFor(List<Recipe> recipes) => OrganizeLogic.usesFor(recipes.length);
 
   @override
+  int get batchSize => OrganizeLogic.batch;
+
+  @override
   Future<AiRun<OrganizeSuggestion>> ask(List<Recipe> recipes, bool Function() keepGoing, void Function(int, int) onProgress,
           void Function(AiRun<OrganizeSuggestion>) onStep) =>
       cloud.tidyAi.organize(recipes, keepGoing: keepGoing, onProgress: onProgress, onStep: onStep);
@@ -374,11 +390,11 @@ class OrganizeController extends AiTidyController<OrganizeSuggestion> {
 
   @override
   bool changes(Recipe recipe, OrganizeSuggestion value) =>
-      OrganizeLogic.apply(recipe, value, false) != recipe || OrganizeLogic.apply(recipe, value, true) != recipe;
+      TidyFilters.applyOrganize(recipe, value, false) != recipe || TidyFilters.applyOrganize(recipe, value, true) != recipe;
 
   @override
   bool writes(Recipe recipe, OrganizeSuggestion value, {required bool replace}) =>
-      OrganizeLogic.apply(recipe, value, replace) != recipe;
+      TidyFilters.applyOrganize(recipe, value, replace) != recipe;
 
   @override
   bool? get startAccepted => true;
@@ -424,4 +440,40 @@ class CleanUpController extends AiTidyController<CleanedText> {
 
   @override
   Future<ApplyResult> apply(List<(Recipe, CleanedText)> rows, {required bool replace}) => cloud.tidy.applyCleanUp(rows);
+}
+
+/// Todd's change (1.0.25): the run's progress as recipe ranges, not batch numbers: "Recipes 21–40 of 940" (Organize,
+/// [batchSize] 20) or "Recipe 3 of 47" (Clean up). [done] uses of [batches] are finished; [recipes] is how many the
+/// run covers (clamped to what the batches can hold). Null when there is only one use (the screen says "Asking").
+String? batchProgressLabel(int done, int batches, int batchSize, int recipes) {
+  if (batches <= 1 || batchSize < 1) return null;
+  final int total = recipes.clamp((batches - 1) * batchSize + 1, batches * batchSize);
+  final int at = done.clamp(0, batches - 1);
+  if (batchSize == 1) return 'Recipe ${at + 1} of $total';
+  final int from = at * batchSize + 1;
+  final int to = ((at + 1) * batchSize).clamp(from, total);
+  return 'Recipes $from\u2013$to of $total';
+}
+
+/// Todd's change (1.0.25): what a run will cover, before it starts: "940 recipes, about 47 uses".
+String runSizeLabel(int recipes, int uses) =>
+    '${recipes == 1 ? '1 recipe' : '$recipes recipes'}, about ${uses == 1 ? '1 use' : '$uses uses'}';
+
+/// Todd's change (1.0.25): "Advanced features can take several minutes on a large number of recipes".
+const String manyBatchesMessage = 'Advanced features can take several minutes on a large number of recipes.';
+
+/// Seconds one use takes when none has finished yet (Organize measured ~7-9 s, Clean up ~3-6 s; erring long).
+const int fallbackSecondsPerBatch = 20;
+
+/// The rough time left after [done] of [total] uses in [elapsed]: the average of the finished ones, or
+/// [fallbackSecondsPerBatch] before the first. Null for a single use (the screen keeps "can take up to a minute").
+String? timeLeftLabel(int done, int total, Duration elapsed) {
+  if (total <= 1) return null;
+  final int left = (total - done).clamp(0, total);
+  if (left == 0) return 'Almost done';
+  final double perBatch = done > 0 ? elapsed.inMilliseconds / 1000 / done : fallbackSecondsPerBatch.toDouble();
+  final double seconds = perBatch * left;
+  if (seconds < 60) return 'Less than a minute left';
+  final int minutes = (seconds / 60).ceil();
+  return minutes == 1 ? 'About 1 minute left' : 'About $minutes minutes left';
 }

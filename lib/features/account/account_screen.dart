@@ -145,7 +145,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                 icon: Icons.auto_awesome_rounded,
                                 title: entitlementLabel(plus),
                                 body: plus.source == EntitlementSource.family
-                                    ? 'Free for family. Thanks for trying everything out.'
+                                    ? 'Unlimited on this account.'
                                     : 'Clean up, simplify, organize and read handwritten cards. See an example and the '
                                         'packs.',
                                 onPressed: widget.onOpenPlus,

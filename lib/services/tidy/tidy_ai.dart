@@ -12,6 +12,7 @@ import '../../domain/cloud_contracts.dart';
 import '../../domain/model/models.dart';
 import '../../domain/tidy/clean_up.dart';
 import '../../domain/tidy/organize.dart';
+import '../../domain/tidy/tidy_filters.dart';
 import '../ai/functions_ai_gateway.dart';
 
 /// Can AI run right now, and what will it cost? Asked BEFORE anything is sent.
@@ -131,7 +132,8 @@ class TidyAi {
         onProgress ?? (int _, int _) {},
         onStep,
         (List<Recipe> batch, String text) {
-          final AiAnswer<List<OrganizeSuggestion>> a = OrganizeLogic.parse(batch, text);
+          final AiAnswer<List<OrganizeSuggestion>> a =
+              OrganizeLogic.parse(batch, TidyFilters.scrubOrganizeAnswer(batch, text)); // Todd's change (1.0.25)
           return switch (a) {
             AiAnswerOk<List<OrganizeSuggestion>>(:final List<OrganizeSuggestion> value) =>
               AiAnswerOk<List<(Recipe, OrganizeSuggestion)>>(<(Recipe, OrganizeSuggestion)>[
@@ -163,8 +165,9 @@ class TidyAi {
         final Recipe recipe = batch.single;
         final AiAnswer<CleanedText> a = CleanUpLogic.parse(recipe, text);
         return switch (a) {
-          AiAnswerOk<CleanedText>(:final CleanedText value) =>
-            AiAnswerOk<List<(Recipe, CleanedText)>>(<(Recipe, CleanedText)>[(recipe, value)]),
+          // Todd's change (1.0.25): format-only edits are put back (TidyFilters.dropTrivial).
+          AiAnswerOk<CleanedText>(:final CleanedText value) => AiAnswerOk<List<(Recipe, CleanedText)>>(
+              <(Recipe, CleanedText)>[(recipe, TidyFilters.dropTrivial(recipe, value))]),
           AiAnswerRefused() => a,
           AiAnswerStub() => const AiAnswerStub(),
         } as AiAnswer<List<(Recipe, CleanedText)>>;

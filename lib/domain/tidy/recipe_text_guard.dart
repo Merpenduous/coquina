@@ -374,6 +374,29 @@ abstract final class RecipeNumbers {
 
   static bool _sameValue(double a, double b) => a.isFinite && b.isFinite && (a - b).abs() <= 0.006;
 
+  // Todd's change (1.0.25), mirrors trivialKey in lib/aiGuards.js: a line's identity for "is this edit trivial?".
+  // Case, spacing, punctuation and how a number or unit is spelled ("1 1/2" / "1½", "T" / "tbsp", "2 to 3" / "2–3")
+  // are ignored; HTML, entities and words are not, so removing markup or fixing a spelling is a real change.
+  static final RegExp _bigT = RegExp(r'(?<=\d\s*)T\b\.?');
+  static final RegExp _smallT = RegExp(r'(?<=\d\s*)t\b\.?');
+  static final RegExp _range = RegExp(r'(n\d+)\s*(?:to|-|\u2013|\u2014)\s*(?=n\d)');
+  static final RegExp _asciiWord = RegExp('[a-z]+');
+  static final RegExp _notKey = RegExp(r'[^\p{L}\p{N}<>&]+', unicode: true);
+
+  static String trivialKey(String text) {
+    final String s = text.replaceAll('\u2044', '/').replaceAll(_bigT, ' tbsp ').replaceAll(_smallT, ' tsp ');
+    final String numbered =
+        s.replaceAllMapped(_rx, (Match m) => ' n${(_numberAt(m as RegExpMatch, s).value * 1000).round()} ');
+    return numbered
+        .toLowerCase()
+        .replaceAllMapped(_range, (Match m) => '${m[1]} ')
+        .replaceAllMapped(_asciiWord, (Match m) => unitOf[m[0]!] ?? m[0]!)
+        .replaceAll(_notKey, '');
+  }
+
+  /// True when [after] differs from [before] only in a way [trivialKey] ignores.
+  static bool isTrivialEdit(String before, String after) => before != after && trivialKey(before) == trivialKey(after);
+
   static bool same(String original, String rewritten) {
     final List<RecipeNumbersNum> a = of(original);
     final List<RecipeNumbersNum> b = of(rewritten);

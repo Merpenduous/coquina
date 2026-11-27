@@ -267,10 +267,11 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
               style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
-        for (final PlanDay day in state.days)
+        for (final (int index, PlanDay day) in state.days.indexed)
           _DayRow(
             key: ValueKey<int>(day.date.toEpochDay()),
             day: day,
+            striped: index.isOdd,
             recipesById: state.recipesById,
             onOpenRecipe: widget.onOpenRecipe,
             onAdd: () => unawaited(_openAddSheet(day.date)),
@@ -377,6 +378,7 @@ class _DayRow extends StatelessWidget {
   const _DayRow({
     super.key,
     required this.day,
+    this.striped = false,
     required this.recipesById,
     required this.onOpenRecipe,
     required this.onAdd,
@@ -386,6 +388,9 @@ class _DayRow extends StatelessWidget {
   });
 
   final PlanDay day;
+
+  /// Todd's change (1.0.25): "Alternating light background on plan, by day": every other day sits on [planDayStripe].
+  final bool striped;
   final Map<String, Recipe> recipesById;
   final ValueChanged<String> onOpenRecipe;
   final VoidCallback onAdd;
@@ -425,7 +430,10 @@ class _DayRow extends StatelessWidget {
             ),
         ],
     ];
-    return Column(
+    return ColoredBox(
+        key: ValueKey<String>(striped ? 'plan-day-striped' : 'plan-day-plain'),
+        color: striped ? planDayStripe(scheme) : Colors.transparent,
+        child: Column(
       children: <Widget>[
         Padding(
           padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
@@ -481,9 +489,13 @@ class _DayRow extends StatelessWidget {
         ),
         Divider(height: 1, thickness: 1, color: scheme.outlineVariant),
       ],
-    );
+    ));
   }
 }
+
+/// Todd's change (1.0.25): the alternate day's background. A light wash of the text colour over the page, so it is a
+/// faint grey on paper and a faint lift in dark mode, and text on it keeps (nearly all of) its contrast.
+Color planDayStripe(ColorScheme scheme) => Color.alphaBlend(scheme.onSurface.withValues(alpha: 0.045), scheme.surface);
 
 class _EmptyMealSlot extends StatelessWidget {
   const _EmptyMealSlot({required this.onAdd});
