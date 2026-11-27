@@ -1641,6 +1641,16 @@ is ever needed (copy `flutter-locked.ps1`'s `$args` handling, abandoned-lock wai
 
 ## Log
 
+- **2026-11-27 02:38Z** Firebase DEPLOY (Todd typed "deploy all") to recipe-14bb2 via tools\with-deployer.ps1, in order:
+  `firestore:rules` (ideas up/down votes with counts checked by the rules; users/{uid}/consents/adapt_v{N}
+  create-only with acceptedAt == request.time), `functions:aiRequest` (Adapt verdict adaptable/partly/not, refused
+  without the consent record, "partly" pays on Save via kind `adaptsave` + users/{uid}/entitlements/adaptPending,
+  verdict in aiModel logs), `functions:deleteAccount` (store-readiness thread's vote-undo fix; App Check still off),
+  `hosting` from Recipe\Claude\hosting (Terms: "Automatically adapted or simplified recipes", effective 2026-11-27).
+  All "Successful"/"release complete"; no ERROR logs on airequest/deleteaccount after rollout; live /terms/ checked.
+  Not deployed: revenueCatWebhook. Pre-deploy live copies: `Recipe\Outputs\firebase-backups\2026-11-27-v22\`
+  (+ deleteAccount in `2026-11-27-votes-pre\`). Billing guard: Android builds omit REVENUECAT_ANDROID_KEY until the
+  webhook is live.
 - **2026-11-27 01:41Z** Firebase DEPLOY (Todd typed "deploy both") to recipe-14bb2 via tools\with-deployer.ps1:
   `functions:aiRequest` (new AI kind `adapt` for 1.0.21 "Adapt to my preferences": config.js AI_KINDS, lib/aiKinds.js
   prompt, lib/model.js stand-in, lib/aiGuards.js claim check) and `firestore:rules` (a signed-in person may get/list
