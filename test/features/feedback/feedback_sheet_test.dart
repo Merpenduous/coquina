@@ -9,7 +9,10 @@ import 'package:coquina/domain/feedback/feedback.dart';
 import 'package:coquina/features/feedback/feedback_button.dart';
 import 'package:coquina/features/shell/providers.dart';
 import 'package:coquina/features/shell/routes.dart';
+import 'package:coquina/design/components.dart';
+import 'package:coquina/services/agreements/agreements.dart';
 import 'package:coquina/services/cloud_services.dart';
+import 'package:coquina/services/ideas/ideas.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -21,14 +24,18 @@ const AuthUser _ada = AuthUser('u-ada', 'ada@example.com', 'Ada Lovelace', null)
 
 /// [sender] null = no test sender: the app's own, which has no Firebase under tests.
 Future<CloudServices> _show(WidgetTester tester, FeedbackSender? sender,
-    {String start = Routes.library, AuthService? auth}) async {
+    {String start = Routes.library, AuthService? auth, IdeasRemote? ideas}) async {
   phone(tester);
   final CloudServices c = await testCloud(tester, auth: auth);
   await pumpApp(tester, c, start: start, overrides: <Override>[
     if (sender != null) feedbackSenderProvider.overrideWithValue(sender),
+    if (ideas != null) ideasRemoteProvider.overrideWithValue(ideas),
   ]);
   return c;
 }
+
+/// Todd's change (1.0.22): the "Also post this to the Ideas board" box.
+Finder _alsoPost() => find.byKey(const ValueKey<String>(feedbackAlsoPostTag));
 
 void main() {
   testScreen('icon_isOnEveryMainTab', (WidgetTester tester) async {
@@ -135,6 +142,79 @@ void main() {
   });
 
   // ---- extra ----
+
+  // Todd's change (1.0.22): "Also post this to the Ideas board", default off.
+  testScreen('alsoPost_isOffByDefault_sendingPostsNoIdea', (WidgetTester tester) async {
+    final FakeFeedbackSender sender = FakeFeedbackSender();
+    final InMemoryIdeasRemote ideas = InMemoryIdeasRemote();
+    await _show(tester, sender, auth: FakeAuthService(initialUser: _ada), ideas: ideas);
+    await openFeedbackSheet(tester);
+    expect(_alsoPost(), findsOneWidget);
+    expect(tester.widget<CoquinaCheckbox>(find.descendant(of: _alsoPost(), matching: find.byType(CoquinaCheckbox))).checked,
+        isFalse);
+    await typeFeedback(tester, 'Let me sort the pantry by expiry.');
+    await tapSend(tester);
+    await waitForText(tester, FeedbackMessages.thanks, substring: true);
+    expect(sender.sent.length, 1);
+    expect(ideas.ideas, isEmpty, reason: 'unticked: the feedback stays private, no idea');
+    expect(shown('Ideas board', substring: true), isFalse);
+  });
+
+  testScreen('alsoPost_ticked_postsTheSameTextAsAnIdea_andStillSendsTheFeedback', (WidgetTester tester) async {
+    final FakeFeedbackSender sender = FakeFeedbackSender();
+    final InMemoryIdeasRemote ideas = InMemoryIdeasRemote();
+    final CloudServices c = await _show(tester, sender, auth: FakeAuthService(initialUser: _ada), ideas: ideas);
+    await tester.runAsync(() => c.agreements.record('u-ada', Agreement.terms));
+    await openFeedbackSheet(tester);
+    await typeFeedback(tester, 'Sort the pantry by expiry\nSo the old things get used first.');
+    await tester.ensureVisible(_alsoPost());
+    await tester.pump();
+    await tester.tap(_alsoPost());
+    await tester.pump();
+    expect(tester.widget<CoquinaCheckbox>(find.descendant(of: _alsoPost(), matching: find.byType(CoquinaCheckbox))).checked,
+        isTrue);
+    await tapSend(tester);
+    await waitForText(tester, 'Also posted to the Ideas board.');
+    expect(sender.sent.single.message, 'Sort the pantry by expiry\nSo the old things get used first.');
+    final Idea idea = ideas.ideas.values.single;
+    expect(idea.title, 'Sort the pantry by expiry');
+    expect(idea.detail, 'So the old things get used first.');
+    expect(idea.uid, 'u-ada');
+    expect(idea.firstName, 'Ada', reason: 'first name only, never the email');
+    expect((idea.up, idea.down), (0, 0));
+  });
+
+  testScreen('alsoPost_asksForTheTermsFirst_andATooShortTextIsNotPosted', (WidgetTester tester) async {
+    final InMemoryIdeasRemote ideas = InMemoryIdeasRemote();
+    await _show(tester, FakeFeedbackSender(), auth: FakeAuthService(initialUser: _ada), ideas: ideas);
+    await openFeedbackSheet(tester);
+    await typeFeedback(tester, 'ok');
+    await tester.ensureVisible(_alsoPost());
+    await tester.tap(_alsoPost());
+    await tester.pump();
+    await tapSend(tester);
+    await waitForText(tester, 'Not posted to the Ideas board', substring: true);
+    expect(ideas.ideas, isEmpty);
+    // a real one: the Terms of Use come up before the first post
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await openFeedbackSheet(tester);
+    await typeFeedback(tester, 'Bigger cook timers');
+    await tester.ensureVisible(_alsoPost());
+    await tester.tap(_alsoPost());
+    await tester.pump();
+    await tapSend(tester);
+    await waitForText(tester, 'I agree');
+    await tester.tap(find.text('I agree'));
+    await waitForText(tester, 'Also posted to the Ideas board.');
+    expect(ideas.ideas.values.single.title, 'Bigger cook timers');
+  });
+
+  testScreen('alsoPost_notOfferedWhenSignedOut', (WidgetTester tester) async {
+    await _show(tester, FakeFeedbackSender(), ideas: InMemoryIdeasRemote());
+    await openFeedbackSheet(tester);
+    expect(_alsoPost(), findsNothing);
+  });
 
   testScreen('the button is labelled Feedback and announced as "Send feedback"', (WidgetTester tester) async {
     await _show(tester, FakeFeedbackSender());

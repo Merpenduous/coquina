@@ -12,8 +12,11 @@ import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../design/type.dart';
 import '../../domain/feedback/feedback.dart';
+import '../../domain/cloud_contracts.dart';
 import '../../services/cloud_services.dart';
+import '../../services/ideas/ideas.dart';
 import '../common/platform_words.dart';
+import '../common/safety_ui.dart';
 import '../shell/providers.dart';
 import '../shell/routes.dart';
 
@@ -22,6 +25,12 @@ const String feedbackButtonTag = 'feedback-button';
 const String feedbackIconDescription = 'Send feedback';
 const String feedbackMessageTag = 'feedback-message';
 const String feedbackSend = 'Send';
+
+/// Todd's change (1.0.22): the link to the ideas board (Feedback sheet and Settings > Your feedback) and the opt-in
+/// "post it as an idea too" box.
+const String ideasFromEveryone = 'Ideas from everyone';
+const String feedbackAlsoPost = 'Also post this to the Ideas board';
+const String feedbackAlsoPostTag = 'feedback-also-post';
 
 /// The labelled Feedback button. [screen] = the screen the person is on (auto-filled into the sheet and sent as
 /// `screen`). It takes the bar's content colour (the bar's IconTheme), so it reads on the red tab bars and on paper.
@@ -118,18 +127,45 @@ Future<void> showFeedbackSheet(BuildContext context, WidgetRef ref, String scree
           Navigator.of(ctx).pop();
           unawaited(GoRouter.of(context).push<void>(Routes.ideas));
         },
+        // Todd's change (1.0.22): "Also post this to the Ideas board" (signed in only; the idea needs a name).
+        onAlsoPost: cloud.auth.signedInUser.value == null
+            ? null
+            : (String message) => postFeedbackAsIdea(ctx, cloud, ref.read(ideasRemoteProvider), message),
       ),
     ),
   );
 }
 
+/// Todd's change (1.0.22): the feedback text ALSO goes up as a public idea, after the private feedback was sent (the
+/// feedback doc itself stays private). The Terms of Use come first, as for any post. Returns what to tell the person.
+Future<String> postFeedbackAsIdea(BuildContext context, CloudServices cloud, IdeasRemote ideas, String message) async {
+  const String notPosted = 'Not posted to the Ideas board';
+  final AuthUser? user = cloud.auth.signedInUser.value;
+  if (user == null) return '$notPosted: sign in first.';
+  final (String title, String detail) = IdeaLimits.fromText(message);
+  final String? problem = IdeaLimits.problem(title, detail);
+  if (problem != null) return '$notPosted. $problem';
+  if (!await ensureTermsAccepted(context, cloud)) return '$notPosted.';
+  try {
+    await ideas.post(uid: user.uid, firstName: IdeaLimits.firstName(user.displayName), title: title, detail: detail);
+    return 'Also posted to the Ideas board.';
+  } on IdeaProblem catch (e) {
+    return '$notPosted. ${e.message}';
+  }
+}
+
 /// Type, message (required, up to 2000, with a counter), "include screen name". Send never waits on the network: the
 /// sender queues the write and answers at once, so the person sees "Thanks, sent" straight away.
 class FeedbackSheetContent extends StatefulWidget {
-  const FeedbackSheetContent({super.key, required this.screen, required this.onSend, required this.onDone, this.onOpenIdeas});
+  const FeedbackSheetContent(
+      {super.key, required this.screen, required this.onSend, required this.onDone, this.onOpenIdeas, this.onAlsoPost});
 
-  /// Todd's change (1.0.10): "See ideas and vote".
+  /// Todd's change (1.0.10): "See ideas and vote" (1.0.22: "Ideas from everyone").
   final VoidCallback? onOpenIdeas;
+
+  /// Todd's change (1.0.22): when set, the sheet offers "Also post this to the Ideas board" (off by default); after
+  /// the feedback is sent, a ticked box calls this with the message and shows what it returns.
+  final Future<String> Function(String message)? onAlsoPost;
 
   final String screen;
   final Future<FeedbackSendResult> Function(FeedbackType type, String message, bool includeScreen) onSend;
@@ -147,6 +183,10 @@ class _FeedbackSheetContentState extends State<FeedbackSheetContent> {
   String? _problem;
   bool _sending = false;
 
+  /// Todd's change (1.0.22): "Also post this to the Ideas board", off until ticked; [_postNote] says how it went.
+  bool _alsoPost = false;
+  String? _postNote;
+
   @override
   void dispose() {
     _message.dispose();
@@ -155,9 +195,10 @@ class _FeedbackSheetContentState extends State<FeedbackSheetContent> {
 
   Future<void> _send() async {
     setState(() => _sending = true);
+    final String text = _message.text;
     FeedbackSendResult r;
     try {
-      r = await widget.onSend(_type, _message.text, _includeScreen);
+      r = await widget.onSend(_type, text, _includeScreen);
     } on Object {
       r = const FeedbackSendResultFailed();
     }
@@ -173,6 +214,16 @@ class _FeedbackSheetContentState extends State<FeedbackSheetContent> {
           _problem = message;
       }
     });
+    // Todd's change (1.0.22): only once the private feedback went, and only when ticked.
+    final Future<String> Function(String message)? alsoPost = widget.onAlsoPost;
+    if (r is! FeedbackSendResultSent || !_alsoPost || alsoPost == null) return;
+    String note;
+    try {
+      note = await alsoPost(text);
+    } on Object {
+      note = "Not posted to the Ideas board. Couldn't post that just now.";
+    }
+    if (mounted) setState(() => _postNote = note);
   }
 
   @override
@@ -197,7 +248,7 @@ class _FeedbackSheetContentState extends State<FeedbackSheetContent> {
               child: TextButton.icon(
                 onPressed: widget.onOpenIdeas,
                 icon: const Icon(Icons.lightbulb_outline_rounded, size: 18),
-                label: const Text("See others' ideas and vote"),
+                label: const Text(ideasFromEveryone),
               ),
             ),
           if (_sent) ...<Widget>[
@@ -208,6 +259,10 @@ class _FeedbackSheetContentState extends State<FeedbackSheetContent> {
               "We read every one. It goes out as soon as you're online.",
               style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
             ),
+            if (_postNote != null) ...<Widget>[
+              const SizedBox(height: Spacing.xs),
+              Text(_postNote!, style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
+            ],
             const SizedBox(height: Spacing.lg),
             PrimaryPillButton('Done', onPressed: widget.onDone),
             const SizedBox(height: Spacing.lg),
@@ -277,6 +332,35 @@ class _FeedbackSheetContentState extends State<FeedbackSheetContent> {
                 ),
               ),
             ),
+            // Todd's change (1.0.22): off by default; ticked, the same text also goes up as a public idea.
+            if (widget.onAlsoPost != null)
+              Semantics(
+                checked: _alsoPost,
+                child: InkWell(
+                  key: const ValueKey<String>(feedbackAlsoPostTag),
+                  onTap: () => setState(() => _alsoPost = !_alsoPost),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
+                    child: Row(
+                      children: <Widget>[
+                        CoquinaCheckbox(checked: _alsoPost),
+                        const SizedBox(width: Spacing.sm),
+                        Expanded(
+                          child: Text(
+                            feedbackAlsoPost,
+                            style: text.bodyMedium!.copyWith(color: scheme.onSurface),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (widget.onAlsoPost != null && _alsoPost)
+              Text(
+                'Everyone signed in sees the text there, with your first name. Your email and phone details stay private.',
+                style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
+              ),
             Text(
               // 1.0.13 (App Store 2.3.10): the phone's own system name.
               'We also send the app version, phone model and ${PlatformWords.os} version (and your account, if '

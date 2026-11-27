@@ -205,7 +205,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                             // shown at all in a build with no Firebase (nothing could ever be read).
                             if (user != null && ref.watch(feedbackStatusProvider) is! NoFeedbackStatus) ...<Widget>[
                               Semantics(header: true, child: const CategoryHeading('Feedback')),
-                              YourFeedbackSection(uid: user.uid),
+                              // Todd's change (1.0.22): with an "Ideas from everyone" link at the top.
+                              YourFeedbackSection(uid: user.uid, onOpenIdeas: deleting ? null : widget.onOpenIdeas),
                             ],
                             // 1.0.13 (UGC): people blocked on the ideas board or in a group, with Unblock.
                             if (user != null)
