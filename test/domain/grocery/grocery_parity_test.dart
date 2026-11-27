@@ -123,8 +123,31 @@ void main() {
   });
 
   test('GroceryMerger.merge matches Kotlin', () {
-    checkField('merges', 'merged',
-        (Map<String, Object?> r) => _toStrings(GroceryMerger.merge(_items(r['existing']), _items(r['incoming']))));
+    // Todd's change (1.0.20), deliberate deviation: an incoming row that is already checked (bought) is added as it is,
+    // where Kotlin summed it into an open line. A row that differs from Kotlin passes only when it has such a row,
+    // every such row is in the result unchanged, and the rest is exactly the merge without them.
+    int deviations = 0;
+    checkField('merges', 'merged', (Map<String, Object?> r) {
+      final List<GroceryItem> existing = _items(r['existing']);
+      final List<GroceryItem> incoming = _items(r['incoming']);
+      final List<String> got = _toStrings(GroceryMerger.merge(existing, incoming));
+      if (_deep.equals(got, r['merged'])) return got;
+      final List<GroceryItem> bought = incoming.where((GroceryItem it) => it.checked).toList();
+      if (bought.isEmpty) return got;
+      final List<String> boughtText = _toStrings(bought);
+      final List<String> rest = <String>[...got];
+      for (final String b in boughtText) {
+        if (!rest.remove(b)) return got;
+      }
+      final List<String> without =
+          _toStrings(GroceryMerger.merge(existing, incoming.where((GroceryItem it) => !it.checked).toList()));
+      if (!_deep.equals(rest, without)) return got;
+      deviations++;
+      return r['merged'];
+    });
+    if (!Platform.environment.containsKey('GROCERY_PARITY_FILE')) {
+      expect(deviations, 3, reason: 'the 2026-11-24 sweep has 3 such rows');
+    }
   });
 
   test('GroceryMerger.display matches Kotlin', () {

@@ -238,11 +238,15 @@ abstract final class GroceryMerger {
 
   /// Same key and compatible unit kind -> sum (2 eggs + 1 egg = 3 eggs; 1 cup + 2 tbsp milk = 1⅛ cups). Keeps checked
   /// state of existing.
+  ///
+  /// A bought (checked) row is never merged into or re-opened: a new need for it becomes its own unchecked line, with
+  /// only the new amount. Todd's change (1.0.20): an incoming row that is itself already checked is added as it is,
+  /// never summed into an open line (that would count what was bought as still to buy).
   static List<GroceryItem> merge(List<GroceryItem> existing, List<GroceryItem> incoming) {
     final List<GroceryItem> out = List<GroceryItem>.of(existing);
     for (final GroceryItem inc in incoming) {
       GroceryItem? merged;
-      final int idx = out.indexWhere((GroceryItem cur) {
+      final int idx = inc.checked ? -1 : out.indexWhere((GroceryItem cur) {
         if (cur.key != inc.key || cur.checked) return false;
         merged = _combine(cur, inc);
         return merged != null;
@@ -282,6 +286,10 @@ abstract final class GroceryMerger {
     final MeasureUnit? bu = b.unit;
     if (au != null && bu != null) {
       if (au.kind != bu.kind) return null;
+      // Todd's change (1.0.20): within one family (tsp/tbsp/cup, oz/lb, g/kg, ml/l) the sum is shown in the unit that
+      // reads cleanest (3 tsp -> 1 tbsp, 4 tbsp -> ¼ cup, 16 oz -> 1 lb). Anything else keeps the Kotlin rule below.
+      final (Amount, MeasureUnit)? tidy = _tidySum(aa, au, ba, bu);
+      if (tidy != null) return base.copyWith(amount: tidy.$1, unit: tidy.$2, unitText: null);
       if (au == bu) return base.copyWith(amount: _add(aa, ba));
       final MeasureUnit larger = UnitConverter.baseFactor(au) >= UnitConverter.baseFactor(bu) ? au : bu;
       final double fa = UnitConverter.baseFactor(au);
@@ -298,6 +306,72 @@ abstract final class GroceryMerger {
       return base.copyWith(amount: _add(aa, ba));
     }
     return null;
+  }
+
+  /// Todd's change (1.0.20): the unit families a sum may move within, largest unit first.
+  static const List<List<MeasureUnit>> _families = <List<MeasureUnit>>[
+    <MeasureUnit>[MeasureUnit.cup, MeasureUnit.tbsp, MeasureUnit.tsp],
+    <MeasureUnit>[MeasureUnit.lb, MeasureUnit.oz],
+    <MeasureUnit>[MeasureUnit.kg, MeasureUnit.g],
+    <MeasureUnit>[MeasureUnit.l, MeasureUnit.ml],
+  ];
+
+  static const Map<MeasureUnit, double> _exact = <MeasureUnit, double>{
+    MeasureUnit.tsp: 1, MeasureUnit.tbsp: 3, MeasureUnit.cup: 48, MeasureUnit.oz: 1, MeasureUnit.lb: 16,
+    MeasureUnit.g: 1, MeasureUnit.kg: 1000, MeasureUnit.ml: 1, MeasureUnit.l: 1000,
+  };
+
+  /// Todd's change (1.0.20): [a] in [au] plus [b] in [bu], in the largest unit of their family where it comes out
+  /// even. Null (the caller keeps the Kotlin rule) when the units are in different families or nothing is even.
+  static (Amount, MeasureUnit)? _tidySum(Amount a, MeasureUnit au, Amount b, MeasureUnit bu) {
+    final List<MeasureUnit>? family =
+        _families.where((List<MeasureUnit> f) => f.contains(au) && f.contains(bu)).firstOrNull;
+    if (family == null) return null;
+    // Exact sizes in the family's smallest unit (UnitConverter's ml/g factors are rounded: 3 tsp != 1 tbsp there).
+    final double fa = _exact[au]!;
+    final double fb = _exact[bu]!;
+    final double min = a.min * fa + b.min * fb;
+    final double? max = a.isRange || b.isRange ? (a.max ?? a.min) * fa + (b.max ?? b.min) * fb : null;
+    for (final MeasureUnit u in family) {
+      final double f = _exact[u]!;
+      final double? lo = _even(u, min / f);
+      if (lo == null) continue;
+      if (max == null) return (Amount(lo), u);
+      final double? hi = _even(u, max / f);
+      if (hi != null) return (Amount(lo, (hi - lo).abs() > 1e-9 ? hi : null), u);
+    }
+    return null;
+  }
+
+  /// [v] snapped to an even amount of [u] (¼ or ⅓ cup, ½ tbsp, ⅛ tsp, ¼ lb or oz, 0.1 kg or l, whole g or ml); null
+  /// when it is not one, or is too small or large for that unit.
+  static double? _even(MeasureUnit u, double v) {
+    double? on(int parts) {
+      final double n = v * parts;
+      return (n - n.roundToDouble()).abs() < 1e-6 ? n.roundToDouble() / parts : null;
+    }
+
+    switch (u) {
+      case MeasureUnit.cup:
+        if (v < 0.25 - 1e-9) return null;
+        return on(4) ?? on(3) ?? (v >= 1 ? on(8) : null);
+      case MeasureUnit.tbsp:
+        return v < 1 - 1e-9 ? null : on(2);
+      case MeasureUnit.tsp:
+        return v > 12 + 1e-9 ? null : on(8);
+      case MeasureUnit.lb:
+        return v < 1 - 1e-9 ? null : on(4);
+      case MeasureUnit.oz:
+        return on(4);
+      case MeasureUnit.kg:
+      case MeasureUnit.l:
+        return v < 1 - 1e-9 ? null : on(10);
+      case MeasureUnit.g:
+      case MeasureUnit.ml:
+        return on(1);
+      default:
+        return null;
+    }
   }
 
   /// Kotlin `unitText?.takeIf { it.isNotBlank() }?.let { FreeUnits.singular(it) }`.
