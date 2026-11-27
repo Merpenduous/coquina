@@ -133,6 +133,10 @@ workflows:
         auth: integration
         # TestFlight only. Never an App Store submission from here.
         submit_to_testflight: true
+        # 2026-11-27: external testers. Codemagic submits the build for Beta App Review and adds it to this
+        # TestFlight group once Apple approves it.
+        beta_groups:
+          - Externals
         submit_to_app_store: false
 
   android-tests:
