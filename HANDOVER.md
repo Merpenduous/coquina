@@ -1618,6 +1618,12 @@ is ever needed (copy `flutter-locked.ps1`'s `$args` handling, abandoned-lock wai
 
 ## Log
 
+- **2026-11-27 00:47Z** Firebase DEPLOY by the store-readiness thread (Todd's typed OK) to recipe-14bb2: Firestore
+  rules; functions aiRequest (includes the 1.0.12 refused-vs-down `details`), getQuota, deleteAccount and joinGroup
+  (App Check OFF on both, which fixes the "deleted account came back" refusal on GrapheneOS), hosting. Not deployed:
+  revenueCatWebhook (REVENUECAT_WEBHOOK_ENABLED=false). Pre-deploy backups: `Recipe\Outputs\firebase-backups\2026-11-27-deploy\`.
+  Still undeployed after it: aiRequest kind `adapt` (1.0.21) and the own-feedback read rule (1.0.20), both waiting
+  for Todd's OK.
 - **2026-11-24** Phase 0. Created with `flutter create --org digital.bluegrass --project-name coquina --platforms
   android,ios`. Android configured, icons and fonts copied from the Kotlin app, design tokens ported, lints tightened
   (strict casts, strict raw types), `tools\flutter-locked.ps1` written. First locked build ran a *release* build
