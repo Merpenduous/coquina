@@ -41,7 +41,9 @@ String answer({
 }) =>
     jsonEncode(<String, Object?>{'kind': 'adapt', 'title': title, 'ingredients': ingredients, 'steps': steps, 'changes': changes});
 
-CleanedText ok(AiAnswer<CleanedText> a) => (a as AiAnswerOk<CleanedText>).value;
+CleanedText ok(AiAnswer<AdaptAnswer> a) => (a as AiAnswerOk<AdaptAnswer>).value.text;
+
+AdaptAnswer full(AiAnswer<AdaptAnswer> a) => (a as AiAnswerOk<AdaptAnswer>).value;
 
 void main() {
   test('preferences: trimmed, blanks and repeats (any case) left out, at most 8, each cut to 120', () {
@@ -53,7 +55,42 @@ void main() {
   test('suggestion chips and the note use plain words, never a promise', () {
     expect(AdaptLogic.suggestions,
         <String>['No dairy', 'Vegetarian swap', 'Less spicy', 'No mushrooms', 'Use chicken instead of beef']);
-    expect(AdaptLogic.allergyNote, 'Check every ingredient label if you have an allergy.');
+    // Todd's change (1.0.22): his exact words (functions config.js ADAPT_DISCLAIMER holds the same text).
+    expect(AdaptLogic.disclaimerText,
+        'Adapted recipes are created automatically as a convenience. They may miss ingredients, substitutions or '
+        'cross-contact. Do not rely on them for food allergies, intolerances or medical diets. Always check every '
+        'label and ingredient yourself.');
+    expect(AdaptLogic.disclaimerVersion, 1);
+    expect(AdaptLogic.bannerText, 'Auto-adapted. Not for allergies or medical diets. Check every ingredient.');
+  });
+
+  test("Todd's change (1.0.22): the verdict; a 1.0.21 answer (no verdict) reads as adaptable", () {
+    expect(full(AdaptLogic.parse(chili(), answer())).verdict, AdaptVerdict.adaptable);
+    final AdaptAnswer no = full(AdaptLogic.parse(chili(),
+        '{"kind":"adapt","verdict":"not","reason":" It is all about the beef. ","unmetPreferences":[],'
+        '"title":"","ingredients":[],"steps":[],"changes":[]}'));
+    expect((no.verdict, no.reason, no.text.title, no.paysOnSave), (AdaptVerdict.not, 'It is all about the beef.', '', false));
+    final Map<String, Object?> partly = jsonDecode(answer()) as Map<String, Object?>
+      ..['verdict'] = 'partly'
+      ..['reason'] = 'The cheese is the point.'
+      ..['unmetPreferences'] = <String>['No dairy', ' ']
+      ..['saveToken'] = 'tok-123';
+    final AdaptAnswer p = full(AdaptLogic.parse(chili(), jsonEncode(partly)));
+    expect((p.verdict, p.saveToken, p.paysOnSave), (AdaptVerdict.partly, 'tok-123', true));
+    expect(p.unmet, <String>['No dairy']);
+    // A "partly" rewrite is still checked like any other.
+    expect(AdaptLogic.parse(chili(), jsonEncode(partly..['title'] = 'Vegan Chili')), const AiAnswerRefused('diet or allergy word'));
+    expect(AdaptLogic.savePayload('tok-123'), '{"token":"tok-123"}');
+  });
+
+  test("Todd's change (1.0.22): the banner is the first line of the notes; the page shows it apart", () {
+    final String notes = '${AdaptLogic.bannerText}\n\nMade from "Beef Chili".';
+    expect(AdaptLogic.hasBanner(notes), isTrue);
+    expect(AdaptLogic.hasBanner('  \n${AdaptLogic.bannerText}\nx'), isTrue);
+    expect(AdaptLogic.notesWithoutBanner(notes), 'Made from "Beef Chili".');
+    expect(AdaptLogic.hasBanner('Grandma says: ${AdaptLogic.bannerText}'), isFalse);
+    expect(AdaptLogic.notesWithoutBanner('Grandma likes it hot.'), 'Grandma likes it hot.');
+    expect(AdaptLogic.notesWithoutBanner(AdaptLogic.bannerText), '');
   });
 
   test('payload: the recipe text plus the preferences, as the server reads it', () {
@@ -95,7 +132,7 @@ void main() {
     }
     // Words from two lines never join into one claim.
     expect(AdaptLogic.parse(chili(), answer(changes: <String>['Took out the dairy', 'Free time saved.'])),
-        isA<AiAnswerOk<CleanedText>>());
+        isA<AiAnswerOk<AdaptAnswer>>());
   });
 
   test('an empty, unreadable or stand-in answer is not a rewrite', () {
@@ -129,10 +166,16 @@ void main() {
     expect(copy.title, 'Chicken Chili (adapted)');
     expect(<String>[for (final Ingredient i in copy.ingredients) i.raw], a.ingredients);
     expect(<String>[for (final Step s in copy.steps) s.text], a.steps);
-    expect(copy.notes, 'Made from "Beef Chili". You asked for: No dairy, Use chicken instead of beef.\n\n'
-        'Check every ingredient label if you have an allergy.\n\n'
+    // Todd's change (1.0.22): the banner line first (no new synced field), then the record of the request.
+    expect(copy.notes, 'Auto-adapted. Not for allergies or medical diets. Check every ingredient.\n\n'
+        'Made from "Beef Chili". You asked for: No dairy, Use chicken instead of beef.\n\n'
         'What changed:\n- Swapped the beef for chicken.\n- Left out the cheese and added avocado.\n\n'
         'Grandma likes it hot.');
+    expect(AdaptLogic.hasBanner(copy.notes), isTrue);
+    // A "partly" copy also says what was not changed; adapting a copy again keeps one banner.
+    final Recipe again = AdaptLogic.copy(copy, const <String>['Less spicy'], a, unmet: const <String>['No dairy']);
+    expect(again.notes.split(AdaptLogic.bannerText).length, 2);
+    expect(again.notes, contains('You asked for: Less spicy.\nNot changed: No dairy.'));
     // The original's diet tag is not carried over; the rest of it is.
     expect(copy.tags, <String>['Dinner']);
     expect(copy.courses, const <Course>[Course.dinner]);

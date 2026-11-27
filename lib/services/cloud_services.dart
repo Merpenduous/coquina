@@ -34,6 +34,7 @@ import '../domain/model/meal_slot.dart';
 import '../domain/photo_backup.dart';
 import 'account/functions_account_deletion.dart';
 import 'agreements/agreements.dart';
+import 'consents/adapt_consent.dart';
 import 'ai/advanced_features_gate.dart';
 import 'ai/ai_gate.dart';
 import 'ai/ai_backed_recipe_ai.dart';
@@ -91,6 +92,7 @@ class CloudServices {
     required this.agreements,
     required this.safety,
     required this.appleRevoker,
+    required this.adaptConsent,
     this.scheduler,
     this.photoScheduler,
   });
@@ -119,6 +121,9 @@ class CloudServices {
 
   /// 1.0.13: the AI consent / Terms of Use answers, per account.
   final AccountAgreements agreements;
+
+  /// Todd's change (1.0.22): the Adapt disclaimer acceptance (users/{uid}/consents/adapt_v{N} + a phone copy).
+  final AdaptConsentStore adaptConsent;
 
   /// 1.0.13 (UGC): reports and the block list.
   final Safety safety;
@@ -241,6 +246,10 @@ class CloudServices {
       takeover: report,
       aiGateway: aiGateway,
       agreements: agreements,
+      adaptConsent: AdaptConsentStore(
+        file: AdaptConsentStore.fileIn(paths.filesDir),
+        remote: fb.isAvailable ? FirestoreConsentRemote(fb) : null,
+      ),
       safetyRemote: () => fb.isAvailable ? FirestoreSafetyRemote(fb) : null,
       appleRevoker: FirebaseAppleRevoker(fb),
       billing: billing,
@@ -282,6 +291,7 @@ class CloudServices {
     required TakeoverReport takeover,
     required AiGateway aiGateway,
     AccountAgreements? agreements,
+    AdaptConsentStore? adaptConsent,
     SafetyRemote? Function()? safetyRemote,
     AppleRevoker appleRevoker = const NoAppleRevoker(),
     RecipeAi? ai,
@@ -364,6 +374,8 @@ class CloudServices {
       scheduler: scheduler,
       aiGateway: gated,
       agreements: agreements ?? AccountAgreements(),
+      // Todd's change (1.0.22): tests get an in-memory server record (CloudServices.inMemory).
+      adaptConsent: adaptConsent ?? AdaptConsentStore(remote: InMemoryConsentRemote()),
       ai: ai ?? AiBackedRecipeAi(gated),
       groups: groups,
       boxes: BoxRepository(groups.boxes),
@@ -497,6 +509,8 @@ class CloudServices {
   Future<void> wipeLocalData() async {
     await _wipe();
     await agreements.clear();
+    await adaptConsent.clear(); // Todd's change (1.0.22): the server record stays with the account
+
     aiGate?.forget();
   }
 

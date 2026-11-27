@@ -141,7 +141,7 @@ class FunctionsAiGateway implements AiGateway, AiServerStatus {
   /// 0.2.11's kinds: a server from before them refuses the kind. Todd's change (1.0.21): adapt too, so a server
   /// without it answers "not switched on yet" (the server counts nothing for an unknown kind).
   static const Set<AiKind> _newKinds = <AiKind>{
-    AiKind.organize, AiKind.tidy, AiKind.scan, AiKind.learnFormat, AiKind.adapt, //
+    AiKind.organize, AiKind.tidy, AiKind.scan, AiKind.learnFormat, AiKind.adapt, AiKind.adaptSave, //
   };
   static const String notOnYetMessage = "This isn't switched on yet. Nothing was changed and no advanced feature use was counted.";
   static const String limitFallbackMessage = "You've used this month's advanced feature uses. They come back on the 1st.";
@@ -167,6 +167,7 @@ class FunctionsAiGateway implements AiGateway, AiServerStatus {
         AiKind.scan => 'scan',
         AiKind.learnFormat => 'learnformat',
         AiKind.adapt => 'adapt', // Todd's change (1.0.21)
+        AiKind.adaptSave => 'adaptsave', // Todd's change (1.0.22)
       };
 }
 
@@ -195,8 +196,15 @@ abstract final class AiResponses {
           // 1.0.13 server: no advanced feature actions left (packs only; no free allowance).
           case 'balance':
             return AiResultLimitReached(message ?? FunctionsAiGateway.outOfActionsMessage, null, outOfActions: true);
+          // Todd's change (1.0.22): other refusals keep the server's reason (and, for 'notAdaptable', its `why`).
           default:
-            return AiResultError(message ?? FunctionsAiGateway.genericMessage);
+            final Object? reason = data['reason'];
+            final Object? why = data['why'];
+            return AiResultError(
+              message ?? FunctionsAiGateway.genericMessage,
+              reason: reason is String && reason.isNotEmpty ? reason : null,
+              detail: why is String && why.kotlinIsNotBlank ? why.kotlinTrim() : null,
+            );
         }
       default:
         return const AiResultError(FunctionsAiGateway.genericMessage);

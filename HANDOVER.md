@@ -130,7 +130,10 @@ Unchanged Kotlin fields often asked about: recipe `courses` (course wires), plan
 `BREAKFAST`/`LUNCH`/`DINNER`/`SNACK`), grocery `checked` (= bought). Removing a grocery item deletes its doc (tombstone).
 Phone-only, never synced: stores list, store order and learned aisle paths (`grocery-stores.json`), settings
 (`fill_slots`, `fill_mixed` (1.0.20), `advanced_features_enabled`, `add_to_day_also_list`, `library_filters`, ...). 1.0.19: a diet is
-only ever read from / written to the recipe's existing `tags` (no new field).
+only ever read from / written to the recipe's existing `tags` (no new field). 1.0.22: an adapted copy's `notes` start
+with the fixed line `Auto-adapted. Not for allergies or medical diets. Check every ingredient.` (`AdaptLogic.bannerText`);
+the recipe page shows that line as a banner at the top and leaves it out of Notes. No new field; a web app just shows it
+as the first line of the notes.
 
 ## 1.0.12 (2026-11-26): the freeze, Tidy up in the background, course chips
 
