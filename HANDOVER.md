@@ -1618,6 +1618,11 @@ is ever needed (copy `flutter-locked.ps1`'s `$args` handling, abandoned-lock wai
 
 ## Log
 
+- **2026-11-27 01:41Z** Firebase DEPLOY (Todd typed "deploy both") to recipe-14bb2 via tools\with-deployer.ps1:
+  `functions:aiRequest` (new AI kind `adapt` for 1.0.21 "Adapt to my preferences": config.js AI_KINDS, lib/aiKinds.js
+  prompt, lib/model.js stand-in, lib/aiGuards.js claim check) and `firestore:rules` (a signed-in person may get/list
+  their OWN feedback docs, uid == auth.uid; still no update/delete; for 1.0.20 "Your feedback"). Both "Successful";
+  no aiRequest errors after rollout. Pre-deploy live copies: `Recipe\Outputs\firebase-backups\2026-11-27-adapt-rules\`.
 - **2026-11-27 00:47Z** Firebase DEPLOY by the store-readiness thread (Todd's typed OK) to recipe-14bb2: Firestore
   rules; functions aiRequest (includes the 1.0.12 refused-vs-down `details`), getQuota, deleteAccount and joinGroup
   (App Check OFF on both, which fixes the "deleted account came back" refusal on GrapheneOS), hosting. Not deployed:
