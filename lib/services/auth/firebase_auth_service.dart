@@ -41,6 +41,13 @@ abstract interface class AppleSignInBackend {
   Future<AuthUser?> signInWithApple();
 }
 
+/// Todd's change (1.0.23): "Reviewer sign-in" straight into Firebase Auth with an email and password
+/// (signInWithEmailAndPassword only: no sign-up, no reset). Failures are thrown as [EmailSignInException] (or anything
+/// else = generic). Its own seam, like Apple's, so existing [AuthBackend] implementations are untouched.
+abstract interface class EmailSignInBackend {
+  Future<AuthUser?> signInWithEmailAndPassword(String email, String password);
+}
+
 /// Credential Manager: one request, and "forget the remembered account".
 abstract interface class CredentialRequester {
   Future<PlatformCredential> getCredential(CredentialOption option);
@@ -92,6 +99,7 @@ class FirebaseAuthService with AuthService {
     this._credentials,
     this._diagnostics,
     this._apple,
+    this._email,
     this._googleNeedsWebClientId = true,
     AuthPrefsStore? prefs,
     int Function()? wallClock,
@@ -107,6 +115,9 @@ class FirebaseAuthService with AuthService {
   final CredentialRequester? _credentials;
   final SignInDiagnosticsStore? _diagnostics;
   final AppleSignInBackend? _apple;
+
+  /// Todd's change (1.0.23): Reviewer sign-in (email + password); null = not set up.
+  final EmailSignInBackend? _email;
 
   /// Phase 7: false on iOS, where GIDSignIn signs in with the iOS OAuth client from GoogleService-Info.plist and
   /// Firebase accepts that id token, so no web (server) client id has to be compiled in.
@@ -254,6 +265,27 @@ class FirebaseAuthService with AuthService {
       // A closed sheet is not a problem worth a line under the button (Google's slow cancel says nothing either).
       if (result is! AuthResultCancelled) _recordProblem('Apple: ${GoogleCredentialFlow.shortCode(e)}');
       return result;
+    }
+  }
+
+  /// Todd's change (1.0.23): Reviewer sign-in. Not written to Sign-in details or [lastSignInProblem] (those are about
+  /// Google), and nothing here logs the email, the password or Firebase's own message. After a success the normal
+  /// auth stream carries on (sync starts, Settings shows the account), exactly as after Google.
+  @override
+  Future<AuthResult> signInWithEmailAndPassword(String email, String password) async {
+    final EmailSignInBackend? b = _email;
+    if (b == null || _backend == null) return const AuthResultNotConfigured(message: EmailSignInMessages.notSetUp);
+    final String address = email.trim();
+    if (address.isEmpty || !address.contains('@')) return const AuthResultError(EmailSignInMessages.badEmail);
+    if (password.isEmpty) return const AuthResultError(EmailSignInMessages.noMatch);
+    try {
+      if (!await _isOnline()) return const AuthResultError(EmailSignInMessages.offline);
+      final AuthUser? signedIn = await b.signInWithEmailAndPassword(address, password);
+      if (signedIn == null) return const AuthResultError(EmailSignInMessages.generic);
+      _user.value = signedIn;
+      return AuthResultSuccess(signedIn);
+    } on Object catch (e) {
+      return AuthMessages.forEmailException(e);
     }
   }
 

@@ -164,12 +164,29 @@ abstract mixin class AuthService {
   Future<AuthResult> signInWithApple(UiHost host) async =>
       const AuthResultNotConfigured(message: appleNotConfiguredMessage);
 
+  /// Todd's change (1.0.23): "Reviewer sign-in" for app store reviewers. Firebase email + password sign-in only (no
+  /// sign-up, no password reset). Never throws to the UI; errors are the fixed [EmailSignInMessages]. Default: not set
+  /// up (fakes and builds without Firebase).
+  Future<AuthResult> signInWithEmailAndPassword(String email, String password) async =>
+      const AuthResultNotConfigured(message: EmailSignInMessages.notSetUp);
+
   Future<void> signOut();
 
   /// Short, sanitised text of the last sign-in failure (Credential Manager or Firebase), or null after a success /
   /// when nothing has failed. Shown as a small muted line under "Continue with Google" so it can be screenshotted.
   /// Never contains a token or an email address. Default: always null (one shared flow, as in Kotlin).
   StateFlow<String?> get lastSignInProblem => _noProblem;
+}
+
+/// Todd's change (1.0.23): the fixed messages "Reviewer sign-in" shows. Never the raw error, the email or the password.
+abstract final class EmailSignInMessages {
+  static const String noMatch = "That email and password don't match.";
+  static const String badEmail = 'Check the email address.';
+  static const String tooManyTries = 'Too many tries. Wait a minute and try again.';
+  static const String offline = "No connection. Try again when you're online.";
+  static const String disabled = 'This account is turned off.';
+  static const String generic = "Sign-in didn't work. Try again in a moment.";
+  static const String notSetUp = "Reviewer sign-in isn't set up in this version of the app.";
 }
 
 // ---------------------------------------------------------------------------------------------- Sync

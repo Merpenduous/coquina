@@ -8,7 +8,7 @@ import 'credential_types.dart';
 import 'firebase_auth_service.dart';
 import 'sign_in_diagnostics.dart';
 
-class FirebaseAuthBackend implements AuthBackend, AppleSignInBackend {
+class FirebaseAuthBackend implements AuthBackend, AppleSignInBackend, EmailSignInBackend {
   FirebaseAuthBackend(this._authOf);
 
   /// Read per call (FirebaseProvider.auth).
@@ -55,6 +55,34 @@ class FirebaseAuthBackend implements AuthBackend, AppleSignInBackend {
           AppleSignInException(AppleFailureKind.sheetFailed, '$code: ${message ?? ''}'),
         _ => AuthBackendException(kindOf(code), message, null, 'FirebaseAuthException[$code]'),
       };
+
+  /// Todd's change (1.0.23): Reviewer sign-in. signInWithEmailAndPassword only; Firebase's message (which can name
+  /// the email) is dropped, only the short code travels on.
+  @override
+  Future<AuthUser?> signInWithEmailAndPassword(String email, String password) async {
+    try {
+      final UserCredential r = await _authOf().signInWithEmailAndPassword(email: email, password: password);
+      return toAuthUser(r.user);
+    } on FirebaseAuthException catch (e) {
+      throw emailFailureOf(e.code);
+    }
+  }
+
+  /// Todd's change (1.0.23): firebase_auth's codes for an email + password sign-in. With email enumeration
+  /// protection on (the default for new projects) a wrong password and an unknown email both come back as
+  /// invalid-credential (INVALID_LOGIN_CREDENTIALS on some platforms).
+  static EmailSignInException emailFailureOf(String code) => EmailSignInException(
+        switch (code) {
+          'wrong-password' || 'user-not-found' || 'invalid-credential' || 'INVALID_LOGIN_CREDENTIALS' =>
+            EmailFailureKind.noMatch,
+          'invalid-email' => EmailFailureKind.badEmail,
+          'too-many-requests' => EmailFailureKind.tooManyTries,
+          'network-request-failed' => EmailFailureKind.offline,
+          'user-disabled' => EmailFailureKind.disabled,
+          _ => EmailFailureKind.other,
+        },
+        code,
+      );
 
   @override
   Future<void> signOut() => _authOf().signOut();
@@ -127,6 +155,7 @@ FirebaseAuthService firebaseAuthServiceFor(
   return FirebaseAuthService(
       backend: backend,
       apple: appleSignIn ? backend : null,
+      email: backend, // Todd's change (1.0.23): Reviewer sign-in, wherever Firebase is available
       googleNeedsWebClientId: googleNeedsWebClientId,
       webClientId: webClientId ?? firebase?.config.webClientId ?? '',
       credentials: credentials,

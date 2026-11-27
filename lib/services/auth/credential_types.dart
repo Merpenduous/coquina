@@ -144,3 +144,34 @@ class AppleSignInException extends ThrowableInfo {
 
   final AppleFailureKind kind;
 }
+
+/// Todd's change (1.0.23): why a "Reviewer sign-in" (Firebase email + password) failed, from firebase_auth's error
+/// code. Each kind has its own fixed message (AuthMessages.forEmailException).
+enum EmailFailureKind {
+  /// wrong-password, user-not-found, invalid-credential (what email enumeration protection answers for both).
+  noMatch,
+
+  /// invalid-email.
+  badEmail,
+
+  /// too-many-requests.
+  tooManyTries,
+
+  /// network-request-failed.
+  offline,
+
+  /// user-disabled.
+  disabled,
+
+  /// Anything else (operation-not-allowed when the provider is off, internal errors, ...).
+  other,
+}
+
+/// Todd's change (1.0.23): a reviewer sign-in failure. Carries only firebase_auth's short error [code], never its
+/// message, the email or the password, so nothing that logs it can leak them.
+class EmailSignInException extends ThrowableInfo {
+  const EmailSignInException(this.kind, this.code) : super('EmailSignInException[$code]', null, null);
+
+  final EmailFailureKind kind;
+  final String code;
+}

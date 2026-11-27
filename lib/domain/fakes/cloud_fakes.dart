@@ -83,6 +83,36 @@ class FakeAuthService with AuthService {
     return AuthResultSuccess(demoUser);
   }
 
+  /// Todd's change (1.0.23): the one test credential "Reviewer sign-in" accepts. Null (the default) = not set up, so
+  /// the form answers [EmailSignInMessages.notSetUp]. Any other email/password answers [EmailSignInMessages.noMatch].
+  ({String email, String password})? reviewerCredential;
+
+  /// The account a matching reviewer sign-in gives: no display name, as a Firebase email/password account has none.
+  AuthUser reviewerUserFor(String email) => AuthUser('reviewer-uid', email, null, null);
+
+  /// When set, the next reviewer sign-ins answer this instead (an Error leaves [lastSignInProblem] alone, as the
+  /// real service does).
+  AuthResult? scriptedEmailResult;
+
+  /// Every email sign-in call, in order (tests check the form passes exactly what was typed).
+  final List<(String, String)> emailSignInCalls = <(String, String)>[];
+
+  @override
+  Future<AuthResult> signInWithEmailAndPassword(String email, String password) async {
+    emailSignInCalls.add((email, password));
+    final AuthResult? r = scriptedEmailResult;
+    if (r != null) {
+      if (r is AuthResultSuccess) _user.value = r.user;
+      return r;
+    }
+    final ({String email, String password})? ok = reviewerCredential;
+    if (ok == null) return const AuthResultNotConfigured(message: EmailSignInMessages.notSetUp);
+    if (email.trim() != ok.email || password != ok.password) return const AuthResultError(EmailSignInMessages.noMatch);
+    final AuthUser user = reviewerUserFor(ok.email);
+    _user.value = user;
+    return AuthResultSuccess(user);
+  }
+
   /// Phase 7: "Continue with Apple" is offered only when a test sets this (Android and the app default never show it).
   bool appleSignInAllowed = false;
 

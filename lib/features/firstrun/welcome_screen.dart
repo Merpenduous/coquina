@@ -29,6 +29,7 @@ import '../../services/cloud_services.dart';
 import '../account/account_parts.dart';
 import '../common/apple_sign_in_button.dart';
 import '../common/google_sign_in_button.dart';
+import '../common/reviewer_sign_in.dart';
 import '../common/state_flow_builder.dart';
 import '../feedback/feedback_button.dart';
 import '../pantry/starter_screen.dart';
@@ -358,6 +359,8 @@ class _SignInStep extends ConsumerWidget {
                 if (cloud.auth.appleSignInAvailable) AppleSignInButton(onSignedIn: onNext),
                 GoogleSignInButton(primary: true, onSignedIn: onNext),
                 OutlinePillButton('Skip for now', onPressed: onNext),
+                // Todd's change (1.0.23): the low-key link for app store reviewers (email + password).
+                ReviewerSignInLink(onSignedIn: onNext),
               ]
             : <Widget>[
                 Text(

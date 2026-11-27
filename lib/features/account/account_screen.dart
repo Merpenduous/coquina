@@ -18,6 +18,7 @@ import '../common/advanced_features.dart';
 import '../common/apple_sign_in_button.dart';
 import '../common/google_sign_in_button.dart';
 import '../common/legal_links.dart';
+import '../common/reviewer_sign_in.dart';
 import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
 import '../cooking/voice_pack_section.dart';
@@ -361,6 +362,9 @@ class _SignedOutCard extends ConsumerWidget {
           const SizedBox(height: Spacing.md),
           if (apple) ...<Widget>[const AppleSignInButton(), const SizedBox(height: Spacing.sm)],
           const GoogleSignInButton(primary: true),
+          // Todd's change (1.0.23): the low-key link for app store reviewers (email + password).
+          const SizedBox(height: Spacing.sm),
+          const ReviewerSignInLink(),
         ],
       ),
     );

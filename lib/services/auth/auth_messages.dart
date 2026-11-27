@@ -50,6 +50,17 @@ abstract final class AuthMessages {
         _ => forFirebaseException(e),
       };
 
+  /// Todd's change (1.0.23): "Reviewer sign-in" (email + password). Each failure kind has its own fixed message;
+  /// anything that is not an [EmailSignInException] is generic. Never the raw text.
+  static AuthResultError forEmailException(Object e) => AuthResultError(switch (e) {
+        EmailSignInException(kind: EmailFailureKind.noMatch) => EmailSignInMessages.noMatch,
+        EmailSignInException(kind: EmailFailureKind.badEmail) => EmailSignInMessages.badEmail,
+        EmailSignInException(kind: EmailFailureKind.tooManyTries) => EmailSignInMessages.tooManyTries,
+        EmailSignInException(kind: EmailFailureKind.offline) => EmailSignInMessages.offline,
+        EmailSignInException(kind: EmailFailureKind.disabled) => EmailSignInMessages.disabled,
+        _ => EmailSignInMessages.generic,
+      });
+
   /// Firebase Auth (exchanging the Google id token). Anything that is not an [AuthBackendException] is generic.
   static AuthResultError forFirebaseException(Object e) => AuthResultError(switch (e) {
         AuthBackendException(kind: AuthFailureKind.network) => offline,
