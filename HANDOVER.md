@@ -102,6 +102,21 @@ Docs for Todd: `Recipe\Outputs\store\billing-setup.md`, `store-listing.md`.
 Shop the list became a list of stores (`shop_stores_screen.dart`; shop_mode_* deleted). See `.claude\handover.md`
 "Grocery checkboxes".
 
+**Server status (update 2026-11-27 ~02:20Z).**
+- **Deployed 2026-11-27 00:47Z** (Todd typed "deploy" in the thread): firestore rules, functions aiRequest + getQuota
+  (ledger, packs only, + the 1.0.12 refused/down details), deleteAccount (App Check OFF: Todd's GrapheneOS delete was
+  refused by App Check at 17:51Z on 11-26 and nothing was deleted), joinGroup (App Check OFF), hosting (privacy, terms,
+  delete-account). Live rules before the deploy were saved to `Recipe\Outputs\firebase-backups\2026-11-27-deploy\`.
+- **revenueCatWebhook NOT deployed**: its export is gated by `functions/config.js` `REVENUECAT_WEBHOOK_ENABLED = false`,
+  because while it is exported every deploy checks its secret and the Secret Manager API is off in recipe-14bb2. After
+  the secret is set (billing-setup.md step 4): flip to true, deploy `--only functions:revenueCatWebhook` (Todd's OK).
+  RevenueCat Android key is in `android-dart-defines.json` (gitignored): **don't sell or test-buy packs before the
+  webhook is live** (a purchase would not be credited).
+- **Ready, rides along with the next functions deploy:** deleteAccount undoes up/down idea votes exactly
+  (`lib/deleteAccount.js voteUndo`: value +1 -> up-1, score-1, votes-1; value -1 -> down-1, score+1, votes-1; an old
+  {at}-only vote counts as +1; FieldValue.increment so missing fields are fine). deleteAccount emulator tests 16/16.
+  Backup of the file before the change: `Recipe\Outputs\firebase-backups\2026-11-27-votes-pre\`.
+
 **Deploy (needs Todd's typed OK; backups of the pre-change source in
 `Recipe\Outputs\firebase-backups\2026-11-26-1.0.13-pre\`):** from `Recipe\Claude\firebase\`:
 `firebase deploy --only firestore:rules,functions:aiRequest,functions:getQuota,functions:deleteAccount,functions:revenueCatWebhook --project recipe-14bb2`
