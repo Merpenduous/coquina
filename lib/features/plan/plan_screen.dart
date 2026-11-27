@@ -9,6 +9,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/family/family.dart';
+import '../../services/family/family_service.dart';
+import '../family/family_screen.dart';
 import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../design/type.dart';
@@ -163,6 +166,21 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     if (yes ?? false) _vm.addLeftovers(next, entry);
   }
 
+  Future<void> _planWish(FamilyService family, MealWish w, LocalDate today) async {
+    final AddToDayChoice? choice = await showAddToDaySheet(
+      context,
+      title: w.title,
+      preferred: MealSlot.defaultSlot,
+      today: today,
+      watch: ref.read(cloudServicesProvider).data.plan.observeRange,
+    );
+    if (choice == null) return;
+    for (final PlanEntry e in choice.replacing) {
+      _vm.remove(e);
+    }
+    await family.planWish(w, choice.date.toEpochDay(), slot: choice.slot);
+  }
+
   Future<void> _openAddSheet(LocalDate date) async {
     _vm.openPicker();
     final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -249,6 +267,9 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       padding: const EdgeInsetsDirectional.only(start: Spacing.lg, end: Spacing.lg, bottom: Spacing.xl),
       children: <Widget>[
         _WeekHeader(state: state, onPrev: _vm.previousWeek, onNext: _vm.nextWeek, onToday: _vm.thisWeek),
+        // Family (2026-11-27): "Sounds good" wishes from anyone in the family, to put on a day.
+        if (ref.read(cloudServicesProvider).family case final FamilyService family)
+          FamilyWishesStrip(family: family, onPlan: (MealWish w) => _planWish(family, w, state.today)),
         if (thaw != null)
           Padding(
             padding: const EdgeInsets.only(bottom: Spacing.sm),
@@ -629,7 +650,9 @@ class _MealCard extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
     final Recipe? r = recipe;
-    final bool openable = entry.kind == PlanKind.recipe && r != null;
+    // Family (2026-11-27): a family member's recipe you don't have opens from the family's copy (the router decides).
+    final String? openId = r?.id ?? (kFamilyEnabled ? entry.recipeId : null);
+    final bool openable = entry.kind == PlanKind.recipe && openId != null;
     const BorderRadius shape = BorderRadius.all(Radius.circular(12));
     return Builder(
       builder: (BuildContext anchor) => Material(
@@ -637,7 +660,7 @@ class _MealCard extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: shape, side: BorderSide(color: scheme.outlineVariant)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => openable ? onOpenRecipe(r.id) : unawaited(_menu(anchor)),
+          onTap: () => openable ? onOpenRecipe(openId) : unawaited(_menu(anchor)),
           onLongPress: () => unawaited(_menu(anchor)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 52),
@@ -648,7 +671,7 @@ class _MealCard extends StatelessWidget {
                   SizedBox(
                     width: 38,
                     height: 38,
-                    child: openable
+                    child: entry.kind == PlanKind.recipe && r != null
                         ? RecipeImage(photo: r.photo, title: r.title, borderRadius: Radii.thumb, photoRef: r.photoRef)
                         : DecoratedBox(
                             decoration: BoxDecoration(color: tileTintFor(context, entry.title), borderRadius: Radii.thumb),

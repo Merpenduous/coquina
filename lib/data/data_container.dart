@@ -8,6 +8,7 @@ import '../domain/kotlin_compat.dart';
 import '../domain/model/models.dart';
 import 'app_paths.dart';
 import 'database/recipe_database.dart';
+import 'family_route.dart';
 import 'kotlin_takeover.dart';
 import 'meal_train_repository.dart';
 import 'repositories.dart';
@@ -48,7 +49,10 @@ class DataContainer {
   final Future<bool> Function(String uid)? _accountPulledForSeeding;
 
   /// M2-sync: queues changed fields for Firestore while someone is signed in (no-op signed out).
-  late final SyncOutboxWriter syncOutbox = SyncOutboxWriter(db, () => auth.signedInUser.value?.uid, clock);
+  /// Family (2026-11-27): whose plan and grocery list the tables hold (loaded by [open]).
+  late final FamilyRoute familyRoute = FamilyRoute.inDir(paths?.filesDir);
+  late final SyncOutboxWriter syncOutbox =
+      SyncOutboxWriter(db, () => auth.signedInUser.value?.uid, clock, familyId: () => familyRoute.active.value);
   late final RecipeRepository recipes = RecipeRepository(db, clock, syncOutbox);
   late final PantryRepository pantry = PantryRepository(db, clock, syncOutbox);
   late final PlanRepository plan = PlanRepository(db, clock, syncOutbox);
@@ -74,6 +78,7 @@ class DataContainer {
       paths: paths,
       accountPulledForSeeding: accountPulledForSeeding,
     );
+    await c.familyRoute.load();
     return (c, report);
   }
 

@@ -34,14 +34,30 @@ enum SyncCollection {
 
   String path(String uid) => 'users/$uid/$segment';
 
-  /// `users/{uid}/recipes` -> [recipes]; anything else (groups, unknown) -> null.
+  /// Family (2026-11-27): the plan and the grocery list can be a family's, `families/{fid}/{segment}`.
+  bool get familyShared => this == plan || this == grocery;
+
+  String familyPath(String familyId) => 'families/$familyId/$segment';
+
+  /// Where [uid]'s writes to this collection go: the family's copy while [familyId] is routed, else their own.
+  String pathFor(String uid, String? familyId) => familyId != null && familyShared ? familyPath(familyId) : path(uid);
+
+  /// `users/{uid}/recipes` -> [recipes]; `families/{fid}/plan|grocery` -> [plan] / [grocery]; anything else
+  /// (groups, unknown) -> null.
   static SyncCollection? fromPath(String path) {
     final List<String> parts = path.split('/');
-    if (parts.length != 3 || parts[0] != 'users' || parts[1].kotlinIsBlank) return null;
+    if (parts.length != 3 || parts[1].kotlinIsBlank) return null;
+    if (parts[0] != 'users' && parts[0] != 'families') return null;
     for (final SyncCollection c in values) {
-      if (c.segment == parts[2]) return c;
+      if (c.segment == parts[2]) return parts[0] == 'users' || c.familyShared ? c : null;
     }
     return null;
+  }
+
+  /// The family id inside a `families/{fid}/...` path, or null.
+  static String? familyOf(String path) {
+    final List<String> parts = path.split('/');
+    return parts.length >= 2 && parts[0] == 'families' ? parts[1] : null;
   }
 
   /// The uid inside a `users/{uid}/...` path, or null.
@@ -187,7 +203,8 @@ abstract final class SyncMappers {
 /// and after; only the fields that changed are queued in sync_outbox, stamped with the write's time. Does nothing
 /// while nobody is signed in: rows keep `pendingSync = 1` and are uploaded whole at the next sign-in.
 class SyncOutboxWriter {
-  SyncOutboxWriter(this._db, this._uid, this._clock);
+  SyncOutboxWriter(this._db, this._uid, this._clock, {String? Function()? familyId})
+      : _familyId = familyId; // ignore: prefer_initializing_formals
 
   /// Kotlin `SyncOutboxWriter.none(db)`: never records (tests, or a container without sync).
   factory SyncOutboxWriter.none(RecipeDatabase db) => SyncOutboxWriter(db, () => null, () => 0);
@@ -195,6 +212,9 @@ class SyncOutboxWriter {
   final RecipeDatabase _db;
   final String? Function() _uid;
   final Clock _clock;
+
+  /// Family (2026-11-27): the family whose plan and list the tables hold (FamilyRoute.active), or null.
+  final String? Function()? _familyId;
 
   /// True while someone is signed in, i.e. when computing a "before" copy is worth the read.
   bool get active => _uid() != null;
@@ -229,7 +249,8 @@ class SyncOutboxWriter {
     final String? u = _uid();
     if (u == null) return;
     final String to = await _neverSentOwner(c, docId, u) ?? u;
-    await enqueue(c.path(to), docId, <String, JsonElement>{FieldMerge.deleted: JsonPrimitive(true)}, at ?? _clock(),
+    await enqueue(c.pathFor(to, _familyId?.call()), docId, <String, JsonElement>{FieldMerge.deleted: JsonPrimitive(true)},
+        at ?? _clock(),
         writerUid: to);
   }
 
@@ -268,7 +289,7 @@ class SyncOutboxWriter {
     }
     if (changed.isEmpty) return;
     final String to = await _neverSentOwner(c, docId, u) ?? u;
-    await enqueue(c.path(to), docId, changed, at, writerUid: to);
+    await enqueue(c.pathFor(to, _familyId?.call()), docId, changed, at, writerUid: to);
   }
 
   /// Queues [fields] for `collectionPath/docId`, stamped [at], tagged with the signed-in uid ([writerUid] overrides).

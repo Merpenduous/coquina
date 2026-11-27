@@ -105,6 +105,15 @@ class LocalSyncStore {
     return true;
   }
 
+  /// Family (2026-11-27): empties a table WITHOUT queueing anything (FamilyTables moves the rows aside first).
+  Future<void> clear(SyncCollection c) async {
+    await _db.customUpdate(
+      'DELETE FROM ${_table(c)}',
+      updates: <TableInfo<Table, Object?>>{_tableInfo(c)},
+      updateKind: UpdateKind.delete,
+    );
+  }
+
   static String _table(SyncCollection c) => c == SyncCollection.plan ? '"plan"' : c.table;
 
   TableInfo<Table, Object?> _tableInfo(SyncCollection c) => switch (c) {

@@ -38,6 +38,10 @@ abstract final class Routes {
   /// Todd's change (1.0.10): the ideas board.
   static const String ideas = '/ideas';
 
+  /// Family (2026-11-27): Settings > Family ([code] from an invite link), and a family recipe you don't have.
+  static String family([String? code]) => _q('/family', <String, String?>{'code': code});
+  static String familyRecipe(String id) => '/family-recipe/${_e(id)}';
+
   /// Todd's change (1.0.4): the recipes the pantry covers, and the ones a thing or two short.
   static const String canMake = '/pantry-can-make';
 

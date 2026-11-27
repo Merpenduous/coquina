@@ -71,7 +71,11 @@ class FirestoreSyncService implements SyncService {
     bool observeAuth = true,
     LocalPhotoMemory? photoMemory,
     StateFlow<String?>? syncUser,
+    StateFlow<String?>? family,
+    StateFlow<bool>? personal,
   })  : _db = db,
+        _family = family,
+        _personal = personal,
         _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch),
         _remoteOf = remote,
         _scheduler = scheduler ?? const NoSyncScheduler(),
@@ -94,6 +98,36 @@ class FirestoreSyncService implements SyncService {
       }));
     }
     _observeAuth = observeAuth;
+    // Family (2026-11-27): a change of route (joined, left, a pack made the family sync) re-reads the right copies.
+    if (family != null) _subs.add(family.stream.skip(1).listen((_) => _routeChanged()));
+    if (personal != null) _subs.add(personal.stream.skip(1).listen((_) => _routeChanged()));
+  }
+
+  /// Family (2026-11-27): the family whose plan and grocery list the tables hold (FamilyRoute.active), or null.
+  final StateFlow<String?>? _family;
+
+  /// Whether the person's OWN collections sync (their pack). False while only their family's plan and list do.
+  final StateFlow<bool>? _personal;
+
+  String? get _familyId => _family?.value;
+  bool get _personalOn => _personal?.value ?? true;
+
+  /// The collections to sync for [u] and where each lives now.
+  List<(SyncCollection, String)> _routes(String u) {
+    final String? fid = _familyId;
+    return <(SyncCollection, String)>[
+      for (final SyncCollection c in SyncCollection.values)
+        if (fid != null && c.familyShared) (c, c.familyPath(fid)) else if (_personalOn) (c, c.path(u)),
+    ];
+  }
+
+  void _routeChanged() {
+    _detachListeners();
+    _newest.clear();
+    if (_uid.value == null) return;
+    unawaited(enqueueUnsynced().then((_) {}, onError: (Object _) {}));
+    if (_foreground) _attachListeners();
+    _scheduler.schedule();
   }
 
   final RecipeDatabase _db;
@@ -290,8 +324,7 @@ class FirestoreSyncService implements SyncService {
     final String? u = _uid.value;
     if (u == null) return 0;
     int n = 0;
-    for (final SyncCollection c in SyncCollection.values) {
-      final String path = c.path(u);
+    for (final (SyncCollection c, String path) in _routes(u)) {
       final Set<String> queued = await _store.outboxDocIds(path);
       final Set<String> foreign = <String>{
         ...await _outboxDao.ownedByOthers(c.table, u),
@@ -366,6 +399,18 @@ class FirestoreSyncService implements SyncService {
               final String? owner = SyncCollection.uidOf(collection);
               // Phase 6 prep: another account's writes are parked until it signs in again (Kotlin deleted them).
               if (owner != null && owner != u) continue;
+              // Family (2026-11-27): only the family's plan and list sync for someone without a pack of their own;
+              // their own writes wait in the outbox (sent once they have one, exactly as without a family).
+              if (owner != null && !_personalOn) {
+                parked.add(g.key);
+                continue;
+              }
+              // Family (2026-11-27): writes for a family this phone no longer routes (left it) can't go anywhere.
+              final String? fam = SyncCollection.familyOf(collection);
+              if (fam != null && fam != _familyId) {
+                await _outboxDao.delete(<int>[for (final SyncOutboxEntity e in group) if (e.writerUid == null || e.writerUid == u) e.id]);
+                continue;
+              }
               final List<SyncOutboxEntity> mine = owner != null
                   ? group
                   : <SyncOutboxEntity>[
@@ -461,8 +506,7 @@ class FirestoreSyncService implements SyncService {
     final SyncRemote? r = _remote;
     if (r == null) return false;
     try {
-      for (final SyncCollection c in SyncCollection.values) {
-        final String path = c.path(u);
+      for (final (SyncCollection _, String path) in _routes(u)) {
         final List<RemoteDoc> docs = serverOnly ? await r.fetchFromServer(path) : await r.fetch(path);
         final Object? failed = await _applyAll(path, docs);
         if (failed != null) throw failed;
@@ -539,7 +583,15 @@ class FirestoreSyncService implements SyncService {
   Future<void> _applyInTransaction(String collectionPath, String docId, StampedDoc remoteDoc) async {
     final SyncCollection? c = SyncCollection.fromPath(collectionPath);
     if (c == null) return;
-    final String? owner = SyncCollection.uidOf(collectionPath);
+    String? owner = SyncCollection.uidOf(collectionPath);
+    // Family (2026-11-27): the tables hold ONE copy of the plan and the list: the routed family's, or the person's own.
+    final String? fam = SyncCollection.familyOf(collectionPath);
+    if (fam != null) {
+      if (fam != _familyId) return;
+      owner = _uid.value;
+    } else if (c.familyShared && _familyId != null) {
+      return; // the person's own copy, waiting in the stash while the tables hold the family's
+    }
     if (owner == null) return;
     // A copy read earlier can come up after a newer one: a document's latest change only ever moves forward.
     final int change = remoteDoc.lastChange;
@@ -592,11 +644,11 @@ class FirestoreSyncService implements SyncService {
     if (u == null) return;
     final SyncRemote? r = _remote;
     if (r == null) return;
-    if (_listeningFor == u && _listeners.isNotEmpty) return;
+    final String key = '$u|${_familyId ?? ''}|$_personalOn';
+    if (_listeningFor == key && _listeners.isNotEmpty) return;
     _closeAll();
-    _listeningFor = u;
-    for (final SyncCollection c in SyncCollection.values) {
-      final String path = c.path(u);
+    _listeningFor = key;
+    for (final (SyncCollection _, String path) in _routes(u)) {
       _listeners.add(r.listen(
         path,
         onDocs: (List<RemoteDoc> docs) {

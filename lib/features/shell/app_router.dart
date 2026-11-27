@@ -2,9 +2,13 @@
 // wrapped in [Chrome] with its FeedbackScreens name, and its callbacks wired to navigation as Nav.kt wires them. A
 // later chunk replaced its placeholder builder with its screen and kept the wiring here (the screen file never
 // navigates by itself). Phase 5e: every route builds its real screen; no placeholder is left.
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import '../family/family_screen.dart';
+import '../../domain/family/family.dart';
 import '../account/account_screen.dart';
 import '../add/browser/browser_screen.dart';
 import '../add/check_screen.dart';
@@ -86,7 +90,7 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
                   builder: (BuildContext context, GoRouterState state) => Chrome(
                     screen: FeedbackScreens.plan,
                     child: PlanScreen(
-                      onOpenRecipe: (String id) => context.push(Routes.detail(id)),
+                      onOpenRecipe: (String id) => unawaited(openPlanRecipe(context, id)),
                       onOpenList: () => StatefulNavigationShell.of(context).goBranch(Routes.tabs.indexOf(Routes.grocery)),
                     ),
                   ),
@@ -328,6 +332,24 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
           ),
         ),
         GoRoute(
+          path: '/family',
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.settings,
+            child: FamilyScreen(onBack: () => popBack(context), code: state.uri.queryParameters['code']),
+          ),
+        ),
+        GoRoute(
+          path: '/family-recipe/:id',
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.settings,
+            child: FamilyRecipeScreen(
+              recipeId: state.pathParameters['id']!,
+              onBack: () => popBack(context),
+              onOpenOwn: (String id) => context.pushReplacement(Routes.detail(id)),
+            ),
+          ),
+        ),
+        GoRoute(
           path: Routes.ideas,
           builder: (BuildContext context, GoRouterState state) =>
               Chrome(screen: FeedbackScreens.ideas, child: IdeasScreen(onBack: () => popBack(context))),
@@ -367,6 +389,7 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               onImportFile: () => pushSingleTop(context, Routes.importFile()),
               onOpenTidyUp: () => context.push(Routes.tidyUp),
               onOpenIdeas: () => context.push(Routes.ideas),
+              onOpenFamily: kFamilyEnabled ? () => context.push(Routes.family()) : null,
               // M2-cooking/account: after deletion the app is a fresh install; clear the stack, show Welcome.
               onAccountDeleted: () => context.go(Routes.firstRun),
             ),

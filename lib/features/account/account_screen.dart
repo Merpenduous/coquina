@@ -42,6 +42,7 @@ class AccountScreen extends ConsumerStatefulWidget {
     this.onImportFile,
     this.onOpenTidyUp,
     this.onOpenIdeas,
+    this.onOpenFamily,
   });
 
   final VoidCallback onBack;
@@ -55,6 +56,9 @@ class AccountScreen extends ConsumerStatefulWidget {
 
   /// Todd's change (1.0.10): Settings > Ideas.
   final VoidCallback? onOpenIdeas;
+
+  /// Family (2026-11-27): Settings > Family (null while kFamilyEnabled is off).
+  final VoidCallback? onOpenFamily;
 
   @override
   ConsumerState<AccountScreen> createState() => _AccountScreenState();
@@ -211,6 +215,15 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                             ),
                             // Todd's change (1.0.22): the offline voice pack for hands-free (Android only).
                             if (ref.watch(voicePackProvider) != null) VoicePackSection(enabled: !deleting),
+                            if (widget.onOpenFamily != null && _cloud.family != null) ...<Widget>[
+                              Semantics(header: true, child: const CategoryHeading('Family')),
+                              _StatusRow(
+                                icon: Icons.family_restroom_rounded,
+                                title: 'Family',
+                                body: 'One meal plan and one grocery list for the whole family.',
+                                onPressed: deleting ? null : widget.onOpenFamily,
+                              ),
+                            ],
                             if (widget.onOpenIdeas != null) ...<Widget>[
                               Semantics(header: true, child: const CategoryHeading('Ideas')),
                               _StatusRow(

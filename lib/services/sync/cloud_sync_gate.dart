@@ -40,6 +40,30 @@ class CloudSyncGate {
   /// The account sync may use: the signed-in uid once it is allowed to sync, else null.
   late final StateFlow<String?> effectiveUid = _effective.asStateFlow();
 
+  /// Family (2026-11-27): whether the person's OWN data syncs (their pack). [effectiveUid] can also be set while this
+  /// is false: then only their family's plan and grocery list sync ("one pack covers the family").
+  late final StateFlow<bool> personalAllowed = _personal.asStateFlow();
+  final MutableStateFlow<bool> _personal = MutableStateFlow<bool>(false);
+  String? _personalUid;
+  bool _familySyncs = false;
+
+  /// Family: the signed-in person's family syncs (FamilyService, from families/{fid}.entitled).
+  void setFamilySyncs(bool on) {
+    _familySyncs = on;
+    _publish();
+  }
+
+  void _setPersonal(String? uid) {
+    _personalUid = uid;
+    _publish();
+  }
+
+  void _publish() {
+    final String? signedIn = _auth.signedInUser.value?.uid;
+    _personal.value = _personalUid != null;
+    _effective.value = _personalUid ?? (_familySyncs ? signedIn : null);
+  }
+
   /// Signed in, checked, and not allowed: Settings shows [cloudSyncNeedsPack] with a link to the packs.
   late final StateFlow<bool> needsPack = _needsPack.asStateFlow();
 
@@ -55,7 +79,7 @@ class CloudSyncGate {
   Future<void> _check(String? uid) async {
     final int gen = ++_generation;
     if (uid == null) {
-      _effective.value = null;
+      _setPersonal(null);
       _needsPack.value = false;
       return;
     }
@@ -63,11 +87,11 @@ class CloudSyncGate {
     final String? cached = await _settingsSafe<String?>(() => _settings.cloudSyncEntitledUid());
     if (gen != _generation) return;
     if (cached == uid) {
-      _effective.value = uid;
+      _setPersonal(uid);
       _needsPack.value = false;
-    } else if (_effective.value != uid) {
+    } else if (_personalUid != uid) {
       // Another account than the one syncing: nothing syncs for it until the server says it may.
-      _effective.value = null;
+      _setPersonal(null);
       _needsPack.value = false;
     }
     bool? allowed;
@@ -79,11 +103,11 @@ class CloudSyncGate {
     if (gen != _generation || _auth.signedInUser.value?.uid != uid) return;
     if (allowed == null) return; // could not tell: keep what we had (cached account syncs, others wait)
     if (allowed) {
-      _effective.value = uid;
+      _setPersonal(uid);
       _needsPack.value = false;
       if (cached != uid) await _settingsSafe(() => _settings.setCloudSyncEntitledUid(uid));
     } else {
-      _effective.value = null;
+      _setPersonal(null);
       _needsPack.value = true;
       if (cached == uid) await _settingsSafe(() => _settings.setCloudSyncEntitledUid(null));
     }

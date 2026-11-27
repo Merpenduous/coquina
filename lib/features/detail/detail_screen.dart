@@ -4,6 +4,8 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Step;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../family/family_screen.dart';
+import '../../services/family/family_service.dart';
 import '../../data/sample_recipes.dart';
 import '../../design/colors.dart';
 import '../../design/components.dart';
@@ -322,6 +324,9 @@ class _DetailContent extends ConsumerWidget {
             _StatRow(recipe: recipe),
             // Phase 5d: the button pads itself (Spacing.sm above), so a signed-out page has no gap.
             if (shareToGroup != null) shareToGroup(context, recipe),
+            // Family (2026-11-27): "Sounds good" puts it on the family's wishes (only while the family shares).
+            if (ref.read(cloudServicesProvider).family case final FamilyService family)
+              SoundsGoodButton(family: family, recipe: recipe),
           ],
         ),
       ),

@@ -9,6 +9,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:coquina/domain/family/family.dart';
 import 'package:coquina/app.dart';
 import 'package:coquina/app_version.dart';
 import 'package:coquina/data/data_container.dart';
@@ -77,6 +78,7 @@ Future<CloudServices> testCloud(
   SyncService? sync,
   EntitlementService? entitlements,
   BillingGateway? billing,
+  FamilyRemote? familyRemote,
 }) async {
   final DataContainer data = DataContainer.inMemory(
     settings: InMemorySettings(starterDone: starterDone, firstRunDone: firstRunDone, syncOwner: syncOwner),
@@ -95,6 +97,7 @@ Future<CloudServices> testCloud(
         sync: sync,
         entitlements: entitlements,
         billing: billing,
+        familyRemote: familyRemote,
       );
   _openClouds.add(cloud);
   if (seed) await tester.runAsync(data.seedIfNeeded);

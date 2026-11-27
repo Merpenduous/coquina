@@ -23,6 +23,10 @@ import '../data/kotlin_takeover.dart';
 import '../data/local_data_wipe.dart';
 import '../data/local_photo_memory.dart';
 import '../data/repositories.dart';
+import '../data/family_route.dart';
+import '../domain/family/family.dart';
+import 'family/family_service.dart';
+import 'family/firestore_family_remote.dart';
 import '../domain/account_deletion.dart';
 import '../domain/cloud_contracts.dart';
 import '../domain/contracts.dart';
@@ -149,6 +153,10 @@ class CloudServices {
   /// The RecipeAi the screens use: server Simplify, offline fallback (AiBackedRecipeAi).
   final RecipeAi ai;
 
+  /// Family (2026-11-27): the shared plan, grocery list and wishes. Null while kFamilyEnabled is off, where there is no
+  /// cloud, and in tests that don't ask for it.
+  FamilyService? family;
+
   /// Real groups (signed out = none) and the box switcher fed by them.
   final GroupsRepository groups;
   final BoxRepository boxes;
@@ -233,6 +241,8 @@ class CloudServices {
         scheduler: scheduler,
         photoMemory: LocalPhotoMemory(paths.photoMemoryFile),
         syncUser: syncGate.effectiveUid,
+        family: kFamilyEnabled ? data.familyRoute.active : null,
+        personal: kFamilyEnabled ? syncGate.personalAllowed : null,
       );
       syncGate.start();
     }
@@ -287,6 +297,9 @@ class CloudServices {
       encoder: const IsolatePhotoEncoder(),
       network: ConnectivityPhotoNetwork(),
     );
+    if (kFamilyEnabled && fb.isAvailable) {
+      c.family = c.makeFamily(FirestoreFamilyRemote(fb), onFamilySyncs: syncGate.setFamilySyncs)..start();
+    }
     // M2-plus: the entitlement check needs the final auth + AI seams, so it is attached after construction.
     plus.attach(c.auth, c.aiGateway);
     plus.start();
@@ -460,10 +473,11 @@ class CloudServices {
     Directory? cacheDir,
     SafetyRemote? safetyRemote,
     AccountAgreements? agreements,
+    FamilyRemote? familyRemote,
   }) {
     final SafetyRemote safe = safetyRemote ?? InMemorySafetyRemote();
     final DataContainer d = data ?? DataContainer.inMemory(auth: auth ?? FakeAuthService(), clock: clock);
-    return _build(
+    final CloudServices c = _build(
       firebase: null,
       data: d,
       auth: d.auth,
@@ -484,7 +498,22 @@ class CloudServices {
       filesDir: filesDir,
       cacheDir: cacheDir,
     );
+    if (familyRemote != null) c.family = c.makeFamily(familyRemote)..start();
+    return c;
   }
+
+  /// Family (2026-11-27): the service over [remote], on this container's tables and repositories.
+  FamilyService makeFamily(FamilyRemote remote, {void Function(bool syncs)? onFamilySyncs}) => FamilyService(
+        remote: remote,
+        auth: auth,
+        route: data.familyRoute,
+        tables: FamilyTables(data.db),
+        recipes: data.recipes,
+        plan: data.plan,
+        grocery: data.grocery,
+        onFamilySyncs: onFamilySyncs,
+        now: data.clock,
+      );
 
   /// Kotlin `LocalDataWipe.wipe(container, ...)`'s cloud steps: photo backup paused and sync halted (listeners off,
   /// scheduled drain cancelled, drain and apply locks held) around the wipe, file imports stopped first, cloud photos
