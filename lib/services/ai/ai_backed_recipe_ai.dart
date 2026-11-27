@@ -31,6 +31,22 @@ class AiBackedRecipeAi implements RecipeAi {
     return _local.simplify(recipe);
   }
 
+  /// Todd's change (1.0.26): "Go further". The current simplified steps go up with "pass" 2 or 3 (an older server
+  /// ignores it and simply simplifies them again, which is the same thing less boldly). Kept only when the answer has
+  /// at least one step, no more steps than now, and says something different; otherwise null and nothing changes.
+  @override
+  Future<List<Step>?> simplifyFurther(Recipe recipe, List<Step> current, int pass) async {
+    final String base = simplifyPayload(recipe.copyWith(steps: current));
+    final String payload = '${base.substring(0, base.length - 1)},"pass":${pass.clamp(2, 3)}}';
+    final AiResult answer = await _gateway.ask(AiKind.simplify, payload);
+    if (answer is! AiResultOk) return null;
+    final List<Step>? steps = parseSteps(answer.text);
+    if (steps == null || steps.isEmpty || steps.length > current.length) return null;
+    String norm(Iterable<Step> s) => s.map((Step it) => it.text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '')).join('|');
+    if (norm(steps) == norm(current)) return null;
+    return StepLinker.link(recipe.ingredients, steps);
+  }
+
   @override
   Future<CleanUpResult> cleanUp(Recipe recipe) => _local.cleanUp(recipe);
 

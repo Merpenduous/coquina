@@ -39,7 +39,14 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
   Map<String, int> _mine = const <String, int>{};
   final Set<String> _busy = <String>{};
   StreamSubscription<List<Idea>>? _sub;
+  StreamSubscription<List<Idea>>? _mineSub;
   List<Idea>? _list;
+
+  /// Todd's change (moderation): my own ideas that wait for review (hidden from everyone else).
+  List<Idea> _waiting = const <Idea>[];
+
+  /// Todd's Review ideas filter: only the ideas waiting for (or held for) review, and the rejected ones.
+  bool _review = false;
   String? _forUid;
   String? _problem;
 
@@ -52,6 +59,7 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
   @override
   void dispose() {
     unawaited(_sub?.cancel());
+    unawaited(_mineSub?.cancel());
     super.dispose();
   }
 
@@ -59,9 +67,17 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
     if (user?.uid == _forUid && _sub != null) return;
     _forUid = user?.uid;
     unawaited(_sub?.cancel());
+    unawaited(_mineSub?.cancel());
     _sub = null;
+    _mineSub = null;
     _list = null;
+    _waiting = const <Idea>[];
     if (user == null) return;
+    if (!isIdeaAdmin(user)) {
+      _mineSub = _ideas.watchMine(user.uid).listen((List<Idea> l) {
+        if (mounted) setState(() => _waiting = <Idea>[for (final Idea i in l) if (i.hidden && i.awaitingReview) i]);
+      }, onError: (Object _) {});
+    }
     _sub = _ideas.watch(all: isIdeaAdmin(user)).listen((List<Idea> l) async {
       final Map<String, int> mine = await _ideas.myVotes(user.uid, l.map((Idea i) => i.id));
       if (!mounted) return;
@@ -105,7 +121,8 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
     if (got == null || !mounted) return;
     try {
       await _ideas.post(uid: user.uid, firstName: IdeaLimits.firstName(user.displayName), title: got.$1, detail: got.$2);
-      if (mounted) showToast(context, 'Posted. Thanks for the idea!');
+      // Todd's change (moderation): every new idea is checked before others see it.
+      if (mounted) showToast(context, 'Thanks for the idea! Others see it once it has been reviewed (usually within a day).');
     } on IdeaProblem catch (e) {
       if (mounted) showToast(context, e.message);
     }
@@ -161,6 +178,22 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               ListTile(title: Text(idea.title, style: Theme.of(ctx).textTheme.titleMedium)),
+              // Todd's change (moderation): approve or reject an idea waiting for (or held for) review.
+              if (idea.awaitingReview || idea.rejected) ...<Widget>[
+                ListTile(
+                  key: const ValueKey<String>('idea-approve'),
+                  leading: const Icon(Icons.check_circle_outline_rounded),
+                  title: const Text('Approve: show it to everyone'),
+                  onTap: () => Navigator.of(ctx).pop('approve'),
+                ),
+                if (!idea.rejected)
+                  ListTile(
+                    key: const ValueKey<String>('idea-reject'),
+                    leading: const Icon(Icons.cancel_outlined),
+                    title: const Text('Reject: keep it hidden'),
+                    onTap: () => Navigator.of(ctx).pop('reject'),
+                  ),
+              ],
               for (final IdeaStatus s in IdeaStatus.values)
                 ListTile(
                   leading: Icon(s == idea.status ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded),
@@ -180,6 +213,7 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
     try {
       if (pick is IdeaStatus) await _ideas.setStatus(idea.id, pick);
       if (pick is bool) await _ideas.setHidden(idea.id, pick);
+      if (pick == 'approve' || pick == 'reject') await _ideas.moderate(idea.id, approve: pick == 'approve');
     } on Object {
       if (mounted) showToast(context, "Couldn't change that just now.");
     }
@@ -196,10 +230,17 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
       builder: (BuildContext context, AuthUser? user) {
         _follow(user);
         // 1.0.13 (UGC): a blocked person's ideas are hidden (Todd still sees everything, to moderate).
-        final List<Idea> shown = IdeaLimits.sorted(
-            (_list ?? const <Idea>[]).where((Idea i) => isIdeaAdmin(user) || !blocked.containsKey(i.uid)),
-            newest: _newest);
         final bool admin = isIdeaAdmin(user);
+        final Set<String> listed = <String>{for (final Idea i in _list ?? const <Idea>[]) i.id};
+        final List<Idea> shown = IdeaLimits.sorted(
+            <Idea>[
+              ...(_list ?? const <Idea>[]).where((Idea i) =>
+                  (admin || !blocked.containsKey(i.uid)) && (!admin || !_review || i.awaitingReview || i.rejected)),
+              // my own ideas waiting for review (not on the board yet)
+              if (!admin) ..._waiting.where((Idea i) => !listed.contains(i.id)),
+            ],
+            newest: _newest || _review);
+        final int toReview = admin ? (_list ?? const <Idea>[]).where((Idea i) => i.awaitingReview).length : 0;
         return Scaffold(
           backgroundColor: scheme.surface,
           floatingActionButton: user == null
@@ -236,6 +277,17 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
                         selected: _newest ? 1 : 0,
                         onSelect: (int i) => setState(() => _newest = i == 1),
                       ),
+                      // Todd's change (moderation): Todd's Review ideas list.
+                      if (admin)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: FilterChip(
+                            key: const ValueKey<String>('ideas-review'),
+                            label: Text('Review ideas ($toReview)'),
+                            selected: _review,
+                            onSelected: (bool on) => setState(() => _review = on),
+                          ),
+                        ),
                       if (_problem != null)
                         Padding(padding: const EdgeInsets.only(top: Spacing.md), child: Text(_problem!, style: text.bodyMedium)),
                       if (_list != null && shown.isEmpty)
@@ -252,6 +304,7 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
                           busy: _busy.contains(i.id),
                           // Todd's change (1.0.22): a hidden idea takes no votes (the rules refuse them).
                           onVote: i.hidden ? null : (int tapped) => unawaited(_vote(user, i, tapped)),
+                          admin: admin,
                           onAdmin: admin ? () => unawaited(_admin(i)) : null,
                           onMore: i.uid == user.uid ? null : () => unawaited(_more(i)),
                         ),
@@ -269,10 +322,21 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
 }
 
 class _IdeaRow extends StatelessWidget {
-  const _IdeaRow(
-      {super.key, required this.idea, required this.vote, required this.busy, required this.onVote, this.onAdmin, this.onMore});
+  const _IdeaRow({
+    super.key,
+    required this.idea,
+    required this.vote,
+    required this.busy,
+    required this.onVote,
+    this.onAdmin,
+    this.onMore,
+    this.admin = false,
+  });
 
   final Idea idea;
+
+  /// Todd sees why an idea is hidden (waiting, held, rejected); its author sees "Waiting for review".
+  final bool admin;
 
   /// Todd's change (1.0.22): my vote (1 up, -1 down, 0 none), and [onVote] gets the arrow tapped (null = no voting).
   final int vote;
@@ -338,7 +402,20 @@ class _IdeaRow extends StatelessWidget {
                           decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(99)),
                           child: Text(idea.status.label, style: text.labelSmall!.copyWith(color: scheme.onSecondaryContainer)),
                         ),
-                      if (idea.hidden) Text('Hidden', style: text.labelSmall!.copyWith(color: scheme.error)),
+                      if (idea.hidden && idea.awaitingReview && !admin)
+                        Text(ideaWaitingForReview,
+                            key: ValueKey<String>('idea-waiting-${idea.id}'),
+                            style: text.labelSmall!.copyWith(color: scheme.onSurfaceVariant))
+                      else if (idea.hidden)
+                        Text(
+                          switch (idea.moderation) {
+                            'pending' => 'Hidden: waiting for review',
+                            'needs_human' => 'Hidden: needs your review',
+                            'rejected' => 'Hidden: rejected',
+                            _ => 'Hidden',
+                          },
+                          style: text.labelSmall!.copyWith(color: scheme.error),
+                        ),
                     ],
                   ),
                 ],

@@ -421,6 +421,30 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
         await _hands.say('Step ${i + 1}. ${textOf(i)}');
       case VoiceQuiet():
         await _hands.io.stopSpeaking();
+      // Todd's change (1.0.26): timers and the ingredient list by voice.
+      case VoiceStartTimer():
+        if (steps.isEmpty || _page > last) return;
+        final List<DetectedTimer> found = timersIn(textOf(current));
+        if (found.isEmpty) {
+          await _hands.say('This step has no time to start.');
+          return;
+        }
+        _startTimer(found.first, '${s.showSimplified ? 's' : 'o'}:$current:${found.first.start}');
+        await _hands.say('Started the ${found.first.label.toLowerCase()} timer.');
+      case VoiceStopTimer():
+        final List<KitchenTimer> running = <KitchenTimer>[for (final KitchenTimer t in _timers.timers.value) if (!t.done) t];
+        if (running.isEmpty) {
+          await _hands.say('No timer is running.');
+          return;
+        }
+        final KitchenTimer newest = running.reduce((KitchenTimer a, KitchenTimer b) => a.endsAtMillis >= b.endsAtMillis ? a : b);
+        _timers.cancel(newest.id);
+        await _hands.say('Stopped the ${newest.label.toLowerCase()} timer.');
+      case VoiceIngredients():
+        final List<String> lines = <String>[
+          for (final Ingredient i in recipe.ingredients) if (i.raw.trim().isNotEmpty || i.name.trim().isNotEmpty) i.raw.trim().isEmpty ? i.name : i.raw,
+        ];
+        await _hands.say(lines.isEmpty ? 'This recipe lists no ingredients.' : 'Ingredients. ${lines.join('. ')}.');
     }
   }
 

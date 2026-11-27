@@ -48,6 +48,10 @@ final class FakeRecipeAi implements RecipeAi {
   @override
   Future<List<Step>> simplify(Recipe recipe) async => Simplifier.simplify(recipe);
 
+  /// Todd's change (1.0.26): the kitchen rules on this phone have no bolder pass.
+  @override
+  Future<List<Step>?> simplifyFurther(Recipe recipe, List<Step> current, int pass) async => null;
+
   @override
   Future<CleanUpResult> cleanUp(Recipe recipe) async {
     final List<Ingredient> keptIngredients = List<Ingredient>.unmodifiable(<Ingredient>[

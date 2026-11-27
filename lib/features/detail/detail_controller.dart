@@ -51,11 +51,22 @@ class DetailUiState {
     this.checked = const <int>{},
     this.simplifyOn = false,
     this.simplifying = false,
+    this.furtherPasses = 0,
+    this.furtherDone = false,
     this.substitution,
     this.message,
     this.messageId = 0,
     this.offerAddAgain = false,
   });
+
+  /// Todd's change (1.0.26): "Go further" passes made on this visit (at most [maxFurtherPasses]), and whether the
+  /// last one could not go further (the button then goes away).
+  final int furtherPasses;
+  final bool furtherDone;
+
+  /// "Go further" is offered while the simplified steps show, with passes left.
+  bool get canGoFurther => simplifyOn && !simplifying && !furtherDone && furtherPasses < maxFurtherPasses &&
+      (recipe?.simplifiedSteps?.isNotEmpty ?? false);
 
   /// False until the recipe flow first emits: draw nothing heavy.
   final bool loaded;
@@ -86,12 +97,17 @@ class DetailUiState {
   bool get isScaled => count != null && baseCount != null && count != baseCount;
 }
 
+/// Todd's change (1.0.26): at most two "Go further" passes after the first Simplify.
+const int maxFurtherPasses = 2;
+
 class _LocalUi {
   const _LocalUi({
     this.count,
     this.checked = const <int>{},
     this.simplifyOn = false,
     this.simplifying = false,
+    this.furtherPasses = 0,
+    this.furtherDone = false,
     this.substitution,
     this.message,
     this.messageId = 0,
@@ -102,6 +118,8 @@ class _LocalUi {
   final Set<int> checked;
   final bool simplifyOn;
   final bool simplifying;
+  final int furtherPasses;
+  final bool furtherDone;
   final (String, String)? substitution;
   final String? message;
   final int messageId;
@@ -112,6 +130,8 @@ class _LocalUi {
     Set<int>? checked,
     bool? simplifyOn,
     bool? simplifying,
+    int? furtherPasses,
+    bool? furtherDone,
     Object? substitution = unset,
     Object? message = unset,
     int? messageId,
@@ -122,6 +142,8 @@ class _LocalUi {
         checked: checked ?? this.checked,
         simplifyOn: simplifyOn ?? this.simplifyOn,
         simplifying: simplifying ?? this.simplifying,
+        furtherPasses: furtherPasses ?? this.furtherPasses,
+        furtherDone: furtherDone ?? this.furtherDone,
         substitution: copyArg<(String, String)?>(substitution, this.substitution),
         message: copyArg<String?>(message, this.message),
         messageId: messageId ?? this.messageId,
@@ -267,6 +289,8 @@ class DetailController {
       checked: ui.checked,
       simplifyOn: ui.simplifyOn,
       simplifying: ui.simplifying,
+      furtherPasses: ui.furtherPasses,
+      furtherDone: ui.furtherDone,
       substitution: ui.substitution,
       message: ui.message,
       messageId: ui.messageId,
@@ -391,6 +415,37 @@ class DetailController {
           offerAddAgain: false,
         ));
       }
+    }();
+  }
+
+  /// Todd's change (1.0.26): "Go further": one bolder pass over the simplified steps (1 advanced feature use; the
+  /// server gives it back when the pass is refused or changes nothing). After [maxFurtherPasses], or a pass that could
+  /// not go further, the button goes away.
+  void goFurther() {
+    final DetailUiState s = state.value;
+    final Recipe? recipe = s.recipe;
+    final List<Step>? current = recipe?.simplifiedSteps;
+    if (!s.canGoFurther || recipe == null || current == null || current.isEmpty) return;
+    final int pass = _local.furtherPasses + 2;
+    _update(_local.copyWith(simplifying: true));
+    () async {
+      List<Step>? steps;
+      try {
+        steps = await _cloud.ai.simplifyFurther(recipe, current, pass);
+        if (steps != null) await _cloud.data.recipes.setSimplified(recipeId, steps);
+      } on Object {
+        steps = null;
+      }
+      if (_disposed) return;
+      _update(steps == null
+          ? _local.copyWith(
+              simplifying: false,
+              furtherDone: true,
+              message: "That's as simple as it gets",
+              messageId: _local.messageId + 1,
+              offerAddAgain: false,
+            )
+          : _local.copyWith(simplifying: false, furtherPasses: _local.furtherPasses + 1));
     }();
   }
 

@@ -240,6 +240,10 @@ abstract class RecipeAi {
   /// Fewest steps, same result. Must not mutate [recipe]; result goes in Recipe.simplifiedSteps.
   Future<List<Step>> simplify(Recipe recipe);
 
+  /// Todd's change (1.0.26): "Go further": one more, bolder pass ([pass] 2 or 3) over the [current] simplified steps.
+  /// Null when it could not go further (no advanced features, a refused or unchanged answer): nothing is replaced.
+  Future<List<Step>?> simplifyFurther(Recipe recipe, List<Step> current, int pass);
+
   /// Tidy an imported/pasted recipe: trim story text, fix capitalisation, drop "Advertisement" lines.
   Future<CleanUpResult> cleanUp(Recipe recipe);
 

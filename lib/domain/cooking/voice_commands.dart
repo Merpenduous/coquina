@@ -45,9 +45,24 @@ final class VoiceRead extends VoiceCommand {
   String toString() => 'VoiceRead($step)';
 }
 
-/// "stop", "quiet", "be quiet": stops reading aloud.
+/// "stop", "quiet", "be quiet", "pause" (1.0.26): stops reading aloud.
 final class VoiceQuiet extends VoiceCommand {
   const VoiceQuiet();
+}
+
+/// Todd's change (1.0.26): "start timer" / "start the timer": the first time on the step on screen.
+final class VoiceStartTimer extends VoiceCommand {
+  const VoiceStartTimer();
+}
+
+/// Todd's change (1.0.26): "stop timer" / "cancel the timer": the newest running timer.
+final class VoiceStopTimer extends VoiceCommand {
+  const VoiceStopTimer();
+}
+
+/// Todd's change (1.0.26): "ingredients" / "read the ingredients": reads the ingredient list aloud.
+final class VoiceIngredients extends VoiceCommand {
+  const VoiceIngredients();
 }
 
 abstract final class VoiceCommands {
@@ -95,6 +110,15 @@ abstract final class VoiceCommands {
     if (w.isEmpty) return null;
     final Set<String> set = w.toSet();
     final int? n = _stepNumber(w);
+    // Todd's change (1.0.26): timers and the ingredient list come first ("stop the timer" is not "stop reading",
+    // "read the ingredients" is not "read the step").
+    if (set.contains('timer') || set.contains('timers')) {
+      if (set.contains('stop') || set.contains('cancel') || set.contains('end')) return const VoiceStopTimer();
+      if (set.contains('start') || set.contains('set') || set.contains('begin')) return const VoiceStartTimer();
+      return null;
+    }
+    if (set.contains('ingredients') || set.contains('ingredient')) return const VoiceIngredients();
+    if (set.contains('pause')) return const VoiceQuiet();
     if (set.contains('read') || set.contains('repeat') || set.contains('say') || set.contains('again')) {
       return VoiceRead(n);
     }
@@ -119,8 +143,11 @@ abstract final class VoiceCommands {
     return <String>[
       'next', 'next step', 'go on', 'forward', //
       'back', 'go back', 'previous', 'previous step', 'last step',
-      'read it', 'read this step', 'read the step', 'repeat', 'repeat that', 'say it again', 'again',
-      'stop', 'quiet', 'be quiet', 'silence',
+      'read it', 'read this step', 'read the step', 'repeat', 'repeat that', 'say it again', 'again', 'read again',
+      'stop', 'quiet', 'be quiet', 'silence', 'pause',
+      // Todd's change (1.0.26): "Listen for specific commands".
+      'start timer', 'start the timer', 'set timer', 'set a timer', 'stop timer', 'stop the timer', 'cancel timer',
+      'cancel the timer', 'ingredients', 'read the ingredients', 'read ingredients',
       for (final String n in numbers) ...<String>['step $n', 'go to step $n', 'read step $n'],
     ];
   }

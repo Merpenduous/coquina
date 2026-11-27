@@ -40,6 +40,9 @@ class _SlowAi implements RecipeAi {
   }
 
   @override
+  Future<List<Step>?> simplifyFurther(Recipe recipe, List<Step> current, int pass) async => null;
+
+  @override
   Future<CleanUpResult> cleanUp(Recipe recipe) => _local.cleanUp(recipe);
 
   @override

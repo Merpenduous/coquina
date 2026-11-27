@@ -56,4 +56,30 @@ void main() {
     expect(p('go to step seven'), const VoiceGoTo(7));
     expect(all, containsAll(<String>['next step', 'go back', 'repeat', 'stop']));
   });
+
+  // Todd's change (1.0.26): "Listen for specific commands": timers, the ingredient list, pause, read again.
+  test('timers, ingredients, pause and read again', () {
+    expect(VoiceCommands.parse('start timer'), isA<VoiceStartTimer>());
+    expect(VoiceCommands.parse('start the timer'), isA<VoiceStartTimer>());
+    expect(VoiceCommands.parse('set a timer'), isA<VoiceStartTimer>());
+    expect(VoiceCommands.parse('stop the timer'), isA<VoiceStopTimer>(), reason: 'not "stop reading"');
+    expect(VoiceCommands.parse('cancel timer'), isA<VoiceStopTimer>());
+    expect(VoiceCommands.parse('timer'), isNull, reason: 'start or stop?');
+    expect(VoiceCommands.parse('read the ingredients'), isA<VoiceIngredients>(), reason: 'not "read the step"');
+    expect(VoiceCommands.parse('ingredients'), isA<VoiceIngredients>());
+    expect(VoiceCommands.parse('pause'), isA<VoiceQuiet>());
+    expect(VoiceCommands.parse('read again'), const VoiceRead());
+    expect(VoiceCommands.parse('stop'), isA<VoiceQuiet>(), reason: 'plain stop still stops reading');
+  });
+
+  test('every offline phrase still parses to a command, the new ones included', () {
+    final List<String> p = VoiceCommands.phrases();
+    for (final String w in <String>['start timer', 'stop the timer', 'ingredients', 'pause', 'read again']) {
+      expect(p, contains(w));
+    }
+    for (final String w in p) {
+      expect(VoiceCommands.parse(w), isNotNull, reason: w);
+    }
+    expect(p, isNot(contains('[unk]')), reason: 'voice.dart adds "[unk]" itself');
+  });
 }

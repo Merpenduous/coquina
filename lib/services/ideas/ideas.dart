@@ -46,6 +46,7 @@ final class Idea {
     this.status = IdeaStatus.fresh,
     this.hidden = false,
     this.oldShape = false,
+    this.moderation = '',
   });
 
   final String id;
@@ -67,9 +68,17 @@ final class Idea {
   /// counts out in full instead of adding to them.
   final bool oldShape;
 
+  /// Todd's change (moderation, 2026-11-27): '' (not moderated: before the server change), 'pending',
+  /// 'needs_human', 'approved' or 'rejected' (written by the server and by Todd only).
+  final String moderation;
+
+  /// Waiting for (or held for) a check: shown to its author as "Waiting for review" and to Todd in Review ideas.
+  bool get awaitingReview => moderation == 'pending' || moderation == 'needs_human';
+  bool get rejected => moderation == 'rejected';
+
   int get score => up - down;
 
-  Idea copyWith({int? up, int? down, IdeaStatus? status, bool? hidden, bool? oldShape}) => Idea(
+  Idea copyWith({int? up, int? down, IdeaStatus? status, bool? hidden, bool? oldShape, String? moderation}) => Idea(
         id: id,
         title: title,
         detail: detail,
@@ -81,6 +90,7 @@ final class Idea {
         status: status ?? this.status,
         hidden: hidden ?? this.hidden,
         oldShape: oldShape ?? this.oldShape,
+        moderation: moderation ?? this.moderation,
       );
 
   /// Todd's change (1.0.22): the counts after a person's vote goes [from] -> [to] (1, -1 or 0 = none).
@@ -192,7 +202,17 @@ abstract class IdeasRemote {
 
   Future<void> setStatus(String ideaId, IdeaStatus status);
   Future<void> setHidden(String ideaId, bool hidden);
+
+  /// Todd's change (moderation, 2026-11-27): [uid]'s own ideas, hidden ones too (waiting for review). Before the
+  /// moderation rules are live this read is refused for anyone but Todd: then it is simply empty.
+  Stream<List<Idea>> watchMine(String uid);
+
+  /// Todd's Approve / Reject in Review ideas: the moderation fields and hidden, nothing else.
+  Future<void> moderate(String ideaId, {required bool approve});
 }
+
+/// Todd's change (moderation, 2026-11-27): what the author sees under their own idea while it waits.
+const String ideaWaitingForReview = 'Waiting for review (usually within a day)';
 
 class FirestoreIdeasRemote implements IdeasRemote {
   FirestoreIdeasRemote(this._firebase);
@@ -222,6 +242,7 @@ class FirestoreIdeasRemote implements IdeasRemote {
       status: IdeaStatus.of(m['status']),
       hidden: m['hidden'] == true,
       oldShape: old,
+      moderation: (m['moderation'] as String?) ?? '',
     );
   }
 
@@ -310,6 +331,24 @@ class FirestoreIdeasRemote implements IdeasRemote {
 
   @override
   Future<void> setHidden(String ideaId, bool hidden) => _db.doc('ideas/$ideaId').update(<String, Object?>{'hidden': hidden});
+
+  @override
+  Stream<List<Idea>> watchMine(String uid) => _db
+      .collection('ideas')
+      .where('uid', isEqualTo: uid)
+      .limit(50)
+      .snapshots()
+      .map((QuerySnapshot<Map<String, dynamic>> s) =>
+          <Idea>[for (final QueryDocumentSnapshot<Map<String, dynamic>> d in s.docs) _idea(d)])
+      .handleError((Object _) {}); // old rules: refused, so nothing of mine is waiting
+
+  @override
+  Future<void> moderate(String ideaId, {required bool approve}) => _db.doc('ideas/$ideaId').update(<String, Object?>{
+        'moderation': approve ? 'approved' : 'rejected',
+        'moderationReason': approve ? 'ok' : 'todd',
+        'moderatedAt': FieldValue.serverTimestamp(),
+        'hidden': !approve,
+      });
 }
 
 /// Tests and phones without Firebase: the same rules, in memory.
@@ -376,6 +415,21 @@ class InMemoryIdeasRemote implements IdeasRemote {
   @override
   Future<void> setHidden(String ideaId, bool hidden) async {
     ideas[ideaId] = ideas[ideaId]!.copyWith(hidden: hidden);
+    _tell();
+  }
+
+  @override
+  Stream<List<Idea>> watchMine(String uid) async* {
+    List<Idea> now() => <Idea>[for (final Idea i in ideas.values) if (i.uid == uid) i];
+    yield now();
+    await for (final void _ in _changed.stream) {
+      yield now();
+    }
+  }
+
+  @override
+  Future<void> moderate(String ideaId, {required bool approve}) async {
+    ideas[ideaId] = ideas[ideaId]!.copyWith(moderation: approve ? 'approved' : 'rejected', hidden: !approve);
     _tell();
   }
 }

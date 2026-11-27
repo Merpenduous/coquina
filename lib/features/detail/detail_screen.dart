@@ -367,6 +367,20 @@ class _DetailContent extends ConsumerWidget {
             if (advanced) ...<Widget>[
               const SizedBox(height: Spacing.sm),
               _SimplifyCard(on: state.simplifyOn, busy: state.simplifying, onToggle: vm.setSimplify),
+              // Todd's change (1.0.26): up to two bolder passes, 1 advanced feature use each.
+              if (state.canGoFurther && advancedFeaturesOn(ref))
+                Padding(
+                  padding: const EdgeInsets.only(top: Spacing.sm),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinePillButton(
+                      key: const ValueKey<String>('simplify-further'),
+                      'Go further (${maxFurtherPasses - state.furtherPasses} left, 1 use each)',
+                      icon: Icons.compress_rounded,
+                      onPressed: vm.goFurther,
+                    ),
+                  ),
+                ),
               // Todd's change (1.0.21): "Adapt to my preferences", beside Simplify; only with Advanced features on.
               if (onAdapt != null)
                 Padding(

@@ -263,4 +263,48 @@ void main() {
     await tester.pumpAndSettle();
     await waitForText(tester, 'Bigger timers');
   });
+
+  // Todd's change (moderation, 2026-11-27): new ideas wait for review; the author sees that; Todd approves or rejects.
+  testScreen('moderation: my idea waiting for review shows only to me, with the note', (WidgetTester tester) async {
+    final InMemoryIdeasRemote r = InMemoryIdeasRemote();
+    await r.post(uid: 'ann', firstName: 'Ann', title: 'Pending idea of mine', detail: '');
+    final String id = r.ideas.keys.single;
+    r.ideas[id] = r.ideas[id]!.copyWith(hidden: true, moderation: 'pending');
+    await _open(tester, _ann, remote: r);
+    await waitForText(tester, 'Pending idea of mine');
+    expect(find.byKey(ValueKey<String>('idea-waiting-$id')), findsOneWidget);
+    expect(shown(ideaWaitingForReview), isTrue);
+    expect(tester.widget<InkWell>(find.byKey(ValueKey<String>('vote-up-$id'))).onTap, isNull, reason: 'no votes yet');
+  });
+
+  testScreen("moderation: someone else's pending idea is not shown", (WidgetTester tester) async {
+    final InMemoryIdeasRemote r = InMemoryIdeasRemote();
+    await r.post(uid: 'bob', firstName: 'Bob', title: 'Bob pending idea', detail: '');
+    final String id = r.ideas.keys.single;
+    r.ideas[id] = r.ideas[id]!.copyWith(hidden: true, moderation: 'needs_human');
+    await _open(tester, _ann, remote: r);
+    await waitForText(tester, 'No ideas yet', substring: true);
+    expect(shown('Bob pending idea'), isFalse);
+  });
+
+  testScreen('moderation: Todd reviews held ideas and approves one', (WidgetTester tester) async {
+    final InMemoryIdeasRemote r = InMemoryIdeasRemote();
+    await r.post(uid: 'ann', firstName: 'Ann', title: 'Approved already', detail: '');
+    r.lastPost.clear();
+    await r.post(uid: 'ann', firstName: 'Ann', title: 'Held for a link', detail: '');
+    final String held = r.ideas.keys.last;
+    r.ideas[held] = r.ideas[held]!.copyWith(hidden: true, moderation: 'needs_human');
+    await _open(tester, _todd, remote: r);
+    await waitForText(tester, 'Held for a link');
+    expect(shown('Hidden: needs your review'), isTrue);
+    await tester.tap(find.byKey(const ValueKey<String>('ideas-review')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(shown('Approved already'), isFalse, reason: 'Review ideas lists only what waits');
+    await tester.longPress(find.text('Held for a link'));
+    await waitForText(tester, 'Approve: show it to everyone');
+    await tester.pump(const Duration(seconds: 1)); // the sheet slides up
+    await tester.tap(find.byKey(const ValueKey<String>('idea-approve')));
+    await waitUntil(tester, () => r.ideas[held]!.moderation == 'approved', what: 'approved');
+    expect(r.ideas[held]!.hidden, isFalse);
+  });
 }

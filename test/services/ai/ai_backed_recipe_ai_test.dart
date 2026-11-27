@@ -130,4 +130,35 @@ void main() {
     expect(const AiQuota(3, 30, null, false, usedToday: 3, dailyLimit: 15).remainingToday, 12);
     expect(const AiQuota(3, 30, null, false).remainingToday, null);
   });
+
+  // Todd's change (1.0.26): "Go further".
+  group('simplifyFurther', () {
+    const List<Step> current = <Step>[Step('Preheat to 350F and mix the flour and oats.'), Step('Bake 12 minutes.')];
+
+    test('sends the current steps with the pass, and keeps a shorter, different answer', () async {
+      final _Answering gw = _Answering(const AiResultOk('{"steps":["Mix the flour and oats; bake 12 minutes at 350F."]}', 9));
+      final List<Step>? got = await AiBackedRecipeAi(gw).simplifyFurther(recipe, current, 2);
+      expect(got!.map((Step s) => s.text).toList(), <String>['Mix the flour and oats; bake 12 minutes at 350F.']);
+      final String sent = gw.asked.single.$2;
+      expect(sent.endsWith(',"pass":2}'), isTrue, reason: sent);
+      expect(sent.contains('Bake 12 minutes.'), isTrue);
+      expect(sent.contains('Add the oats.'), isFalse, reason: 'the simplified steps go up, not the original');
+    });
+
+    test('nothing changes for an unchanged, longer, empty, refused or offline answer', () async {
+      for (final AiResult a in <AiResult>[
+        const AiResultOk('{"steps":["preheat to 350F and mix the flour and oats","Bake 12 minutes"]}', 9),
+        const AiResultOk('{"steps":["a","b","c"]}', 9),
+        const AiResultOk('{"steps":[]}', 9),
+        const AiResultError(FunctionsAiGateway.refusedMessage),
+        const AiResultError(FunctionsAiGateway.offlineMessage),
+      ]) {
+        expect(await AiBackedRecipeAi(_Answering(a)).simplifyFurther(recipe, current, 3), isNull, reason: '$a');
+      }
+    });
+
+    test('the kitchen rules on the phone have no further pass', () async {
+      expect(await const FakeRecipeAi().simplifyFurther(recipe, current, 2), isNull);
+    });
+  });
 }
