@@ -192,6 +192,44 @@ class FirestoreGroupsRemote implements GroupsRemote {
   }
 
   @override
+  AutoCloseable listenInvites(String uid, void Function(List<GroupInvite>) onInvites, void Function(Exception) onError) {
+    final StreamSubscription<QuerySnapshot<Map<String, dynamic>>> sub =
+        _db.collection('groupInvites').where('toUid', isEqualTo: uid).snapshots().listen(
+      (QuerySnapshot<Map<String, dynamic>> snap) => onInvites(<GroupInvite>[
+        for (final QueryDocumentSnapshot<Map<String, dynamic>> d in snap.docs)
+          if (GroupInvite.fromDoc(d.id, d.data()) case final GroupInvite i) i,
+      ]),
+      onError: (Object e) => onError(_asException(e)),
+    );
+    return AutoCloseable(() => unawaited(sub.cancel()));
+  }
+
+  @override
+  Future<void> invite(String groupId, String toUid) async {
+    try {
+      final HttpsCallable ref = _firebase.functions
+          .httpsCallable('inviteToGroup', options: HttpsCallableOptions(timeout: const Duration(seconds: joinTimeoutS)));
+      await ref
+          .call<Object?>(<String, Object?>{'groupId': groupId, 'toUid': toUid}).timeout(const Duration(seconds: joinTimeoutS + 5));
+    } on FirebaseFunctionsException catch (e) {
+      // The server's own words (fixed wording in functions/groups.js); 'not-found' also = an older server without it.
+      final String? m = e.message;
+      throw GroupsException(
+          e.code == 'not-found' && (m == null || !m.contains('group'))
+              ? "In-app invites aren't ready yet. Use Share invite to send the link."
+              : (m ?? generic),
+          transient: transientFunctions.contains(e.code));
+    } on TimeoutException {
+      throw GroupsException(GroupResult.offlineJoinMessage, transient: true);
+    } on IOException {
+      throw GroupsException(GroupResult.offlineJoinMessage, transient: true);
+    }
+  }
+
+  @override
+  Future<void> dismissInvite(String inviteId) => _settle(_db.collection('groupInvites').doc(inviteId).delete());
+
+  @override
   Future<JoinResponse> join(String code) async {
     try {
       final HttpsCallable ref = _firebase.functions

@@ -8,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../domain/cloud_contracts.dart';
+import '../../domain/family/family.dart' show FamilyMember;
 import '../../domain/groups/groups.dart';
+import '../../domain/model/models.dart';
 import '../../domain/safety/content_filter.dart';
 import '../../services/cloud_services.dart';
 import '../common/platform_actions.dart';
@@ -58,6 +60,73 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       case GroupResultNeedsSignIn():
         setState(() => _message = GroupResult.signInMessage);
     }
+  }
+
+  /// Feedback syz3YiYaQNFzoDTlE0xQ ("no button which allowed for sharing within the app"): share several of your
+  /// recipes from the group's own page. Recipes already in the group are left out of the list.
+  Future<void> _shareMany(Group g) async {
+    final Set<String> inGroup = <String>{
+      for (final GroupRecipe r in await _cloud.groups
+          .recipes(widget.groupId)
+          .first
+          .timeout(const Duration(seconds: 3), onTimeout: () => const <GroupRecipe>[])) r.id,
+    };
+    final List<Recipe> mine = <Recipe>[
+      for (final Recipe r in await _cloud.data.recipes.all())
+        if (!inGroup.contains(r.id)) r,
+    ]..sort((Recipe a, Recipe b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    if (!mounted) return;
+    final List<Recipe>? picked = await showDialog<List<Recipe>>(
+      context: context,
+      builder: (BuildContext context) => ShareRecipesDialog(groupName: g.name, recipes: mine),
+    );
+    if (picked == null || picked.isEmpty || !mounted) return;
+    for (final Recipe r in picked) {
+      final GroupResult res = await _cloud.groups.shareRecipe(widget.groupId, r);
+      if (res is! GroupResultOk) {
+        await _run(() async => res);
+        return;
+      }
+    }
+    if (mounted) {
+      setState(() => _message = 'Shared ${picked.length} recipe${picked.length == 1 ? '' : 's'} with "${g.name}".');
+    }
+  }
+
+  /// App 1.0.43: pick someone you share another group or a family with; they get the invite in their Groups tab.
+  Future<void> _inviteKnown(Group g) async {
+    final List<(String, String)> family = <(String, String)>[
+      for (final FamilyMember m in _cloud.family?.family.value?.members ?? const <FamilyMember>[]) (m.uid, m.name),
+    ];
+    final List<(String, String)> people = _cloud.groups.invitable(widget.groupId, family: family);
+    final (String, String)? who = await showDialog<(String, String)>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text('Invite to ${g.name}'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: people.isEmpty
+              ? const Text('People you share another group or a family with show here. To invite someone else, '
+                  'use Share invite to send them the link.')
+              : ListView(
+                  shrinkWrap: true,
+                  children: <Widget>[
+                    for (final (String u, String name) in people)
+                      ListTile(
+                        key: ValueKey<String>('invite-$u'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.person_rounded),
+                        title: Text(name),
+                        onTap: () => Navigator.of(context).pop((u, name)),
+                      ),
+                  ],
+                ),
+        ),
+        actions: <Widget>[TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel'))],
+      ),
+    );
+    if (who == null || !mounted) return;
+    await _run(() => _cloud.groups.inviteFriend(widget.groupId, who.$1, who.$2));
   }
 
   Future<void> _rename(String name) async {
@@ -212,6 +281,14 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             ),
             const SizedBox(height: Spacing.sm),
             PrimaryPillButton('Share invite', onPressed: () => shareInvite(_platform, g), icon: Icons.share_rounded),
+            const SizedBox(height: Spacing.sm),
+            // Feedback rn6tEHKwllnbVmHG5yrd: invite someone already in Coquina, inside the app.
+            OutlinePillButton(
+              'Invite someone you know',
+              key: const ValueKey<String>('group-invite-known'),
+              onPressed: () => unawaited(_inviteKnown(g)),
+              icon: Icons.person_add_rounded,
+            ),
           ] else
             NoteCard(
               icon: Icons.info_rounded,
@@ -248,13 +325,19 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
           padding: const EdgeInsets.only(top: Spacing.md),
           child: Text(
             switch (n) {
-              0 => 'No recipes shared yet. Open one of yours and tap Share with ${g.name}.',
+              0 => 'No recipes shared yet. Tap Share recipes to add some of yours.',
               1 => '1 recipe in the group box (Recipes tab > ${g.name}).',
               _ => '$n recipes in the group box (Recipes tab > ${g.name}).',
             },
             style: small,
           ),
         ),
+      ),
+      PrimaryPillButton(
+        'Share recipes',
+        key: const ValueKey<String>('group-share-recipes'),
+        onPressed: () => unawaited(_shareMany(g)),
+        icon: Icons.library_add_rounded,
       ),
       Padding(
         padding: const EdgeInsets.only(top: Spacing.lg),
@@ -324,6 +407,77 @@ class _MemberRow extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Pick recipes of yours to share with a group (Select all, then Share N).
+class ShareRecipesDialog extends StatefulWidget {
+  const ShareRecipesDialog({super.key, required this.groupName, required this.recipes});
+
+  final String groupName;
+  final List<Recipe> recipes;
+
+  @override
+  State<ShareRecipesDialog> createState() => _ShareRecipesDialogState();
+}
+
+class _ShareRecipesDialogState extends State<ShareRecipesDialog> {
+  final Set<String> _picked = <String>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final bool all = widget.recipes.isNotEmpty && _picked.length == widget.recipes.length;
+    final int n = _picked.length;
+    return AlertDialog(
+      title: Text('Share with ${widget.groupName}'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: widget.recipes.isEmpty
+            ? const Text('Every recipe of yours is already in this group.')
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  CheckboxListTile(
+                    key: const ValueKey<String>('share-all'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Select all'),
+                    value: all,
+                    onChanged: (bool? on) => setState(() {
+                      _picked.clear();
+                      if (on ?? false) _picked.addAll(widget.recipes.map((Recipe r) => r.id));
+                    }),
+                  ),
+                  const Divider(height: 1),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: <Widget>[
+                        for (final Recipe r in widget.recipes)
+                          CheckboxListTile(
+                            key: ValueKey<String>('share-${r.id}'),
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(r.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                            value: _picked.contains(r.id),
+                            onChanged: (bool? on) =>
+                                setState(() => (on ?? false) ? _picked.add(r.id) : _picked.remove(r.id)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+      ),
+      actions: <Widget>[
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        TextButton(
+          key: const ValueKey<String>('share-picked'),
+          onPressed: n == 0
+              ? null
+              : () => Navigator.of(context).pop(<Recipe>[for (final Recipe r in widget.recipes) if (_picked.contains(r.id)) r]),
+          child: Text(n == 0 ? 'Share' : 'Share $n'),
+        ),
+      ],
     );
   }
 }

@@ -758,6 +758,9 @@ class _FamilySwitcherState extends State<FamilySwitcher> {
     }
   }
 
+  /// Todd's change (1.0.43): "a toggle to go between family and me, basically moving in and out of a profile".
+  /// Me | `family`: one tap moves between your own plan and list and the family's. In several families the family
+  /// side shows the one you were last in (or the current one) with a ▾ to pick another.
   @override
   Widget build(BuildContext context) => StateFlowBuilder<List<FamilyChoice>>(
         flow: widget.family.choices,
@@ -767,43 +770,100 @@ class _FamilySwitcherState extends State<FamilySwitcher> {
             if (choices.isEmpty) return const SizedBox.shrink();
             final ColorScheme scheme = Theme.of(context).colorScheme;
             final TextTheme text = Theme.of(context).textTheme;
-            final String shown = current?.name ?? 'Just me';
-            return Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: PopupMenuButton<String>(
-                key: const ValueKey<String>('family-switcher'),
-                enabled: !_busy,
-                tooltip: 'Whose plan and list',
-                initialValue: current?.id ?? _justMe,
-                onSelected: (String id) => unawaited(_pick(id)),
-                itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-                  for (final FamilyChoice c in choices) PopupMenuItem<String>(value: c.id, child: Text(c.name)),
-                  const PopupMenuItem<String>(value: _justMe, child: Text('Just me (my own plan and list)')),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(current == null ? Icons.person_rounded : Icons.family_restroom_rounded,
-                          size: 18, color: scheme.primary),
-                      const SizedBox(width: Spacing.xs),
-                      Flexible(
-                        child: Text(shown,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.labelLarge!.copyWith(color: scheme.primary)),
+            final FamilyChoice side = current != null
+                ? choices.firstWhere((FamilyChoice c) => c.id == current.id, orElse: () => FamilyChoice(current.id, current.name))
+                : choices.firstWhere((FamilyChoice c) => c.id == widget.family.lastFamilyId, orElse: () => choices.first);
+            final bool many = choices.length > 1;
+
+            Widget segment({required bool selected, required IconData icon, required String label, Key? key,
+                VoidCallback? onTap, bool arrow = false}) =>
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: selected,
+                    child: Material(
+                      color: selected ? scheme.primary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(999),
+                      child: InkWell(
+                        key: key,
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: _busy ? null : onTap,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 40),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: Spacing.sm),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: <Widget>[
+                                Icon(icon, size: 18, color: selected ? scheme.onPrimary : scheme.primary),
+                                const SizedBox(width: Spacing.xs),
+                                Flexible(
+                                  child: Text(label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.labelLarge!.copyWith(color: selected ? scheme.onPrimary : scheme.primary)),
+                                ),
+                                if (arrow) Icon(Icons.arrow_drop_down_rounded, color: selected ? scheme.onPrimary : scheme.primary),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                      if (_busy)
-                        const Padding(
-                          padding: EdgeInsetsDirectional.only(start: Spacing.xs),
-                          child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                        )
-                      else
-                        Icon(Icons.arrow_drop_down_rounded, color: scheme.primary),
-                    ],
+                    ),
                   ),
-                ),
+                );
+
+            Future<void> pickFamily(BuildContext anchor) async {
+              final RenderBox box = anchor.findRenderObject()! as RenderBox;
+              final Offset at = box.localToGlobal(Offset(0, box.size.height));
+              final String? id = await showMenu<String>(
+                context: anchor,
+                position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx + box.size.width, at.dy),
+                items: <PopupMenuEntry<String>>[
+                  for (final FamilyChoice c in choices) PopupMenuItem<String>(value: c.id, child: Text(c.name)),
+                ],
+              );
+              if (id != null) await _pick(id);
+            }
+
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
+              child: Stack(
+                alignment: Alignment.center,
+                children: <Widget>[
+                  Container(
+                    key: const ValueKey<String>('family-switcher'),
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: scheme.primary),
+                    ),
+                    child: Builder(
+                      builder: (BuildContext anchor) => Row(
+                        children: <Widget>[
+                          segment(
+                            key: const ValueKey<String>('family-toggle-me'),
+                            selected: current == null,
+                            icon: Icons.person_rounded,
+                            label: 'Me',
+                            onTap: current == null ? null : () => unawaited(_pick(_justMe)),
+                          ),
+                          segment(
+                            key: const ValueKey<String>('family-toggle-family'),
+                            selected: current != null,
+                            icon: Icons.family_restroom_rounded,
+                            label: side.name,
+                            arrow: many,
+                            onTap: () => current != null
+                                ? (many ? unawaited(pickFamily(anchor)) : null)
+                                : unawaited(_pick(side.id)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_busy) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                ],
               ),
             );
           },

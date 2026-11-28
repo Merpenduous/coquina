@@ -122,6 +122,83 @@ void main() {
     expect(remote.group('g7')!.isMember('ann'), isTrue);
   });
 
+  // Feedback syz3YiYaQNFzoDTlE0xQ: share recipes from the group's own page (several at once).
+  testScreen('Share recipes on the group page shares the ones picked, and leaves out what is already there',
+      (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family());
+    final Recipe soup = (await tester.runAsync(() => c.data.recipes.save(const Recipe('', 'Tomato Soup'))))!;
+    await tester.runAsync(() => c.data.recipes.save(const Recipe('', 'Apple Pie')));
+    final Recipe there = (await tester.runAsync(() => c.data.recipes.save(const Recipe('', 'Bean Chili'))))!;
+    remote.putRecipe(GroupRecipe('g1', there.copyWith(boxId: 'g1'), 'ann', ownerName: 'Ann', sharedAt: 0));
+    await pumpApp(tester, c, start: Routes.groupDetail('g1'));
+    await _waitFor(tester, 'Share recipes');
+    await revealCentered(tester, find.byKey(const ValueKey<String>('group-share-recipes')));
+    await tester.tap(find.byKey(const ValueKey<String>('group-share-recipes')));
+    await _waitFor(tester, 'Share with Family');
+    expect(find.byKey(ValueKey<String>('share-${there.id}')), findsNothing, reason: 'already in the group');
+    await tester.tap(find.byKey(ValueKey<String>('share-${soup.id}')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey<String>('share-picked')));
+    await _waitFor(tester, 'Shared 1 recipe with "Family"');
+    final List<SyncOutboxEntity> out = await _outbox(tester, c);
+    expect(out.where((SyncOutboxEntity it) => it.collection == 'groups/g1/recipes').map((SyncOutboxEntity it) => it.docId),
+        <String>[soup.id]);
+  });
+
+  // App 1.0.43 (feedback rn6tEHKwllnbVmHG5yrd): invites come through the app.
+  testScreen('an in-app invite shows in Groups; Join makes you a member and clears it; No thanks clears it',
+      (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family(owner: 'bob', members: const <GroupMember>[GroupMember('bob', 'Bob', role: GroupRole.owner)]));
+    remote.seedGroup(Group('g2', 'Book Club', 'cat',
+        members: const <GroupMember>[GroupMember('cat', 'Cat', role: GroupRole.owner)],
+        inviteCode: 'QRST6789', inviteExpiresAt: _forever));
+    remote.putInvite('ann', const GroupInvite('ann_g1', 'g1', 'Family', 'Bob', 'ABCD2345'));
+    remote.putInvite('ann', const GroupInvite('ann_g2', 'g2', 'Book Club', 'Cat', 'QRST6789'));
+    remote.putInvite('zed', const GroupInvite('zed_g1', 'g1', 'Family', 'Bob', 'ABCD2345'));
+    await pumpApp(tester, c, start: Routes.groups);
+    await _waitFor(tester, 'Bob invited you to Family');
+    expect(shown('Cat invited you to Book Club'), isTrue);
+    await tester.tap(find.byKey(const ValueKey<String>('group-invite-join-ann_g1')));
+    await _waitFor(tester, 'You joined "Family"');
+    expect(remote.inbox.containsKey('ann_g1'), isFalse);
+    await waitGone(tester, 'Bob invited you to Family');
+    await tester.tap(find.byKey(const ValueKey<String>('group-invite-no-ann_g2')));
+    await waitGone(tester, 'Cat invited you to Book Club');
+    expect(remote.inbox.keys, <String>['zed_g1'], reason: "someone else's invite is untouched");
+  });
+
+  testScreen('Invite someone you know lists people from your other groups (not this group) and sends the invite',
+      (WidgetTester tester) async {
+    phone(tester);
+    final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);
+    remote.seedGroup(_family(members: const <GroupMember>[
+      GroupMember('ann', 'Ann', role: GroupRole.owner),
+      GroupMember('dee', 'Dee'),
+    ]));
+    remote.seedGroup(Group('g2', 'Book Club', 'cat',
+        members: const <GroupMember>[
+          GroupMember('cat', 'Cat', role: GroupRole.owner),
+          GroupMember('ann', 'Ann'),
+          GroupMember('dee', 'Dee'),
+        ],
+        inviteCode: 'QRST6789', inviteExpiresAt: _forever));
+    await pumpApp(tester, c, start: Routes.groupDetail('g1'));
+    await _waitFor(tester, 'Invite someone you know');
+    await revealCentered(tester, find.byKey(const ValueKey<String>('group-invite-known')));
+    await tester.tap(find.byKey(const ValueKey<String>('group-invite-known')));
+    await _waitFor(tester, 'Invite to Family');
+    expect(find.byKey(const ValueKey<String>('invite-cat')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('invite-dee')), findsNothing, reason: 'already in Family');
+    expect(find.byKey(const ValueKey<String>('invite-ann')), findsNothing, reason: 'not yourself');
+    await tester.tap(find.byKey(const ValueKey<String>('invite-cat')));
+    await _waitFor(tester, 'Invited Cat');
+    expect(remote.sentInvites, <(String, String)>[('g1', 'cat')]);
+  });
+
   testScreen('shareFromDetailThenVoteInTheGroupBox', (WidgetTester tester) async {
     phone(tester);
     final (CloudServices c, FakeGroupsRemote remote) = await _container(tester, _ann);

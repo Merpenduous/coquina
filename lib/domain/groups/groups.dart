@@ -567,6 +567,39 @@ final class GroupResultFailed extends GroupResult {
 
 /// What joinGroup answered.
 @immutable
+/// App 1.0.43 (feedback rn6tEHKwllnbVmHG5yrd): an in-app invite to a group, from someone you share a group or family
+/// with. Written only by the server (groupInvites/{toUid}_{groupId}); you join with [code] through joinGroup.
+@immutable
+final class GroupInvite {
+  const GroupInvite(this.id, this.groupId, this.groupName, this.fromName, this.code);
+
+  final String id;
+  final String groupId;
+  final String groupName;
+  final String fromName;
+  final String code;
+
+  static GroupInvite? fromDoc(String id, Map<String, Object?> d) {
+    final Object? groupId = d['groupId'], code = d['code'];
+    if (groupId is! String || code is! String) return null;
+    final Object? name = d['groupName'], from = d['fromName'];
+    return GroupInvite(id, groupId, name is String && name.isNotEmpty ? name : 'A group',
+        from is String && from.isNotEmpty ? from : 'Someone', code);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is GroupInvite &&
+      other.id == id &&
+      other.groupId == groupId &&
+      other.groupName == groupName &&
+      other.fromName == fromName &&
+      other.code == code;
+
+  @override
+  int get hashCode => Object.hash(id, groupId, groupName, fromName, code);
+}
+
 final class JoinResponse {
   const JoinResponse(this.groupId, this.name, this.alreadyMember);
 
@@ -638,4 +671,13 @@ abstract interface class GroupsRemote {
   /// member delete only their own). Unlike voting this needs the network: the outbox only merges fields. Throws when
   /// it could not be done.
   Future<void> clearVote(String groupId, String recipeId, String uid);
+
+  /// App 1.0.43: in-app invites addressed to [uid] (groupInvites where toUid == uid).
+  AutoCloseable listenInvites(String uid, void Function(List<GroupInvite>) onInvites, void Function(Exception) onError);
+
+  /// The callable inviteToGroup: invite [toUid] (someone you share a group or family with). Throws [GroupsException].
+  Future<void> invite(String groupId, String toUid);
+
+  /// Deletes an invite addressed to you (joined, or "No thanks").
+  Future<void> dismissInvite(String inviteId);
 }

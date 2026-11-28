@@ -113,6 +113,7 @@ class FamilyService {
     _choices.value = const <FamilyChoice>[];
     _closeData();
     _family.value = null;
+    _lastFamilyId = null;
     _onFamilySyncs?.call(false);
     unawaited(_lock.withLock(() async {
       // Another account than the one the tables were routed for: its family rows go with the account switch (sync
@@ -130,9 +131,15 @@ class FamilyService {
 
   bool _checkedEntitlement = false;
 
+  /// Todd's change (1.0.43, "a toggle to go between family and me"): the family this account was last in on this
+  /// phone, so the toggle's Family side goes back to it from Me. Null before any family showed (or after a sign-out).
+  String? get lastFamilyId => _lastFamilyId;
+  String? _lastFamilyId;
+
   Future<void> _onFamily(String uid, Family? f) async {
     if (_uid != uid) return;
     _family.value = f;
+    if (f != null) _lastFamilyId = f.id;
     if (f == null) {
       _checkedEntitlement = false;
       _closeData();

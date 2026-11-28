@@ -62,12 +62,18 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
   String? _dialogError;
   String? _message;
 
+  /// App 1.0.43: in-app invites to me (feedback rn6tEHKwllnbVmHG5yrd), kept here (one subscription for the screen).
+  List<GroupInvite> _invites = const <GroupInvite>[];
+
   @override
   void initState() {
     super.initState();
     // An invite link opened the app: offer to join with its code. Signed out: the code waits until they sign in here.
     _subs.add(_cloud.groups.pendingJoinCode.stream.listen((_) => _takeJoinCode()));
     _subs.add(_cloud.auth.signedInUser.stream.listen((_) => _takeJoinCode()));
+    _subs.add(_cloud.groups.invites().listen((List<GroupInvite> l) {
+      if (mounted) setState(() => _invites = l);
+    }));
     WidgetsBinding.instance.addPostFrameCallback((_) => _takeJoinCode());
   }
 
@@ -225,6 +231,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(Spacing.lg, Spacing.xl, Spacing.lg, Spacing.xl),
                     children: <Widget>[
+                      if (user != null) _invitations(context),
                       _intro(context, user, pendingJoin),
                       if (user != null) ..._signedIn(context, user, groups),
                       // Todd's change (1.0.2): meal trains are parked behind one flag (feature_flags.dart).
@@ -238,6 +245,67 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen> {
         ),
       ),
     );
+  }
+
+  /// "Ann invited you to Supper Club": Join (the invite's code through joinGroup) or No thanks.
+  Widget _invitations(BuildContext context) => Builder(
+        builder: (BuildContext context) {
+          final List<GroupInvite> list = _invites;
+          if (list.isEmpty) return const SizedBox.shrink();
+          final TextTheme text = Theme.of(context).textTheme;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              for (final GroupInvite i in list)
+                Card(
+                  key: ValueKey<String>('group-invite-${i.id}'),
+                  margin: const EdgeInsets.only(bottom: Spacing.md),
+                  child: Padding(
+                    padding: const EdgeInsets.all(Spacing.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Text('${i.fromName} invited you to ${i.groupName}', style: text.titleMedium),
+                        const SizedBox(height: Spacing.sm),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: PrimaryPillButton(
+                                'Join',
+                                key: ValueKey<String>('group-invite-join-${i.id}'),
+                                enabled: !_busy,
+                                onPressed: () => unawaited(_acceptInvite(i)),
+                              ),
+                            ),
+                            const SizedBox(width: Spacing.sm),
+                            TextButton(
+                              key: ValueKey<String>('group-invite-no-${i.id}'),
+                              onPressed: _busy ? null : () => unawaited(_cloud.groups.dismissInvite(i)),
+                              child: const Text('No thanks'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+
+  Future<void> _acceptInvite(GroupInvite invite) async {
+    setState(() => _busy = true);
+    final GroupResult r = await _cloud.groups.acceptInvite(invite);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _message = switch (r) {
+        GroupResultOk(:final String? message) => message,
+        GroupResultFailed(:final String message) => message,
+        GroupResultNeedsSignIn() => GroupResult.signInMessage,
+      };
+    });
   }
 
   Widget _intro(BuildContext context, AuthUser? user, String? pendingJoin) {

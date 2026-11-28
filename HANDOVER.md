@@ -30,6 +30,38 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
+## 1.0.43 (2026-11-28): open feedback: in-app group invites, Share recipes on the group page, advanced hidden until read
+
+Todd 17:50Z "Build and ship all open feedback". Three new items, all from one tester (Galaxy S21, app 1.0.40):
+- **rn6tEHKwllnbVmHG5yrd "Friend invite should come through the app"**: NEW callable `inviteToGroup({groupId,
+  toUid})` (functions/groups.js, `decideInvite` pure + `sharesWith`): a member invites someone they already share a
+  group or family with (no email lookup, no directory). Writes `groupInvites/{toUid}_{groupId}` {toUid, groupId,
+  groupName, fromUid, fromName, code, createdAt}. **Rules**: invitee reads/deletes only; no client create/update.
+  deleteAccount clears invites to/from the person. Backups `*.bak-2026-11-28g` (groups.js, index.js,
+  firestore.rules, lib/deleteAccount.js). Tests: functions unit 124/124, groups.unit +2, emulator 215/215 (run on
+  Firestore port 8086 via a temp config: a Firestore emulator started 11-27 holds 8080, not killed). Mirrored to
+  ci/auto-deploy firebase/ (87479c4). App: GroupsRemote listenInvites/invite/dismissInvite; GroupsRepository
+  invites(), invitable(groupId, family:), inviteFriend, acceptInvite (joinGroup with the code, then delete), 
+  dismissInvite. UI: group page "Invite someone you know" (picker: members of your other groups + your current
+  family, minus this group and you); Groups tab shows "X invited you to Y" cards (Join / No thanks). Until Todd
+  deploys: invite answers "In-app invites aren't ready yet. Use Share invite..." and the card list stays empty.
+- **syz3YiYaQNFzoDTlE0xQ "recipes did not automatically synchronize, nor was there a button for sharing"**: group
+  page "Share recipes" (ShareRecipesDialog: Select all, Share N; recipes already in the group left out); the join
+  message now says where the group's recipes are ("Its recipes are under Recipes > X. Share yours with Share
+  recipes."). Recipes are never shared automatically (a person's whole box is theirs to pick from).
+- **cr5is5EEjjb8iBdOudaW "When advanced features are turned off, don't show them"**: every entry point was already
+  gated; the gap was `advancedFeaturesOn` answering ON while the setting loads (so a cold start flashed Simplify,
+  Adapt, handwritten cards, the use count). Now hidden until read (`?? false`; featureOn also waits for the
+  per-feature list). Cook mode's seed-then-correct for simplified steps is unchanged (it must start from what was
+  asked).
+- **Me | Family toggle** (Todd 17:52Z: "a toggle to go between family and me, basically moving in and out of a
+  profile"): FamilySwitcher on Plan and List is now a full-width two-way pill (keys family-toggle-me /
+  family-toggle-family) instead of the dropdown. The family side names the current family, or from Me the one last
+  shown on this phone (`FamilyService.lastFamilyId`, else the first); with several families it has a ▾ menu. Same
+  switchTo calls as 1.0.41 (no server change). Test: family_plan_test.dart "Me | family toggle".
+- Already shipped, to mark: VRhr5Ju5cnmWcazMCuHy (1.0.29), cpzXBnaijocgiqzPRWTC (1.0.37), ocoxDtU095Yq52vsdGI0 and
+  gwbbr4MyZfvJ1C9PIdz1 (1.0.42); qfS6pZNAfPUpZVoE0pfn has no content.
+
 ## 1.0.42 (2026-11-28): families list, barcode pantry (exact amounts, running low, store memory, folded sections)
 
 - **Tidy run file race fixed** (was the "flaky" tidy_background_test, skipped on Codemagic Mac and GitHub Linux):

@@ -31,17 +31,23 @@ final Provider<AsyncValue<bool>> advancedFeaturesProvider = Provider<AsyncValue<
   return familyOff ? const AsyncValue<bool>.data(false) : phone;
 });
 
-/// Is the switch on? Until the setting is read this answers on (the default); the gate checks the stored value itself
-/// before anything is sent.
-bool advancedFeaturesOn(WidgetRef ref) => ref.watch(advancedFeaturesProvider).value ?? true;
+/// Is the switch on? Until the setting is read this answers OFF, so nothing advanced flashes up for a phone that switched
+/// them off (feedback cr5is5EEjjb8iBdOudaW: "When advanced features are turned off, don't show them"). The default
+/// itself is still on: the first read answers true for a phone that never changed it. The gate checks the stored
+/// value itself before anything is sent.
+bool advancedFeaturesOn(WidgetRef ref) => ref.watch(advancedFeaturesProvider).value ?? false;
 
 /// Todd's change (1.0.39): the features switched off one by one in Settings.
 final StreamProvider<Set<AdvancedFeature>> advancedOffProvider = StreamProvider<Set<AdvancedFeature>>(
     (Ref ref) => ref.watch(dataProvider).settings.advancedOff.map(AdvancedFeature.parse));
 
 /// Is [feature] on: the main switch on and this feature not switched off?
-bool featureOn(WidgetRef ref, AdvancedFeature feature) =>
-    advancedFeaturesOn(ref) && !(ref.watch(advancedOffProvider).value ?? const <AdvancedFeature>{}).contains(feature);
+/// Hidden until both settings are read (see [advancedFeaturesOn]).
+bool featureOn(WidgetRef ref, AdvancedFeature feature) {
+  final bool on = advancedFeaturesOn(ref);
+  final Set<AdvancedFeature>? off = ref.watch(advancedOffProvider).value;
+  return on && off != null && !off.contains(feature);
+}
 
 /// One switch per feature, under the main one (shown while the main switch is on).
 class AdvancedFeatureSwitches extends ConsumerWidget {

@@ -50,4 +50,28 @@ void main() {
     await waitUntilAsync(tester, () async => (await c.data.recipes.observeBox().first).any((Recipe r) => r.title == 'Bob Chili'),
         what: 'saved to my box');
   });
+
+  // Todd's change (1.0.43): "a toggle to go between family and me, basically moving in and out of a profile".
+  testScreen('Me | family toggle on the Plan moves out of the family and back in', (WidgetTester tester) async {
+    phone(tester);
+    final FakeFamilyRemote remote = FakeFamilyRemote(uid: 'ann', name: 'Ann')..entitled = true;
+    remote.seed('f1', 'Clarks', <String, String>{'ann': 'Ann', 'bob': 'Bob'}, isEntitled: true);
+    final CloudServices c = await testCloud(tester, auth: FakeAuthService(initialUser: ann), familyRemote: remote);
+    await waitUntil(tester, () => c.family!.routed.value == 'f1', what: 'routed to the family');
+    await pumpApp(tester, c, start: Routes.plan);
+    await waitUntil(tester, () => find.byKey(const ValueKey<String>('family-toggle-me')).evaluate().isNotEmpty,
+        what: 'the toggle');
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('family-toggle-family')), matching: find.text('Clarks')),
+        findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('family-toggle-me')));
+    await waitUntil(tester, () => remote.memberOf['ann'] == null, what: 'moved to Me');
+    await waitUntil(tester, () => c.family!.routed.value == null, what: 'own plan and list');
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('family-toggle-family')), matching: find.text('Clarks')),
+        findsOneWidget, reason: 'the family side still names the family to go back to');
+
+    await tester.tap(find.byKey(const ValueKey<String>('family-toggle-family')));
+    await waitUntil(tester, () => remote.memberOf['ann'] == 'f1', what: 'back in the family');
+    await waitUntil(tester, () => c.family!.routed.value == 'f1', what: "the family's plan and list");
+  });
 }

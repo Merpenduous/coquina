@@ -54,6 +54,16 @@ class _Rotating implements GroupsRemote {
 
   @override
   Future<void> clearVote(String groupId, String recipeId, String uid) => _r.clearVote(groupId, recipeId, uid);
+
+  @override
+  AutoCloseable listenInvites(String uid, void Function(List<GroupInvite>) onInvites, void Function(Exception) onError) =>
+      _r.listenInvites(uid, onInvites, onError);
+
+  @override
+  Future<void> invite(String groupId, String toUid) => _r.invite(groupId, toUid);
+
+  @override
+  Future<void> dismissInvite(String inviteId) => _r.dismissInvite(inviteId);
 }
 
 void main() {
@@ -111,7 +121,8 @@ void main() {
     expect(await c.groups.join('nope'), const GroupResultFailed(GroupResult.badCodeMessage));
     expect(await c.groups.join('ZZZZ2345'), isA<GroupResultFailed>());
     final GroupResultOk joined = await c.groups.join(InviteCodes.display(code).kotlinLowercase()) as GroupResultOk;
-    expect(joined.message, 'You joined "Supper Club".');
+    expect(joined.message,
+        'You joined "Supper Club". Its recipes are under Recipes > Supper Club. Share yours with Share recipes.');
     await eventuallyValue(() => c.groups.groups.value.where((Group it) => it.id == g.id).firstOrNull);
     expect(await c.groups.rename(g.id, 'Mine'), isA<GroupResultFailed>()); // not the owner
     expect(await c.groups.regenerateInvite(g.id), isA<GroupResultFailed>());

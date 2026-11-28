@@ -182,6 +182,52 @@ class FakeGroupsRemote implements GroupsRemote {
     putRecipe(r.copyWith(votes: <String, int>{...r.votes}..remove(uid)));
   }
 
+  // ---- App 1.0.43: in-app invites ----
+
+  /// Invites on the "server", by id ({toUid}_{groupId}), with who they are for.
+  final Map<String, (String, GroupInvite)> inbox = <String, (String, GroupInvite)>{};
+
+  /// (groupId, toUid) for every invite sent.
+  final List<(String, String)> sentInvites = <(String, String)>[];
+  final List<(String, void Function(List<GroupInvite>))> _inviteListeners = <(String, void Function(List<GroupInvite>))>[];
+
+  void _emitInvites() {
+    for (final (String uid, void Function(List<GroupInvite>) f) in List<(String, void Function(List<GroupInvite>))>.of(_inviteListeners)) {
+      f(<GroupInvite>[for (final (String to, GroupInvite i) in inbox.values) if (to == uid) i]);
+    }
+  }
+
+  /// An invite for [toUid] arrives (as if someone invited them).
+  void putInvite(String toUid, GroupInvite invite) {
+    inbox[invite.id] = (toUid, invite);
+    _emitInvites();
+  }
+
+  @override
+  AutoCloseable listenInvites(String uid, void Function(List<GroupInvite>) onInvites, void Function(Exception) onError) {
+    final (String, void Function(List<GroupInvite>)) entry = (uid, onInvites);
+    _inviteListeners.add(entry);
+    onInvites(<GroupInvite>[for (final (String to, GroupInvite i) in inbox.values) if (to == uid) i]);
+    return AutoCloseable(() => _inviteListeners.remove(entry));
+  }
+
+  @override
+  Future<void> invite(String groupId, String toUid) async {
+    _checkOnline();
+    final Group g = _groups[groupId] ?? (throw GroupsException("That group isn't there any more."));
+    if (!g.isMember(_uid())) throw GroupsException("You're not in that group.");
+    if (g.isMember(toUid)) throw GroupsException("They're already in the group.");
+    sentInvites.add((groupId, toUid));
+    putInvite(toUid, GroupInvite('${toUid}_$groupId', groupId, g.name, currentMember()?.name ?? 'Someone', g.inviteCode ?? ''));
+  }
+
+  @override
+  Future<void> dismissInvite(String inviteId) async {
+    _checkOnline();
+    inbox.remove(inviteId);
+    _emitInvites();
+  }
+
   // ---- test helpers: what other members do on their phones ----
 
   /// Puts a group on the "server" directly (another person's group).

@@ -202,7 +202,10 @@ class GroupsRepository {
       final Group? g = group(r.groupId);
       return GroupResultOk(
         group: g,
-        message: r.alreadyMember ? 'You\'re already in "${r.name}".' : 'You joined "${r.name}".',
+        // Feedback syz3YiYaQNFzoDTlE0xQ: say where the group's recipes are and how yours get there.
+        message: r.alreadyMember
+            ? 'You\'re already in "${r.name}".'
+            : 'You joined "${r.name}". Its recipes are under Recipes > ${r.name}. Share yours with Share recipes.',
       );
     });
   }
@@ -393,6 +396,87 @@ class GroupsRepository {
   }
 
   // ------------------------------------------------------------------ internals
+
+  // ------------------------------------------------------------------ in-app invites (app 1.0.43)
+
+  /// Invites addressed to the signed-in person (feedback rn6tEHKwllnbVmHG5yrd), newest server order.
+  Stream<List<GroupInvite>> invites() => _switchMap<String?, List<GroupInvite>>(
+        _loadedUid.stream,
+        (String? uid) => uid == null ? Stream<List<GroupInvite>>.value(const <GroupInvite>[]) : _invitesFor(uid),
+      );
+
+  Stream<List<GroupInvite>> _invitesFor(String uid) {
+    late StreamController<List<GroupInvite>> out;
+    AutoCloseable? handle;
+    out = StreamController<List<GroupInvite>>(
+      onListen: () {
+        final GroupsRemote? remote = _remote();
+        if (remote == null) {
+          out.add(const <GroupInvite>[]);
+          return;
+        }
+        try {
+          handle = remote.listenInvites(uid, (List<GroupInvite> l) {
+            if (!out.isClosed) out.add(List<GroupInvite>.unmodifiable(l));
+          }, (Exception e) => _lastListenError = e);
+        } on Object {
+          out.add(const <GroupInvite>[]);
+        }
+      },
+      onCancel: () {
+        handle?.close();
+        handle = null;
+      },
+    );
+    return out.stream;
+  }
+
+  /// People you could invite to [groupId] from inside the app: members of your other groups and [family], minus the
+  /// group's members and you. (uid, name), by name.
+  List<(String, String)> invitable(String groupId, {Iterable<(String, String)> family = const <(String, String)>[]}) {
+    final String? me = uid;
+    final Group? g = group(groupId);
+    final Map<String, String> people = <String, String>{};
+    for (final Group other in _state.value.groups) {
+      if (other.id == groupId) continue;
+      for (final GroupMember m in other.sortedMembers) {
+        people[m.uid] = m.name;
+      }
+    }
+    for (final (String u, String name) in family) {
+      people.putIfAbsent(u, () => name);
+    }
+    people.removeWhere((String u, String _) => u == me || (g?.isMember(u) ?? false));
+    return <(String, String)>[for (final MapEntry<String, String> e in people.entries) (e.key, e.value)]
+      ..sort(((String, String) a, (String, String) b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
+  }
+
+  Future<GroupResult> inviteFriend(String groupId, String toUid, String toName) =>
+      _withUser((AuthUser user, GroupsRemote remote) async {
+        await remote.invite(groupId, toUid);
+        return GroupResultOk(group: group(groupId), message: 'Invited $toName. They will see it in Groups.');
+      });
+
+  /// Joins with the invite's code, then clears the invite.
+  Future<GroupResult> acceptInvite(GroupInvite invite) async {
+    final GroupResult r = await join(invite.code);
+    if (r is GroupResultOk) {
+      try {
+        await _remote()?.dismissInvite(invite.id);
+      } on Object {
+        // it is cleared next time; joining again just says "already in"
+      }
+    }
+    return r;
+  }
+
+  Future<void> dismissInvite(GroupInvite invite) async {
+    try {
+      await _remote()?.dismissInvite(invite.id);
+    } on Object {
+      // offline: it comes back next time
+    }
+  }
 
   Future<GroupResult> _withUser(Future<GroupResult> Function(AuthUser user, GroupsRemote remote) block) async {
     final AuthUser? user = _auth.signedInUser.value;
