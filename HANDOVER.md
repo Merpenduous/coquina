@@ -6,6 +6,13 @@ Flutter rebuild of Coquina, so one codebase ships to Android and iPhone. It repl
 
 Update this file at every milestone. Newest status first.
 
+## GitHub deploys (Todd, 2026-11-28; standing rule)
+
+Server (Firebase functions, rules, hosting) and web (Cloudflare) deploys run ONLY when Todd presses **Run workflow** on
+the `deploy` workflow in GitHub Actions (main only). **Claude never triggers it**: no `gh workflow run`, no API dispatch,
+no re-run of a deploy run, even with gh signed in as Merpenduous. CI and Android to Play internal (on a pubspec version
+bump) run automatically on main; Codemagic builds the iPhone app for TestFlight. Details: `docs/CI.md`.
+
 ## Release practices after launch (Todd, 2026-11-27; carry into every future handover)
 
 Coquina has real users now, so every session follows these:
@@ -80,7 +87,34 @@ Coquina has real users now, so every session follows these:
   Messaging (family notify push address) and Open Food Facts (barcode only). **NOT deployed**: Todd runs, from
   Recipe\Claude\hosting: `powershell -NoProfile -File ..\firebase\tools\with-deployer.ps1 firebase deploy --only hosting --project recipe-14bb2`.
 
-### Next (planned, not built): family switcher — PLAN FOR TODD'S OK
+### Family switcher: Todd OK'd 12:58Z ("your recs"): (a) current family per ACCOUNT, follows only his own phones, never
+other members' (b) a "Just me" choice (c) one pack covers a family. SERVER BUILT (NOT DEPLOYED); APP BUILT IN 1.0.41.
+
+- **App (1.0.41)**: FamilyChoice; FamilyRemote.listenChoices (familyMembers/{uid}.familyIds + each family's name) and
+  switchTo (switchFamily); create/join send keep:true; leave({familyId}); FamilyService.choices + switchTo; FamilySwitcher
+  (family_screen.dart) on Plan (above the wishes strip) and List (top), shown once in any family: each family + "Just
+  me". The route needed no change: _enterTables reuses the personal stash, so A -> B never stashes A's rows. Tests:
+  family_service_test.dart (+2). Until the functions deploy, a second join/switch answers the old server's errors.
+  Not done: Family screen listing every family with its own Leave (Leave = the current family).
+
+- Server (Recipe\Claude\firebase\functions\families.js, backup `families.js.bak-2026-11-28f`; lib/deleteAccount.js):
+  `familyMembers/{uid}` = `{familyId: CURRENT (absent = just me), familyIds: [all], joinedAt}`; helpers familiesOf,
+  afterLeaving, pickFamily, decideSwitch; MAX_FAMILIES_PER_PERSON 5. createFamily/joinFamily take `{keep: true}`
+  (without it: today's "already in a family" refusal, so older apps are unchanged). leaveFamily `{uid?, familyId?}`
+  (target keeps their other families; current moves on). familyInvite/familyStatus `{familyId?}`. NEW callable
+  `switchFamily({familyId | null})` (exported in index.js). deleteAccount leaves EVERY family. Tests: functions unit
+  124/124 (families.test.js +4), emulator 228/228 (families.test.js +2). No rules change (membership is
+  families/{fid}.memberUids).
+- App TODO (next session): FamilyRemote reads `familyIds` (+ each family's name; families/{fid} read is allowed for
+  members); FamilyService exposes `families` + `switchTo(fid|null)` (calls switchFamily); join/create send keep:true;
+  picker "Our family ▾" on Plan and List when familyIds has 2+ OR any family + Just me; Family screen lists each
+  family (Leave sends familyId). CAREFUL with FamilyRoute (lib/data/family_route.dart): it models personal <-> ONE
+  family with a stash of the personal plan/list; a switch A -> B must go A -> personal (restore stash) -> B (stash
+  again), never stash A's rows as "personal". Just me = route to personal while staying a member. Re-check sync
+  cursors are forgotten on the route change (they are on _routeChanged). Tests for A->B, A->just me->A, removed
+  from current family while another exists.
+
+### (superseded) family switcher plan as first proposed
 
 Today a person is in at most one family: `familyMembers/{uid}.familyId` (written only by functions/families.js) and
 the app's FamilyRoute routes the plan/grocery tables to that one family. The rules already decide membership by

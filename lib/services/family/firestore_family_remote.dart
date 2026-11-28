@@ -142,7 +142,8 @@ class FirestoreFamilyRemote implements FamilyRemote {
 
   @override
   Future<String> create(String name) async {
-    final Object? d = await _call('createFamily', <String, Object?>{'name': name});
+    // 1.0.41: keep = add to the families the person is already in (the server refuses an older app's second family).
+    final Object? d = await _call('createFamily', <String, Object?>{'name': name, 'keep': true});
     final Object? id = d is Map ? d['familyId'] : null;
     if (id is! String) throw const FamilyException("That didn't work. Try again.");
     return id;
@@ -160,14 +161,48 @@ class FirestoreFamilyRemote implements FamilyRemote {
 
   @override
   Future<String> join(String code) async {
-    final Object? d = await _call('joinFamily', <String, Object?>{'code': code});
+    final Object? d = await _call('joinFamily', <String, Object?>{'code': code, 'keep': true});
     final Object? name = d is Map ? d['name'] : null;
     return name is String ? name : 'the family';
   }
 
   @override
-  Future<void> leave({String? uid}) async {
-    await _call('leaveFamily', <String, Object?>{'uid': ?uid});
+  Future<void> leave({String? uid, String? familyId}) async {
+    await _call('leaveFamily', <String, Object?>{'uid': ?uid, 'familyId': ?familyId});
+  }
+
+  @override
+  Future<void> switchTo(String? familyId) async {
+    await _call('switchFamily', <String, Object?>{'familyId': familyId});
+  }
+
+  @override
+  AutoCloseable listenChoices(String uid, void Function(List<FamilyChoice>) onChoices) {
+    int gen = 0;
+    final StreamSubscription<DocumentSnapshot<Map<String, dynamic>>> sub =
+        _db.collection('familyMembers').doc(uid).snapshots().listen((DocumentSnapshot<Map<String, dynamic>> snap) {
+      final Map<String, dynamic>? d = snap.data();
+      final List<String> ids = <String>[
+        for (final Object? id in (d?['familyIds'] as List<Object?>?) ?? const <Object?>[]) if (id is String && id.isNotEmpty) id,
+      ];
+      final Object? cur = d?['familyId'];
+      if (cur is String && cur.isNotEmpty && !ids.contains(cur)) ids.add(cur);
+      final int n = ++gen;
+      unawaited(() async {
+        final List<FamilyChoice> out = <FamilyChoice>[];
+        for (final String id in ids) {
+          try {
+            final DocumentSnapshot<Map<String, dynamic>> f = await _db.collection('families').doc(id).get();
+            final Object? name = f.data()?['name'];
+            if (f.exists) out.add(FamilyChoice(id, name is String && name.isNotEmpty ? name : 'Our family'));
+          } on Object {
+            // removed meanwhile (the rules stop the read): left out
+          }
+        }
+        if (n == gen) onChoices(out);
+      }());
+    }, onError: (Object _) => onChoices(const <FamilyChoice>[]));
+    return AutoCloseable(() => unawaited(sub.cancel()));
   }
 
   @override

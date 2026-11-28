@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:coquina/data/data_container.dart';
 import 'package:coquina/data/database/recipe_database.dart';
+import 'package:coquina/data/family_route.dart' show StashedRow;
 import 'package:coquina/domain/family/fake_family_remote.dart';
 import 'package:coquina/domain/family/family.dart';
 import 'package:coquina/domain/fakes/cloud_fakes.dart';
@@ -168,5 +169,56 @@ void main() {
     await (data.auth as FakeAuthService).signInWithGoogleIdToken('x');
     await until(() => family.routed.value == null, what: 'routing dropped');
     expect(data.familyRoute.stashOf('ann'), isNotNull, reason: "Ann's own plan waits for her");
+  });
+
+  // Todd's change (1.0.41): the family switcher. Ann is in two families; the current one is hers to pick (or Just me),
+  // and her own plan and list are never mixed into a family's.
+  test('switcher: A to B to Just me and back; her own plan comes back intact; choices list both families', () async {
+    final Recipe soup = await data.recipes.save(const Recipe('', 'Soup', ingredients: <Ingredient>[Ingredient('1 onion')]));
+    await data.plan.upsert(PlanEntry('mine', 100, PlanKind.recipe, 'Soup', recipeId: soup.id));
+    remote.seed('f1', 'Clarks', <String, String>{'bob': 'Bob'}, isEntitled: true);
+    remote.seed('f2', 'Smiths', <String, String>{'cat': 'Cat'}, isEntitled: true);
+    remote.invites['AAAA2345'] = 'f1';
+    remote.invites['BBBB2345'] = 'f2';
+    remote.entitled = true;
+    await family.join('AAAA2345');
+    await until(() => family.routed.value == 'f1', what: 'in f1');
+    family.keepForLater();
+    await family.join('BBBB2345');
+    await until(() => family.routed.value == 'f2', what: 'joined f2 too');
+    await until(() => family.choices.value.length == 2, what: 'two choices');
+    expect(family.choices.value.map((FamilyChoice c) => c.name).toSet(), <String>{'Clarks', 'Smiths'});
+
+    await family.switchTo('f1');
+    await until(() => family.routed.value == 'f1', what: 'back to f1');
+    expect(await data.plan.range(0, 1000), isEmpty, reason: "f1's plan, not Ann's own");
+
+    await family.switchTo(null);
+    await until(() => family.routed.value == null, what: 'just me');
+    expect((await data.plan.range(0, 1000)).map((PlanEntry e) => e.id), <String>['mine'], reason: 'her own plan is back');
+    expect(family.choices.value.length, 2, reason: 'still in both families');
+
+    await family.switchTo('f2');
+    await until(() => family.routed.value == 'f2', what: 'f2 again');
+    expect(await data.plan.range(0, 1000), isEmpty);
+    expect(data.familyRoute.stashOf('ann')!.plan.map((StashedRow r) => r.id), contains('mine'),
+        reason: "her own plan waits in the stash, never f1's rows");
+  });
+
+  test('switcher: leaving the current family moves to the other one; the other members never move', () async {
+    remote.seed('f1', 'Clarks', <String, String>{'ann': 'Ann', 'bob': 'Bob'}, isEntitled: true);
+    remote.invites['BBBB2345'] = 'f2';
+    remote.seed('f2', 'Smiths', <String, String>{'cat': 'Cat'}, isEntitled: true);
+    remote.memberOf['ann'] = 'f1';
+    remote.entitled = true;
+    await family.join('BBBB2345');
+    await until(() => family.routed.value == 'f2', what: 'in f2');
+    await family.switchTo('f1');
+    await until(() => family.routed.value == 'f1', what: 'in f1');
+    expect(remote.memberOf['bob'], 'f1');
+    expect(remote.memberOf['cat'], 'f2', reason: "Ann's switch never moves anyone else");
+    await family.leave();
+    await until(() => family.routed.value == 'f2', what: 'moved on to f2');
+    await until(() => family.choices.value.length == 1, what: 'one family left');
   });
 }

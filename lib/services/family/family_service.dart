@@ -70,6 +70,11 @@ class FamilyService {
   /// The signed-in person's family, or null.
   late final StateFlow<Family?> family = _family.asStateFlow();
 
+  /// Todd's change (1.0.41): every family this account is in (the picker on Plan and List).
+  final MutableStateFlow<List<FamilyChoice>> _choices = MutableStateFlow<List<FamilyChoice>>(const <FamilyChoice>[]);
+  late final StateFlow<List<FamilyChoice>> choices = _choices.asStateFlow();
+  AutoCloseable? _choicesSub;
+
   /// The family's recipe snapshots by recipe id.
   late final StateFlow<Map<String, FamilyRecipe>> snapshots = _snapshots.asStateFlow();
 
@@ -103,6 +108,9 @@ class FamilyService {
     _uid = uid;
     _familySub?.close();
     _familySub = null;
+    _choicesSub?.close();
+    _choicesSub = null;
+    _choices.value = const <FamilyChoice>[];
     _closeData();
     _family.value = null;
     _onFamilySyncs?.call(false);
@@ -115,6 +123,9 @@ class FamilyService {
     }));
     if (uid == null) return;
     _familySub = _remote.listenFamily(uid, (Family? f) => unawaited(_onFamily(uid, f)), (Exception _) {});
+    _choicesSub = _remote.listenChoices(uid, (List<FamilyChoice> c) {
+      if (_uid == uid) _choices.value = c;
+    });
   }
 
   bool _checkedEntitlement = false;
@@ -214,7 +225,14 @@ class FamilyService {
 
   Future<FamilyInvite> invite() => _remote.invite();
 
-  Future<void> leave() => _remote.leave();
+  Future<void> leave({String? familyId}) => _remote.leave(familyId: familyId);
+
+  /// Todd's change (1.0.41): make [familyId] this account's current family (null = "Just me": your own plan and list).
+  /// The tables follow through the family listener (FamilyRoute keeps your own plan and list in their stash).
+  Future<void> switchTo(String? familyId) async {
+    if (familyId == _family.value?.id) return;
+    await _remote.switchTo(familyId);
+  }
 
   Future<void> remove(String uid) => _remote.leave(uid: uid);
 
@@ -349,6 +367,7 @@ class FamilyService {
     await _authSub?.cancel();
     _authSub = null;
     _familySub?.close();
+    _choicesSub?.close();
     _closeData();
     _stopPlanWatch();
   }

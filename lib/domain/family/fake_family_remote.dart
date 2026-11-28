@@ -15,6 +15,11 @@ class FakeFamilyRemote implements FamilyRemote {
   /// families by id; membership by uid.
   final Map<String, Family> families = <String, Family>{};
   final Map<String, String> memberOf = <String, String>{};
+
+  /// 1.0.41: every family a uid is in ([memberOf] is the CURRENT one; absent = just me).
+  final Map<String, List<String>> allOf = <String, List<String>>{};
+
+  List<String> _all(String u) => <String>{...?allOf[u], ?memberOf[u]}.toList();
   final Map<String, String> invites = <String, String>{}; // code -> familyId
   final Map<String, Map<String, FamilyRecipe>> recipes = <String, Map<String, FamilyRecipe>>{};
   final Map<String, Map<String, MealWish>> wishes = <String, Map<String, MealWish>>{};
@@ -41,6 +46,7 @@ class FakeFamilyRemote implements FamilyRemote {
     families[id] = f;
     for (final String m in members.keys) {
       memberOf[m] = id;
+      allOf[m] = <String>{...?allOf[m], id}.toList();
     }
     _changed();
     return f;
@@ -84,8 +90,9 @@ class FakeFamilyRemote implements FamilyRemote {
   @override
   Future<String> create(String familyName) async {
     _check();
-    if (memberOf.containsKey(uid)) {
-      throw const FamilyException("You're already in a family. Leave it first.", code: 'failed-precondition');
+    // 1.0.41: the app always sends keep (several families); at most 5.
+    if (_all(uid).length >= 5) {
+      throw const FamilyException('You can be in up to 5 families.', code: 'resource-exhausted');
     }
     final String id = 'fam${++_ids}';
     seed(id, familyName.trim().isEmpty ? 'Our family' : familyName.trim(), <String, String>{uid: name});
@@ -110,13 +117,10 @@ class FakeFamilyRemote implements FamilyRemote {
     if (fid == null || !families.containsKey(fid)) {
       throw const FamilyException("That invite code isn't valid.", code: 'not-found');
     }
-    final String? mine = memberOf[uid];
-    if (mine != null && mine != fid) {
-      throw const FamilyException("You're already in a family. Leave it first.", code: 'failed-precondition');
-    }
     final Family f = families[fid]!;
-    if (mine == null) {
+    if (!f.members.any((FamilyMember m) => m.uid == uid)) {
       families[fid] = f.copyWith(members: <FamilyMember>[...f.members, FamilyMember(uid, name)]);
+      allOf[uid] = <String>{..._all(uid), fid}.toList();
       memberOf[uid] = fid;
       _changed();
     }
@@ -124,20 +128,52 @@ class FakeFamilyRemote implements FamilyRemote {
   }
 
   @override
-  Future<void> leave({String? uid}) async {
+  Future<void> leave({String? uid, String? familyId}) async {
     _check();
     final String target = uid ?? this.uid;
-    final String? fid = memberOf[this.uid];
-    if (fid == null) throw const FamilyException("You're not in a family.", code: 'not-found');
+    final String? fid = familyId ?? memberOf[this.uid];
+    if (fid == null || !_all(this.uid).contains(fid)) throw const FamilyException("You're not in a family.", code: 'not-found');
     final Family f = families[fid]!;
     final List<FamilyMember> left = <FamilyMember>[for (final FamilyMember m in f.members) if (m.uid != target) m];
-    memberOf.remove(target);
+    final List<String> rest = <String>[for (final String id in _all(target)) if (id != fid) id];
+    allOf[target] = rest;
+    if (memberOf[target] == fid) {
+      if (rest.isEmpty) {
+        memberOf.remove(target);
+      } else {
+        memberOf[target] = rest.first;
+      }
+    }
     if (left.isEmpty) {
       families.remove(fid);
     } else {
       families[fid] = f.copyWith(members: left);
     }
     _changed();
+  }
+
+  @override
+  Future<void> switchTo(String? familyId) async {
+    _check();
+    if (familyId == null) {
+      memberOf.remove(uid);
+    } else {
+      if (!_all(uid).contains(familyId)) throw const FamilyException("You're not in that family.", code: 'not-found');
+      allOf[uid] = _all(uid);
+      memberOf[uid] = familyId;
+    }
+    _changed();
+  }
+
+  @override
+  AutoCloseable listenChoices(String forUid, void Function(List<FamilyChoice>) onChoices) {
+    void emit() => onChoices(<FamilyChoice>[
+          for (final String id in _all(forUid))
+            if (families[id] case final Family f) FamilyChoice(id, f.name),
+        ]);
+    scheduleMicrotask(emit);
+    final StreamSubscription<void> sub = _changes.stream.listen((_) => emit());
+    return AutoCloseable(() => unawaited(sub.cancel()));
   }
 
   @override

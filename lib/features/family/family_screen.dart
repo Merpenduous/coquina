@@ -666,3 +666,88 @@ class _FamilyNotifySwitchState extends State<FamilyNotifySwitch> {
               },
       );
 }
+
+/// Todd's change (1.0.41, family switcher): which plan and list this phone shows, on Plan and List. Shown once the
+/// account is in a family: each family, plus "Just me" (your own plan and list, still in your families). The choice is
+/// per account, so your other phones follow; other members are never moved.
+class FamilySwitcher extends StatefulWidget {
+  const FamilySwitcher({super.key, required this.family});
+
+  final FamilyService family;
+
+  @override
+  State<FamilySwitcher> createState() => _FamilySwitcherState();
+}
+
+class _FamilySwitcherState extends State<FamilySwitcher> {
+  bool _busy = false;
+
+  static const String _justMe = '';
+
+  Future<void> _pick(String id) async {
+    setState(() => _busy = true);
+    try {
+      await widget.family.switchTo(id == _justMe ? null : id);
+    } on FamilyException catch (e) {
+      if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(e.message)));
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text("That didn't work. Try again.")));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => StateFlowBuilder<List<FamilyChoice>>(
+        flow: widget.family.choices,
+        builder: (BuildContext context, List<FamilyChoice> choices) => StateFlowBuilder<Family?>(
+          flow: widget.family.family,
+          builder: (BuildContext context, Family? current) {
+            if (choices.isEmpty) return const SizedBox.shrink();
+            final ColorScheme scheme = Theme.of(context).colorScheme;
+            final TextTheme text = Theme.of(context).textTheme;
+            final String shown = current?.name ?? 'Just me';
+            return Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: PopupMenuButton<String>(
+                key: const ValueKey<String>('family-switcher'),
+                enabled: !_busy,
+                tooltip: 'Whose plan and list',
+                initialValue: current?.id ?? _justMe,
+                onSelected: (String id) => unawaited(_pick(id)),
+                itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                  for (final FamilyChoice c in choices) PopupMenuItem<String>(value: c.id, child: Text(c.name)),
+                  const PopupMenuItem<String>(value: _justMe, child: Text('Just me (my own plan and list)')),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(current == null ? Icons.person_rounded : Icons.family_restroom_rounded,
+                          size: 18, color: scheme.primary),
+                      const SizedBox(width: Spacing.xs),
+                      Flexible(
+                        child: Text(shown,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.labelLarge!.copyWith(color: scheme.primary)),
+                      ),
+                      if (_busy)
+                        const Padding(
+                          padding: EdgeInsetsDirectional.only(start: Spacing.xs),
+                          child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                        )
+                      else
+                        Icon(Icons.arrow_drop_down_rounded, color: scheme.primary),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+}

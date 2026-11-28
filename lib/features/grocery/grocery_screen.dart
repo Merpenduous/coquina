@@ -19,6 +19,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../services/family/family_service.dart';
+import '../family/family_screen.dart' show FamilySwitcher;
 import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../design/type.dart';
@@ -417,6 +419,8 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(Spacing.lg, Spacing.sm, Spacing.lg, Spacing.fabClearance), // 1.0.40: room for Scan
       children: <Widget>[
+        // Todd's change (1.0.41): whose list this is (each family, or Just me).
+        if (ref.read(cloudServicesProvider).family case final FamilyService family) FamilySwitcher(family: family),
         _AddItemRow(onAdd: _vm.addManual, suggest: _vm.stores.suggestions),
         if (state.loaded && state.isEmpty) const _EmptyList(),
         // Todd's change (1.0.14): items added to a store leave All; say where they went.

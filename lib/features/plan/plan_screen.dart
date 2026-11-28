@@ -267,6 +267,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       padding: const EdgeInsetsDirectional.only(start: Spacing.lg, end: Spacing.lg, bottom: Spacing.xl),
       children: <Widget>[
         _WeekHeader(state: state, onPrev: _vm.previousWeek, onNext: _vm.nextWeek, onToday: _vm.thisWeek),
+        // Todd's change (1.0.41): whose plan this is (each family, or Just me).
+        if (ref.read(cloudServicesProvider).family case final FamilyService family) FamilySwitcher(family: family),
         // Family (2026-11-27): "Sounds good" wishes from anyone in the family, to put on a day.
         if (ref.read(cloudServicesProvider).family case final FamilyService family)
           FamilyWishesStrip(family: family, onPlan: (MealWish w) => _planWish(family, w, state.today)),

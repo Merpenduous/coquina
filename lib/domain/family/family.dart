@@ -300,6 +300,23 @@ final class FamilyException implements Exception {
 }
 
 /// Firestore + the callables (FirestoreFamilyRemote), or FakeFamilyRemote in tests.
+/// Todd's change (1.0.41, family switcher): one of the families a person is in, for the picker.
+final class FamilyChoice {
+  const FamilyChoice(this.id, this.name);
+
+  final String id;
+  final String name;
+
+  @override
+  bool operator ==(Object other) => other is FamilyChoice && other.id == id && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(id, name);
+
+  @override
+  String toString() => 'FamilyChoice($id, $name)';
+}
+
 abstract interface class FamilyRemote {
   /// [uid]'s family (null = in none), called again on every change. Close to stop.
   AutoCloseable listenFamily(String uid, void Function(Family?) onFamily, void Function(Exception) onError);
@@ -316,8 +333,15 @@ abstract interface class FamilyRemote {
   /// Returns the family's name.
   Future<String> join(String code);
 
-  /// [uid] null = leave yourself.
-  Future<void> leave({String? uid});
+  /// [uid] null = leave yourself. Todd's change (1.0.41): [familyId] = which family (default the current one).
+  Future<void> leave({String? uid, String? familyId});
+
+  /// Todd's change (1.0.41): every family [uid] is in (familyMembers/{uid}.familyIds), with names, on every change.
+  AutoCloseable listenChoices(String uid, void Function(List<FamilyChoice>) onChoices);
+
+  /// Todd's change (1.0.41): which family is current on this account (null = "Just me"). Only the caller's own record
+  /// changes, so only their own phones follow.
+  Future<void> switchTo(String? familyId);
 
   /// Recomputes and returns whether the family syncs (families/{fid}.entitled).
   Future<bool> refreshEntitlement();
