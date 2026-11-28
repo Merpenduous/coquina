@@ -241,6 +241,20 @@ bool shown(String text, {bool substring = false, bool ignoreCase = false}) =>
 Future<void> waitForText(WidgetTester tester, String text, {bool substring = false, bool ignoreCase = false}) =>
     waitUntil(tester, () => shown(text, substring: substring, ignoreCase: ignoreCase), what: 'text "$text"');
 
+/// Todd's barcode pantry item: Pantry sections start folded. Waits for the pantry to draw its sections, then opens
+/// every folded one (a test that seeds items before the screen opens taps these headings, as a person would).
+Future<void> openPantrySections(WidgetTester tester) async {
+  bool isSection(Widget w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('pantry-section-');
+  await waitUntil(tester, () => find.byWidgetPredicate(isSection).evaluate().isNotEmpty, what: 'pantry sections');
+  for (int i = 0; i < 40; i++) {
+    final Finder headings = find.ancestor(of: find.byIcon(Icons.expand_more_rounded), matching: find.byWidgetPredicate(isSection));
+    if (headings.evaluate().isEmpty) return;
+    await tester.ensureVisible(headings.first);
+    await tester.tap(headings.first);
+    await tester.pump();
+  }
+}
+
 Future<void> waitGone(WidgetTester tester, String text) =>
     waitUntil(tester, () => !shown(text), what: 'text "$text" to go');
 

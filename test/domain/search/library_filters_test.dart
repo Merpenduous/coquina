@@ -2,7 +2,7 @@
 import 'package:coquina/domain/model/models.dart';
 import 'package:coquina/domain/parse/parsing.dart';
 import 'package:coquina/domain/search/recipe_search.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:test/test.dart';
 
 Recipe _r(String title, List<String> ingredients, {int? total, int? prep, int? cook, int? ease}) => Recipe('id-$title', title,
     ingredients: <Ingredient>[for (final String i in ingredients) IngredientParser.parse(i)],

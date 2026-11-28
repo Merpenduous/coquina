@@ -207,8 +207,13 @@ Toss the noodles in the garlic butter and season with salt.''');
         1,
       )),
     );
-    await waitFor(tester, 'Cumin');
+    // Todd's barcode pantry item: sections start folded (the default look), then open.
+    await waitUntil(tester, () => find.byKey(const ValueKey<String>('pantry-section-spices')).evaluate().isNotEmpty,
+        what: 'folded sections');
     await shot(tester, '09-pantry');
+    await openPantrySections(tester);
+    await waitFor(tester, 'Cumin');
+    await shot(tester, '09b-pantry-open');
   });
 
   testScreen('grocery_mergesRecipes', (WidgetTester tester) async {

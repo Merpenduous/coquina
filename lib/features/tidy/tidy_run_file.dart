@@ -16,7 +16,11 @@ class TidyRunFile {
   static File? fileIn(Directory? dir, String tool) =>
       dir == null ? null : File('${dir.path}${Platform.pathSeparator}tidy-run-$tool.json');
 
+  /// Reads only after every save and clear asked for so far has landed. Start over clears the file and loads again
+  /// at once, and a read that raced the clear brought the thrown-away review straight back (that hung the tidy
+  /// background test on Linux and Mac, where the read often won).
   Future<Map<String, Object?>?> read() async {
+    await _queue;
     final File? f = file;
     if (f == null) return _memory;
     try {

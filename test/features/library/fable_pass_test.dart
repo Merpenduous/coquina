@@ -290,6 +290,7 @@ void main() {
     final CloudServices c = await testCloud(tester);
     await tester.runAsync(() => c.data.pantry.upsert(<PantryItem>[PantryItem('p-flour', 'Flour', category: PantryCategory.baking)]));
     await pumpScreen(tester, c, PantryScreen(onOpenStarter: () {}));
+    await openPantrySections(tester);
     // Kotlin onAllNodesWithContentDescription(substring = true): the row's merged label holds the gauge's.
     bool gauge(String l) => find.bySemanticsLabel(RegExp(RegExp.escape(l))).evaluate().isNotEmpty;
     await waitUntil(tester, () => gauge('Level: full'), what: 'Level: full');
@@ -320,6 +321,7 @@ void main() {
     int starterOpened = 0;
     await tester.runAsync(() => c.data.pantry.upsert(<PantryItem>[PantryItem('p-salt', 'Salt', category: PantryCategory.basics)]));
     await pumpScreen(tester, c, PantryScreen(onOpenStarter: () => starterOpened++));
+    await openPantrySections(tester);
     await waitForText(tester, 'Salt');
     await tester.tap(find.bySemanticsLabel('Quick-add staples'));
     expect(starterOpened, 1);
@@ -330,6 +332,7 @@ void main() {
     final CloudServices c = await testCloud(tester);
     await tester.runAsync(() => c.data.pantry.upsert(<PantryItem>[PantryItem('p-salt', 'Salt', category: PantryCategory.basics)]));
     await pumpScreen(tester, c, PantryScreen(onOpenStarter: () {}));
+    await openPantrySections(tester);
     await waitForText(tester, 'Salt');
     await tester.longPress(textOnScreen('Salt'));
     await tester.pumpAndSettle();
@@ -351,6 +354,7 @@ void main() {
           PantryItem('p-salt', 'Salt', category: PantryCategory.other, level: PantryLevel.low, note: 'Blue tin'),
         ]));
     await pumpScreen(tester, c, PantryScreen(onOpenStarter: () {}));
+    await openPantrySections(tester);
     await waitForText(tester, 'Salt');
     await tester.longPress(textOnScreen('Salt'));
     await tester.pumpAndSettle();
@@ -358,7 +362,7 @@ void main() {
     expect(find.text('Change category'), findsOneWidget);
     await tester.tap(find.text('Rename'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(EditableText), 'Sea salt');
+    await tester.enterText(find.byType(EditableText).first, 'Sea salt');
     await tester.pump();
     await tester.tap(find.text('Category: Other'));
     await tester.pumpAndSettle();
@@ -372,7 +376,7 @@ void main() {
     final PantryItem p = (await tester.runAsync(() => c.data.pantry.all()))!.single;
     expect(p.level, PantryLevel.low, reason: 'the level stays');
     expect(p.note, 'Blue tin', reason: 'the note stays');
-    await waitForText(tester, 'BASICS');
+    await waitForText(tester, 'BASICS', substring: true);
   });
 
   testScreen('Fable-pass fix: adding a name already in the pantry warns first', (WidgetTester tester) async {
@@ -380,15 +384,16 @@ void main() {
     final CloudServices c = await testCloud(tester);
     await tester.runAsync(() => c.data.pantry.upsert(<PantryItem>[PantryItem('p-egg', 'Eggs', category: PantryCategory.fridge)]));
     await pumpScreen(tester, c, PantryScreen(onOpenStarter: () {}));
+    await openPantrySections(tester);
     await waitForText(tester, 'Eggs');
     await tester.tap(find.bySemanticsLabel('Add to the pantry'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(EditableText), 'egg');
+    await tester.enterText(find.byType(EditableText).first, 'egg');
     await tester.pump();
     // OTHER says nothing about the place, so it matches the fridge's Eggs (PantryTidy's rule).
     expect(find.text('You already have Eggs in Fridge.'), findsOneWidget);
     expect(find.text('Add anyway'), findsOneWidget);
-    await tester.enterText(find.byType(EditableText), 'Brown sugar');
+    await tester.enterText(find.byType(EditableText).first, 'Brown sugar');
     await tester.pump();
     expect(find.text('You already have Eggs in Fridge.'), findsNothing);
     expect(find.text('Add'), findsOneWidget);

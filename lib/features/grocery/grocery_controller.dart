@@ -37,6 +37,10 @@ class StoreBookFile {
   final File? file;
   final ValueNotifier<StoreBook> book = ValueNotifier<StoreBook>(const StoreBook());
   final ValueNotifier<List<String>> history = ValueNotifier<List<String>>(const <String>[]);
+
+  /// Todd's barcode pantry: a scanned item goes to the store it was last pushed to, unless this is on (scans stay on
+  /// the master list). On this phone only, like the rest of this file.
+  final ValueNotifier<bool> scansToMaster = ValueNotifier<bool>(false);
   bool _read = false;
   static const int maxHistory = 200;
 
@@ -55,6 +59,7 @@ class StoreBookFile {
         book.value = StoreBook.fromJson(j['book']);
         final Object? h = j['history'];
         if (h is List) history.value = List<String>.unmodifiable(h.whereType<String>());
+        scansToMaster.value = j['scansToMaster'] == true;
       }
     } on Object {
       // a broken file starts fresh
@@ -66,7 +71,11 @@ class StoreBookFile {
     if (f == null) return;
     try {
       await f.parent.create(recursive: true);
-      await f.writeAsString(jsonEncode(<String, Object?>{'book': book.value.toJson(), 'history': history.value}));
+      await f.writeAsString(jsonEncode(<String, Object?>{
+        'book': book.value.toJson(),
+        'history': history.value,
+        if (scansToMaster.value) 'scansToMaster': true,
+      }));
     } on Object {
       // kept for this run
     }
@@ -77,6 +86,13 @@ class StoreBookFile {
     final StoreBook next = change(book.value);
     if (identical(next, book.value)) return;
     book.value = next;
+    await _save();
+  }
+
+  Future<void> setScansToMaster(bool on) async {
+    await load();
+    if (scansToMaster.value == on) return;
+    scansToMaster.value = on;
     await _save();
   }
 

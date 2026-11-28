@@ -21,6 +21,7 @@ import '../kotlin_compat.dart';
 import '../model/models.dart';
 import '../units/units.dart' show UnitConverter;
 import 'pantry.dart' show PantryLogic, SpiceStarter;
+import 'pantry_package.dart';
 
 /// Every number behind "the spice rack empties a bit each time you make a recipe" (0.2.4), in one place to tune.
 /// All rates are fractions of a full container (1.0 = full jar).
@@ -411,11 +412,20 @@ abstract final class PantryDraw {
     PantryDrawRates rates = PantryDrawRates.defaultRates,
   }) {
     final Map<String, double> taken = <String, double>{}; // insertion-ordered, like linkedMapOf
+    // Todd's barcode pantry: an item with an exact package size ("500 g pack" in its note, from a scan) loses exactly
+    // what the recipe used, whatever its category, and is never capped. Kotlin has no such notes, so parity holds.
+    final Map<String, double> exact = <String, double>{};
     final List<Ingredient> used = recipe.ingredients
         .where((Ingredient it) => it.name.kotlinIsNotBlank && !PantryLogic.isAssumed(it.name))
         .toList();
     for (final Ingredient ing in used) {
       for (final PantryItem item in PantryMatcher.itemsFor(ing.name, pantry)) {
+        final double? share = PantryPackage.inNote(item.note)?.shareUsedBy(ing, factor: factor);
+        if (share != null) {
+          taken[item.id] = taken[item.id] ?? 0.0;
+          exact[item.id] = (exact[item.id] ?? 0.0) + share;
+          continue;
+        }
         final double add =
             drains(item, rates: rates) && !isFreshFor(item, ing) ? amountFor(item, ing, factor: factor, rates: rates) : 0.0;
         taken[item.id] = (taken[item.id] ?? 0.0) + add;
@@ -428,7 +438,7 @@ abstract final class PantryDraw {
       final PantryItem? before = byId[id];
       if (before == null) return;
       final PantryItem current = before.reconciled();
-      final double take = math.min(amount, rates.capPerMake);
+      final double take = math.min(amount, rates.capPerMake) + (exact[id] ?? 0.0);
       final PantryItem after =
           take > 0 && current.fraction > 0 ? current.withFraction(current.fraction - take) : current;
       out.add(PantryUse(before, after.copyWith(usesSinceRestock: toInt32(before.usesSinceRestock + 1), updatedAt: now)));

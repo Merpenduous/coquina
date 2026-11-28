@@ -7,9 +7,20 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../domain/pantry/pantry_package.dart';
+
+/// A looked-up product: its list line, and (Todd's barcode pantry) the exact package amount when Open Food Facts gives
+/// one in product_quantity + product_quantity_unit.
+final class BarcodeProduct {
+  const BarcodeProduct(this.name, {this.package});
+
+  final String name;
+  final PantryPackage? package;
+}
+
 abstract interface class BarcodeLookup {
-  /// The product's name ("Barilla Spaghetti"), or null when unknown or unreachable.
-  Future<String?> nameOf(String barcode);
+  /// The product ("Barilla Spaghetti", 500 g), or null when unknown or unreachable.
+  Future<BarcodeProduct?> lookup(String barcode);
 }
 
 /// Product barcodes only: EAN-8, UPC-A (12), EAN-13, GTIN-14.
@@ -30,13 +41,13 @@ class OpenFoodFactsLookup implements BarcodeLookup {
   final http.Client _client;
 
   @override
-  Future<String?> nameOf(String barcode) async {
+  Future<BarcodeProduct?> lookup(String barcode) async {
     final String code = barcode.trim();
     if (!isProductBarcode(code)) return null;
     try {
       final http.Response r = await _client.get(
         Uri.https('world.openfoodfacts.org', '/api/v2/product/$code.json',
-            <String, String>{'fields': 'product_name,brands'}),
+            <String, String>{'fields': 'product_name,brands,product_quantity,product_quantity_unit'}),
         headers: <String, String>{'User-Agent': 'Coquina/1.0 (recipe app)'},
       ).timeout(const Duration(seconds: 8));
       if (r.statusCode != 200) return null;
@@ -47,7 +58,8 @@ class OpenFoodFactsLookup implements BarcodeLookup {
       final Object? name = p['product_name'];
       final Object? brand = p['brands'];
       final String line = productLine(name is String ? name : null, brand is String ? brand : null);
-      return line.isEmpty ? null : line;
+      if (line.isEmpty) return null;
+      return BarcodeProduct(line, package: PantryPackage.fromOpenFoodFacts(p['product_quantity'], p['product_quantity_unit']));
     } on Object {
       return null; // offline, timeout, bad JSON: the caller adds "Item <code>"
     }

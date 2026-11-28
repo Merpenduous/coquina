@@ -17,6 +17,7 @@ import '../../domain/kotlin_compat.dart';
 import '../../domain/misc.dart';
 import '../../domain/model/models.dart';
 import '../../domain/pantry/pantry.dart';
+import '../../domain/pantry/pantry_package.dart';
 import '../../domain/tidy/pantry_tidy.dart';
 import '../../services/cloud_services.dart';
 import '../cooking/cooking_controller.dart' show pantryGroceryItem;
@@ -300,20 +301,29 @@ class PantryController {
 
   void _restore(PantryItem item) => _act(() => _cloud.data.pantry.upsert(<PantryItem>[item]));
 
-  void add(String name, PantryCategory category, PantryLevel level) {
+  /// [pack] (Todd's barcode pantry / inventory idea): the package size typed in, kept first in the note.
+  void add(String name, PantryCategory category, PantryLevel level, {PantryPackage? pack}) {
     final String clean = name.kotlinTrim();
     if (clean.isEmpty) return;
-    _act(() => _cloud.data.pantry.upsert(<PantryItem>[PantryItem(Ids.newId(), clean, category: category, level: level)]));
+    _act(() => _cloud.data.pantry
+        .upsert(<PantryItem>[PantryItem(Ids.newId(), clean, category: category, level: level, note: pack?.label)]));
   }
 
   /// Fable-pass fix: rename and / or move [item] to another category. Level, note and use count stay as they are.
-  void edit(PantryItem item, String name, PantryCategory category) {
+  /// [pack]: the package size as it is now in the dialog (null = none); the rest of the note stays.
+  void edit(PantryItem item, String name, PantryCategory category, {PantryPackage? pack}) {
     final String clean = name.kotlinTrim();
-    if (clean.isEmpty || (clean == item.name && category == item.category)) return;
+    final bool packSame = pack == PantryPackage.inNote(item.note);
+    if (clean.isEmpty || (clean == item.name && category == item.category && packSame)) return;
     _act(() async {
       final PantryItem current =
           (await _cloud.data.pantry.all()).firstWhereOrNull((PantryItem it) => it.id == item.id) ?? item;
-      await _cloud.data.pantry.upsert(<PantryItem>[current.copyWith(name: clean, category: category)]);
+      final String? note = packSame
+          ? current.note
+          : pack == null
+              ? PantryPackage.noteWithout(current.note)
+              : pack.noteWith(current.note);
+      await _cloud.data.pantry.upsert(<PantryItem>[current.copyWith(name: clean, category: category, note: note)]);
     });
   }
 

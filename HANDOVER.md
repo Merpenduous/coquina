@@ -30,6 +30,35 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
+## 1.0.42 (2026-11-28): families list, barcode pantry (exact amounts, running low, store memory, folded sections)
+
+- **Tidy run file race fixed** (was the "flaky" tidy_background_test, skipped on Codemagic Mac and GitHub Linux):
+  Start over queued `runFile.clear()` and reloaded at once; `_restore`'s `read()` did not wait for the queue, so where
+  the read won the thrown-away review came back (a real, rare app bug). `TidyRunFile.read()` now awaits the queue. The
+  test waits on events (state, ask count, save queue, new `AiTidyController.loading`), no wall clock; a new case fails
+  without the fix even on Windows. Exclusions removed from codemagic.yaml (and ci.yml on ci/auto-deploy, ac5bb91,
+  GitHub CI green). First Mac check = the 1.0.42 Codemagic build.
+- **Family screen lists every family** (`_families` in family_screen.dart): "Your families", Showing now on the
+  current one, tap = switch, its own Leave (sends familyId; confirm text says what happens), "Just me" row. Shown only
+  with 2+ families or a family while Just me shows, so the one-family screen (and its goldens) is unchanged.
+  Test: family_screen_test.dart "several families".
+- **Barcode pantry**: `lib/domain/pantry/pantry_package.dart`. Open Food Facts `product_quantity` +
+  `product_quantity_unit` (g/kg/ml/cl/l/oz/lb/fl oz only, never a guess) -> **first in the item's note as
+  "500 g pack"** (no recipe.db column: a schema bump past Room version 6 would lock older builds out with
+  DatabaseTooNewException; the note syncs everywhere and older apps just show it). A rescan sets full, uses 0, and
+  replaces only the size in the note. **Running low**: PantryDraw takes exactly what a recipe used from an item with a
+  pack (same unit kind, scaled by servings, uncapped, any category); items without one draw exactly as before (Kotlin
+  parity tests unchanged). **Package size** field in the pantry Add/Edit dialog (Todd's inventory idea, feedback
+  gwbbr4MyZfvJ1C9PIdz1) writes the same note. **Store memory**: a List scan goes to the store the item was last pushed
+  to (StoreBook.suggest); the scan screen has "Put scans on the master list" (`scansToMaster` in grocery-stores.json,
+  per phone). `BarcodeLookup.lookup` returns `BarcodeProduct(name, package)` (was `nameOf`).
+- **Pantry sections fold by default**; a heading (`pantry-section-<category>`, "SPICES · 3") opens it; an item added,
+  restored by Undo or moved to another category opens its section; a search shows every match open. Tests seeding
+  items first call `openPantrySections(tester)` (harness). Goldens: 09-pantry (folded), new 09b-pantry-open.
+- **Scan screen Done above the system bar** (feedback ocoxDtU095Yq52vsdGI0, SafeArea).
+- Feedback: VRhr5Ju5cnmWcazMCuHy (average cook time) shipped in 1.0.29 and cpzXBnaijocgiqzPRWTC (family notify) in
+  1.0.37 (dry runs clean, Todd runs the real marks); qfS6pZNAfPUpZVoE0pfn ("I am", signed out) has no content.
+
 ## 1.0.40 (2026-11-28): Scan button on List and Pantry, Protein you can pick
 
 - **Scan button** (Todd, last night + David's request; Todd couldn't find the 1.0.35 scanner, a small QR icon in the

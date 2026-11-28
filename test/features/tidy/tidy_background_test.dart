@@ -20,10 +20,15 @@ class _Hang implements AiGateway {
 
   final List<AiResult> answers;
   int asked = 0;
+  final Map<int, Completer<void>> _reached = <int, Completer<void>>{};
+
+  /// Completes once [n] asks have been made.
+  Future<void> reached(int n) => asked >= n ? Future<void>.value() : _reached.putIfAbsent(n, Completer<void>.new).future;
 
   @override
   Future<AiResult> ask(AiKind kind, String payload) {
     asked++;
+    _reached.remove(asked)?.complete();
     return answers.isEmpty ? Completer<AiResult>().future : Future<AiResult>.value(answers.removeAt(0));
   }
 
@@ -33,33 +38,27 @@ class _Hang implements AiGateway {
 
 AiResult _ok(String title) => AiResultOk('{"title":"$title","ingredients":["1 egg"],"steps":["Cook."],"changes":[]}', 5);
 
-/// The saved file as it is now ('' while missing or being swapped in: Windows locks it during the rename).
-String _peek(File f) {
-  try {
-    return f.existsSync() ? f.readAsStringSync() : '';
-  } on FileSystemException {
-    return '';
+// No wall-clock polling here (it raced on Codemagic's Mac and GitHub's Linux): every wait is on something that
+// happens - a state change, an ask, the save queue draining, the controller finishing its load. The timeout only turns
+// a real hang into a failure instead of a stuck run.
+const Duration _hang = Duration(seconds: 20);
+
+/// Completes when [vm]'s state satisfies [done] (now or on a later change).
+Future<void> _state<T>(AiTidyController<T> vm, bool Function(AiTidyState<T>) done) {
+  if (done(vm.state.value)) return Future<void>.value();
+  final Completer<void> c = Completer<void>();
+  void listen() {
+    if (!c.isCompleted && done(vm.state.value)) c.complete();
   }
+
+  vm.state.addListener(listen);
+  return c.future.timeout(_hang).whenComplete(() => vm.state.removeListener(listen));
 }
 
-/// Waits for the saves to land (never reading the file while one is being swapped in), then checks [done].
-Future<void> _settledUntil(TidyRunFile f, bool Function() done) async {
-  for (int i = 0; i < 500 && !done(); i++) {
-    await f.settled;
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    await f.settled;
-  }
-  expect(done(), isTrue);
-}
-
-Future<void> _until(bool Function() done) async {
-  // Up to 30 s of wall time: under the full suite on this PC 1 s was not always enough (flaky in 1.0.15 runs), and
-  // Codemagic's Mac ran out of a 5000-tick budget (iPhone build #11, 2026-11-28).
-  final Stopwatch w = Stopwatch()..start();
-  while (!done() && w.elapsed < const Duration(seconds: 30)) {
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-  }
-  expect(done(), isTrue);
+/// The saved file once every queued save and clear has landed ('' when there is none).
+Future<String> _saved(TidyRunFile f) async {
+  await f.settled;
+  return f.file!.existsSync() ? f.file!.readAsStringSync() : '';
 }
 
 void main() {
@@ -93,7 +92,8 @@ void main() {
 
   Future<CleanUpController> started() async {
     final CleanUpController vm = CleanUpController(cloud, runFile: TidyRunFile(file: file));
-    await _until(() => vm.state.value.loaded && vm.state.value.readiness is AiReadinessReady);
+    await vm.loading.timeout(_hang);
+    await _state(vm, (AiTidyState<CleanedText> s) => s.readiness is AiReadinessReady);
     return vm;
   }
 
@@ -101,13 +101,13 @@ void main() {
     final CleanUpController first = await started();
     first.selectOnly(first.state.value.recipes);
     first.run();
-    await _until(() => gateway.asked == 3); // two answered, the third never will
-    await _settledUntil(first.runFile, () => _peek(file).contains('Bean soup'));
+    await gateway.reached(3).timeout(_hang); // two answered, the third never will
+    expect(await _saved(first.runFile), contains('Bean soup'));
     expect(first.state.value.stage, AiStage.running);
     // The phone kills Coquina here: the first controller is simply never heard from again.
 
     final CleanUpController second = await started();
-    await _until(() => second.state.value.stage == AiStage.review);
+    expect(second.state.value.stage, AiStage.review);
     final AiTidyState<CleanedText> s = second.state.value;
     expect(s.rows.map((AiRow<CleanedText> r) => r.value.title).toList(), <String>['Apple pie', 'Bean soup']);
     expect(s.stopped, AiTidyController.interrupted);
@@ -117,13 +117,12 @@ void main() {
       second.setAccepted(r.recipe.id, true);
     }
     second.applyAccepted();
-    await _until(() => second.state.value.stage == AiStage.done);
+    await _state(second, (AiTidyState<CleanedText> s) => s.stage == AiStage.done);
     expect(second.state.value.result!.changed, 2);
-    await _until(() => !file.existsSync());
+    expect(await _saved(second.runFile), '');
     expect((await cloud.data.recipes.all()).map((Recipe r) => r.title).toSet(), <String>{'Apple pie', 'Bean soup', 'carot cake'});
 
     final CleanUpController third = await started();
-    await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(third.state.value.stage, AiStage.pick);
   });
 
@@ -132,16 +131,30 @@ void main() {
     final CleanUpController first = await started();
     first.selectOnly(first.state.value.recipes);
     first.run();
-    await _until(() => first.state.value.stage == AiStage.review);
-    await _settledUntil(first.runFile, () => _peek(file).contains('"finished":true'));
+    await _state(first, (AiTidyState<CleanedText> s) => s.stage == AiStage.review);
+    expect(await _saved(first.runFile), contains('"finished":true'));
 
     final CleanUpController again = await started();
-    await _until(() => again.state.value.stage == AiStage.review);
+    expect(again.state.value.stage, AiStage.review);
     expect(again.state.value.rows.length, 3);
     expect(again.state.value.stopped, isNull);
     again.reset();
-    await _until(() => again.state.value.stage == AiStage.pick && again.state.value.loaded);
-    await _until(() => !file.existsSync());
+    await again.loading.timeout(_hang);
+    // Start over must not bring the thrown-away review back (the read used to race the clear).
+    expect(again.state.value.stage, AiStage.pick);
+    expect(again.state.value.loaded, isTrue);
+    expect(await _saved(again.runFile), '');
+  });
+
+  test('a read waits for the saves and clears asked for before it (Start over used to bring the review back)', () async {
+    final TidyRunFile f = TidyRunFile(file: file);
+    await f.write(<String, Object?>{'finished': true});
+    for (int i = 0; i < 20; i++) {
+      unawaited(f.clear());
+      expect(await f.read(), isNull);
+      unawaited(f.write(<String, Object?>{'n': i}));
+      expect((await f.read())?['n'], i);
+    }
   });
 
   test('the saved file round-trips a cleaned recipe exactly', () {

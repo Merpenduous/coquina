@@ -3,6 +3,7 @@
 import 'package:coquina/domain/cloud_contracts.dart';
 import 'package:coquina/services/agreements/agreements.dart';
 import 'package:coquina/domain/family/fake_family_remote.dart';
+import 'package:coquina/domain/family/family.dart';
 import 'package:coquina/domain/fakes/cloud_fakes.dart';
 import 'package:coquina/features/shell/routes.dart';
 import 'package:coquina/services/cloud_services.dart';
@@ -136,5 +137,48 @@ void main() {
     await waitForText(tester, 'You joined Clarks.');
     expect(remote.memberOf['ann'], 'f1');
     await waitForText(tester, 'Your family');
+  });
+
+  // Todd's queue (after 1.0.41): the Family screen lists every family, each with its own Leave; tap one to show it.
+  testScreen('several families: listed with Showing now, tap to switch, Leave one, Just me keeps the list',
+      (WidgetTester tester) async {
+    phone(tester);
+    final FakeFamilyRemote remote = FakeFamilyRemote(uid: 'ann', name: 'Ann');
+    remote.seed('f1', 'Clarks', <String, String>{'ann': 'Ann', 'bob': 'Bob'});
+    remote.seed('f2', 'Smiths', <String, String>{'ann': 'Ann', 'cat': 'Cat'}); // current: the last one joined
+    final CloudServices c = await testCloud(tester, auth: FakeAuthService(initialUser: ann), familyRemote: remote);
+    await pumpApp(tester, c, start: Routes.family());
+    await waitForText(tester, 'Your families');
+    expect(find.byKey(const ValueKey<String>('family-choice-f1')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('family-choice-f2')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('family-choice-f2')), matching: find.text('Showing now')),
+        findsOneWidget);
+    expect(shown('Cat'), isTrue, reason: "the current family's people");
+
+    await tester.tap(find.byKey(const ValueKey<String>('family-choice-f1')));
+    await waitUntil(tester, () => remote.memberOf['ann'] == 'f1', what: 'switched to Clarks');
+    await waitForText(tester, 'Bob');
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('family-choice-f1')), matching: find.text('Showing now')),
+        findsOneWidget);
+
+    // Leave the one not showing: Clarks stays current, and with one family left the list goes away.
+    await tester.tap(find.byKey(const ValueKey<String>('family-leave-f2')));
+    await tester.pumpAndSettle();
+    expect(shown('your other families stay as they are', substring: true), isTrue);
+    await tester.tap(find.text('Leave').last);
+    await waitUntil(tester, () => !(remote.families['f2']?.members.any((FamilyMember m) => m.uid == 'ann') ?? false),
+        what: 'left Smiths');
+    expect(remote.memberOf['ann'], 'f1');
+    await waitUntil(tester, () => find.byKey(const ValueKey<String>('family-list')).evaluate().isEmpty,
+        what: 'one family showing: no list');
+    expect(shown('Bob'), isTrue);
+
+    // Just me: the start/join page, with the family still listed to come back to.
+    await tester.runAsync(() => c.family!.switchTo(null));
+    await waitForText(tester, 'Start a family');
+    expect(find.byKey(const ValueKey<String>('family-choice-f1')), findsOneWidget);
+    expect(shown('Showing your own plan and list', substring: true), isTrue);
+    await tester.tap(find.byKey(const ValueKey<String>('family-choice-f1')));
+    await waitForText(tester, 'Bob');
   });
 }

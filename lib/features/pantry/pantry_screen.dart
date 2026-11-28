@@ -13,6 +13,7 @@ import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../design/type.dart';
 import '../../domain/model/models.dart';
+import '../../domain/pantry/pantry_package.dart';
 import '../add/form_fields.dart';
 import '../common/menus.dart';
 import '../common/messages.dart';
@@ -40,6 +41,29 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
   final GlobalKey<ScaffoldMessengerState> _messenger = GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<PantryMessage>? _messages;
   bool _searching = false;
+
+  /// Todd's barcode pantry item (2026-11-28): sections start folded; tap a heading to open it. Kept while the tab
+  /// is up; a search shows every match open.
+  final Set<PantryCategory> _open = <PantryCategory>{};
+
+  /// Where each item was when last drawn (null until the first full load). An item added, brought back by Undo or
+  /// moved to another category opens its section, so what you just did is never folded out of sight.
+  Map<String, PantryCategory>? _seenIn;
+
+  void _openWhatChanged(PantryUiState state) {
+    final Map<String, PantryCategory> now = <String, PantryCategory>{
+      for (final (PantryCategory c, List<PantryItem> list) in state.groups)
+        for (final PantryItem item in list) item.id: c,
+    };
+    final Map<String, PantryCategory>? before = _seenIn;
+    if (state.query.trim().isNotEmpty) return; // a filtered list says nothing about what is new
+    if (before != null) {
+      now.forEach((String id, PantryCategory c) {
+        if (before[id] != c) _open.add(c);
+      });
+    }
+    _seenIn = now;
+  }
 
   // The field's own text: what is typed shows at once and is never replaced by an older answer from the list.
   String _searchText = '';
@@ -84,7 +108,8 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
       context: context,
       builder: (BuildContext ctx) => PantryItemDialog(
         duplicateOf: (String name, PantryCategory c) => _vm.duplicateOf(name, c),
-        onSave: (String name, PantryCategory c, PantryLevel level) => _vm.add(name, c, level),
+        onSave: (String name, PantryCategory c, PantryLevel level, PantryPackage? pack) =>
+            _vm.add(name, c, level, pack: pack),
       ),
     );
   }
@@ -95,7 +120,8 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
       builder: (BuildContext ctx) => PantryItemDialog(
         editing: item,
         duplicateOf: (String name, PantryCategory c) => _vm.duplicateOf(name, c, exceptId: item.id),
-        onSave: (String name, PantryCategory c, PantryLevel _) => _vm.edit(item, name, c),
+        onSave: (String name, PantryCategory c, PantryLevel _, PantryPackage? pack) =>
+            _vm.edit(item, name, c, pack: pack),
       ),
     );
   }
@@ -160,6 +186,7 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
   }
 
   Widget _list(BuildContext context, PantryUiState state) {
+    if (state.loaded) _openWhatChanged(state);
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
     final TextStyle muted = text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant);
@@ -241,8 +268,31 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
           child: Text('Nothing in the pantry matches "${state.query}".', style: muted),
         ));
       }
+      final bool searching = state.query.trim().isNotEmpty;
       for (final (PantryCategory category, List<PantryItem> list) in state.groups) {
-        children.add(Semantics(header: true, child: CategoryHeading(category.label)));
+        final bool open = searching || _open.contains(category);
+        children.add(InkWell(
+          key: ValueKey<String>('pantry-section-${category.name}'),
+          onTap: searching
+              ? null
+              : () => setState(() => open ? _open.remove(category) : _open.add(category)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: <Widget>[
+                Expanded(child: Semantics(header: true, child: CategoryHeading('${category.label} · ${list.length}'))),
+                if (!searching)
+                  Icon(
+                    open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                    size: 20,
+                    color: scheme.onSurfaceVariant,
+                    semanticLabel: open ? 'Hide ${category.label}' : 'Show ${category.label}',
+                  ),
+              ],
+            ),
+          ),
+        ));
+        if (!open) continue;
         for (final PantryItem item in list) {
           children.add(_PantryRow(
             key: ValueKey<String>('pantry-${item.id}'),
@@ -390,7 +440,7 @@ class PantryItemDialog extends StatefulWidget {
 
   final PantryItem? editing;
   final PantryItem? Function(String name, PantryCategory category) duplicateOf;
-  final void Function(String name, PantryCategory category, PantryLevel level) onSave;
+  final void Function(String name, PantryCategory category, PantryLevel level, PantryPackage? pack) onSave;
 
   @override
   State<PantryItemDialog> createState() => _PantryItemDialogState();
@@ -401,6 +451,10 @@ class _PantryItemDialogState extends State<PantryItemDialog> {
   late PantryCategory _category = widget.editing?.category ?? PantryCategory.other;
   PantryLevel _level = PantryLevel.full;
 
+  /// Todd's inventory idea (feedback gwbbr4MyZfvJ1C9PIdz1): how much a full package holds. Cooking then takes exactly
+  /// what each recipe used, whatever the category. Kept first in the note, as a scan writes it.
+  late String _pack = PantryPackage.inNote(widget.editing?.note)?.amountText ?? '';
+
   bool get _editing => widget.editing != null;
 
   @override
@@ -408,8 +462,13 @@ class _PantryItemDialogState extends State<PantryItemDialog> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
     final PantryItem? dup = widget.duplicateOf(_name, _category);
-    final bool changed = !_editing || _name.trim() != widget.editing!.name || _category != widget.editing!.category;
-    final bool ok = _name.trim().isNotEmpty && changed;
+    final PantryPackage? pack = PantryPackage.typed(_pack);
+    final bool packBad = _pack.trim().isNotEmpty && pack == null;
+    final bool changed = !_editing ||
+        _name.trim() != widget.editing!.name ||
+        _category != widget.editing!.category ||
+        pack != PantryPackage.inNote(widget.editing!.note);
+    final bool ok = _name.trim().isNotEmpty && changed && !packBad;
     final String confirm = _editing ? (dup == null ? 'Save' : 'Save anyway') : (dup == null ? 'Add' : 'Add anyway');
     return AlertDialog(
       title: Text(_editing ? 'Edit ${widget.editing!.name}' : 'Add to the pantry', style: text.headlineSmall),
@@ -455,6 +514,19 @@ class _PantryItemDialogState extends State<PantryItemDialog> {
                 ),
               ),
             ),
+            const SizedBox(height: Spacing.md),
+            SyncedTextField(
+              key: const ValueKey<String>('pantry-pack'),
+              value: _pack,
+              onChanged: (String v) => setState(() => _pack = v),
+              label: 'Package size (optional)',
+              placeholder: '500 g',
+              supporting: packBad ? null : 'Cooking takes what each recipe uses from it.',
+              errorText: packBad ? 'Like 500 g, 1 l or 16 oz' : null,
+              isError: packBad,
+              capitalization: TextCapitalization.none,
+              autocorrect: false,
+            ),
             if (!_editing) ...<Widget>[
               const SizedBox(height: Spacing.md),
               Segmented(
@@ -471,7 +543,7 @@ class _PantryItemDialogState extends State<PantryItemDialog> {
         TextButton(
           onPressed: ok
               ? () {
-                  widget.onSave(_name, _category, _level);
+                  widget.onSave(_name, _category, _level, pack);
                   Navigator.of(context).pop();
                 }
               : null,

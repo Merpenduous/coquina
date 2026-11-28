@@ -238,6 +238,7 @@ void main() {
     final CloudServices c = await testCloud(tester);
     await tester.runAsync(() => _setUp(c));
     await pumpScreen(tester, c, PantryScreen(onOpenStarter: () {}));
+    await openPantrySections(tester);
     await waitUntil(tester, () => shown('Eggs'), what: 'Eggs');
     await tester.tap(find.bySemanticsLabel('Search the pantry'));
     await tester.pump();

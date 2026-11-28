@@ -216,11 +216,75 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
     );
   }
 
+  /// Todd's queue (after 1.0.41): every family you are in, each with its own Leave; tap one to show its plan and list.
+  /// Shown only when it says something the rest of the screen does not: two or more families, or a family while
+  /// "Just me" is showing. One family and showing it = the screen as before.
+  Widget _families(BuildContext context, FamilyService family, Family? current) => StateFlowBuilder<List<FamilyChoice>>(
+        flow: family.choices,
+        builder: (BuildContext context, List<FamilyChoice> choices) {
+          if (choices.isEmpty || (choices.length == 1 && choices.first.id == current?.id)) return const SizedBox.shrink();
+          final TextTheme text = Theme.of(context).textTheme;
+          final ColorScheme scheme = Theme.of(context).colorScheme;
+          return Column(
+            key: const ValueKey<String>('family-list'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text('Your families', style: text.titleMedium),
+              Text(
+                current == null
+                    ? 'Showing your own plan and list. Tap a family to share its plan and list again.'
+                    : 'Tap a family to show its plan and list. You stay in all of them.',
+                style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+              ),
+              for (final FamilyChoice c in choices)
+                ListTile(
+                  key: ValueKey<String>('family-choice-${c.id}'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.family_restroom_rounded, color: c.id == current?.id ? scheme.primary : null),
+                  title: Text(c.name),
+                  subtitle: c.id == current?.id ? const Text('Showing now') : null,
+                  onTap: _busy || c.id == current?.id ? null : () => unawaited(_run(() => family.switchTo(c.id))),
+                  trailing: TextButton(
+                    key: ValueKey<String>('family-leave-${c.id}'),
+                    onPressed: _busy ? null : () => unawaited(_leave(family, c.id, c.name, current: c.id == current?.id)),
+                    child: const Text('Leave'),
+                  ),
+                ),
+              if (current != null)
+                ListTile(
+                  key: const ValueKey<String>('family-choice-just-me'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.person_rounded),
+                  title: const Text('Just me'),
+                  subtitle: const Text('Your own plan and list'),
+                  onTap: _busy ? null : () => unawaited(_run(() => family.switchTo(null))),
+                ),
+              const Divider(height: Spacing.xl),
+            ],
+          );
+        },
+      );
+
+  Future<void> _leave(FamilyService family, String familyId, String name, {required bool current}) async {
+    if (!await _confirm(
+        'Leave $name?',
+        !current
+            ? 'You stop sharing its plan and list. The family keeps them, and your other families stay as they are.'
+            : family.choices.value.length > 1
+                ? 'The family keeps its plan and list. One of your other families shows next (pick Just me for your own).'
+                : 'Your own meal plan and grocery list come back. The family keeps its plan and list.',
+        'Leave')) {
+      return;
+    }
+    await _run(() => family.leave(familyId: familyId));
+  }
+
   Widget _outside(BuildContext context, FamilyService family) {
     final TextTheme text = Theme.of(context).textTheme;
     return ListView(
       padding: const EdgeInsets.all(Spacing.xl),
       children: <Widget>[
+        _families(context, family, null),
         Text('One meal plan and one grocery list for the whole family, while everyone keeps their own recipes.',
             style: text.bodyLarge),
         const SizedBox(height: Spacing.sm),
@@ -266,6 +330,7 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
     return ListView(
       padding: const EdgeInsets.all(Spacing.xl),
       children: <Widget>[
+        _families(context, family, f),
         Row(
           children: <Widget>[
             Expanded(child: Text(f.name, style: text.headlineMedium)),
@@ -331,13 +396,7 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
         OutlinePillButton(
           'Leave the family',
           enabled: !_busy,
-          onPressed: () => unawaited(() async {
-            if (!await _confirm('Leave ${f.name}?',
-                'Your own meal plan and grocery list come back. The family keeps its plan and list.', 'Leave')) {
-              return;
-            }
-            await _run(family.leave);
-          }()),
+          onPressed: () => unawaited(_leave(family, f.id, f.name, current: true)),
         ),
         if (_problem != null) _Problem(_problem!),
       ],
