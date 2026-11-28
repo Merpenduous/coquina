@@ -232,6 +232,26 @@ void main() {
     expect(<String>{for (final GroceryItem it in items) ...it.sources}, <String>{'plan:pa', 'plan:pb', 'plan:pc'});
   });
 
+  testScreen("Todd's feedback (1.0.35): Make list works when the plan isn't full (next week's meals go on)",
+      (WidgetTester tester) async {
+    container = await testCloud(tester);
+    final LocalDate today = LocalDate.now();
+    await save(tester, recipe('r-a', 'Later Rice', <Course>[Course.dinner], cups: 2, food: 'rice'));
+    // Nothing from today on in this week: only a meal eight days out.
+    await tester.runAsync(() => container.data.plan.upsert(
+          PlanEntry('pa', today.plusDays(8).toEpochDay(), PlanKind.recipe, 'Later Rice', recipeId: 'r-a'),
+        ));
+    await show(tester);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey<String>('actions')), 200);
+    await tester.ensureVisible(find.byKey(const ValueKey<String>('actions')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Make list'));
+    await tester.pump();
+    await waitUntilAsync(tester, () async => (await container.data.grocery.all()).isNotEmpty, what: 'list made');
+    final List<GroceryItem> items = (await tester.runAsync(container.data.grocery.all))!;
+    expect(items.single.key, contains('rice'));
+  });
+
   testScreen('feedbackButton_isLabelled_withTheSameDescription', (WidgetTester tester) async {
     expect(feedbackLabel, 'Feedback');
     expect(feedbackIconDescription, 'Send feedback');

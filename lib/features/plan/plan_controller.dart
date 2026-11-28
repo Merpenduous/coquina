@@ -634,22 +634,31 @@ class PlanController {
     if (_listBusy) return;
     final PlanUiState s = state.value;
     final int todayDay = LocalDate.fromDateTime(_now()).toEpochDay();
-    if (s.days.isNotEmpty && s.days.every((PlanDay d) => d.date.toEpochDay() < todayDay)) {
-      _send(pastWeek);
-      return;
-    }
-    final List<(PlanEntry, Recipe)> meals = <(PlanEntry, Recipe)>[
+    final bool pastShown = s.days.isNotEmpty && s.days.every((PlanDay d) => d.date.toEpochDay() < todayDay);
+    final List<(PlanEntry, Recipe)> shown = <(PlanEntry, Recipe)>[
       for (final PlanEntry e in s.recipeEntries)
-        if (e.epochDay >= todayDay && e.recipeId != null && s.recipesById[e.recipeId] != null)
+        if (!pastShown && e.epochDay >= todayDay && e.recipeId != null && s.recipesById[e.recipeId] != null)
           (e, s.recipesById[e.recipeId]!),
     ];
-    if (meals.isEmpty) {
-      _send('Plan a recipe first, then make the list.');
-      return;
-    }
     _listBusy = true;
     unawaited(() async {
       int added = 0;
+      // Todd's feedback (1.0.35, 6YRf): "Make list should work even if plan isn't full". Whatever is planned from
+      // today on in the week shown goes on; with nothing left there, the next two weeks' planned meals do (a plan with
+      // a few meals here and there, or this week already cooked).
+      List<(PlanEntry, Recipe)> meals = shown;
+      if (meals.isEmpty) {
+        try {
+          meals = await _upcomingMeals(todayDay);
+        } on Object {
+          meals = const <(PlanEntry, Recipe)>[];
+        }
+      }
+      if (meals.isEmpty) {
+        _listBusy = false;
+        _send(pastShown ? pastWeek : 'Plan a recipe first, then make the list.');
+        return;
+      }
       try {
         for (final (PlanEntry entry, Recipe recipe) in meals) {
           final int target = entry.servings ?? recipe.servings ?? 1;
@@ -670,6 +679,18 @@ class PlanController {
       }
       if (added > 0 && !_disposed) onDone();
     }());
+  }
+
+  /// Planned recipe meals from [todayDay] to two weeks on, with their recipes (own box only).
+  Future<List<(PlanEntry, Recipe)>> _upcomingMeals(int todayDay) async {
+    final List<(PlanEntry, Recipe)> out = <(PlanEntry, Recipe)>[];
+    for (final PlanEntry e in await _cloud.data.plan.range(todayDay, todayDay + 13)) {
+      final String? id = e.recipeId;
+      if (e.kind != PlanKind.recipe || id == null) continue;
+      final Recipe? r = await _cloud.data.recipes.get(id);
+      if (r != null) out.add((e, r));
+    }
+    return out;
   }
 
   void _save(PlanEntry entry) => unawaited(_cloud.data.plan.upsert(entry));
