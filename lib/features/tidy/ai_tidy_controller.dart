@@ -468,6 +468,10 @@ class CleanUpController extends AiTidyController<CleanedText> {
   @override
   int usesFor(List<Recipe> recipes) => recipes.where(TidyAi.canCleanUp).length;
 
+  /// Todd's change (1.0.38): batch Clean up sends up to 6 recipes per call (the uses stay one per recipe).
+  @override
+  int get batchSize => cloud.tidyAi.cleanUpPerCall;
+
   @override
   Future<AiRun<CleanedText>> ask(List<Recipe> recipes, bool Function() keepGoing, void Function(int, int) onProgress,
           void Function(AiRun<CleanedText>) onStep) =>

@@ -6,6 +6,8 @@
 // throw while checking one answer counts that answer as refused (the help was spent: `used` goes up, the recipe is
 // skipped as NOT_SAFE) and the run goes on; a throw from the gateway itself stops the run with GENERIC_MESSAGE, keeping
 // what came so far.
+import 'dart:convert' show jsonDecode, jsonEncode;
+
 import 'package:meta/meta.dart';
 
 import '../../domain/cloud_contracts.dart';
@@ -103,7 +105,21 @@ final class AiRun<T> {
 }
 
 class TidyAi {
-  TidyAi(this._gateway, this._signedIn, {this.offlineWaits = const <Duration>[]});
+  TidyAi(this._gateway, this._signedIn, {this.offlineWaits = const <Duration>[], this.batchCleanUp = false});
+
+  /// Todd's change (1.0.38, "batch Clean up like Organize"): Clean up sends up to [cleanUpBatch] recipes per call
+  /// (`tidybatch`, one use per recipe it changed). On in the app; off for tests' fakes, which answer `tidy` only. A
+  /// server from before 1.0.38 answers "not switched on" with nothing counted: the run then goes one recipe at a time.
+  final bool batchCleanUp;
+  bool _batchUnsupported = false;
+
+  static const int cleanUpBatch = 6;
+
+  /// Recipes per call a Clean up run sends now (for the progress line).
+  int get cleanUpPerCall => batchCleanUp && !_batchUnsupported ? cleanUpBatch : 1;
+
+  /// Payload room per batch (the server takes 20,000 characters; one recipe alone may be up to 12,000).
+  static const int _batchPayloadChars = 18000;
 
   final AiGateway _gateway;
   final bool Function() _signedIn;
@@ -168,6 +184,18 @@ class TidyAi {
   }) async {
     final List<Recipe> fits = recipes.where(canCleanUp).toList();
     final List<Recipe> left = recipes.where((Recipe r) => !canCleanUp(r)).toList();
+    if (batchCleanUp && !_batchUnsupported && fits.isNotEmpty) {
+      final AiRun<CleanedText> batched = await _cleanUpBatched(fits, keepGoing, onProgress, onStep);
+      final bool oldServer = batched.stopped == FunctionsAiGateway.notOnYetMessage && batched.used == 0 &&
+          batched.results.isEmpty;
+      if (!oldServer) {
+        return batched.copyWith(skipped: <(String, String)>[
+          for (final Recipe r in left) (r.title, CleanUpLogic.hasText(r) ? tooLong : nothingToTidy),
+          ...batched.skipped,
+        ]);
+      }
+      _batchUnsupported = true; // a server from before 1.0.38: one at a time from here on
+    }
     final AiRun<CleanedText> run = await _run<CleanedText>(
       <List<Recipe>>[for (final Recipe r in fits) <Recipe>[r]],
       AiKind.tidy,
@@ -191,6 +219,95 @@ class TidyAi {
       for (final Recipe r in left) (r.title, CleanUpLogic.hasText(r) ? tooLong : nothingToTidy),
       ...run.skipped,
     ]);
+  }
+
+  /// Todd's change (1.0.38): batch Clean up. Each recipe in an answer is checked on its own, exactly as a single
+  /// `tidy` answer is (CleanUpLogic.parse + TidyFilters.dropTrivial); one the server refused, or one that fails the
+  /// phone's own check, is left as it was and listed in skipped, and the others in the batch still land.
+  Future<AiRun<CleanedText>> _cleanUpBatched(
+    List<Recipe> fits,
+    bool Function()? keepGoing,
+    void Function(int done, int total)? onProgress,
+    void Function(AiRun<CleanedText> soFar)? onStep,
+  ) async {
+    final List<(String, String)> inBatch = <(String, String)>[];
+    final AiRun<CleanedText> run = await _run<CleanedText>(
+      cleanUpBatches(fits),
+      AiKind.tidyBatch,
+      CleanUpLogic.batchPayload,
+      keepGoing ?? () => true,
+      onProgress ?? (int _, int _) {},
+      onStep == null
+          ? null
+          : (AiRun<CleanedText> soFar) => onStep(soFar.copyWith(skipped: <(String, String)>[...soFar.skipped, ...inBatch])),
+      (List<Recipe> batch, String text) => _checkBatch(batch, text, inBatch),
+    );
+    return run.copyWith(skipped: <(String, String)>[...run.skipped, ...inBatch]);
+  }
+
+  static AiAnswer<List<(Recipe, CleanedText)>> _checkBatch(
+      List<Recipe> batch, String text, List<(String, String)> skipped) {
+    final Map<String, Object?>? obj = AiJson.parseObject(text);
+    if (obj == null) return const AiAnswerRefused('unreadable');
+    if (AiJson.isStub(obj)) return const AiAnswerStub();
+    // Read the entries with plain jsonDecode: AiJson keeps true/false/numbers as kotlinx literals, not bools.
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(text);
+    } on Object {
+      return const AiAnswerRefused('unreadable');
+    }
+    final Object? list = decoded is Map ? decoded['recipes'] : null;
+    if (list is! List) return const AiAnswerRefused('unreadable');
+    final Map<String, Map<Object?, Object?>> byId = <String, Map<Object?, Object?>>{};
+    for (final Object? e in list) {
+      if (e is Map && e['id'] is String) byId.putIfAbsent(e['id'] as String, () => e);
+    }
+    final List<(Recipe, CleanedText)> ok = <(Recipe, CleanedText)>[];
+    for (int i = 0; i < batch.length; i++) {
+      final Recipe recipe = batch[i];
+      final Map<Object?, Object?>? e = byId['r$i'];
+      if (e == null || e['refused'] == true) {
+        skipped.add((recipe.title, notAnswered));
+        continue;
+      }
+      AiAnswer<CleanedText> a;
+      try {
+        a = CleanUpLogic.parse(recipe, jsonEncode(<String, Object?>{
+          'title': e['title'], 'ingredients': e['ingredients'], 'steps': e['steps'], 'changes': e['changes'], //
+        }));
+      } on Object {
+        a = const AiAnswerRefused('number'); // see the header
+      }
+      switch (a) {
+        case AiAnswerOk<CleanedText>(:final CleanedText value):
+          ok.add((recipe, TidyFilters.dropTrivial(recipe, value)));
+        case AiAnswerStub():
+          return const AiAnswerStub();
+        case AiAnswerRefused():
+          skipped.add((recipe.title, notSafe));
+      }
+    }
+    return AiAnswerOk<List<(Recipe, CleanedText)>>(ok);
+  }
+
+  /// [fits] in batches of at most [cleanUpBatch] recipes and [_batchPayloadChars] of payload, in order.
+  static List<List<Recipe>> cleanUpBatches(List<Recipe> fits) {
+    final List<List<Recipe>> out = <List<Recipe>>[];
+    List<Recipe> current = <Recipe>[];
+    int chars = 0;
+    for (final Recipe r in fits) {
+      final int n = CleanUpLogic.payload(r).length + 20;
+      if (current.isNotEmpty && (current.length >= cleanUpBatch || chars + n > _batchPayloadChars)) {
+        out.add(current);
+        current = <Recipe>[];
+        chars = 0;
+      }
+      current.add(r);
+      chars += n;
+    }
+    if (current.isNotEmpty) out.add(current);
+    return out;
   }
 
   static List<List<Recipe>> _chunked(List<Recipe> xs, int size) => <List<Recipe>>[
@@ -308,15 +425,16 @@ class TidyAi {
             case AiAnswerOk<List<(Recipe, T)>>(:final List<(Recipe, T)> value):
               // 1.0.36: a Clean up (or Go further) answer that changed nothing is given back by the server
               // (counted: false); the screen counted it anyway and said "Used 28" for a run that cost nothing.
-              if (r.counted) setUsed(getUsed() + 1);
+              // 1.0.38: a batch Clean up costs one use per recipe it changed (the server gives the rest back).
+              if (r.counted) setUsed(getUsed() + _uses(kind, batch, r.givenBack));
               refusedInARow = 0;
               results.addAll(value);
             // The server counts its stand-in answer too, so the screen must not say it was free.
             case AiAnswerStub():
-              setUsed(getUsed() + 1);
+              setUsed(getUsed() + _uses(kind, batch, 0));
               return stop(FunctionsAiGateway.notOnYetMessage);
             case AiAnswerRefused():
-              setUsed(getUsed() + 1);
+              setUsed(getUsed() + _uses(kind, batch, r.givenBack));
               refusedInARow++;
               for (final Recipe it in batch) {
                 skipped.add((it.title, notSafe));
@@ -329,6 +447,10 @@ class TidyAi {
     onProgress(batches.length, batches.length);
     return stop(null);
   }
+
+  /// Uses one answer cost: 1, or for a batch Clean up one per recipe less what the server gave back (at least 1).
+  static int _uses(AiKind kind, List<Recipe> batch, int givenBack) =>
+      kind == AiKind.tidyBatch ? (batch.length - givenBack).clamp(1, batch.length) : 1;
 
   static bool canCleanUp(Recipe recipe) => CleanUpLogic.hasText(recipe) && !CleanUpLogic.tooLong(recipe);
 

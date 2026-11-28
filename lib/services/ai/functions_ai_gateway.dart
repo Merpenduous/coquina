@@ -141,7 +141,7 @@ class FunctionsAiGateway implements AiGateway, AiServerStatus {
   /// 0.2.11's kinds: a server from before them refuses the kind. Todd's change (1.0.21): adapt too, so a server
   /// without it answers "not switched on yet" (the server counts nothing for an unknown kind).
   static const Set<AiKind> _newKinds = <AiKind>{
-    AiKind.organize, AiKind.tidy, AiKind.scan, AiKind.learnFormat, AiKind.adapt, AiKind.adaptSave, //
+    AiKind.organize, AiKind.tidy, AiKind.tidyBatch, AiKind.scan, AiKind.learnFormat, AiKind.adapt, AiKind.adaptSave, //
   };
   static const String notOnYetMessage = "This isn't switched on yet. Nothing was changed and no advanced feature use was counted.";
   static const String limitFallbackMessage = "You've used this month's advanced feature uses. They come back on the 1st.";
@@ -164,6 +164,7 @@ class FunctionsAiGateway implements AiGateway, AiServerStatus {
         AiKind.ask => 'ask',
         AiKind.organize => 'organize',
         AiKind.tidy => 'tidy',
+        AiKind.tidyBatch => 'tidybatch', // Todd's change (1.0.38)
         AiKind.scan => 'scan',
         AiKind.learnFormat => 'learnformat',
         AiKind.adapt => 'adapt', // Todd's change (1.0.21)
@@ -184,7 +185,8 @@ abstract final class AiResponses {
       case true:
         final Object? text = data['text'];
         if (text is! String) return const AiResultError(FunctionsAiGateway.genericMessage);
-        return AiResultOk(text, _int(data['remaining']), counted: data['counted'] != false);
+        return AiResultOk(text, _int(data['remaining']),
+            counted: data['counted'] != false, givenBack: (_int(data['givenBack']) ?? 0).coerceAtLeast(0));
       case false:
         switch (data['reason']) {
           case 'limit':

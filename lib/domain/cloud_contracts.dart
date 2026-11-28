@@ -316,6 +316,9 @@ enum AiKind {
   organize('ORGANIZE'),
   tidy('TIDY'),
 
+  /// Todd's change (1.0.38): batch Clean up, up to 6 recipes per call (1 use per recipe it changed).
+  tidyBatch('TIDY_BATCH'),
+
   /// Todd's change (1.0.10): read photos of a handwritten card or a cookbook page (counts as 2 uses on the server).
   scan('SCAN'),
 
@@ -427,7 +430,7 @@ sealed class AiResult {
 /// [text] is the model's answer (often JSON for structured kinds); [remaining] asks left this period, if known.
 @immutable
 final class AiResultOk extends AiResult {
-  const AiResultOk(this.text, this.remaining, {this.counted = true});
+  const AiResultOk(this.text, this.remaining, {this.counted = true, this.givenBack = 0});
 
   final String text;
   final int? remaining;
@@ -436,12 +439,18 @@ final class AiResultOk extends AiResult {
   /// Adapt, a Go further pass that couldn't go further). Older servers never say, so it reads as counted.
   final bool counted;
 
-  AiResultOk copyWith({String? text, Object? remaining = unset, bool? counted}) =>
-      AiResultOk(text ?? this.text, copyArg<int?>(remaining, this.remaining), counted: counted ?? this.counted);
+  /// 1.0.38: a batch Clean up (`tidybatch`) costs one use per recipe; the server gives back the recipes it left
+  /// unchanged and says how many here (`givenBack`). 0 for every other kind.
+  final int givenBack;
+
+  AiResultOk copyWith({String? text, Object? remaining = unset, bool? counted, int? givenBack}) =>
+      AiResultOk(text ?? this.text, copyArg<int?>(remaining, this.remaining),
+          counted: counted ?? this.counted, givenBack: givenBack ?? this.givenBack);
 
   @override
   bool operator ==(Object other) =>
-      other is AiResultOk && other.text == text && other.remaining == remaining && other.counted == counted;
+      other is AiResultOk && other.text == text && other.remaining == remaining && other.counted == counted &&
+      other.givenBack == givenBack;
 
   @override
   int get hashCode => Object.hash(text, remaining);

@@ -461,7 +461,9 @@ class CloudServices {
         clock: data.clock,
         uid: () => auth.signedInUser.value?.uid,
       ),
-      tidyAi: TidyAi(gated, () => auth.signedInUser.value != null, offlineWaits: FirebaseProvider.isUnderTests ? const <Duration>[] : TidyAi.appOfflineWaits),
+      tidyAi: TidyAi(gated, () => auth.signedInUser.value != null,
+          offlineWaits: FirebaseProvider.isUnderTests ? const <Duration>[] : TidyAi.appOfflineWaits,
+          batchCleanUp: !FirebaseProvider.isUnderTests), // Todd's change (1.0.38): batch Clean up
       fileImports: FileImports(
         recipes: data.recipes,
         filesDir: filesDir,

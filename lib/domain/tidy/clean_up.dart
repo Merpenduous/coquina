@@ -96,6 +96,20 @@ abstract final class CleanUpLogic {
         'steps': stepLines(recipe),
       });
 
+  /// Todd's change (1.0.38): batch Clean up (`tidybatch`): `{"recipes":[{"id":"r0","title",...},...]}`. The ids are
+  /// the recipes' places in [recipes] ("r0", "r1", ...), so no recipe id leaves the phone.
+  static String batchPayload(List<Recipe> recipes) => kotlinJsonEncode(<String, Object?>{
+        'recipes': <Object?>[
+          for (int i = 0; i < recipes.length; i++)
+            <String, Object?>{
+              'id': 'r$i',
+              'title': recipes[i].title,
+              'ingredients': ingredientLines(recipes[i]),
+              'steps': stepLines(recipes[i]),
+            },
+        ],
+      });
+
   static bool hasText(Recipe recipe) => recipe.ingredients.isNotEmpty || recipe.steps.isNotEmpty;
 
   static bool tooLong(Recipe recipe) => payload(recipe).length > maxPayloadChars;
