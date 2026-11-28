@@ -84,12 +84,17 @@ void main() {
     expect(ok.value[1].tags, <String>['Gluten-Free', 'Baking'], reason: 'the recipe itself says gluten free');
   });
 
-  test('scrubOrganizeAnswer: what cannot be repaired is still refused; non-JSON passes through', () {
+  // Todd's feedback (1.0.35, "Organize keeps stopping early"): an unknown id is dropped and a recipe left out goes in
+  // with no suggestion, instead of refusing the batch (two refused batches stopped the whole run). Non-JSON still
+  // passes through to be refused.
+  test('scrubOrganizeAnswer: unknown ids dropped, left-out recipes filled in; non-JSON passes through', () {
     expect(TidyFilters.scrubOrganizeAnswer(two, 'not json'), 'not json');
+    expect(OrganizeLogic.parse(two, TidyFilters.scrubOrganizeAnswer(two, 'not json')), isA<AiAnswerRefused>());
     final String unknown = reply(<Map<String, Object?>>[entry('1'), entry('9')]);
-    expect(OrganizeLogic.parse(two, TidyFilters.scrubOrganizeAnswer(two, unknown)), isA<AiAnswerRefused>());
+    expect(OrganizeLogic.parse(two, TidyFilters.scrubOrganizeAnswer(two, unknown)), isA<AiAnswerOk<List<OrganizeSuggestion>>>());
     final String missing = reply(<Map<String, Object?>>[entry('1')]);
-    expect(OrganizeLogic.parse(two, TidyFilters.scrubOrganizeAnswer(two, missing)), isA<AiAnswerRefused>());
+    final AiAnswer<List<OrganizeSuggestion>> m = OrganizeLogic.parse(two, TidyFilters.scrubOrganizeAnswer(two, missing));
+    expect((m as AiAnswerOk<List<OrganizeSuggestion>>).value.length, 2);
   });
 
   test('applyOrganize: a junk tag the recipe already had goes', () {
@@ -97,5 +102,21 @@ void main() {
     const OrganizeSuggestion s = OrganizeSuggestion('a', <Course>[Course.dinner], <String>['Soup'], '');
     expect(TidyFilters.applyOrganize(had, s, false).tags, <String>['Family', 'Soup']);
     expect(TidyFilters.applyOrganize(had, s, true).tags, <String>['Soup']);
+  });
+
+  test("Todd's feedback (1.0.35): a slip in an Organize answer no longer refuses the whole batch", () {
+    final List<Recipe> batch = <Recipe>[
+      const Recipe('a', 'Chili', ingredients: <Ingredient>[Ingredient('1 lb beef')]),
+      const Recipe('b', 'Salsa', ingredients: <Ingredient>[Ingredient('2 tomatoes')]),
+      const Recipe('c', 'Pancakes', ingredients: <Ingredient>[Ingredient('1 cup flour')]),
+    ];
+    // id 2 twice, an id 9 that does not exist, recipe 3 left out, and tags not a list.
+    const String answer = '{"recipes":[{"id":"1","courses":["Dinner"],"tags":"Beef","cuisine":"Texan"},'
+        '{"id":"2","courses":["Snacks"],"tags":["Dip"],"cuisine":""},{"id":"2","courses":["Lunch"],"tags":[],"cuisine":""},'
+        '{"id":"9","courses":["Dinner"],"tags":[],"cuisine":""}]}';
+    final AiAnswer<List<OrganizeSuggestion>> a = OrganizeLogic.parse(batch, TidyFilters.scrubOrganizeAnswer(batch, answer));
+    expect(a, isA<AiAnswerOk<List<OrganizeSuggestion>>>());
+    final List<OrganizeSuggestion> s = (a as AiAnswerOk<List<OrganizeSuggestion>>).value;
+    expect(s.length, 3, reason: 'every recipe of the batch, the one left out with no suggestion');
   });
 }

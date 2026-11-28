@@ -71,10 +71,28 @@ abstract final class TidyFilters {
     }
     if (decoded is! Map<String, Object?> || decoded['recipes'] is! List<Object?>) return text;
     final Set<String> courses = <String>{for (final Course c in Course.values) c.label};
-    final List<Object?> recipes = <Object?>[
-      for (final Object? el in decoded['recipes']! as List<Object?>)
-        if (el is Map<String, Object?>) _scrubOne(batch, courses, el) else el,
-    ];
+    // Todd's feedback (1.0.35): "Organize keeps stopping early". The parse (Kotlin parity) refuses a whole batch of 20
+    // for one slip: an id it does not know, an id twice, or a recipe left out; two such batches in a row stop the run.
+    // So the answer is repaired here first: unknown and repeated ids are dropped, and a recipe left out goes in with no
+    // suggestion (it shows as nothing to change, and the next run offers it again).
+    final Set<String> seen = <String>{};
+    final List<Object?> recipes = <Object?>[];
+    for (final Object? el in decoded['recipes']! as List<Object?>) {
+      if (el is! Map<String, Object?>) continue;
+      final Object? rawId = el['id'];
+      final String? id = rawId is String ? rawId.trim() : (rawId is int ? '$rawId' : null);
+      final int? at = id == null ? null : int.tryParse(id);
+      if (at == null || at < 1 || at > batch.length || !seen.add('$at')) continue;
+      final Map<String, Object?> one = _scrubOne(batch, courses, <String, Object?>{...el, 'id': '$at'});
+      if (one['courses'] is! List<Object?>) one['courses'] = <Object?>[];
+      if (one['tags'] is! List<Object?>) one['tags'] = <Object?>[];
+      recipes.add(one);
+    }
+    for (int i = 1; i <= batch.length; i++) {
+      if (!seen.contains('$i')) {
+        recipes.add(<String, Object?>{'id': '$i', 'courses': <Object?>[], 'tags': <Object?>[], 'cuisine': ''});
+      }
+    }
     return jsonEncode(<String, Object?>{...decoded, 'recipes': recipes});
   }
 
