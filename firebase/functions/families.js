@@ -1,0 +1,387 @@
+// Family (Todd, 2026-11-27 15:45Z "Invite to family"): people keep their own accounts and recipe boxes and share one
+// meal plan, one grocery list and a meal wishes list under families/{fid}/. Flat on purpose (Todd: "everyone can do it
+// all"): no roles and no owner-only actions; any member invites, renames, removes a member; anyone leaves.
+//
+// Every MEMBERSHIP change happens here, with the Admin SDK, so the rules stay simple and a person is in at most one
+// family (familyMembers/{uid} is the single record of which):
+//   createFamily({name})   -> {familyId}
+//   familyInvite({})       -> {code, expiresAt, link}           any member; familyInvites/{code}, 14 days
+//   joinFamily({code})     -> {familyId, name, alreadyMember}
+//   leaveFamily({uid?})    -> {left, familyDeleted}             no uid = yourself; a uid = remove that member
+//   familyStatus({})       -> {familyId, entitled}              recomputes families/{fid}.entitled
+//   switchFamily({familyId}) -> {familyId}                       app 1.0.41: which family is CURRENT (null = just me)
+//
+// Family switcher (Todd OK'd 2026-11-28 12:58Z): a person may be in several families (at most MAX_FAMILIES_PER_PERSON).
+// familyMembers/{uid} = {familyId: the CURRENT one (absent = "Just me"), familyIds: [every family], joinedAt}. The
+// current family is per ACCOUNT: it follows the person's own phones, never another member's. Older apps read only
+// familyId and never send `keep`, so for them nothing changes: create/join still refuse while already in a family.
+// Entitlement (Todd on the card, 15:47Z): "one pack covers the family" = the family's shared data syncs when ANY member
+// has ever bought a pack or is on the family allowlist. Advanced-feature actions stay per person (aiRequest, untouched).
+// The switch is FAMILY_SYNC_POLICY below (and FamilySync.policy in the app).
+'use strict';
+
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { REGION, AI_ENFORCE_APP_CHECK, PATHS, WEB_ORIGINS } = require('./config');
+const { normalizeCode, INVITE_ALPHABET, INVITE_LENGTH } = require('./groups');
+
+const MAX_FAMILY = 20;
+const MAX_FAMILIES_PER_PERSON = 5;
+const INVITE_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Todd (18:36Z): invite links point at the web app; the old recipe-14bb2.web.app/family/ links still open the app.
+const LINK_BASE = 'https://coquina.classical.coffee/family/';
+const DATA_COLLECTIONS = ['plan', 'grocery', 'mealWishes', 'recipes'];
+
+/** 'anyMemberEntitled' (Todd's choice) or 'always' (every family syncs). One switch, mirrored in the app. */
+const FAMILY_SYNC_POLICY = 'anyMemberEntitled';
+
+const inEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
+// Todd (17:40Z): the web app calls these too, so its two origins are allowed (CORS); nothing else is.
+const callOpts = { region: REGION, enforceAppCheck: AI_ENFORCE_APP_CHECK && !inEmulator, cors: WEB_ORIGINS };
+
+function toMillis(v) {
+  if (v == null) return null;
+  if (typeof v === 'number') return v;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (v instanceof Date) return v.getTime();
+  return null;
+}
+
+/** Every family a membership record names (the current one included; an older record has only familyId). */
+function familiesOf(membership) {
+  const out = [];
+  const ids = membership && Array.isArray(membership.familyIds) ? membership.familyIds : [];
+  for (const id of ids) if (typeof id === 'string' && id && !out.includes(id)) out.push(id);
+  const cur = membership && membership.familyId;
+  if (typeof cur === 'string' && cur && !out.includes(cur)) out.push(cur);
+  return out;
+}
+
+/** Pure: the membership record after [fid] is left: the current family moves to another one (or the record goes). */
+function afterLeaving(membership, fid) {
+  const rest = familiesOf(membership).filter((id) => id !== fid);
+  if (rest.length === 0) return null;
+  const cur = membership && membership.familyId;
+  const justMe = !(typeof cur === 'string' && cur);
+  return { familyIds: rest, familyId: justMe ? null : (cur === fid ? rest[0] : cur) };
+}
+
+/** "  Our kitchen " -> "Our kitchen"; null when empty or too long. */
+function cleanName(input) {
+  if (typeof input !== 'string') return null;
+  const name = input.replace(/\s+/g, ' ').trim();
+  return name.length >= 1 && name.length <= 60 ? name : null;
+}
+
+/** A fresh invite code from [randomBytes] (crypto): 8 characters from the invite alphabet. */
+function makeCode(randomBytes) {
+  const bytes = randomBytes(INVITE_LENGTH * 2);
+  let out = '';
+  for (let i = 0; out.length < INVITE_LENGTH && i < bytes.length; i++) {
+    const b = bytes[i];
+    // 31 letters: reject the top of the byte range so every character is equally likely.
+    if (b < 248) out += INVITE_ALPHABET[b % INVITE_ALPHABET.length];
+  }
+  return out.length === INVITE_LENGTH ? out : makeCode(randomBytes);
+}
+
+/** Pure: may [uid] join with this invite? {ok, alreadyMember} or {ok:false, code, message}. */
+function decideFamilyJoin({ invite, family, membership, uid, now, keep = false }) {
+  if (!invite || typeof invite.familyId !== 'string') {
+    return { ok: false, code: 'not-found', message: "That invite code isn't valid." };
+  }
+  const expiresAt = toMillis(invite.expiresAt);
+  if (expiresAt == null || expiresAt <= now) {
+    return { ok: false, code: 'failed-precondition', message: 'That invite has expired.' };
+  }
+  if (!family) return { ok: false, code: 'not-found', message: "That invite code isn't valid." };
+  const members = family.members || {};
+  if (Object.prototype.hasOwnProperty.call(members, uid)) return { ok: true, alreadyMember: true };
+  const mine = familiesOf(membership).filter((id) => id !== invite.familyId);
+  if (mine.length > 0 && !keep) {
+    return { ok: false, code: 'failed-precondition', message: "You're already in a family. Leave it first." };
+  }
+  if (mine.length >= MAX_FAMILIES_PER_PERSON) {
+    return { ok: false, code: 'resource-exhausted', message: `You can be in up to ${MAX_FAMILIES_PER_PERSON} families.` };
+  }
+  if (Object.keys(members).length >= MAX_FAMILY) {
+    return { ok: false, code: 'resource-exhausted', message: 'That family is full.' };
+  }
+  return { ok: true, alreadyMember: false };
+}
+
+/** Pure: may [uid] take [target] out of the family? {ok, lastOne} or {ok:false, code, message}. */
+function decideLeave({ family, uid, target }) {
+  const members = (family && family.members) || {};
+  if (!family || !Object.prototype.hasOwnProperty.call(members, uid)) {
+    return { ok: false, code: 'not-found', message: "You're not in that family." };
+  }
+  if (!Object.prototype.hasOwnProperty.call(members, target)) {
+    return { ok: false, code: 'not-found', message: "That person isn't in the family." };
+  }
+  return { ok: true, lastOne: Object.keys(members).length <= 1 };
+}
+
+/** Pure: one member's entitlement from their ledger and the allowlist (same test as the app's CloudSyncGate). */
+function memberEntitled({ uid, email, emailVerified, actions, allowlist }) {
+  const n = (k) => (actions && typeof actions[k] === 'number' ? actions[k] : 0);
+  if (n('bought') > 0 || n('used') > 0 || n('balance') > 0) return true;
+  if (allowlist) {
+    const uids = Array.isArray(allowlist.uids) ? allowlist.uids : [];
+    if (uids.includes(uid)) return true;
+    const emails = Array.isArray(allowlist.emails) ? allowlist.emails.map((e) => String(e).trim().toLowerCase()) : [];
+    if (email && emailVerified === true && emails.includes(String(email).trim().toLowerCase())) return true;
+  }
+  return false;
+}
+
+/** Pure: does the family sync, given each member's entitlement? */
+function familyEntitled(memberFlags, policy = FAMILY_SYNC_POLICY) {
+  if (policy === 'always') return true;
+  return memberFlags.some(Boolean);
+}
+
+/** The member entry (never trusts names sent by the client), like groups.memberEntry without a role. */
+function memberEntry(auth) {
+  const token = auth.token || {};
+  const email = typeof token.email === 'string' ? token.email : '';
+  const name = (typeof token.name === 'string' && token.name.trim()) || email.split('@')[0] || 'Member';
+  return {
+    name: name.slice(0, 60),
+    photoUrl: typeof token.picture === 'string' ? token.picture : null,
+    joinedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function requireUid(request) {
+  if (!request.auth || !request.auth.uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  return request.auth.uid;
+}
+
+const db = () => getFirestore();
+const memberRef = (uid) => db().collection('familyMembers').doc(uid);
+const familyRef = (fid) => db().collection('families').doc(fid);
+
+/** Todd's Rule A (2026-11-28 04:52Z): Family is an advanced feature: STARTING one needs a pack ever bought (or the family
+ *  allowlist). Anyone may join a family that exists; the family syncs while any member is entitled. */
+const NEEDS_PACK_TO_START = 'Starting a family comes with any Advanced features pack.';
+
+async function callerEntitled(request) {
+  const uid = request.auth.uid;
+  const token = request.auth.token || {};
+  const [actions, allow] = await Promise.all([
+    db().doc(`users/${uid}/entitlements/actions`).get(),
+    db().doc(PATHS.familyAllowlist).get(),
+  ]);
+  return memberEntitled({
+    uid, email: token.email, emailVerified: token.email_verified,
+    actions: actions.exists ? actions.data() : null, allowlist: allow.exists ? allow.data() : null,
+  });
+}
+
+const createFamily = onCall(callOpts, async (request) => {
+  const uid = requireUid(request);
+  if (FAMILY_SYNC_POLICY !== 'always' && !(await callerEntitled(request))) {
+    throw new HttpsError('failed-precondition', NEEDS_PACK_TO_START);
+  }
+  const name = cleanName((request.data || {}).name) || 'Our family';
+  const keep = (request.data || {}).keep === true;
+  const ref = db().collection('families').doc();
+  await db().runTransaction(async (tx) => {
+    const mine = await tx.get(memberRef(uid));
+    const already = familiesOf(mine.exists ? mine.data() : null);
+    if (already.length > 0 && !keep) {
+      throw new HttpsError('failed-precondition', "You're already in a family. Leave it first.");
+    }
+    if (already.length >= MAX_FAMILIES_PER_PERSON) {
+      throw new HttpsError('resource-exhausted', `You can be in up to ${MAX_FAMILIES_PER_PERSON} families.`);
+    }
+    tx.set(ref, {
+      name,
+      createdBy: uid,
+      createdAt: FieldValue.serverTimestamp(),
+      members: { [uid]: memberEntry(request.auth) },
+      memberUids: [uid],
+      entitled: false,
+    });
+    tx.set(memberRef(uid), { familyId: ref.id, familyIds: [...already, ref.id], joinedAt: FieldValue.serverTimestamp() });
+  });
+  return { familyId: ref.id };
+});
+
+const familyInvite = onCall(callOpts, async (request) => {
+  const uid = requireUid(request);
+  const mine = await memberRef(uid).get();
+  const fid = pickFamily(mine.exists ? mine.data() : null, (request.data || {}).familyId);
+  if (!fid) throw new HttpsError('failed-precondition', "You're not in a family yet.");
+  const family = await familyRef(fid).get();
+  if (!family.exists || !(uid in (family.data().members || {}))) {
+    throw new HttpsError('failed-precondition', "You're not in a family yet.");
+  }
+  const { randomBytes } = require('node:crypto');
+  const expiresAt = Date.now() + INVITE_DAYS * DAY_MS;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = makeCode(randomBytes);
+    try {
+      await db().collection('familyInvites').doc(code).create({
+        familyId: fid, createdBy: uid, createdAt: FieldValue.serverTimestamp(),
+        expiresAt: new Date(expiresAt),
+      });
+      return { code, expiresAt, link: LINK_BASE + code };
+    } catch (e) {
+      if (e && (e.code === 6 || e.code === 'already-exists')) continue; // taken: draw again
+      throw e;
+    }
+  }
+  throw new HttpsError('unavailable', 'Could not make an invite. Try again.');
+});
+
+const joinFamily = onCall(callOpts, async (request) => {
+  const uid = requireUid(request);
+  const code = normalizeCode((request.data || {}).code);
+  const keep = (request.data || {}).keep === true;
+  if (!code) throw new HttpsError('invalid-argument', "That code doesn't look right.");
+  const result = await db().runTransaction(async (tx) => {
+    const inviteSnap = await tx.get(db().collection('familyInvites').doc(code));
+    const invite = inviteSnap.exists ? inviteSnap.data() : null;
+    const ref = invite && typeof invite.familyId === 'string' ? familyRef(invite.familyId) : null;
+    const famSnap = ref ? await tx.get(ref) : null;
+    const mineSnap = await tx.get(memberRef(uid));
+    const decision = decideFamilyJoin({
+      invite, family: famSnap && famSnap.exists ? famSnap.data() : null,
+      membership: mineSnap.exists ? mineSnap.data() : null, uid, now: Date.now(), keep,
+    });
+    if (!decision.ok) return decision;
+    if (!decision.alreadyMember) {
+      tx.update(ref, { [`members.${uid}`]: memberEntry(request.auth), memberUids: FieldValue.arrayUnion(uid) });
+      const others = familiesOf(mineSnap.exists ? mineSnap.data() : null).filter((id) => id !== ref.id);
+      tx.set(memberRef(uid), { familyId: ref.id, familyIds: [...others, ref.id], joinedAt: FieldValue.serverTimestamp() });
+    }
+    return { ...decision, familyId: ref.id, name: famSnap.data().name };
+  });
+  if (!result.ok) throw new HttpsError(result.code, result.message);
+  return { familyId: result.familyId, name: result.name, alreadyMember: result.alreadyMember };
+});
+
+/** Deletes the shared data of a family nobody is in any more (best effort; nobody can read it anyway). */
+async function deleteFamilyData(fid) {
+  for (const c of DATA_COLLECTIONS) {
+    const docs = await familyRef(fid).collection(c).listDocuments();
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = db().batch();
+      docs.slice(i, i + 400).forEach((d) => batch.delete(d));
+      await batch.commit();
+    }
+  }
+}
+
+const leaveFamily = onCall(callOpts, async (request) => {
+  const uid = requireUid(request);
+  const asked = (request.data || {}).uid;
+  const target = typeof asked === 'string' && asked ? asked : uid;
+  const mine = await memberRef(uid).get();
+  const fid = pickFamily(mine.exists ? mine.data() : null, (request.data || {}).familyId);
+  if (!fid) throw new HttpsError('not-found', "You're not in a family.");
+  const result = await db().runTransaction(async (tx) => {
+    const famSnap = await tx.get(familyRef(fid));
+    const targetSnap = await tx.get(memberRef(target));
+    const decision = decideLeave({ family: famSnap.exists ? famSnap.data() : null, uid, target });
+    if (!decision.ok) return decision;
+    if (decision.lastOne) {
+      tx.delete(familyRef(fid));
+    } else {
+      tx.update(familyRef(fid), { [`members.${target}`]: FieldValue.delete(), memberUids: FieldValue.arrayRemove(target) });
+    }
+    // app 1.0.41: the target keeps their other families; their current one moves on if it was this one.
+    const next = afterLeaving(targetSnap.exists ? targetSnap.data() : null, fid);
+    if (!next) {
+      tx.delete(memberRef(target));
+    } else {
+      tx.set(memberRef(target), { familyIds: next.familyIds,
+        familyId: next.familyId == null ? FieldValue.delete() : next.familyId }, { merge: true });
+    }
+    return decision;
+  });
+  if (!result.ok) throw new HttpsError(result.code, result.message);
+  if (result.lastOne) await deleteFamilyData(fid).catch((e) => console.error('family data cleanup failed', e && e.code));
+  return { left: true, familyDeleted: result.lastOne };
+});
+
+const familyStatus = onCall(callOpts, async (request) => {
+  const uid = requireUid(request);
+  const mine = await memberRef(uid).get();
+  const fid = pickFamily(mine.exists ? mine.data() : null, (request.data || {}).familyId);
+  if (!fid) return { familyId: null, entitled: false };
+  const famSnap = await familyRef(fid).get();
+  if (!famSnap.exists) return { familyId: null, entitled: false };
+  const uids = Array.isArray(famSnap.data().memberUids) ? famSnap.data().memberUids : [];
+  const allowSnap = await db().doc(PATHS.familyAllowlist).get();
+  const allowlist = allowSnap.exists ? allowSnap.data() : null;
+  const { getAuth } = require('firebase-admin/auth');
+  const flags = await Promise.all(uids.map(async (m) => {
+    const actions = await db().doc(`users/${m}/entitlements/actions`).get();
+    let email = null;
+    let emailVerified = false;
+    if (allowlist && Array.isArray(allowlist.emails) && allowlist.emails.length) {
+      try {
+        const u = await getAuth().getUser(m);
+        email = u.email || null;
+        emailVerified = u.emailVerified === true;
+      } catch (e) { /* deleted account: not entitled by email */ }
+    }
+    return memberEntitled({ uid: m, email, emailVerified, actions: actions.exists ? actions.data() : null, allowlist });
+  }));
+  const entitled = familyEntitled(flags);
+  if (famSnap.data().entitled !== entitled || !famSnap.data().entitledCheckedAt) {
+    await familyRef(fid).update({ entitled, entitledCheckedAt: FieldValue.serverTimestamp() });
+  }
+  return { familyId: fid, entitled };
+});
+
+/** The family a call is about: [asked] when it is one of the person's, else their current one (null: none). */
+function pickFamily(membership, asked) {
+  const mine = familiesOf(membership);
+  if (typeof asked === 'string' && asked) return mine.includes(asked) ? asked : null;
+  const cur = membership && membership.familyId;
+  return typeof cur === 'string' && cur ? cur : null;
+}
+
+/** Pure: may the current family become [asked] (a family id, or null = "Just me")? */
+function decideSwitch(membership, family, uid, asked) {
+  if (asked === null) return { ok: true };
+  if (typeof asked !== 'string' || !familiesOf(membership).includes(asked)) {
+    return { ok: false, code: 'not-found', message: "You're not in that family." };
+  }
+  const uids = family && Array.isArray(family.memberUids) ? family.memberUids : [];
+  if (!uids.includes(uid)) return { ok: false, code: 'not-found', message: "You're not in that family any more." };
+  return { ok: true };
+}
+
+// app 1.0.41: the person's CURRENT family (null = "Just me": their own plan and list). Only their own record changes,
+// so only their own phones follow; the other members are untouched.
+const switchFamily = onCall(callOpts, async (request) => {
+  const uid = requireUid(request);
+  const raw = (request.data || {}).familyId;
+  const asked = raw === null || raw === undefined || raw === '' ? null : raw;
+  const result = await db().runTransaction(async (tx) => {
+    const mineSnap = await tx.get(memberRef(uid));
+    const membership = mineSnap.exists ? mineSnap.data() : null;
+    const famSnap = typeof asked === 'string' ? await tx.get(familyRef(asked)) : null;
+    const decision = decideSwitch(membership, famSnap && famSnap.exists ? famSnap.data() : null, uid, asked);
+    if (!decision.ok) return decision;
+    if (!membership) return { ok: true }; // just me, and in no family: nothing to write
+    tx.set(memberRef(uid), { familyIds: familiesOf(membership),
+      familyId: asked === null ? FieldValue.delete() : asked }, { merge: true });
+    return { ok: true };
+  });
+  if (!result.ok) throw new HttpsError(result.code, result.message);
+  return { familyId: asked };
+});
+
+module.exports = {
+  createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily,
+  cleanName, makeCode, decideFamilyJoin, decideLeave, memberEntitled, familyEntitled,
+  familiesOf, afterLeaving, pickFamily, decideSwitch,
+  MAX_FAMILY, MAX_FAMILIES_PER_PERSON, INVITE_DAYS, FAMILY_SYNC_POLICY, LINK_BASE, NEEDS_PACK_TO_START,
+};

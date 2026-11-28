@@ -1,0 +1,250 @@
+// Grocery list: All (the master list: items with no store) plus each store the phone pushed items to. An item with a
+// store shows only under that store (app 1.0.8). Ticking an item marks it bought (`checked: true`), as on the phone.
+// The phone keeps the stores list and aisle orders to itself; here the stores are the distinct `store` names.
+import { h, add, toast, confirmDialog, dialog } from '../dom.js';
+import { state, uid, space } from '../store.js';
+import { entryRecipe } from './plan.js';
+import { pushFields, createDoc, deleteDoc } from '../firebase.js';
+import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, groceryKey, listOf, newGroceryFields, parseQuantity, displayName } from '../model.js';
+import { familyToggle } from './family_toggle.js';
+
+const ui = { list: '', sel: new Set() };
+
+export function storesOf(items) {
+  return [...new Set(items.map(listOf).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
+function nextOrder() {
+  let max = 0;
+  for (const g of state.grocery.values()) if (Number.isInteger(g.sortOrder) && g.sortOrder > max) max = g.sortOrder;
+  return max + 1;
+}
+
+function itemRow(g, stores) {
+  const amt = amountText(g.amount, g.unit, g.unitText);
+  const move = h('select.small', {
+    'aria-label': `Move ${g.name} to a store`,
+    onchange: (e) => pushFields(space(), 'grocery', g.id, { store: e.target.value || null })
+      .catch(() => toast("Couldn't move it.")),
+  }, h('option', { value: '' }, 'All'), stores.map((s) => h('option', { value: s, selected: g.store === s ? true : null }, s)));
+  return h('li.gitem', { class: [g.checked ? 'done' : '', ui.sel.has(g.id) ? 'selected' : ''].join(' ') },
+    h('input.gsel', {
+      type: 'checkbox', checked: ui.sel.has(g.id), 'aria-label': `Select ${g.name}`, title: 'Select',
+      onchange: (e) => { if (e.target.checked) ui.sel.add(g.id); else ui.sel.delete(g.id); dispatchEvent(new HashChangeEvent('hashchange')); },
+    }),
+    h('label.gcheck',
+      h('input', {
+        type: 'checkbox', checked: !!g.checked, 'aria-label': `${g.name} bought`,
+        onchange: (e) => pushFields(space(), 'grocery', g.id, { checked: e.target.checked })
+          .catch(() => toast("Couldn't save. Check your connection.")),
+      }),
+      h('span.gname', g.name, amt ? h('span.gamt', ` ${amt}`) : null)),
+    (g.fromRecipes || []).length ? h('span.gfrom', g.fromRecipes.join(', ')) : g.pantryNote ? h('span.gfrom', `Pantry: ${g.pantryNote}`) : null,
+    stores.length ? move : null,
+    h('button.icon.small', { 'aria-label': `Edit ${g.name}`, title: 'Edit', onclick: () => editItem(g) }, '✎'),
+    h('button.icon.small', {
+      'aria-label': `Remove ${g.name}`,
+      onclick: () => deleteDoc(space(), 'grocery', g.id).then(() => toast(`Removed ${g.name}`, {
+        action: 'Undo', onAction: () => pushFields(space(), 'grocery', g.id, { isDeleted: false }),
+      })),
+    }, '×'));
+}
+
+export function renderGrocery(main) {
+  const items = [...state.grocery.values()];
+  const stores = storesOf(items);
+  if (ui.list && !stores.includes(ui.list)) ui.list = '';
+  const here = items.filter((g) => listOf(g) === ui.list);
+  // A selection only ever covers what this list shows.
+  for (const id of [...ui.sel]) if (!here.some((g) => g.id === id)) ui.sel.delete(id);
+  const picked = here.filter((g) => ui.sel.has(g.id));
+  const open = here.filter((g) => !g.checked);
+  const done = here.filter((g) => g.checked);
+
+  const groups = new Map();
+  for (const g of open.sort((a, b) => (AISLE_ORDER[a.category] ?? 99) - (AISLE_ORDER[b.category] ?? 99)
+    || (a.sortOrder ?? 0) - (b.sortOrder ?? 0))) {
+    const k = g.category || 'OTHER';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(g);
+  }
+
+  const input = h('input', { placeholder: 'Add an item, e.g. 2 lemons', 'aria-label': 'Add an item', 'data-keep': 'g-add', maxlength: 200 });
+  const submitAdd = (e) => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name) return;
+    input.value = '';
+    createDoc(space(), 'grocery', newGroceryFields({ name, sortOrder: nextOrder(), store: ui.list || null }))
+      .catch(() => toast("Couldn't add it. Check your connection."));
+  };
+
+  add(main,
+    familyToggle(),
+    h('div.page-head', h('h1', 'Grocery list'), h('div.tools', h('button.btn.ghost', { onclick: () => window.print() }, 'Print list'))),
+    h('div.chips', [['', 'All'], ...stores.map((s) => [s, s])].map(([v, label]) =>
+      h('button.chip', {
+        class: ui.list === v ? 'on' : '',
+        onclick: () => { ui.list = v; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); },
+      }, label, h('span.count', String(items.filter((g) => listOf(g) === v && !g.checked).length))))),
+    h('form.addbar', { onsubmit: submitAdd }, input, h('button.btn', { type: 'submit' }, 'Add')),
+    here.length ? selectionBar(here, picked, stores) : null,
+    !state.loaded.grocery ? h('div.empty', 'Loading your list…') : null,
+    state.loaded.grocery && !here.length ? h('div.empty', ui.list
+      ? `Nothing for ${ui.list} right now.` : 'Your list is empty. Add something above, or add a recipe from its page.') : null,
+    [...groups].map(([k, gs]) => h('section.aisle', h('h3', AISLE_LABEL[k] || 'Other'), h('ul.glist', gs.map((g) => itemRow(g, stores))))),
+    done.length ? h('section.aisle.bought',
+      h('div.row.between', h('h3', `Bought (${done.length})`),
+        h('button.btn.ghost.small', { onclick: () => clearBought(done) }, 'Clear bought')),
+      h('ul.glist', done.map((g) => itemRow(g, stores)))) : null,
+    stores.length ? null : h('p.muted.small',
+      'Stores you shop at are set up in the app. Items you push to a store there get their own list here too.'));
+}
+
+/** Select all / clear, and what to do with the selection: mark bought or not, move to a store or All, remove. */
+function selectionBar(here, picked, stores) {
+  const all = picked.length === here.length;
+  const redraw = () => dispatchEvent(new HashChangeEvent('hashchange'));
+  const write = async (fields, done) => {
+    try {
+      await Promise.all(picked.map((g) => pushFields(space(), 'grocery', g.id, fields)));
+      toast(done);
+    } catch {
+      toast("Couldn't update them all. Check your connection.");
+    }
+  };
+  return h('div.selbar', { role: 'toolbar', 'aria-label': 'Selected items' },
+    h('label.check', h('input', {
+      type: 'checkbox', checked: all && here.length > 0, 'aria-label': 'Select all',
+      onchange: (e) => { if (e.target.checked) here.forEach((g) => ui.sel.add(g.id)); else ui.sel.clear(); redraw(); },
+    }), all ? 'All selected' : picked.length ? `${picked.length} selected` : 'Select all'),
+    picked.length ? h('span.selbar-actions',
+      h('button.btn.ghost.small', { onclick: () => { ui.sel.clear(); redraw(); } }, 'Clear'),
+      h('button.btn.small', { onclick: () => write({ checked: true }, `Marked ${picked.length} bought`) }, 'Mark bought'),
+      picked.some((g) => g.checked) ? h('button.btn.ghost.small', { onclick: () => write({ checked: false }, 'Back on the list') }, 'Not bought') : null,
+      stores.length ? h('select.small', {
+        'aria-label': 'Move selected to',
+        onchange: (e) => {
+          const v = e.target.value;
+          if (v === '-') return;
+          write({ store: v || null }, v ? `Moved ${picked.length} to ${v}` : `Moved ${picked.length} to All`);
+          ui.sel.clear();
+        },
+      }, h('option', { value: '-' }, 'Move to…'), h('option', { value: '' }, 'All'), stores.filter((s) => s !== ui.list).map((s) => h('option', { value: s }, s))) : null,
+      h('button.btn.ghost.small.danger-text', {
+        onclick: async () => {
+          const n = picked.length;
+          if (!(await confirmDialog(`Remove ${n} item${n === 1 ? '' : 's'}?`, 'They leave this list on every device.', 'Remove', true))) return;
+          const ids = picked.map((g) => g.id);
+          await Promise.all(ids.map((id) => deleteDoc(space(), 'grocery', id))).catch(() => toast("Couldn't remove them all."));
+          ui.sel.clear();
+          toast(`Removed ${n}`, { action: 'Undo', onAction: () => ids.forEach((id) => pushFields(space(), 'grocery', id, { isDeleted: false })) });
+        },
+      }, 'Remove')) : null);
+}
+
+async function clearBought(done) {
+  const ok = await confirmDialog('Clear bought items?', `${done.length} ticked item${done.length > 1 ? 's' : ''} leave this list on every device.`, 'Clear');
+  if (!ok) return;
+  await Promise.all(done.map((g) => deleteDoc(space(), 'grocery', g.id))).catch(() => toast("Couldn't clear them all."));
+}
+
+async function editItem(g) {
+  const res = await dialog('Edit item', (close) => {
+    const amt = amountText(g.amount, g.unit, g.unitText);
+    const text = h('input', { value: amt ? `${amt} ${g.name}` : g.name, maxlength: 200, required: true });
+    const aisle = h('select', AISLES.map(([w, l]) => h('option', { value: w, selected: (g.category || 'OTHER') === w ? true : null }, l)));
+    return h('form.form', {
+      onsubmit: (e) => { e.preventDefault(); if (text.value.trim()) close({ text: text.value.trim(), category: aisle.value }); },
+    }, h('label', 'Item', text), h('label', 'Aisle', aisle),
+    h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save')));
+  });
+  if (!res) return;
+  const amt = amountText(g.amount, g.unit, g.unitText);
+  const original = amt ? `${amt} ${g.name}` : g.name;
+  const fields = { category: res.category };
+  if (res.text !== original) {
+    const q = parseQuantity(res.text);
+    Object.assign(fields, { name: displayName(q.name), key: groceryKey(q.name), amount: q.amount, unit: null, unitText: q.unitText });
+  }
+  pushFields(space(), 'grocery', g.id, fields).catch(() => toast("Couldn't save. Check your connection."));
+}
+
+/**
+ * Puts recipes' ingredients on the master list, like the phone's Make list: each [job] = {recipe, source} where
+ * source is `recipe:<id>` (from a recipe page) or `plan:<entry id>` (from the plan); a source already on the list is
+ * skipped, and an ingredient merges into an open master-list item with the same key and unit.
+ */
+export async function addToGrocery(jobs) {
+  const work = [...state.grocery.values()].map((g) => ({ ...g }));
+  let order = nextOrder();
+  const writes = [];
+  let added = 0;
+  let skipped = 0;
+  for (const { recipe: r, source } of jobs) {
+    if (work.some((g) => (g.sources || []).includes(source) && !g.checked)) { skipped++; continue; }
+    for (const i of r.ingredients || []) {
+      const name = i.name || i.raw;
+      if (!name) continue;
+      const key = groceryKey(name);
+      const same = work.find((g) => g.key === key && !g.checked && !g.store && (g.unit ?? null) === (i.unit ?? null)
+        && (g.unitText ?? null) === (i.unitText ?? null));
+      if (same) {
+        same.amount = same.amount?.min != null && i.amount?.min != null
+          ? { min: same.amount.min + i.amount.min, max: null } : same.amount ?? i.amount ?? null;
+        same.fromRecipes = [...new Set([...(same.fromRecipes || []), r.title])];
+        same.sources = [...new Set([...(same.sources || []), source])];
+        same.dirty = true;
+      } else {
+        const f = newGroceryFields({ name, sortOrder: order++ });
+        f.manual = false;
+        f.amount = i.amount?.min != null ? { min: i.amount.min, max: i.amount.max ?? null } : null;
+        f.unit = i.unit ?? null;
+        f.unitText = i.unitText ?? null;
+        f.fromRecipes = [r.title];
+        f.sources = [source];
+        work.push({ ...f, isNew: true });
+        added++;
+      }
+    }
+  }
+  for (const g of work) {
+    if (g.isNew) {
+      const { isNew, ...f } = g;
+      writes.push(createDoc(space(), 'grocery', f));
+    } else if (g.dirty) {
+      writes.push(pushFields(space(), 'grocery', g.id, { amount: g.amount, fromRecipes: g.fromRecipes, sources: g.sources }));
+    }
+  }
+  await Promise.all(writes);
+  return { changed: writes.length, added, skipped };
+}
+
+/** "Add to grocery list" from a recipe page. */
+export async function addRecipeToGrocery(r) {
+  if (!(r.ingredients || []).length) { toast('This recipe has no ingredients to add.'); return; }
+  try {
+    const res = await addToGrocery([{ recipe: r, source: `recipe:${r.id}` }]);
+    if (res.skipped) { toast(`${r.title} is already on your list.`); return; }
+    toast(`Added ${r.title} to your list (${res.changed} item${res.changed === 1 ? '' : 's'})`, {
+      action: 'Open list', onAction: () => { location.hash = '#/grocery'; },
+    });
+  } catch {
+    toast("Couldn't add everything. Check your connection.");
+  }
+}
+
+/** The plan's recipes between two days onto the list, each planned meal once. */
+export async function addPlanToGrocery(entries) {
+  const jobs = entries.filter((e) => e.kind === 'RECIPE').map((e) => ({ recipe: entryRecipe(e), source: `plan:${e.id}` }))
+    .filter((j) => j.recipe);
+  if (!jobs.length) { toast('No recipes are planned on those days.'); return; }
+  try {
+    const res = await addToGrocery(jobs);
+    const meals = jobs.length - res.skipped;
+    toast(meals ? `Added ${meals} meal${meals === 1 ? '' : 's'} to your list${res.skipped ? ` (${res.skipped} already there)` : ''}`
+      : 'Those meals are already on your list.', { action: 'Open list', onAction: () => { location.hash = '#/grocery'; } });
+  } catch {
+    toast("Couldn't add everything. Check your connection.");
+  }
+}

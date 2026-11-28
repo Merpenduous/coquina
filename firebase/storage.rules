@@ -1,0 +1,38 @@
+rules_version = '2';
+
+// Coquina Storage rules (photo backup, 0.2.12). Deny by default; project demo-coquina in the emulator.
+//
+//   users/{uid}/recipes/{recipeId}/{hash}.jpg   a recipe photo of one's own
+//   users/{uid}/cooks/{logId}/{hash}.jpg        an "I made this" photo
+//
+// Only the owner, by exact path: nothing is public and nobody can list, not even the owner (the app never needs to).
+// Objects are content-hashed, so they are created once and never changed. Photos of recipes shared to a group stay
+// private: that would need Firestore lookups from these rules (a project-wide permission) and is not built.
+// Keep in step with the app's PhotoRefs (domain/PhotoBackup.kt).
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{uid}/{kind}/{docId}/{file} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function goodPath() {
+        return kind in ['recipes', 'cooks']
+          && docId.matches('^[A-Za-z0-9_-]{1,128}$')
+          && file.matches('^[0-9a-f]{32}[.]jpg$');
+      }
+      function goodPhoto() {
+        return request.resource.contentType == 'image/jpeg'
+          && request.resource.size > 0
+          && request.resource.size <= 512 * 1024;
+      }
+      allow get: if isOwner() && goodPath();
+      allow create: if isOwner() && goodPath() && goodPhoto() && resource == null;
+      allow delete: if isOwner() && goodPath();
+      allow list, update: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

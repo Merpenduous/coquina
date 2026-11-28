@@ -1,0 +1,720 @@
+// Coquina Cloud Functions (v2, plain JavaScript, Node 22).
+//
+// EMULATOR ONLY for now: project demo-coquina, started with `firebase emulators:start` from Claude/firebase.
+// Nothing here is deployed anywhere without Todd's OK.
+//
+//   aiRequest({kind, payload})  -> {ok:true, text, remaining}  |  {ok:false, reason, message, remaining, resetsOn}
+//   getQuota()                  -> {used, limit, remaining, plus, source: 'family'|'play'|null, resetsOn}
+//   deleteAccount()             -> {ok:true, deleted:{...counts}}  (all the caller's cloud data, then the Auth user)
+//
+// Both need a signed-in user. App Check is enforced in production; the emulator has no App Check, so enforcement
+// is switched off only when FUNCTIONS_EMULATOR is set (the Android debug build never sends an App Check token).
+'use strict';
+
+const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
+const { initializeApp, getApp } = require('firebase-admin/app');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+
+const { AI_LIMITS, AI_KINDS, PATHS, REGION, AI_FUNCTION_TIMEOUT_SECONDS, AI_ENFORCE_APP_CHECK, ADAPT_DISCLAIMER,
+  ADAPT_PENDING_HOURS, PAID_LIMITS } = require('./config');
+const { randomUUID } = require('node:crypto');
+const adaptLib = require('./lib/adapt');
+const quota = require('./lib/quota');
+const { resolvePlus } = require('./lib/plus');
+const { callModel, ModelAnswerError } = require('./lib/model');
+const { modelFailure } = require('./lib/aiErrors');
+const { getAuth } = require('firebase-admin/auth');
+const { getStorage } = require('firebase-admin/storage');
+const { deleteUserData, deletePhotosAndUser } = require('./lib/deleteAccount');
+const ledger = require('./lib/ledger');
+const { applyRevenueCatEvent } = require('./lib/revenueCat');
+
+initializeApp();
+const db = getFirestore();
+
+const inEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
+
+/** Production: true. Emulator: false (no App Check there). Exported for the tests. */
+function callableOptions() {
+  return { region: REGION, enforceAppCheck: !inEmulator, cors: false };
+}
+
+/**
+ * aiRequest + getQuota only: App Check is off on purpose (why: AI_ENFORCE_APP_CHECK in config.js). Sign-in is still
+ * required and the per-person and app-wide quotas cap the spend.
+ */
+function aiCallableOptions() {
+  return { ...callableOptions(), enforceAppCheck: AI_ENFORCE_APP_CHECK && !inEmulator };
+}
+
+function requireUser(request) {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError('unauthenticated', 'Sign in to use advanced features.');
+  }
+  return request.auth;
+}
+
+/**
+ * Counter docs for one request. userRef = usage/{uid}_YYYY-MM (the app reads it); identityRef =
+ * usage/id_<sha256>_YYYY-MM keyed on the person (verified email or Google id), or null when the token has neither.
+ * Both carry the monthly `count` plus today's `{day, dayCount}`; the larger of the two is what counts, so deleting
+ * the account and signing in again (a new uid) does not reset anything.
+ */
+function usageRefs(auth, now) {
+  const col = db.collection(PATHS.usageCollection);
+  const key = quota.identityKey(auth.token);
+  return {
+    userRef: col.doc(quota.userUsageId(auth.uid, now)),
+    identityRef: key ? col.doc(quota.identityUsageId(key, now)) : null,
+    globalRef: col.doc(quota.globalUsageId(now)),
+    freeGlobalRef: col.doc(quota.freeGlobalUsageId(now)),
+  };
+}
+
+function countsFrom(snap, now) {
+  const d = snap && snap.exists ? snap.data() : null;
+  return { month: (d && Number(d.count)) || 0, day: quota.dayCountOf(d, now) };
+}
+
+/**
+ * Takes what one request costs. Phase 8 (app 1.0.13): family = the old monthly counters (Plus limits); everyone else
+ * spends actions from their ledger. There are no free actions (Todd, 2026-11-26).
+ * Todd's change (1.0.22): moved out of aiRequest unchanged, so the Save of a "partly" Adapt answer ('adaptsave') pays
+ * the same way. Answers {refused} (the ok:false answer to send) or {giveBack, extra, refunded}: giveBack() returns the
+ * request, extra = what an ok answer adds (remaining, balance), refunded = the same numbers once given back.
+ */
+async function takeUses(auth, kind, payload, now, plus) {
+  const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
+  const resetsOn = quota.isoDate(quota.resetDate(now));
+  let charge; // how to give the request back if the model call fails
+  let answerExtra; // what an ok answer adds (remaining, balance)
+  let refunded;
+  let paidRefs = null; // Todd's change (1.0.25 server): where a paid request's real cost is counted
+  if (plus) {
+    // A photo scan counts as two uses (Todd's change, app 1.0.10); everything else as one.
+    // Todd's change (1.0.38): a batch Clean up counts one use per recipe.
+    const uses = kind === 'tidybatch' ? ledger.batchSize(payload)
+      : (AI_LIMITS.usesPerKind && AI_LIMITS.usesPerKind[kind]) || 1;
+    const today = quota.dayKey(now);
+    const { userRef, identityRef } = usageRefs(auth, now);
+    const outcome = await db.runTransaction(async (tx) => {
+      const [userSnap, identitySnap, globalSnap] = await Promise.all([
+        tx.get(userRef), identityRef ? tx.get(identityRef) : Promise.resolve(null), tx.get(globalRef)]);
+      const u = countsFrom(userSnap, now);
+      const id = countsFrom(identitySnap, now);
+      const userCount = Math.max(u.month, id.month);
+      const dayCount = Math.max(u.day, id.day);
+      const g = globalSnap.exists ? globalSnap.data() : {};
+      const globalCount = Number(g.count) || 0;
+      const spentMicros = Number(g.spentMicros) || 0;
+      const c = ledger.caps(g);
+      // Needs room for every use it counts as: judged as if the uses before the last one were already spent.
+      const decision = quota.decide({ userCount: userCount + uses - 1, globalCount: 0, plus,
+        dayCount: dayCount + uses - 1, spentMicros: 0 });
+      if (!decision.allowed) return { ...decision, userCount };
+      if (globalCount + uses > c.count || spentMicros >= c.spendMicros) {
+        return { allowed: false, reason: 'global', limit: decision.limit, userCount };
+      }
+      const counter = { count: userCount + uses, day: today, dayCount: dayCount + uses, month: quota.monthKey(now),
+        updatedAt: FieldValue.serverTimestamp() };
+      tx.set(userRef, { ...counter, plus, uid: auth.uid }, { merge: true });
+      // The identity doc holds only the hash (in its id) and the counts: no uid, no email.
+      if (identityRef) tx.set(identityRef, counter, { merge: true });
+      tx.set(globalRef, { count: globalCount + uses, month: quota.monthKey(now),
+        updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return { ...decision, userCount: userCount + uses };
+    });
+    if (!outcome.allowed) {
+      const message = outcome.reason === 'global' ? quota.globalMessage(now)
+        : outcome.reason === 'daily' ? quota.dailyMessage(outcome.dailyLimit)
+          : quota.limitMessage(outcome.limit, now);
+      return { refused: { ok: false, reason: outcome.reason, message,
+        remaining: Math.max(0, outcome.limit - outcome.userCount), resetsOn } };
+    }
+    // giveBack(n) returns n of the uses (a batch Clean up gives back the recipes it left unchanged); default all.
+    charge = (n = uses) => {
+      const k = Math.max(0, Math.min(uses, n));
+      const giveBack = { count: FieldValue.increment(-k), dayCount: FieldValue.increment(-k) };
+      return Promise.all([
+        userRef.update(giveBack),
+        identityRef ? identityRef.update(giveBack) : Promise.resolve(),
+        globalRef.update({ count: FieldValue.increment(-k) }),
+      ]);
+    };
+    answerExtra = { remaining: Math.max(0, outcome.limit - outcome.userCount), resetsOn };
+    refunded = { remaining: Math.max(0, outcome.limit - outcome.userCount + uses), resetsOn };
+  } else {
+    const cost = ledger.actionCost(kind, payload);
+    const actionsRef = db.doc(PATHS.actions(auth.uid));
+    // Todd's change (1.0.25 server): paid requests skip the $50 free/family cap and meet the paid backstops instead.
+    paidRefs = {
+      month: db.collection(PATHS.usageCollection).doc(ledger.paidUsageId(quota.monthKey(now))),
+      user: db.collection(PATHS.usageCollection).doc(ledger.paidUserUsageId(auth.uid, quota.dayKey(now))),
+    };
+    const outcome = await db.runTransaction(async (tx) => {
+      const [actionsSnap, paidSnap, userSnap] = await Promise.all([
+        tx.get(actionsRef), tx.get(paidRefs.month), tx.get(paidRefs.user)]);
+      const balance = (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0;
+      const decision = ledger.decidePaid({ balance, cost,
+        paidSpentMicros: paidSnap.exists ? Number(paidSnap.get('spentMicros')) || 0 : 0,
+        userDaySpentMicros: userSnap.exists ? Number(userSnap.get('spentMicros')) || 0 : 0 });
+      if (!decision.allowed) return { ...decision, balance };
+      tx.set(actionsRef, { balance: balance - cost, used: FieldValue.increment(cost),
+        updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.set(globalRef, { count: FieldValue.increment(cost), month: quota.monthKey(now),
+        updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return { allowed: true, balance: balance - cost };
+    });
+    if (!outcome.allowed && outcome.reason === 'paused') {
+      console.warn('aiRequest paid backstop reached', outcome.which);
+      return { refused: { ok: false, reason: 'paused', message: ledger.PAUSED_MESSAGE, counted: false,
+        remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), cost, resetsOn } };
+    }
+    if (!outcome.allowed) {
+      const message = outcome.reason === 'global' ? quota.globalMessage(now) : ledger.balanceMessage(outcome.balance, cost);
+      return { refused: { ok: false, reason: outcome.reason, message, remaining: Math.max(0, outcome.balance),
+        balance: Math.max(0, outcome.balance), cost, resetsOn } };
+    }
+    charge = (n = cost) => {
+      const k = Math.max(0, Math.min(cost, n));
+      return Promise.all([
+        actionsRef.update({ balance: FieldValue.increment(k), used: FieldValue.increment(-k) }),
+        globalRef.update({ count: FieldValue.increment(-k) }),
+      ]);
+    };
+    answerExtra = { remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance) };
+    refunded = { remaining: Math.max(0, outcome.balance + cost), balance: Math.max(0, outcome.balance + cost) };
+  }
+  return { giveBack: charge, extra: answerExtra, refunded, paidRefs };
+}
+
+/**
+ * Todd's change (1.0.22): Save of a "partly" Adapt answer (kind 'adaptsave', payload {"token"}): one action (family:
+ * one use), no model call. The token is the answer's saveToken (users/{uid}/entitlements/adaptPending, server
+ * writes only); paying twice for one token is impossible (a repeat answers ok with nothing taken).
+ */
+async function adaptSave(auth, payload) {
+  const token = adaptLib.saveTokenOf(payload);
+  const pendingRef = db.doc(PATHS.adaptPending(auth.uid));
+  const now = new Date();
+  const claim = await db.runTransaction(async (tx) => {
+    const s = await tx.get(pendingRef);
+    const d = s.exists ? s.data() : null;
+    if (!token || !d || d.token !== token) return 'expired';
+    if (d.state === 'paid') return 'paid';
+    const millis = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : 0);
+    if (d.state === 'charging') return now.getTime() - millis(d.updatedAt) > 120000 ? 'expired' : 'busy';
+    if (now.getTime() - millis(d.createdAt) > ADAPT_PENDING_HOURS * 3600000) return 'expired';
+    tx.update(pendingRef, { state: 'charging', updatedAt: FieldValue.serverTimestamp() });
+    return 'claimed';
+  });
+  const saved = JSON.stringify({ kind: 'adaptsave', saved: true });
+  if (claim === 'expired') return { ok: false, reason: 'expired', message: adaptLib.EXPIRED_MESSAGE, counted: false };
+  if (claim === 'busy') return { ok: false, reason: 'busy', message: adaptLib.BUSY_MESSAGE, counted: false };
+  if (claim === 'paid') return { ok: true, text: saved };
+  const reopen = () => pendingRef.update({ state: 'open', updatedAt: FieldValue.serverTimestamp() }).catch(() => {});
+  let taken;
+  try {
+    const { plus } = await resolvePlus(db, auth);
+    taken = await takeUses(auth, 'adapt', '', now, plus);
+  } catch (e) {
+    await reopen();
+    throw e;
+  }
+  if (taken.refused) {
+    await reopen();
+    return taken.refused;
+  }
+  await pendingRef.update({ state: 'paid', paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+  return { ok: true, text: saved, ...taken.extra };
+}
+
+// timeoutSeconds sits above the model client's timeout x (retries + 1) (config.js ANTHROPIC).
+const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_TIMEOUT_SECONDS }, async (request) => {
+  const auth = requireUser(request);
+  const data = request.data || {};
+  const kind = typeof data.kind === 'string' ? data.kind.trim().toLowerCase() : '';
+  // Todd's change (1.0.22): Save of a "partly" Adapt answer pays here, without a model call.
+  if (kind === 'adaptsave') return adaptSave(auth, data.payload == null ? '' : String(data.payload).slice(0, 200));
+  if (!AI_KINDS.includes(kind)) throw new HttpsError('invalid-argument', 'Unknown AI request.');
+  const payload = data.payload == null ? '' : String(data.payload);
+  const maxChars = kind === 'scan' ? AI_LIMITS.scanMaxPayloadChars
+    : kind === 'learnformat' ? AI_LIMITS.learnFormatMaxPayloadChars : AI_LIMITS.maxPayloadChars;
+  if (payload.length > maxChars) throw new HttpsError('invalid-argument', 'That request is too long.');
+  const now = new Date();
+  // Todd's change (1.0.22): no Adapt until the person accepted the current disclaimer (the app writes
+  // users/{uid}/consents/adapt_v{N} first). Nothing is taken.
+  if (kind === 'adapt' && !(await db.doc(PATHS.consent(auth.uid, ADAPT_DISCLAIMER.docId)).get()).exists) {
+    return { ok: false, reason: 'consent', message: adaptLib.CONSENT_MESSAGE, counted: false };
+  }
+  const { plus } = await resolvePlus(db, auth);
+  const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
+  const taken = await takeUses(auth, kind, payload, now, plus);
+  if (taken.refused) return taken.refused;
+  const charge = taken.giveBack;
+  const answerExtra = taken.extra;
+
+  // The real cost of this call goes on the month's spend (usage/_global_YYYY-MM spentMicros) whether or not the answer
+  // passes its checks: the tokens were paid for either way.
+  let spend = 0;
+  const onUsage = ({ model, usage, fallback }) => { spend += quota.costMicros(usage, model, fallback); };
+  // Todd's change (1.0.25 server): a paid request's cost goes on the paid counters (month + this person's day), not on
+  // the $50 free/family counter; a warning is logged when a counter passes 80% of its cap.
+  const addSpend = () => {
+    if (spend <= 0) return Promise.resolve();
+    const fail = (e) => console.error('aiRequest spend not recorded', spend, e && e.code);
+    if (!taken.paidRefs) {
+      return globalRef.set({ spentMicros: FieldValue.increment(spend) }, { merge: true }).catch(fail);
+    }
+    return recordPaidSpend(taken.paidRefs, spend).catch(fail);
+  };
+
+  let text;
+  try {
+    text = await callModel(kind, payload, onUsage);
+    await addSpend();
+  } catch (e) {
+    await addSpend();
+    // Status / stop reason only: never the payload or the answer. A ModelAnswerError's message is always one of our own
+    // fixed sentences (which check failed), so it is safe to log.
+    console.error('aiRequest model call failed', kind, (e && (e.stopReason || e.status || e.name)) || 'error',
+      e instanceof ModelAnswerError ? e.message : '');
+    // Give it back: a failed model call (or a refused answer) never costs the person anything.
+    await charge().catch(() => {});
+    // 1.0.12: say WHY (refused answer vs model down) in details; the code stays `unavailable` for older apps.
+    const f = modelFailure(e);
+    throw new HttpsError(f.code, f.message, f.details);
+  }
+  // Todd's change (1.0.22): the adapt verdict. "not" = a refusal, "partly" = free until Save; both give the use back.
+  if (kind === 'adapt') {
+    const v = adaptLib.verdictOf(text);
+    if (v && v.verdict === 'not') {
+      await charge().catch(() => {});
+      return { ok: false, reason: 'notAdaptable', message: adaptLib.notAdaptableMessage(v.reason), why: v.reason,
+        counted: false, ...taken.refunded };
+    }
+    if (v && v.verdict === 'partly') {
+      await charge().catch(() => {});
+      const saveToken = randomUUID();
+      await db.doc(PATHS.adaptPending(auth.uid)).set({ token: saveToken, state: 'open',
+        createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+      return { ok: true, text: JSON.stringify({ ...JSON.parse(text), saveToken }), counted: false, ...taken.refunded };
+    }
+  }
+  // Todd's change (1.0.25): a Clean up answer that changes nothing worth having (every edit was trivial or undone by
+  // the checks) is free: the use is given back and the app shows the recipe as already tidy.
+  // Todd's change (1.0.26): a "Go further" Simplify pass that changed nothing is free too.
+  if ((kind === 'tidy' || kind === 'simplify') && unchangedAnswer(text)) {
+    await charge().catch(() => {});
+    return { ok: true, text, counted: false, ...taken.refunded };
+  }
+  // Todd's change (1.0.38): a batch Clean up costs one use per recipe it changed; recipes left unchanged (or refused
+  // by the checks) are given back, and a batch that changed nothing is free.
+  if (kind === 'tidybatch') {
+    const { total, back } = batchRefund(text);
+    if (total > 0 && back >= total) {
+      await charge().catch(() => {});
+      return { ok: true, text, counted: false, ...taken.refunded };
+    }
+    if (back > 0) {
+      await charge(back).catch(() => {});
+      const bump = (o) => ({ ...o, remaining: o.remaining + back, ...(o.balance !== undefined ? { balance: o.balance + back } : {}) });
+      return { ok: true, text, ...bump(answerExtra), givenBack: back };
+    }
+  }
+  return { ok: true, text, ...answerExtra };
+});
+
+async function recordPaidSpend(refs, spend) {
+  const month = Math.round(PAID_LIMITS.monthlyCapDollars * 1e6);
+  const day = Math.round(PAID_LIMITS.perUserDailyDollars * 1e6);
+  const [m, u] = await Promise.all([refs.month.get(), refs.user.get()]);
+  const before = (s) => (s.exists ? Number(s.get('spentMicros')) || 0 : 0);
+  if (ledger.crossesWarning(before(m), spend, month)) console.warn('aiRequest paid month spend passed 80% of its cap');
+  if (ledger.crossesWarning(before(u), spend, day)) console.warn('aiRequest one account passed 80% of its paid day cap');
+  await Promise.all([
+    refs.month.set({ spentMicros: FieldValue.increment(spend), updatedAt: FieldValue.serverTimestamp() }, { merge: true }),
+    refs.user.set({ spentMicros: FieldValue.increment(spend), updatedAt: FieldValue.serverTimestamp() }, { merge: true }),
+  ]);
+}
+
+/** Recipes in a tidybatch answer, and how many of them were left unchanged or refused (given back). */
+function batchRefund(text) {
+  try {
+    const recipes = JSON.parse(text).recipes;
+    if (!Array.isArray(recipes)) return { total: 0, back: 0 };
+    return { total: recipes.length, back: recipes.filter((r) => r && (r.unchanged === true || r.refused === true)).length };
+  } catch (e) {
+    return { total: 0, back: 0 };
+  }
+}
+
+function unchangedAnswer(text) {
+  try { return JSON.parse(text).unchanged === true; } catch (e) { return false; }
+}
+
+const getQuota = onCall(aiCallableOptions(), async (request) => {
+  const auth = requireUser(request);
+  const now = new Date();
+  const { plus, source } = await resolvePlus(db, auth);
+  const actionsSnap = await db.doc(PATHS.actions(auth.uid)).get();
+  const balance = Math.max(0, (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0);
+  const resetsOn = quota.isoDate(quota.resetDate(now));
+  // Phase 8 (app 1.0.13): `ledger: true` + `balance` tell a new app the person's actions; used/limit stay for apps up
+  // to 1.0.12, which show "N of M left this month" (for a pack buyer that reads "balance of balance").
+  if (!plus) {
+    return { used: 0, limit: balance, remaining: balance, plus: false, source: null, resetsOn, ledger: true, balance };
+  }
+  const { userRef, identityRef } = usageRefs(auth, now);
+  const [userSnap, identitySnap] = await Promise.all([userRef.get(), identityRef ? identityRef.get() : null]);
+  const u = countsFrom(userSnap, now);
+  const id = countsFrom(identitySnap, now);
+  const used = Math.max(u.month, id.month);
+  const limit = quota.limitFor(plus);
+  const dailyLimit = quota.dailyLimitFor(plus);
+  return { used, limit, remaining: Math.max(0, limit - used), plus,
+    // "family" | "play" | null: the app's PlusEntitlementService maps this to AiQuota.plusSource.
+    source: String(source).toLowerCase(),
+    resetsOn, usedToday: Math.max(u.day, id.day), dailyLimit, ledger: true, balance };
+});
+
+/** The project's default bucket (FIREBASE_CONFIG storageBucket), or null when none is named. */
+function photoBucket() {
+  const name = getApp().options.storageBucket;
+  return name ? getStorage().bucket(name) : null;
+}
+
+// deleteAccount(): the Play "delete your account in the app" requirement. Needs sign-in. Idempotent: running it
+// twice (or after a half-finished run) just finds less to delete. See lib/deleteAccount.js for exactly what goes.
+// 2026-11-26: App Check OFF here too (aiCallableOptions, AI_ENFORCE_APP_CHECK): Todd's GrapheneOS phone never passes
+// Play Integrity, so his delete was refused at 17:51Z ("AppCheck token was rejected", 401) and nothing was deleted.
+// Sign-in is still required, and the function only ever deletes the caller's own data.
+// Todd (17:40Z): the web app's origins may call deleteAccount (CORS); aiRequest stays cors: false.
+const deleteAccount = onCall({ ...aiCallableOptions(), timeoutSeconds: 300, cors: require('./config').WEB_ORIGINS }, async (request) => {
+  const auth = request.auth;
+  if (!auth || !auth.uid) throw new HttpsError('unauthenticated', 'Sign in to delete your account.');
+  try {
+    // 1.0.13: feedback sent with their verified email goes too.
+    const token = auth.token || {};
+    const email = token.email_verified === true ? token.email : null;
+    const deleted = await deleteUserData(db, auth.uid, { email });
+    deleted.photos = await deletePhotosAndUser(photoBucket(), getAuth(), auth.uid);
+    return { ok: true, deleted };
+  } catch (e) {
+    // Never echo internals (paths can hold other people's ids); the count of what went is enough.
+    console.error('deleteAccount failed', e && e.code);
+    throw new HttpsError('internal', 'Your account could not be fully deleted. Try again in a minute.');
+  }
+});
+
+// Groups agent: joinGroup({code}) lives in groups.js (invite codes; the only way to join a group).
+const { joinGroup, inviteToGroup } = require('./groups');
+
+// Family (Todd, 2026-11-27): shared plan / grocery / meal wishes; membership only through these callables.
+const { createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily } = require('./families');
+
+// Todd's change (app 1.0.11): saveImportFormat({mapping}) keeps a learned import format for everyone. Only this
+// function writes importFormats/*; the app checked the mapping against the file first (lib/importFormats.js checks
+// its shape again here). At most AI_LIMITS.formatSavesPerDay saves per person per day.
+const { cleanMapping, formatId } = require('./lib/importFormats');
+// Same App Check stance as aiRequest (AI_ENFORCE_APP_CHECK): GrapheneOS phones never pass Play Integrity.
+const saveImportFormat = onCall(aiCallableOptions(), async (request) => {
+  const auth = requireUser(request);
+  const mapping = cleanMapping((request.data || {}).mapping);
+  if (!mapping) throw new HttpsError('invalid-argument', 'That format could not be saved.');
+  const now = new Date();
+  const limitRef = db.collection(PATHS.usageCollection).doc(`formats_${auth.uid}_${quota.dayKey(now)}`);
+  const id = formatId(mapping);
+  const formatRef = db.collection(PATHS.importFormats).doc(id);
+  const saved = await db.runTransaction(async (tx) => {
+    const [snap, existing] = await Promise.all([tx.get(limitRef), tx.get(formatRef)]);
+    const count = (snap.exists && Number(snap.get('count'))) || 0;
+    if (count >= AI_LIMITS.formatSavesPerDay) return false;
+    tx.set(limitRef, { count: count + 1, uid: auth.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    // Security review (1.0.38): the first person to share a format keeps it. Before, anyone could save a mapping with
+    // the same file signature and overwrite a working format for every phone. Todd can still delete a bad one.
+    if (existing.exists && existing.get('createdBy') !== auth.uid) return true;
+    tx.set(formatRef, { ...mapping, createdBy: auth.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return true;
+  });
+  if (!saved) throw new HttpsError('resource-exhausted', 'Enough formats saved for today.');
+  return { ok: true, id };
+});
+
+// ---------------------------------------------------------------------------------------- Phase 8: RevenueCat webhook
+// RevenueCat posts every store event here (Project settings > Integrations > Webhooks). It sends the Authorization
+// header Todd sets there; the same value lives in Secret Manager as REVENUECAT_WEBHOOK_AUTH (stored with
+// D:\VS_Claude\tools\store-secret.ps1 and `firebase functions:secrets:set`, never in a file or chat). The app sets
+// the RevenueCat app user id to the Firebase uid, so app_user_id is the person whose ledger is credited.
+// Idempotent per store transaction (purchases/{store}_{transaction}); a refund (CANCELLATION on a one-time purchase)
+// takes the pack back, and REFUND_REVERSED gives it again. Always answers 200 once the event is understood (or is
+// one we ignore), so RevenueCat does not resend it forever; 401 for a wrong header, 500 to ask for a retry.
+const webhookOn = require('./config').REVENUECAT_WEBHOOK_ENABLED || inEmulator;
+const revenueCatAuth = webhookOn ? defineSecret('REVENUECAT_WEBHOOK_AUTH') : null;
+
+function sameSecret(a, b) {
+  const crypto = require('node:crypto');
+  const x = Buffer.from(String(a || ''));
+  const y = Buffer.from(String(b || ''));
+  return x.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+const revenueCatWebhook = !webhookOn ? null : onRequest({ region: REGION, secrets: [revenueCatAuth], cors: false }, async (req, res) => {
+  if (req.method !== 'POST') {
+    res.status(405).send('POST only');
+    return;
+  }
+  if (!sameSecret(req.get('Authorization'), revenueCatAuth.value())) {
+    res.status(401).send('Unauthorized');
+    return;
+  }
+  const event = req.body && req.body.event;
+  if (!event || typeof event !== 'object') {
+    res.status(200).json({ status: 'ignored', reason: 'no-event' });
+    return;
+  }
+  try {
+    const out = await applyRevenueCatEvent(db, event);
+    // Ids and counts only: never a purchase token or an email.
+    console.log('revenueCat', event.type, out.status, out.id || '', out.delta || 0);
+    res.status(200).json({ status: out.status });
+  } catch (e) {
+    console.error('revenueCat failed', event.type, e && (e.code || e.name));
+    res.status(500).send('Try again');
+  }
+});
+
+// ------------------------------------------------------------------------- Ideas moderation (Todd, 2026-11-27)
+// "Feedback publicly could get ugly. Can you moderate it nightly and stay safe from prompt injections". Why and how:
+// lib/moderation.js. Both functions write ONLY the moderation fields of ideas/{id} (and the spend counter).
+const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
+const moderation = require('./lib/moderation');
+
+/** A new idea is hidden at once and waits for the nightly check; the cheap filter may hold or reject it now. */
+const onIdeaCreated = onDocumentCreated({ document: 'ideas/{id}', region: REGION }, async (event) => {
+  const snap = event.data;
+  if (!snap) return;
+  const d = snap.data() || {};
+  if (d.moderation !== undefined) return; // written by an admin script (the seed) or already handled
+  // The emulator suites write ideas to test the rules; hiding them under the tests' feet would make those flaky.
+  if (inEmulator && process.env.MODERATE_IN_EMULATOR !== '1') return;
+  const now = new Date();
+  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  let postedToday = 1;
+  try {
+    const mine = await db.collection('ideas').where('uid', '==', String(d.uid || '')).get();
+    postedToday = mine.docs.filter((x) => {
+      const t = x.get('createdAt');
+      return t && typeof t.toDate === 'function' && t.toDate() >= dayStart;
+    }).length;
+  } catch (e) {
+    postedToday = 1; // the rate limit is a backstop; the post-rate rule (one a minute) still holds
+  }
+  const held = moderation.prefilter(d, postedToday);
+  await snap.ref.update({
+    hidden: true,
+    moderation: held ? held.status : 'pending',
+    moderationReason: held ? held.reason : '',
+    moderatedAt: FieldValue.serverTimestamp(),
+  });
+  console.log('idea moderation on create', held ? held.status : 'pending', held ? held.reason : '');
+});
+
+/** Every night at 03:00 US Central: classify the pending ideas (and, the first time, every idea never moderated). */
+const moderateIdeas = onSchedule({ schedule: '0 3 * * *', timeZone: 'America/Chicago', region: REGION,
+  timeoutSeconds: 300 }, async () => {
+  const all = await db.collection('ideas').get();
+  const todo = all.docs.filter((x) => moderation.needsClassifying(x.data()));
+  const counts = { looked: todo.length, approved: 0, rejected: 0, needs_human: 0, failedBatches: 0 };
+  if (!todo.length) {
+    console.log('ideas moderation run', JSON.stringify(counts));
+    return;
+  }
+  const now = new Date();
+  const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
+  const g = await globalRef.get();
+  if (g.exists && (Number(g.get('spentMicros')) || 0) >= quota.spendCapMicros()) {
+    console.warn('ideas moderation skipped: the month spend cap is reached');
+    return;
+  }
+  const { defaultClientFactory } = require('./lib/model');
+  const client = defaultClientFactory();
+  for (let i = 0; i < todo.length; i += moderation.BATCH) {
+    const batch = todo.slice(i, i + moderation.BATCH).map((x) => ({ ref: x.ref, data: x.data() }));
+    let verdicts;
+    try {
+      const response = await client.messages.create({
+        model: moderation.MODEL,
+        max_tokens: 1500,
+        system: moderation.SYSTEM_PROMPT,
+        messages: [{ role: 'user', content: moderation.userMessage(batch) }],
+      });
+      const spend = quota.costMicros(response.usage || {}, response.model || moderation.MODEL, false);
+      if (spend > 0) await globalRef.set({ spentMicros: FieldValue.increment(spend) }, { merge: true });
+      const text = (response.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+      verdicts = response.stop_reason === 'end_turn' ? moderation.parseVerdicts(text, batch.length)
+        : moderation.parseVerdicts('', batch.length);
+    } catch (e) {
+      counts.failedBatches += 1;
+      console.error('ideas moderation batch failed', (e && (e.status || e.name)) || 'error');
+      continue; // they stay pending for tomorrow
+    }
+    const stamp = FieldValue.serverTimestamp();
+    const w = db.batch();
+    batch.forEach((it, k) => {
+      const u = moderation.moderationUpdate(verdicts[k], stamp);
+      counts[u.moderation === 'approved' ? 'approved' : u.moderation === 'rejected' ? 'rejected' : 'needs_human'] += 1;
+      w.update(it.ref, u);
+    });
+    await w.commit();
+  }
+  console.log('ideas moderation run', JSON.stringify(counts));
+});
+
+// ------------------------------------------------------------------------- hard spending stop (Todd, 2026-11-27)
+// A $100/month Cloud Billing budget publishes to the `billing-kill` topic; at or over budget this detaches billing from
+// recipe-14bb2 (lib/billingStop.js). Its service account needs Project Billing Manager on the project (Todd grants it).
+const { onMessagePublished } = require('firebase-functions/v2/pubsub');
+const billingStop = require('./lib/billingStop');
+
+const stopBilling = onMessagePublished({ topic: 'billing-kill', region: REGION }, async (event) => {
+  const data = event.data && event.data.message ? event.data.message.data : null;
+  const d = billingStop.decide(billingStop.parseMessage(data));
+  if (!d.stop) {
+    console.log('stopBilling: no action,', d.reason);
+    return;
+  }
+  console.error('stopBilling: BUDGET REACHED, detaching billing from', billingStop.PROJECT_ID, '-', d.reason);
+  const { GoogleAuth } = require('google-auth-library');
+  const client = await new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-billing'] }).getClient();
+  const outcome = await billingStop.detachBilling((opts) => client.request(opts));
+  console.error('stopBilling:', outcome);
+});
+
+// Todd's change (app 1.0.37, "Build the family shopping notify, deploy the server part"): a NEW item on a family's
+// shared grocery list notifies the other members, one message per burst of adds (familyNotify.js).
+const { onDocumentCreatedWithAuthContext } = require('firebase-functions/v2/firestore');
+const familyNotify = require('./familyNotify');
+const onFamilyGroceryAdded = onDocumentCreatedWithAuthContext(
+  { document: 'families/{fid}/grocery/{id}', region: REGION, timeoutSeconds: 180, memory: '256MiB' },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    // Only a signed-in member's add notifies. Eventarc reports an end user as 'app_user' (the SDK's type list leaves it
+    // out), so anything but the Admin SDK / system / nobody with an id counts; the member check below is the guard.
+    const NOT_USER = new Set(['system', 'service_account', 'unauthenticated', 'api_key']);
+    const writer = event.authId && !NOT_USER.has(event.authType) ? event.authId : null;
+    if (!writer) console.log('family grocery notify: no user writer', { authType: event.authType || 'none' });
+    try {
+      const r = await familyNotify.onFamilyGroceryAdded({ fid: event.params.fid, writer, data: snap.data() }, {
+        db,
+        messaging: require('firebase-admin/messaging').getMessaging(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        now: () => Date.now(),
+      });
+      if (r.sent || r.pruned) console.log('family grocery notify', { sent: r.sent, pruned: r.pruned });
+    } catch (e) {
+      // Never the item or the names: only what failed.
+      console.error('family grocery notify failed', (e && (e.code || e.name)) || 'error');
+    }
+  });
+
+// ------------------------------------------------------------------------------- Todd's change (app 1.0.39): speak
+// Natural voices for Cook mode (lib/speak.js has the rules and why). Off by a server switch: config/speak {off: true}
+// answers "not available" and the app reads with the phone's own voice, no store review needed.
+const speakLib = require('./lib/speak');
+
+/** MP3 bytes for [text] in [voice]. The emulator never calls Google: it answers a tiny fixed "sound". */
+async function synthesize(voice, text) {
+  if (inEmulator) return Buffer.from(`FAKE-MP3:${voice}:${text.length}`);
+  const { GoogleAuth } = require('google-auth-library');
+  const client = await new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] }).getClient();
+  const res = await client.request({
+    url: 'https://texttospeech.googleapis.com/v1/text:synthesize',
+    method: 'POST',
+    data: speakLib.synthesizeBody(voice, text),
+    timeout: 20000,
+  });
+  const b64 = res && res.data && res.data.audioContent;
+  if (typeof b64 !== 'string' || !b64) throw new Error('no audio');
+  return Buffer.from(b64, 'base64');
+}
+
+const speak = onCall({ ...aiCallableOptions(), timeoutSeconds: 60 }, async (request) => {
+  const auth = requireUser(request);
+  const data = request.data || {};
+  const text = speakLib.cleanText(data.text);
+  const voice = speakLib.voiceOf(data.voice);
+  const recipeKey = speakLib.recipeKeyOf(data.recipeKey);
+  if (!text) return { ok: false, reason: 'tooLong', message: speakLib.MESSAGES.tooLong, counted: false };
+  if (!voice) return { ok: false, reason: 'voice', message: speakLib.MESSAGES.badVoice, counted: false };
+  if (!recipeKey) throw new HttpsError('invalid-argument', 'Which recipe is this?');
+  const switchSnap = await db.doc('config/speak').get();
+  if (switchSnap.exists && switchSnap.get('off') === true) {
+    return { ok: false, reason: 'off', message: speakLib.MESSAGES.down, counted: false };
+  }
+  const now = new Date();
+  const file = getStorage().bucket().file(speakLib.cachePath(voice, text));
+  const readRef = db.collection('voiceReads').doc(speakLib.voiceReadId(auth.uid, recipeKey));
+
+  // The first natural read of this recipe costs one use; the rest of it is free.
+  let charged = null;
+  if (!(await readRef.get()).exists) {
+    const { plus } = await resolvePlus(db, auth);
+    const taken = await takeUses(auth, 'voice', '', now, plus);
+    if (taken.refused) return { ...taken.refused, counted: false };
+    charged = taken;
+  }
+  const giveBack = () => (charged ? charged.giveBack().catch(() => {}) : Promise.resolve());
+
+  let audio = null;
+  let cached = false;
+  try {
+    const [exists] = await file.exists();
+    if (exists) {
+      [audio] = await file.download();
+      cached = true;
+    }
+  } catch (e) {
+    audio = null; // a cache that can't be read is just a miss
+  }
+  if (!audio) {
+    const userRef = db.collection(PATHS.usageCollection).doc(speakLib.userDayId(auth.uid, quota.dayKey(now)));
+    const globalRef = db.collection(PATHS.usageCollection).doc(speakLib.globalMonthId(quota.monthKey(now)));
+    const room = await db.runTransaction(async (tx) => {
+      const [u, g] = await Promise.all([tx.get(userRef), tx.get(globalRef)]);
+      const num = (s) => (s.exists && Number(s.get('chars'))) || 0;
+      const d = speakLib.decideChars({ userDayChars: num(u), globalMonthChars: num(g), chars: text.length });
+      if (!d.allowed) return d;
+      tx.set(userRef, { chars: num(u) + text.length, uid: auth.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.set(globalRef, { chars: num(g) + text.length, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return d;
+    });
+    if (!room.allowed) {
+      await giveBack();
+      if (room.reason === 'global') console.warn('speak: the month\'s character cap is reached');
+      return { ok: false, reason: room.reason, message: speakLib.MESSAGES[room.reason], counted: false };
+    }
+    try {
+      audio = await synthesize(voice, text);
+    } catch (e) {
+      await giveBack();
+      console.error('speak synthesis failed', (e && ((e.response && e.response.status) || e.code || e.name)) || 'error');
+      return { ok: false, reason: 'down', message: speakLib.MESSAGES.down, counted: false };
+    }
+    await file.save(audio, { contentType: 'audio/mpeg', resumable: false }).catch((e) => {
+      console.error('speak cache write failed', (e && e.code) || 'error');
+    });
+  }
+  if (charged) {
+    await readRef.set({ uid: auth.uid, at: FieldValue.serverTimestamp() }).catch(() => {});
+  }
+  return { ok: true, audio: audio.toString('base64'), cached, counted: charged != null, ...(charged ? charged.extra : {}) };
+});
+
+module.exports = { aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, createFamily, familyInvite, joinFamily, leaveFamily,
+  familyStatus, switchFamily, saveImportFormat, onIdeaCreated, moderateIdeas,
+  stopBilling, onFamilyGroceryAdded, speak };
+if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

@@ -1,0 +1,386 @@
+// Cloud Functions tests against the Functions + Firestore emulators (skip without them):
+//   firebase emulators:exec --only firestore,functions,auth --project demo-coquina "npm test"
+// Calls go over the real callable wire protocol with an unsigned id token, exactly like the app.
+//
+// Phase 8 (app 1.0.13, Todd 2026-11-26: "No free actions"): nobody gets free advanced feature actions. Pack buyers
+// spend from users/{uid}/entitlements/actions; the family allowlist keeps the monthly counters (Plus limits).
+'use strict';
+
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { initializeTestEnvironment } = require('@firebase/rules-unit-testing');
+const { doc, setDoc, getDoc, deleteDoc, setLogLevel } = require('firebase/firestore');
+
+// assertFails makes the SDK log every expected PERMISSION_DENIED; keep the output readable.
+setLogLevel('silent');
+const { PROJECT_ID, RULES, firestoreEmulator, callCallable, functionsReachable, authEmulator, createAuthUser } =
+  require('./helpers');
+const { AI_LIMITS, PAID_LIMITS } = require('../functions/config');
+const quota = require('../functions/lib/quota');
+const ledger = require('../functions/lib/ledger');
+
+const skip = firestoreEmulator() ? false : 'Firestore/Functions emulators not running (use firebase emulators:exec)';
+
+let n = 0;
+/** Fresh uid per test so counters never collide. */
+const newUser = (extra = {}) => ({ uid: `u${Date.now().toString(36)}${n++}`, ...extra });
+
+/** The webhook's test secret: functions/.secret.local (emulator only; never deployed, never the real value). */
+const WEBHOOK_AUTH = 'test-webhook-secret-emulator-only';
+
+async function postWebhook(event, auth = WEBHOOK_AUTH) {
+  const host = process.env.FUNCTIONS_EMULATOR_HOST || '127.0.0.1:5001';
+  const headers = { 'Content-Type': 'application/json' };
+  if (auth != null) headers.Authorization = auth;
+  const res = await fetch(`http://${host}/${PROJECT_ID}/us-central1/revenueCatWebhook`, {
+    method: 'POST', headers, body: JSON.stringify({ api_version: '1.0', event }),
+  });
+  let body = null;
+  try { body = await res.json(); } catch { body = null; }
+  return { status: res.status, body };
+}
+
+describe('callables aiRequest / getQuota', { skip }, () => {
+  let env;
+  const month = () => quota.monthKey(new Date());
+
+  before(async () => {
+    const [host, port] = firestoreEmulator().split(':');
+    env = await initializeTestEnvironment({ projectId: PROJECT_ID, firestore: { rules: RULES, host, port: Number(port) } });
+    assert.ok(await functionsReachable(), 'functions emulator should answer on 5001');
+    await env.clearFirestore();
+  });
+
+  after(async () => { if (env) await env.cleanup(); });
+
+  const seed = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
+  const read = async (path) => {
+    let data = null;
+    await seed(async (f) => { const s = await getDoc(doc(f, path)); data = s.exists() ? s.data() : null; });
+    return data;
+  };
+  const giveActions = (u, balance) => seed((f) => setDoc(doc(f, `users/${u.uid}/entitlements/actions`), { balance }));
+
+  it('requires sign-in', async () => {
+    const r = await callCallable('aiRequest', { kind: 'simplify', payload: '{}' }, null);
+    assert.equal(r.body.error?.status, 'UNAUTHENTICATED');
+    const q = await callCallable('getQuota', null, null);
+    assert.equal(q.body.error?.status, 'UNAUTHENTICATED');
+  });
+
+  it('rejects unknown kinds and oversized payloads', async () => {
+    const u = newUser();
+    assert.equal((await callCallable('aiRequest', { kind: 'poem', payload: '{}' }, u)).body.error?.status, 'INVALID_ARGUMENT');
+    const big = 'x'.repeat(AI_LIMITS.maxPayloadChars + 1);
+    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: big }, u)).body.error?.status, 'INVALID_ARGUMENT');
+  });
+
+  it('a new account has no actions: every advanced feature is refused with the buy-a-pack reason, nothing counted', async () => {
+    const u = newUser();
+    const globalBefore = (await read(`usage/${quota.globalUsageId()}`))?.count ?? 0;
+    // Todd's change (1.0.22): adapt asks for the disclaimer record before anything else (adaptConsent.test.js).
+    for (const kind of ['simplify', 'tidy', 'organize', 'scan', 'learnformat']) {
+      const r = (await callCallable('aiRequest', { kind, payload: '{}' }, u)).body.result;
+      assert.equal(r.ok, false, kind);
+      assert.equal(r.reason, 'balance', kind);
+      assert.equal(r.balance, 0, kind);
+      assert.equal(r.message, ledger.balanceMessage(0, 1), kind);
+    }
+    assert.equal(await read(`users/${u.uid}/entitlements/actions`), null, 'no ledger made for a refusal');
+    assert.equal(await read(`usage/${u.uid}_${month()}`), null, 'no monthly counter either');
+    assert.equal((await read(`usage/${quota.globalUsageId()}`))?.count ?? 0, globalBefore);
+    const q = (await callCallable('getQuota', null, u)).body.result;
+    assert.deepEqual({ ledger: q.ledger, balance: q.balance, plus: q.plus, used: q.used, limit: q.limit, remaining: q.remaining },
+      { ledger: true, balance: 0, plus: false, used: 0, limit: 0, remaining: 0 });
+  });
+
+  it('a pack buyer spends one action a help; organize 3 per 20 recipes; scan 2', async () => {
+    const u = newUser();
+    await giveActions(u, 20);
+    const globalBefore = (await read(`usage/${quota.globalUsageId()}`))?.count ?? 0;
+    const r1 = (await callCallable('aiRequest', { kind: 'simplify', payload: '{"title":"Soup"}' }, u)).body.result;
+    assert.equal(r1.ok, true);
+    assert.equal(JSON.parse(r1.text).stub, true);
+    assert.deepEqual({ remaining: r1.remaining, balance: r1.balance }, { remaining: 19, balance: 19 });
+    const recipes = Array.from({ length: 21 }, (_, i) => ({ id: `r${i}`, title: `R${i}`, ingredients: [] }));
+    const r2 = (await callCallable('aiRequest', { kind: 'organize', payload: JSON.stringify({ courses: [], recipes }) }, u))
+      .body.result;
+    assert.equal(r2.balance, 19 - 6, '21 recipes = two batches of 20 = 6 actions');
+    const r3 = (await callCallable('aiRequest', { kind: 'scan', payload: '{}' }, u)).body.result;
+    assert.equal(r3.balance, 11);
+    const acts = await read(`users/${u.uid}/entitlements/actions`);
+    assert.deepEqual({ balance: acts.balance, used: acts.used }, { balance: 11, used: 9 });
+    assert.equal((await read(`usage/${quota.globalUsageId()}`)).count, globalBefore + 9);
+    const q = (await callCallable('getQuota', null, u)).body.result;
+    assert.deepEqual({ balance: q.balance, remaining: q.remaining, plus: q.plus }, { balance: 11, remaining: 11, plus: false });
+  });
+
+  // Todd's change (1.0.38): batch Clean up costs one action per recipe sent (the stand-in changes nothing it can
+  // report per recipe, so nothing is given back here; lib/aiGuards + index.js batchRefund handle real answers).
+  it('tidybatch costs one action per recipe; not enough actions for the batch is refused whole', async () => {
+    const u = newUser();
+    await giveActions(u, 4);
+    const r = (n) => JSON.stringify({ recipes: Array.from({ length: n }, (_, i) => ({ id: `r${i}`, title: 'T',
+      ingredients: ['1 egg'], steps: ['Cook.'] })) });
+    const a = (await callCallable('aiRequest', { kind: 'tidybatch', payload: r(3) }, u)).body.result;
+    assert.equal(a.ok, true);
+    assert.equal(JSON.parse(a.text).stub, true);
+    assert.equal(a.balance, 1);
+    const b = (await callCallable('aiRequest', { kind: 'tidybatch', payload: r(2) }, u)).body.result;
+    assert.deepEqual({ ok: b.ok, reason: b.reason, balance: b.balance }, { ok: false, reason: 'balance', balance: 1 });
+  });
+
+  // Security review (1.0.38): the first person to share an import format keeps it; another account's save with the
+  // same file signature does not overwrite it.
+  it('saveImportFormat: another account cannot overwrite a shared format', async () => {
+    const mapping = (title) => ({ formatName: 'Card file', container: 'json', extensions: ['crd'],
+      mustContain: ['"cards"'], recordsPath: 'cards', fields: { title, ingredients: 'items' } });
+    const a = newUser();
+    const b = newUser();
+    const first = (await callCallable('saveImportFormat', { mapping: mapping('name') }, a)).body.result;
+    assert.equal(first.ok, true);
+    const second = (await callCallable('saveImportFormat', { mapping: mapping('bogus') }, b)).body.result;
+    assert.equal(second.id, first.id);
+    const stored = await read(`importFormats/${first.id}`);
+    assert.deepEqual({ title: stored.fields.title, by: stored.createdBy }, { title: 'name', by: a.uid });
+    // its creator may still improve it
+    await callCallable('saveImportFormat', { mapping: mapping('title') }, a);
+    assert.equal((await read(`importFormats/${first.id}`)).fields.title, 'title');
+  });
+
+  // Todd's change (1.0.21): "Adapt to my preferences" is a server kind costing one action; the stand-in answers it.
+  it('adapt costs one action and the stand-in model answers it (stub, nothing to save)', async () => {
+    const u = newUser();
+    await giveActions(u, 3);
+    // Todd's change (1.0.22): the disclaimer record comes first.
+    const { ADAPT_DISCLAIMER } = require('../functions/config');
+    await seed((f) => setDoc(doc(f, `users/${u.uid}/consents/${ADAPT_DISCLAIMER.docId}`), { disclaimerVersion: 1 }));
+    const payload = JSON.stringify({ title: 'Beef Chili', ingredients: ['1 lb ground beef'], steps: ['Brown the beef.'],
+      preferences: ['Use chicken instead of beef'] });
+    const r = (await callCallable('aiRequest', { kind: 'adapt', payload }, u)).body.result;
+    assert.equal(r.ok, true);
+    const body = JSON.parse(r.text);
+    assert.deepEqual(body, { stub: true, kind: 'adapt', title: '', ingredients: [], steps: [], changes: [] });
+    assert.equal(r.balance, 2);
+    assert.equal((await read(`users/${u.uid}/entitlements/actions`)).used, 1);
+  });
+
+  it('not enough actions for the whole request: refused, balance unchanged', async () => {
+    const u = newUser();
+    await giveActions(u, 2);
+    const recipes = Array.from({ length: 5 }, (_, i) => ({ id: `r${i}`, title: `R${i}`, ingredients: [] }));
+    const r = (await callCallable('aiRequest', { kind: 'organize', payload: JSON.stringify({ recipes }) }, u)).body.result;
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, 'balance');
+    assert.equal(r.cost, 3);
+    assert.equal(r.message, ledger.balanceMessage(2, 3));
+    assert.equal((await read(`users/${u.uid}/entitlements/actions`)).balance, 2);
+  });
+
+  it('family allowlist (verified email) = Plus on the monthly counters, no actions needed', async () => {
+    const u = newUser({ email: `fam${n}@example.com` });
+    await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [u.email.toUpperCase()], uids: [] }));
+    await seed((f) => setDoc(doc(f, `usage/${u.uid}_${month()}`), { count: 15 }));
+    const q = (await callCallable('getQuota', null, u)).body.result;
+    assert.equal(q.plus, true);
+    assert.equal(q.source, 'family');
+    assert.equal(q.limit, AI_LIMITS.plusPerMonth);
+    assert.equal(q.ledger, true);
+    const r = (await callCallable('aiRequest', { kind: 'remix', payload: '{}' }, u)).body.result;
+    assert.equal(r.ok, true);
+    assert.equal(r.remaining, AI_LIMITS.plusPerMonth - 15 - 1);
+    assert.equal(await read(`users/${u.uid}/entitlements/actions`), null, 'family never touches a ledger');
+    // same email but unverified: not family, so no actions = refused
+    const unverified = newUser({ email: u.email, emailVerified: false });
+    assert.equal((await callCallable('getQuota', null, unverified)).body.result.plus, false);
+    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, unverified)).body.result.reason, 'balance');
+  });
+
+  it('plus limit: allowlisted uid stops at 300', async () => {
+    const u = newUser();
+    await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [u.uid] }));
+    await seed((f) => setDoc(doc(f, `usage/${u.uid}_${month()}`), { count: AI_LIMITS.plusPerMonth }));
+    const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, u)).body.result;
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, 'limit');
+    assert.equal(r.message, quota.limitMessage(300, new Date()));
+  });
+
+  it('family: a new uid for the same verified email keeps the month used', async () => {
+    const email = `same${Date.now().toString(36)}@example.com`;
+    await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [email], uids: [] }));
+    const key = quota.identityKey({ email, email_verified: true });
+    const idPath = `usage/${quota.identityUsageId(key, new Date())}`;
+    await seed((f) => setDoc(doc(f, idPath), { count: AI_LIMITS.plusPerMonth }));
+    const b = newUser({ email: ` ${email.toUpperCase()} ` });
+    const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, b)).body.result;
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, 'limit');
+    assert.equal(await read(`usage/${b.uid}_${month()}`), null, 'refusal is not counted');
+    const idDoc = await read(idPath);
+    assert.equal(idDoc.uid, undefined);
+    assert.equal(idDoc.email, undefined);
+  });
+
+  // Todd's change (1.0.25 server): "50 dollar cap is for paid?" -> "Yes": the $50 stops free / family use only; a pack
+  // buyer goes on, up to the paid backstops ($200 a month for all paid use, $5 a day per account).
+  it('$50 of real spend this month stops family use; pack buyers go on until the paid backstops', async () => {
+    const globalPath = `usage/${quota.globalUsageId()}`;
+    const before = await read(globalPath);
+    const buyer = newUser();
+    await giveActions(buyer, 10);
+    await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer);
+    assert.equal((await read(globalPath)).spentMicros ?? 0, before?.spentMicros ?? 0, 'the stub costs nothing');
+    try {
+      await seed((f) => setDoc(doc(f, globalPath), { count: 0, spentMicros: quota.spendCapMicros() }));
+      const fam = newUser();
+      await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [fam.uid] }));
+      const famAnswer = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, fam)).body.result;
+      assert.equal(famAnswer.ok, false);
+      assert.equal(famAnswer.reason, 'global');
+      assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer)).body.result.ok, true,
+        'paid actions skip the $50 cap');
+      assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 8);
+      // the paid month backstop pauses it, and the action is safe
+      const paidPath = `usage/${ledger.paidUsageId(quota.monthKey(new Date()))}`;
+      await seed((f) => setDoc(doc(f, paidPath), { spentMicros: Math.round(PAID_LIMITS.monthlyCapDollars * 1e6) }));
+      let r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer)).body.result;
+      assert.deepEqual({ ok: r.ok, reason: r.reason }, { ok: false, reason: 'paused' });
+      assert.match(r.message, /actions are safe/);
+      assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 8, 'a pause costs no action');
+      await seed((f) => deleteDoc(doc(f, paidPath)));
+      // one account's day backstop pauses only that account
+      const dayPath = `usage/${ledger.paidUserUsageId(buyer.uid, quota.dayKey(new Date()))}`;
+      await seed((f) => setDoc(doc(f, dayPath), { spentMicros: Math.round(PAID_LIMITS.perUserDailyDollars * 1e6) }));
+      r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer)).body.result;
+      assert.equal(r.reason, 'paused');
+      const other = newUser();
+      await giveActions(other, 2);
+      assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, other)).body.result.ok, true);
+      await seed((f) => deleteDoc(doc(f, dayPath)));
+    } finally {
+      await seed((f) => (before ? setDoc(doc(f, globalPath), before) : deleteDoc(doc(f, globalPath))));
+    }
+  });
+
+  it('daily soft cap with Plus: 60 a day; tomorrow is a new day', async () => {
+    const today = quota.dayKey(new Date());
+    const p = newUser();
+    await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [p.uid] }));
+    await seed((f) => setDoc(doc(f, `usage/${p.uid}_${month()}`), { count: 15, day: today, dayCount: 15 }));
+    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, p)).body.result.ok, true);
+    await seed((f) => setDoc(doc(f, `usage/${p.uid}_${month()}`), { count: 60, day: today, dayCount: AI_LIMITS.plusPerDay }));
+    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, p)).body.result.reason, 'daily');
+    const q = (await callCallable('getQuota', null, p)).body.result;
+    assert.deepEqual({ usedToday: q.usedToday, dailyLimit: q.dailyLimit }, { usedToday: 60, dailyLimit: AI_LIMITS.plusPerDay });
+    await seed((f) => setDoc(doc(f, `usage/${p.uid}_${month()}`), { count: 60, day: '2000-01-01', dayCount: 99 }));
+    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, p)).body.result.ok, true);
+  });
+
+  it('global count cap: family use stops once the app-wide month is spent; paid actions do not', async () => {
+    const globalPath = `usage/${quota.globalUsageId()}`;
+    const saved = await read(globalPath);
+    try {
+      await seed((f) => setDoc(doc(f, globalPath), { count: AI_LIMITS.globalPerMonth }));
+      const fam = newUser();
+      await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [fam.uid] }));
+      const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, fam)).body.result;
+      assert.equal(r.ok, false);
+      assert.equal(r.reason, 'global');
+      const u = newUser();
+      await giveActions(u, 5);
+      assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, u)).body.result.ok, true);
+      assert.equal((await read(`users/${u.uid}/entitlements/actions`)).balance, 4);
+    } finally {
+      await seed((f) => (saved ? setDoc(doc(f, globalPath), saved) : deleteDoc(doc(f, globalPath))));
+    }
+  });
+
+  it('a client can read its own ledger and never write it', async () => {
+    const { assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
+    const u = newUser();
+    await giveActions(u, 3);
+    const me = env.authenticatedContext(u.uid).firestore();
+    await assertSucceeds(getDoc(doc(me, `users/${u.uid}/entitlements/actions`)));
+    await assertFails(setDoc(doc(me, `users/${u.uid}/entitlements/actions`), { balance: 999 }));
+    await assertFails(getDoc(doc(env.authenticatedContext('someoneElse').firestore(), `users/${u.uid}/entitlements/actions`)));
+    await assertFails(getDoc(doc(me, 'purchases/any')));
+    await assertFails(setDoc(doc(me, 'purchases/any'), { uid: u.uid, actions: 400 }));
+  });
+});
+
+describe('RevenueCat webhook (packs credit the ledger)', { skip: skip || (authEmulator() ? false : 'Auth emulator not running') }, () => {
+  let env;
+  before(async () => {
+    const [host, port] = firestoreEmulator().split(':');
+    env = await initializeTestEnvironment({ projectId: `${PROJECT_ID}`, firestore: { rules: RULES, host, port: Number(port) } });
+  });
+  after(async () => { if (env) await env.cleanup(); });
+  const read = async (path) => {
+    let data = null;
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const s = await getDoc(doc(ctx.firestore(), path));
+      data = s.exists() ? s.data() : null;
+    });
+    return data;
+  };
+  let tx = 0;
+  const event = (uid, extra = {}) => ({
+    type: 'NON_RENEWING_PURCHASE', id: `ev${Date.now()}${tx}`, app_user_id: uid, original_app_user_id: uid, aliases: [uid],
+    product_id: 'coquina_pack_75', transaction_id: `GPA.${Date.now()}-${tx++}`, store: 'PLAY_STORE',
+    environment: 'SANDBOX', ...extra,
+  });
+
+  it('refuses a wrong or missing Authorization header', async () => {
+    assert.equal((await postWebhook(event('x'), 'nope')).status, 401);
+    assert.equal((await postWebhook(event('x'), null)).status, 401);
+  });
+
+  it('credits a pack once, even when RevenueCat sends the event again', async () => {
+    const u = await createAuthUser(`buyer${Date.now()}@example.com`);
+    const e = event(u.uid);
+    const first = await postWebhook(e);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.status, 'credit');
+    assert.equal((await postWebhook({ ...e, id: `${e.id}b` })).body.status, 'repeat');
+    const acts = await read(`users/${u.uid}/entitlements/actions`);
+    assert.deepEqual({ balance: acts.balance, bought: acts.bought }, { balance: 75, bought: 75 });
+    const p = await read(`purchases/PLAY_STORE_${e.transaction_id}`);
+    assert.deepEqual({ uid: p.uid, actions: p.actions, refunded: p.refunded }, { uid: u.uid, actions: 75, refunded: false });
+    // and the buyer can now use it
+    const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, { idToken: u.idToken })).body.result;
+    assert.equal(r.ok, true);
+    assert.equal(r.balance, 74);
+  });
+
+  it('a refund takes the pack back (once); a reversed refund gives it again', async () => {
+    const u = await createAuthUser(`refund${Date.now()}@example.com`);
+    const e = event(u.uid, { product_id: 'coquina_pack_400', store: 'APP_STORE' });
+    await postWebhook(e);
+    assert.equal((await read(`users/${u.uid}/entitlements/actions`)).balance, 400);
+    const refund = { ...e, type: 'CANCELLATION', cancel_reason: 'CUSTOMER_SUPPORT', id: `${e.id}r` };
+    assert.equal((await postWebhook(refund)).body.status, 'refund');
+    assert.equal((await postWebhook({ ...refund, id: `${e.id}r2` })).body.status, 'repeat');
+    assert.equal((await read(`users/${u.uid}/entitlements/actions`)).balance, 0);
+    assert.equal((await postWebhook({ ...e, type: 'REFUND_REVERSED', id: `${e.id}u` })).body.status, 'unrefund');
+    assert.equal((await read(`users/${u.uid}/entitlements/actions`)).balance, 400);
+  });
+
+  it('a refund that arrives before the purchase means the purchase never credits', async () => {
+    const u = await createAuthUser(`early${Date.now()}@example.com`);
+    const e = event(u.uid, { product_id: 'coquina_pack_175' });
+    assert.equal((await postWebhook({ ...e, type: 'CANCELLATION', id: `${e.id}r` })).body.status, 'refund');
+    assert.equal((await postWebhook(e)).body.status, 'repeat');
+    assert.equal(await read(`users/${u.uid}/entitlements/actions`), null);
+  });
+
+  it('ignores other events and unknown products; keeps an anonymous purchase unassigned', async () => {
+    assert.equal((await postWebhook({ type: 'TEST', id: 't1' })).body.status, 'ignored');
+    assert.equal((await postWebhook(event('nobody', { product_id: 'something_else' }))).body.status, 'ignored');
+    const anon = event('$RCAnonymousID:abc', { original_app_user_id: '$RCAnonymousID:abc', aliases: [] });
+    assert.equal((await postWebhook(anon)).body.status, 'unassigned');
+    const p = await read(`purchases/PLAY_STORE_${anon.transaction_id}`);
+    assert.equal(p.unassigned, true);
+    assert.equal(p.uid, null);
+  });
+});

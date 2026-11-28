@@ -1,0 +1,112 @@
+# Coquina server side (Local Emulator Suite only)
+
+Project id **`demo-coquina`**: the `demo-` prefix keeps every emulator offline, with no login and no real project.
+Nothing in this folder has been deployed. Deploying rules or functions needs Todd's OK first.
+
+| Path | What |
+|---|---|
+| `firebase.json`, `.firebaserc` | Emulator ports: auth 9099, Firestore 8080, Functions 5001, Storage 9199, UI 4000 |
+| `firestore.rules` | Security rules (own data, entitlements, usage, family allowlist, groups, meal trains, public summaries) |
+| `storage.rules` | Photo backup (0.2.12): `users/{uid}/{recipes\|cooks}/{id}/{32 hex}.jpg`, owner get/create/delete only, image/jpeg up to 512 KB, never overwritten, no listing at all, everything else denied. Tests: `test/storage.rules.test.js` |
+| `functions/` | Cloud Functions v2, plain JavaScript, Node 22: `aiRequest`, `getQuota`, `deleteAccount` |
+| `functions/config.js` | **All AI limits in one place**: free 30, Plus 300, app-wide 2000 a month (UTC months); soft daily caps free 15, Plus 60 (UTC days) |
+| `test/` | `unit.test.js` (no emulator), `rules.test.js`, `functions.test.js`, `deleteAccount.test.js` (emulator; they skip without it) |
+| `tools/seed-allowlist.js` | Writes `config/familyAllowlist` from the git-ignored `tools/family-allowlist.local.json` |
+| `tools/feedback-digest.js` | READ-ONLY: `feedback/*` -> `Recipe/Outputs/feedback/feedback.md` (by status, then type, newest first, with ids). Real: `with-deployer.ps1 node tools/feedback-digest.js --project recipe-14bb2` (only that id). Emulator: `--project demo-coquina --emulator [host:port]`. Tests: `test/feedbackDigest.test.js` |
+| `test/feedback.rules.test.js` | `feedback/{id}`: anyone creates with the exact schema (type bug/idea/other, message 1..2000, uid = signer or null, email null or token email, createdAt = request.time, status "new"); no client read/update/delete |
+
+## Run
+```powershell
+cd D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase
+npm install; npm --prefix functions install          # once
+npm run test:unit                                    # pure tests, no emulator
+firebase emulators:exec --only firestore,functions,auth,storage --project demo-coquina "npm test"   # everything
+firebase emulators:start                             # leave running for the app (debug build points at 10.0.2.2)
+```
+Use the global `firebase` command, never `npx firebase-tools`. Only one emulator suite can hold the ports at a time.
+
+## Callables
+- `aiRequest({kind, payload})`: sign-in required; App Check enforced in production (`enforceAppCheck` is off only
+  when `FUNCTIONS_EMULATOR` is set, because the emulator build has no App Check). `kind` is one of
+  `simplify, ask, substitute, tags, remix, mealplan, cleanup, mealtrain, organize, tidy` (`organize` and `tidy`
+  answers are also checked against the payload in `functions/lib/aiGuards.js`); `payload` is a JSON string up to 20,000
+  characters. A Firestore transaction reads `usage/{uid}_{YYYY-MM}`, the person's identity counter
+  `usage/id_<sha256>_{YYYY-MM}` (sha256 of the verified email, lowercased; else the Google account id) and
+  `usage/_global_{YYYY-MM}`. The larger of the uid and identity counts is what counts (monthly `count` and today's
+  `{day, dayCount}`), so deleting the account and signing in again does not reset the allowance. Refuses over the
+  monthly limit, then the daily soft cap, then the global cap; otherwise increments all three and calls the model.
+  - over a limit: `{ok:false, reason:'limit'|'daily'|'global', message, remaining, resetsOn:'YYYY-MM-DD'}`, e.g.
+    "You've used all 30 AI helps for November. They reset on December 1." Refusals are not counted.
+  - success: `{ok:true, text, remaining, resetsOn}`. If the model call throws, the help is given back.
+- `getQuota()`: `{used, limit, remaining, plus, source, resetsOn, usedToday, dailyLimit}`; `source` is `"family"`, `"play"` or `null`
+  (the app maps it to `AiQuota.plusSource`).
+- `deleteAccount()` (Play requirement): sign-in required. Deletes `users/{uid}/**`, `usage/{uid}_*`, the
+  person's claim index docs, releases the meal-train days they hold (the day stays open for others), deletes trains
+  they organized (with `private/details`, slots, claims) and their `publicSummaries`, deletes recipes they shared
+  to groups (`groups/*/recipes` where `ownerUid == uid`), removes them from every group's `members`/`memberUids`
+  (a group left empty is deleted with its invites; a group they owned passes to the earliest `joinedAt` and its
+  invite is rotated to a new code created by the heir), deletes every other invite they created, deletes every Storage object
+  under `users/{uid}/` (a missing bucket is fine, any other Storage error fails the call), and finally deletes
+  the Auth user. It deliberately KEEPS `usage/id_<sha256>_*` (a hash and counts only, no personal data). Idempotent: a retry just finds less. Code:
+  `functions/lib/deleteAccount.js`; test: `test/deleteAccount.test.js`.
+- **The model is Claude** (`claude-opus-5-5`), called from `functions/lib/model.js`; per-kind prompts, JSON schemas
+  (structured outputs), effort (`low`) and `max_tokens` are in `functions/lib/aiKinds.js`. Each answer is the same
+  JSON shape the stub returns, without `"stub"`. Refusal, `max_tokens`, bad JSON or any API/network error throws, and
+  `aiRequest` gives the help back. Refusals use server-side fallback (`fallbacks: "default"`, beta
+  `server-side-fallback-2026-07-01`). Logs carry kind, model, stop_reason, token counts and latency only.
+  - **Auth: Anthropic Workload Identity Federation, no API key anywhere.** The deployed function fetches a fresh
+    Google identity token from the metadata server (audience `https://api.anthropic.com`) as the default compute SA
+    `235618445593-compute@developer.gserviceaccount.com`; the SDK exchanges it under federation rule
+    `fdrl_015tCcbpXoGkuqA5b4zFKCoU` (org `dc30f998-df6a-4c62-aba0-c19c9b959577`, service account
+    `svac_01PLpGePnaqMCd7fa9aQtuJ6`, workspace Default). IDs live in `functions/config.js` `ANTHROPIC`. Passing
+    `credentials` explicitly means `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` are never read.
+  - **Stub still answers** (`"stub": true`, the app keeps its offline rules) when `AI_ENABLED` is false, in the
+    emulator (`FUNCTIONS_EMULATOR=true`), and in any process that is not Cloud Functions (no `K_SERVICE`), so tests
+    never call the API. **Roll back** = set `AI_ENABLED = false` in `functions/config.js` and redeploy `aiRequest`.
+  - Timeouts: client 50 s per attempt, `maxRetries` 2, `aiRequest` `timeoutSeconds` 180. The app itself waits only
+    20 s (`FunctionsAiGateway.ASK_TIMEOUT_SECONDS`).
+  - Tests: `functions/test/model.test.js` (`npm test` in `functions/`, fake client, no network).
+  - Deploy (needs Todd's OK): from `Claude\firebase\`,
+    `powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 firebase deploy --only functions:aiRequest --project recipe-14bb2`
+
+## Plus on the server
+Plus = the family allowlist **or** a verified Play subscription record.
+- `config/familyAllowlist {emails: [...], uids: [...]}`: only `todd@bluegrass.digital` with a verified email can read
+  or write it from a client. An email on the list only counts when the person's token says `email_verified`.
+- `users/{uid}/entitlements/play {active, expiresAt}`: clients can read their own, nobody can write it.
+  **Play purchase verification is NOT built yet.** It must be a server function that checks the purchase token with
+  the Google Play Developer API (`purchases.subscriptionsv2.get`) and then writes this doc. That needs a Google Cloud
+  service account linked in Play Console (Setup > API access), which does not exist yet. Until then a Play purchase
+  shows as Plus on the device (Play Billing) but the server still counts that person as free (30 a month).
+
+## Seeding the family allowlist
+`tools/seed-allowlist.js` writes `config/familyAllowlist` from `tools/family-allowlist.local.json` (a JSON array
+of emails; **git-ignored**, the real family emails live only there). It prints counts, never the emails.
+```powershell
+firebase emulators:exec --only firestore --project demo-coquina "node tools/seed-allowlist.js"   # emulator
+node tools/seed-allowlist.js --dry-run                                                          # count only
+node tools/seed-allowlist.js --project recipe-14bb2 --confirm     # REAL project: only with Todd's OK
+```
+Any other project id is refused, the real one is refused without `--confirm`, and a real run is refused while
+`FIRESTORE_EMULATOR_HOST` is set. Tests seed only placeholder emails (`@example.com`).
+
+## Meal train privacy (rules)
+- `groups/{g}` `{ownerUid, members: {uid: {name, role}}, memberUids, removedUids?}`: members read; the owner
+  renames/removes; removing someone also adds them to `removedUids` and rotates the invite in the same batch
+  (`FirestoreGroupsRemote.removeMember`), and `joinGroup` refuses anyone in `removedUids` (`permission-denied`).
+  A member who leaves on their own is not barred. No "allow back" in the app yet: take the uid out of `removedUids`
+  (owner client or console). `invites/{code}` may be deleted by its creator or by the group's current owner. A
+  member only leaves; nobody joins except through the `joinGroup` callable (`functions/groups.js`, tests in
+  `test/groups.test.js` and `test/groups.unit.test.js`). Outsiders see nothing.
+- `groups/{g}/mealTrains/{t}`: members read; only the organizer (`organizerUid`) writes. The doc may never hold
+  `address`, `dropoffWindow`, `recipientPhone` or `phone`.
+- `.../private/details`: address, dropoff window, recipient phone. Readable only by the organizer and by members who
+  currently hold a slot: `claims/{uid} {slotId}` must exist **and** `slots/{slotId}.volunteerUid` must still be them.
+- Claiming = one batch: update `slots/{slotId}` to `volunteerUid: me` (only if it was open) and set
+  `claims/{me} {slotId}`. The claim write is checked with `getAfter`, so a claim without a real slot is refused.
+  Only the organizer creates slots, and only with an int `epochDay` inside the train's `startEpochDay..endEpochDay`.
+  Members claim an existing OPEN slot, edit their own, or give it back (`volunteerUid -> null`), and may change only
+  `volunteerUid, volunteerName, dishTitle, recipeId, takeout, note, updatedAt, _ts`. Only the organizer deletes a slot.
+- `publicSummaries/{token}`: anyone can `get` by token, nobody can list. Only the train's organizer writes it (still
+  a member of the group, still the train's organizer on every update; `groupId`/`trainId` never change), and
+  only these keys: `organizerUid, groupId, trainId, title, recipientName, startEpochDay, endEpochDay, days, updatedAt`.

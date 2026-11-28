@@ -1,0 +1,334 @@
+// The AI model call: callModel(kind, payload) -> JSON text for the app.
+//
+// Real path: Claude (config ANTHROPIC.model) through the Anthropic SDK, authenticated with Workload Identity
+// Federation. No API key exists anywhere: the deployed function fetches a fresh Google identity token from the
+// metadata server for its runtime service account and the SDK exchanges it for a short-lived Anthropic token.
+// Passing `credentials` explicitly also means the SDK never reads ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN (a
+// credential given in code is the client's only one), and baseURL is passed so ANTHROPIC_BASE_URL is ignored too.
+//
+// Stub path (canned JSON with "stub": true; AiBackedRecipeAi keeps its offline rules when it sees it):
+//   - AI_ENABLED is false in config.js (the kill switch), or
+//   - FUNCTIONS_EMULATOR is "true" (the Local Emulator Suite), or
+//   - not running on Cloud Functions/Cloud Run at all (no K_SERVICE): plain `node --test` and scripts.
+// Tests drive the real path only through createModel({ clientFactory }) with a fake client.
+//
+// Every failure (refusal, max_tokens, bad JSON, network/API error) throws, and index.js gives the help back.
+'use strict';
+
+const { AI_ENABLED, ANTHROPIC, AI_LIMITS } = require('../config');
+const { KINDS, systemPrompt } = require('./aiKinds');
+const { payloadProblem, answerProblem, repairAnswer } = require('./aiGuards');
+const adaptLib = require('./adapt');
+
+const CANNED = Object.freeze({
+  simplify: { steps: [] },
+  ask: { answer: 'Good question. A real cooking assistant will answer this once advanced features are switched on.' },
+  substitute: { substitute: 'Try plain yogurt in place of sour cream, one for one.' },
+  tags: { tags: ['Dinner', 'Under 30'] },
+  remix: { title: 'Weeknight remix', note: 'Swap in what you have and halve the prep.' },
+  mealplan: { days: [] },
+  cleanup: { note: 'Looks tidy already.' },
+  mealtrain: { ideas: ['A big pan of baked ziti', 'Chicken and rice soup', 'Breakfast casserole for the morning'] },
+  organize: { recipes: [] },
+  tidy: { title: '', ingredients: [], steps: [], changes: [] },
+  tidybatch: { recipes: [] },
+  scan: { title: '', servings: '', ingredients: [], steps: [], notes: '', unclear: [] },
+  learnformat: {
+    formatName: '', container: 'json', extensions: [], mustContain: [], recordsPath: '', delimiter: '', recordStart: '',
+    ingredientsHeading: '', stepsHeading: '',
+    fields: { title: '', ingredients: '', steps: '', servings: '', totalMinutes: '', tags: '', photo: '', sourceUrl: '' },
+    ingredientSplit: '', stepSplit: '', recipes: [],
+  },
+  // Todd's change (1.0.21): "Adapt to my preferences". The app sees "stub" and says it isn't switched on yet.
+  adapt: { title: '', ingredients: [], steps: [], changes: [] },
+});
+
+const METADATA_IDENTITY_URL = 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity';
+
+function stubAnswer(kind) {
+  const body = CANNED[kind];
+  if (!body) throw new Error(`No model route for kind ${kind}`);
+  return JSON.stringify({ stub: true, kind, ...body });
+}
+
+/** True when this process may call the real API: switch on, not the emulator, running on Cloud Functions. */
+function realModelAllowed(env = process.env, enabled = AI_ENABLED) {
+  if (!enabled) return false;
+  if (env.FUNCTIONS_EMULATOR === 'true') return false;
+  return Boolean(env.K_SERVICE);
+}
+
+/**
+ * Identity token provider for the SDK's OIDC federation: a FRESH Google-signed token on every call (the exchange
+ * treats each token's jti as single-use). Never logs the token.
+ */
+function makeIdentityTokenProvider(fetchImpl = fetch, audience = ANTHROPIC.audience) {
+  return async () => {
+    const url = `${METADATA_IDENTITY_URL}?audience=${encodeURIComponent(audience)}&format=full`;
+    const res = await fetchImpl(url, {
+      headers: { 'Metadata-Flavor': 'Google' },
+      signal: AbortSignal.timeout(ANTHROPIC.identityTimeoutMs),
+    });
+    if (!res.ok) throw new Error(`metadata identity token request failed: HTTP ${res.status}`);
+    const token = (await res.text()).trim();
+    if (!token) throw new Error('metadata identity token was empty');
+    return token;
+  };
+}
+
+/** The real SDK client. Required lazily so a stub-only process never loads the SDK. */
+function defaultClientFactory() {
+  const Anthropic = require('@anthropic-ai/sdk');
+  const { oidcFederationProvider } = require('@anthropic-ai/sdk/lib/credentials/oidc-federation');
+  return new Anthropic({
+    baseURL: ANTHROPIC.baseURL,
+    timeout: ANTHROPIC.timeoutMs,
+    maxRetries: ANTHROPIC.maxRetries,
+    credentials: oidcFederationProvider({
+      identityTokenProvider: makeIdentityTokenProvider(fetch),
+      federationRuleId: ANTHROPIC.federationRuleId,
+      organizationId: ANTHROPIC.organizationId,
+      serviceAccountId: ANTHROPIC.serviceAccountId,
+      baseURL: ANTHROPIC.baseURL,
+      fetch: withTimeout(fetch, ANTHROPIC.exchangeTimeoutMs),
+    }),
+  });
+}
+
+/**
+ * The SDK's token exchange has no timeout of its own. Bound it, so a hung exchange cannot run aiRequest into its
+ * function timeout (a killed function never reaches index.js's catch, so the help would not be given back).
+ */
+function withTimeout(fetchImpl, ms) {
+  return (url, init = {}) => fetchImpl(url, { ...init, signal: init.signal || AbortSignal.timeout(ms) });
+}
+
+/** Safe, diagnosable error fields for logs: class, HTTP status and request id. Never the message or body. */
+function errorInfo(e) {
+  if (!e) return { error: 'error' };
+  return {
+    error: e.name || (e.constructor && e.constructor.name) || 'error',
+    status: e.status ?? e.statusCode ?? null,
+    requestId: e.requestID ?? e.requestId ?? null,
+  };
+}
+
+/**
+ * Todd's change (app 1.0.10): a scan payload is {"mode", "text", "images": [{"mediaType", "data" (base64)}]}. The
+ * images go to the model as image blocks; the rest stays in the <payload> text. Anything else is sent as it is.
+ */
+function userContent(kind, payload) {
+  if (kind !== 'scan') return `<payload>\n${payload || '{}'}\n</payload>`;
+  let p;
+  try { p = JSON.parse(payload || '{}'); } catch (e) { p = {}; }
+  const images = Array.isArray(p.images) ? p.images : [];
+  const rest = { mode: p.mode === 'handwritten' ? 'handwritten' : 'cookbook', text: typeof p.text === 'string' ? p.text : '' };
+  return [
+    ...images.map((im) => ({
+      type: 'image',
+      source: { type: 'base64', media_type: im.mediaType === 'image/png' ? 'image/png' : 'image/jpeg', data: String(im.data || '') },
+    })),
+    { type: 'text', text: `<payload>\n${JSON.stringify(rest)}\n</payload>` },
+  ];
+}
+
+/** Why a scan payload can't be sent (too many / no usable photos and no text), or null. */
+function scanPayloadProblem(payload, maxImages) {
+  let p;
+  try { p = JSON.parse(payload || '{}'); } catch (e) { return 'scan payload was not JSON'; }
+  const images = Array.isArray(p.images) ? p.images : [];
+  if (images.length > maxImages) return 'too many photos';
+  if (images.some((im) => !im || typeof im.data !== 'string' || im.data.length < 100)) return 'a photo was empty';
+  if (images.length === 0 && !(typeof p.text === 'string' && p.text.trim())) return 'nothing to read';
+  return null;
+}
+
+/** The request body for one kind. No thinking field (adaptive is the default), no temperature/top_p, no prefill. */
+function buildRequest(kind, payload) {
+  const k = KINDS[kind];
+  const req = {
+    model: ANTHROPIC.model,
+    max_tokens: k.maxTokens,
+    system: systemPrompt(kind),
+    output_config: { effort: k.effort, format: { type: 'json_schema', schema: k.schema } },
+    messages: [{ role: 'user', content: userContent(kind, payload) }],
+  };
+  if (ANTHROPIC.serverSideFallback) {
+    req.betas = [ANTHROPIC.fallbackBeta];
+    req.fallbacks = 'default';
+  }
+  return req;
+}
+
+/**
+ * Simplify should return fewer (or equal) steps than the recipe has, and not collapse a 4+ step recipe into a single
+ * step. Unparseable/stepless payloads are not judged here.
+ */
+/**
+ * Todd's change (1.0.26): a "Go further" pass ("pass": 2 or 3) whose steps came back the same as it sent (spacing and
+ * case aside) did nothing, so aiRequest gives the use back.
+ */
+function unchangedFurtherPass(payload, parsed) {
+  let input;
+  try { input = JSON.parse(payload); } catch (e) { return false; }
+  if (!input || !(input.pass === 2 || input.pass === 3) || !Array.isArray(input.steps) || !Array.isArray(parsed.steps)) {
+    return false;
+  }
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const sent = input.steps.map(norm).join('|');
+  const got = parsed.steps.map((st) => norm(st && typeof st === 'object' ? st.text : st)).join('|');
+  return sent === got;
+}
+
+function sensibleStepCount(payload, parsed) {
+  let input;
+  try { input = JSON.parse(payload); } catch (e) { return true; }
+  if (!input || !Array.isArray(input.steps) || input.steps.length === 0) return true;
+  if (!Array.isArray(parsed.steps)) return false;
+  const n = input.steps.length;
+  const m = parsed.steps.length;
+  return m >= 1 && m <= n && !(n >= 4 && m < 2);
+}
+
+/** Minimal check that a parsed answer matches the kind's schema (objects, arrays, strings). */
+function matchesSchema(schema, value) {
+  switch (schema.type) {
+    case 'object':
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+      return (schema.required || []).every((key) => key in value && matchesSchema(schema.properties[key], value[key]));
+    case 'array':
+      return Array.isArray(value) && value.every((v) => matchesSchema(schema.items, v));
+    case 'string':
+      return typeof value === 'string';
+    default:
+      return true;
+  }
+}
+
+class ModelAnswerError extends Error {
+  constructor(message, stopReason) {
+    super(message);
+    this.name = 'ModelAnswerError';
+    this.stopReason = stopReason;
+  }
+}
+
+function logUsage(fields) {
+  // kind, model, stop_reason, token counts and latency only: never payload, answer or tokens.
+  console.log(JSON.stringify({ event: 'aiModel', ...fields }));
+}
+
+/**
+ * @param {object} [opts]
+ * @param {() => object} [opts.clientFactory] builds the SDK client once (tests pass a fake)
+ * @param {boolean} [opts.forceReal] skip the environment gate (tests with a fake client only)
+ * @param {object} [opts.env] environment for the gate (defaults to process.env)
+ * @param {boolean} [opts.enabled] kill switch (defaults to config AI_ENABLED)
+ */
+function createModel(opts = {}) {
+  const clientFactory = opts.clientFactory || defaultClientFactory;
+  let client = null;
+
+  function useReal() {
+    if (opts.forceReal) return opts.enabled !== false;
+    return realModelAllowed(opts.env || process.env, opts.enabled === undefined ? AI_ENABLED : opts.enabled);
+  }
+
+  /** [onUsage] ({model, usage, fallback}) runs once the API has answered, before any check of the answer, so a call
+   *  that is later refused (bad JSON, guards) is still paid for in the monthly spend. Not called for the stub. */
+  async function callModel(kind, payload, onUsage) {
+    if (!KINDS[kind]) throw new Error(`No model route for kind ${kind}`);
+    if (!useReal()) {
+      // Todd's change (1.0.22): the emulator suite can ask the stand-in for an adapt verdict (lib/adapt.js).
+      const env = opts.env || process.env;
+      const test = kind === 'adapt' && env.FUNCTIONS_EMULATOR === 'true' ? adaptLib.emulatorAnswer(payload) : null;
+      return test || stubAnswer(kind);
+    }
+
+    // organize / tidy / adapt: a payload whose answer could not be checked is never sent.
+    const badPayload = kind === 'scan' ? scanPayloadProblem(payload, AI_LIMITS.scanMaxImages) : payloadProblem(kind, payload);
+    if (badPayload) throw new ModelAnswerError(badPayload, 'payload');
+
+    if (!client) client = clientFactory(); // lazily, once per instance
+    const started = Date.now();
+    let response;
+    try {
+      response = await client.beta.messages.create(buildRequest(kind, payload));
+    } catch (e) {
+      logUsage({ kind, model: ANTHROPIC.model, ok: false, ...errorInfo(e), latencyMs: Date.now() - started });
+      throw e;
+    }
+    const usage = response.usage || {};
+    const answerText = (response.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+    // Todd's change (1.0.22): the adapt verdict goes in the same log event (jsonPayload.verdict), so declines can be
+    // counted. Only the one word: never the reason or the recipe.
+    const v = kind === 'adapt' ? adaptLib.verdictOf(answerText) : null;
+    logUsage({
+      ...(kind === 'adapt' ? { verdict: v ? v.verdict : 'none' } : {}),
+      kind,
+      model: response.model || ANTHROPIC.model,
+      stop_reason: response.stop_reason,
+      input_tokens: usage.input_tokens,
+      output_tokens: usage.output_tokens,
+      cache_read_input_tokens: usage.cache_read_input_tokens,
+      cache_creation_input_tokens: usage.cache_creation_input_tokens,
+      fallback: (response.content || []).some((b) => b.type === 'fallback'),
+      latencyMs: Date.now() - started,
+    });
+    if (typeof onUsage === 'function') {
+      try {
+        onUsage({ model: response.model || ANTHROPIC.model, usage,
+          fallback: (response.content || []).some((b) => b.type === 'fallback') });
+      } catch (e) { /* spend accounting never breaks an answer */ }
+    }
+
+    if (response.stop_reason === 'refusal') {
+      throw new ModelAnswerError('model declined', 'refusal');
+    }
+    if (response.stop_reason === 'max_tokens') {
+      throw new ModelAnswerError('model answer was cut off', 'max_tokens');
+    }
+    const text = answerText;
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      throw new ModelAnswerError('model answer was not JSON', response.stop_reason);
+    }
+    if (!matchesSchema(KINDS[kind].schema, parsed)) {
+      throw new ModelAnswerError('model answer did not match the schema', response.stop_reason);
+    }
+    if (kind === 'simplify' && !sensibleStepCount(payload, parsed)) {
+      // Todd wants fewer steps, but still separate ones: more steps than the original, or everything crammed into
+      // one step when the original had 4+, is refused (the use is given back).
+      throw new ModelAnswerError('simplify returned an unusable number of steps', response.stop_reason);
+    }
+    // Todd's change (1.0.25): repair what can be repaired (a bad line keeps its original text, junk or diet tags are
+    // dropped) before the checks, so one line no longer refuses the whole answer.
+    parsed = repairAnswer(kind, payload, parsed);
+    const badAnswer = answerProblem(kind, payload, parsed);
+    if (badAnswer) throw new ModelAnswerError(badAnswer, response.stop_reason);
+    delete parsed.stub; // never let a real answer look like the stub
+    if (kind === 'simplify' && unchangedFurtherPass(payload, parsed)) parsed.unchanged = true; // Todd's change (1.0.26)
+    return JSON.stringify({ kind, ...parsed });
+  }
+
+  return { callModel };
+}
+
+const defaultModel = createModel();
+
+/**
+ * @param {string} kind one of AI_KINDS
+ * @param {string} payload the kind-specific JSON string from the app
+ * @returns {Promise<string>} the model's answer, as JSON text
+ */
+function callModel(kind, payload, onUsage) {
+  return defaultModel.callModel(kind, payload, onUsage);
+}
+
+module.exports = {
+  callModel, createModel, buildRequest, makeIdentityTokenProvider, realModelAllowed, matchesSchema,
+  ModelAnswerError, CANNED, METADATA_IDENTITY_URL, withTimeout, errorInfo, defaultClientFactory, userContent, scanPayloadProblem,
+  unchangedFurtherPass,
+};

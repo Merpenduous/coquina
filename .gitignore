@@ -73,3 +73,26 @@ android-dart-defines.json
 .claude/settings.local.json
 # Golden-test failure images (regenerated on every failing run)
 **/failures/
+
+# CI/auto-deploy (2026-11-28): server + web folders brought into this repo. Never commit these:
+node_modules/
+firebase/functions/.secret.local
+firebase/**/*.local.json
+firebase/**/*.bak*
+hosting/**/*.bak*
+web/**/*.bak*
+**/firebase-debug*.log
+**/firestore-debug.log
+**/ui-debug.log
+**/.firebase/
+web/dist/
+web/.wrangler/
+web/.dev.vars
+**/*.dpapi
+**/*.p8
+**/*serviceAccount*.json
+**/*-credentials*.json
+firebase/firebase.emu-alt.local.json
+web/.claude/
+firebase/.claude/
+hosting/.claude/

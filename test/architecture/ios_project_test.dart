@@ -297,7 +297,12 @@ void main() {
       expect(yaml, contains('submit_to_app_store: false'));
       expect(yaml, isNot(contains('submit_to_app_store: true')));
       expect(yaml, isNot(contains('google_play')));
-      expect(yaml, isNot(contains('triggering:')), reason: 'builds start by hand only');
+      // 2026-11-28 (CI/auto-deploy): ios-testflight also starts on a push to main; never on tags or other branches.
+      if (yaml.contains('triggering:')) {
+        expect(yaml, contains('pattern: main'));
+        expect(yaml, isNot(contains('- tag')));
+        expect(yaml, isNot(contains('pull_request')));
+      }
     });
 
     test('appleKeysAndTheFirebasePlistAreIgnored', () {

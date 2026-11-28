@@ -1,0 +1,693 @@
+rules_version = '2';
+
+// Coquina Firestore rules. Tested against the emulator (Claude/firebase/test/rules.test.js).
+// NOT deployed anywhere: deploying needs Todd's OK.
+//
+// Shape:
+//   users/{uid}/**                          the person's own data (recipes, pantry, plan, ...)
+//   users/{uid}/entitlements/{doc}          Plus records and (1.0.13) the action ledger `actions`: the person may
+//                                           read, nobody writes from a client (functions only)
+//   users/{uid}/blocked/{other}             (1.0.13) people this person blocked
+//   reports/{id}                            (1.0.13) create-only reports; Todd reads
+//   usage/{uid}_{YYYY-MM}, usage/_global_*  AI counters: read your own doc, writes only by Cloud Functions
+//   usage/id_<sha256>_{YYYY-MM}             per-person counter (hash of the verified email): no client access
+//   config/familyAllowlist                  {emails, uids}: read/write only by todd@bluegrass.digital (verified)
+//   groups/{groupId}                        {name, ownerUid, members: {uid: {name, role, ...}}, memberUids, inviteCode}
+//     .../recipes/{recipeId}                shared recipe copies; .../ratings/{uid} one vote per member
+//   invites/{code}                          {groupId, createdBy, expiresAt}: no client reads; joinGroup uses it
+//   groups/{groupId}/mealTrains/{trainId}   visible to group members; NO address / dropoff window / phone here
+//     .../private/details                   address, dropoff window, recipient phone: organizer + claimers only
+//     .../slots/{slotId}                    {volunteerUid, epochDay, dishTitle, ...}
+//     .../claims/{uid}                      {slotId}: index that lets rules find "this person claimed a slot"
+//   groups/{groupId}/cookSessions/{id}      Cook Together: host (group owner) starts/ends; members read
+//     .../progress/{uid}                    one cook's step: written by that cook, read by them and the host
+//   publicSummaries/{token}                 read-only summary for the recipient's link: get by token, no address
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isUser(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isTodd() {
+      return signedIn()
+        && request.auth.token.email == 'todd@bluegrass.digital'
+        && request.auth.token.email_verified == true;
+    }
+
+    function groupPath(groupId) {
+      return /databases/$(database)/documents/groups/$(groupId);
+    }
+
+    // members is a map keyed by uid ({uid: {name, role, ...}}); `in` checks its keys.
+    function isMember(groupId) {
+      return signedIn() && request.auth.uid in get(groupPath(groupId)).data.members;
+    }
+
+    function isGroupOwner(groupId) {
+      return signedIn() && get(groupPath(groupId)).data.ownerUid == request.auth.uid;
+    }
+
+    function trainPath(groupId, trainId) {
+      return /databases/$(database)/documents/groups/$(groupId)/mealTrains/$(trainId);
+    }
+
+    function isOrganizer(groupId, trainId) {
+      return signedIn() && get(trainPath(groupId, trainId)).data.organizerUid == request.auth.uid;
+    }
+
+    // Todd's change (app 1.0.33): the person the meals are for (a group member the organizer picks, recipientUid on
+    // the train) adds the when-and-where: the private delivery details and a note on each day.
+    function isRecipient(groupId, trainId) {
+      return signedIn() && get(trainPath(groupId, trainId)).data.get('recipientUid', null) == request.auth.uid;
+    }
+
+    // A claimer = has a claims/{uid} index doc whose slot really is volunteered by them right now.
+    // Checking the slot as well means a stale claim (slot released later) grants nothing.
+    function hasLiveClaim(groupId, trainId) {
+      let claimPath = /databases/$(database)/documents/groups/$(groupId)/mealTrains/$(trainId)/claims/$(request.auth.uid);
+      return signedIn()
+        && exists(claimPath)
+        && get(/databases/$(database)/documents/groups/$(groupId)/mealTrains/$(trainId)/slots/$(get(claimPath).data.slotId)).data.get('volunteerUid', null) == request.auth.uid;
+    }
+
+    // Fields that must never sit on a document every group member can read.
+    function noPrivateFields(data) {
+      return !data.keys().hasAny(['address', 'dropoffWindow', 'recipientPhone', 'phone']);
+    }
+
+    // ------------------------------------------------------------------ personal data
+    match /users/{uid} {
+      allow read, write: if isUser(uid);
+    }
+
+    // Todd's change (2026-11-28, "lock down Firebase for free users"): cloud sync needs a pack, enforced here too.
+    // Sync WRITES to recipes / plan / pantry / grocery need a pack ever bought or the family allowlist; reads stay
+    // open, so nothing already in the cloud is lost and a person who buys a pack later gets it all back. Older apps
+    // (iPhone 1.0.11, Android before 1.0.27) for a no-pack account now see their sync pushes refused; their data
+    // stays on the phone.
+    function familyListed() {
+      let a = get(/databases/$(database)/documents/config/familyAllowlist).data;
+      return request.auth.uid in a.get('uids', [])
+        || (request.auth.token.email_verified == true && request.auth.token.get('email', '') in a.get('emails', []));
+    }
+
+    function mayCloudSync(uid) {
+      let path = /databases/$(database)/documents/users/$(uid)/entitlements/actions;
+      let d = exists(path) ? get(path).data : {};
+      return d.get('bought', 0) > 0 || d.get('used', 0) > 0 || d.get('balance', 0) > 0 || familyListed();
+    }
+
+    match /users/{uid}/{collection}/{rest=**} {
+      allow read: if isUser(uid);
+      // Entitlements are written only by the server (a future Play purchase verifier), never by a client.
+      // Todd's change (1.0.22): consents only through the create-only rule below.
+      allow write: if isUser(uid) && collection != 'entitlements' && collection != 'consents'
+        && (!(collection in ['recipes', 'plan', 'pantry', 'grocery']) || mayCloudSync(uid));
+    }
+
+    // Todd's change (1.0.22): acceptance records, e.g. users/{uid}/consents/adapt_v1 (the Adapt disclaimer). The owner
+    // creates each one once, stamped with the server's time; no client changes or deletes it (it goes with the
+    // account). Read by the owner through the rule above.
+    match /users/{uid}/consents/{id} {
+      allow create: if isUser(uid)
+        && id.matches('^adapt_v[0-9]{1,4}$')
+        && request.resource.data.keys().hasOnly(['disclaimerVersion', 'textHash', 'acceptedAt', 'appVersion', 'platform'])
+        && request.resource.data.keys().hasAll(['disclaimerVersion', 'textHash', 'acceptedAt', 'appVersion', 'platform'])
+        && request.resource.data.disclaimerVersion is int
+        && id == 'adapt_v' + string(request.resource.data.disclaimerVersion)
+        && request.resource.data.textHash is string
+        && request.resource.data.textHash.matches('^[0-9a-f]{64}$')
+        && request.resource.data.acceptedAt == request.time
+        && request.resource.data.appVersion is string
+        && request.resource.data.appVersion.size() <= 40
+        && request.resource.data.platform in ['android', 'ios', 'other'];
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------ Family (2026-11-27)
+    // Flat (Todd: "everyone can do it all"): every member reads and writes everything of their own family. Membership
+    // (families/{fid}.members/memberUids, familyMembers/{uid}, familyInvites/{code}) is written ONLY by the callables
+    // in functions/families.js, which also keep a person in at most one family.
+    function isFamilyMember(fid) {
+      return signedIn()
+        && request.auth.uid in get(/databases/$(database)/documents/families/$(fid)).data.memberUids;
+    }
+
+    match /familyMembers/{uid} {
+      allow read: if isUser(uid);
+      allow write: if false;
+    }
+
+    match /familyInvites/{code} {
+      allow read, write: if false;
+    }
+
+    match /families/{fid} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
+      // A member may rename it, or (app 1.0.39) switch advanced features off or on for the whole family
+      // (advancedOff, a bool). Nothing else from a client. Older apps only ever send the name.
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.memberUids
+        && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+            && request.resource.data.name is string
+            && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['advancedOff'])
+            && request.resource.data.advancedOff is bool));
+      allow create, delete: if false;
+
+      // Shared plan, grocery list and meal wishes, in the personal sync format (fields + _ts + isDeleted), and recipes
+      // = the snapshots of the recipes they use ({recipeId} = the adder's own box id), so every member can open, cook
+      // and save one. A removal is a soft delete (isDeleted), so no client hard-deletes a shared doc.
+      match /{collection}/{docId} {
+        allow read: if collection in ['plan', 'grocery', 'mealWishes', 'recipes'] && isFamilyMember(fid);
+        allow create, update: if collection in ['plan', 'grocery', 'mealWishes', 'recipes'] && isFamilyMember(fid);
+        allow delete: if false;
+      }
+    }
+
+    // ------------------------------------------------------------------ AI usage counters (functions only)
+    match /usage/{docId} {
+      allow get: if signedIn() && docId.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}$');
+      allow list, write: if false;
+    }
+
+    // ------------------------------------------------------------------ Plus family allowlist
+    match /config/familyAllowlist {
+      // Functions read it with the Admin SDK. Only Todd can see or edit it from a client.
+      allow read, write: if isTodd();
+    }
+
+    // ------------------------------------------------------------------ groups (Groups agent)
+    // groups/{g} {name, ownerUid, members: {uid: {name, photoUrl, role, joinedAt}}, memberUids: [uid],
+    //             inviteCode, inviteExpiresAt, createdAt, removedUids?: [uid]}
+    // Nobody can add someone (or themselves) to a group from a client: joining is the callable joinGroup
+    // (functions/groups.js), which checks an unexpired invites/{code} with the Admin SDK.
+    function groupNameOk(d) {
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 60;
+    }
+
+    // members (map) and memberUids (list, for array-contains queries) always name the same people,
+    // the owner is one of them, and their entry says owner.
+    function groupShapeOk(d) {
+      return groupNameOk(d)
+        && d.members is map && d.memberUids is list
+        && d.memberUids.size() == d.members.size()
+        && d.memberUids.toSet() == d.members.keys().toSet()
+        && d.ownerUid in d.members
+        && d.members[d.ownerUid].role == 'owner';
+    }
+
+    match /groups/{groupId} {
+      // Read = you are a member. Written against memberUids so `where memberUids array-contains me` is allowed.
+      allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
+
+      // Create: you are the owner and the only member. Todd's change (2026-11-28): starting a Cooking Class needs a pack
+      // ever bought (or the family allowlist), like starting a family; joining stays free (joinGroup).
+      allow create: if signedIn()
+        && mayCloudSync(request.auth.uid)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.memberUids == [request.auth.uid]
+        && request.resource.data.members.keys().hasOnly([request.auth.uid])
+        && groupShapeOk(request.resource.data)
+        && request.resource.data.keys().hasOnly(['name', 'ownerUid', 'members', 'memberUids', 'inviteCode',
+             'inviteExpiresAt', 'createdAt']);
+
+      // Owner: rename, change the invite code, remove members (never add one, never change someone else's entry).
+      // removedUids = people the owner removed; joinGroup refuses them even with a valid code (a member who LEAVES
+      // is not added, so they can come back). The app only ever adds to it; there is no "allow back" button yet:
+      // to re-admit someone, the owner's client (or Todd in the console) takes their uid out of removedUids.
+      allow update: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == request.auth.uid
+        && groupShapeOk(request.resource.data)
+        && request.resource.data.get('removedUids', []) is list
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['name', 'members', 'memberUids', 'inviteCode', 'inviteExpiresAt', 'removedUids'])
+        && request.resource.data.members.diff(resource.data.members).addedKeys().size() == 0
+        && request.resource.data.members.diff(resource.data.members).changedKeys().hasOnly([request.auth.uid]);
+
+      // A member (not the owner) leaves: removes exactly themselves, nothing else changes.
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.memberUids
+        && resource.data.ownerUid != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberUids'])
+        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+        && !(request.auth.uid in request.resource.data.members)
+        && request.resource.data.memberUids.toSet() == resource.data.memberUids.toSet().difference([request.auth.uid].toSet());
+
+      // The owner deletes the group once they are the only member.
+      allow delete: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && resource.data.memberUids == [request.auth.uid];
+
+      // Shared copies of recipes: {recipe fields..., ownerUid, ownerName, sharedAt, _ts}. Pushed by the sync
+      // outbox (a transaction that reads first, so members need read even for a doc that doesn't exist yet).
+      match /recipes/{recipeId} {
+        allow read: if isMember(groupId);
+        allow create: if isMember(groupId) && request.resource.data.ownerUid == request.auth.uid;
+        // The sharer updates their copy; the group owner may only take it down (isDeleted).
+        allow update: if isMember(groupId) && (
+          (resource.data.ownerUid == request.auth.uid && request.resource.data.ownerUid == request.auth.uid)
+          || (isGroupOwner(groupId)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isDeleted', '_ts'])));
+        allow delete: if isMember(groupId) && (resource.data.ownerUid == request.auth.uid || isGroupOwner(groupId));
+
+        // One vote per member: ratings/{uid} {stars 1..5, at}. Nobody writes someone else's.
+        match /ratings/{uid} {
+          allow read: if isMember(groupId);
+          allow create, update: if isMember(groupId)
+            && uid == request.auth.uid
+            && request.resource.data.keys().hasOnly(['stars', 'at', '_ts'])
+            && request.resource.data.stars is int
+            && request.resource.data.stars >= 1 && request.resource.data.stars <= 5;
+          allow delete: if isMember(groupId) && uid == request.auth.uid;
+        }
+      }
+    }
+
+    // Invite codes: never readable from a client (joinGroup reads them with the Admin SDK). The group's owner
+    // creates one in the same batch that sets groups/{g}.inviteCode to it; it expires within 31 days.
+    // App 1.0.43: in-app group invites, written ONLY by the inviteToGroup callable (Admin SDK). The invitee reads them
+    // (`where toUid == me`) and deletes one when they join or say no thanks. Nobody else reads them.
+    match /groupInvites/{inviteId} {
+      allow read, delete: if signedIn() && resource.data.toUid == request.auth.uid;
+      allow create, update: if false;
+    }
+
+    match /invites/{code} {
+      allow read: if false;
+      allow create: if signedIn()
+        && code.matches('^[A-HJKMNP-Z2-9]{8}$')
+        && request.resource.data.keys().hasOnly(['groupId', 'createdBy', 'expiresAt', 'createdAt'])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.groupId is string
+        && getAfter(groupPath(request.resource.data.groupId)).data.ownerUid == request.auth.uid
+        && getAfter(groupPath(request.resource.data.groupId)).data.inviteCode == code
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt <= request.time + duration.value(31, 'd');
+      allow update: if false;
+      // The creator, or whoever owns the group NOW (ownership passes on when an owner deletes their account, and
+      // the new owner must be able to retire the old owner's code when rotating it).
+      allow delete: if signedIn()
+        && (resource.data.createdBy == request.auth.uid
+            || (resource.data.groupId is string && isGroupOwner(resource.data.groupId)));
+    }
+
+    // Other group content (lists, ...): members only. Meal trains, recipes and Cook Together have their own rules.
+    match /groups/{groupId}/{collection}/{rest=**} {
+      allow read, write: if collection != 'mealTrains' && collection != 'recipes' && collection != 'cookSessions'
+        && isMember(groupId);
+    }
+
+    // ------------------------------------------------------------------ Cook Together
+    // groups/{g}/cookSessions/{s} {recipeId, recipe: {title, servings, ingredients, steps}, hostUid, hostName,
+    //                              startedAt, endsAt, status}
+    //   The host = the group's owner (ownerUid, the person who invites people). Members read it (to join).
+    //   Firestore has no "server time + 6 h" write, so the client sends endsAt = its clock + 6 h and the rules accept
+    //   it within 10 minutes of request.time + 6 h; the hard stop for progress is ALSO startedAt + 6 h, where
+    //   startedAt == request.time exactly. "One open session per group" is an app rule; these rules allow more.
+    // .../progress/{uid} {name, step, totalSteps, done, updatedAt}: written only by that cook while the session is
+    //   open; read by that cook and the host. Deleted only by the host (to tidy up before deleting a session; a cook
+    //   cannot erase their own record).
+    function cookSessionPath(groupId, sessionId) {
+      return /databases/$(database)/documents/groups/$(groupId)/cookSessions/$(sessionId);
+    }
+
+    function cookRecipeOk(r) {
+      return r is map
+        && r.keys().hasOnly(['title', 'servings', 'ingredients', 'steps'])
+        && r.keys().hasAll(['title', 'servings', 'ingredients', 'steps'])
+        && r.title is string && r.title.size() > 0 && r.title.size() <= 200
+        && (r.servings == null || (r.servings is int && r.servings >= 1 && r.servings <= 1000))
+        && r.ingredients is list && r.ingredients.size() <= 150
+        && r.steps is list && r.steps.size() >= 1 && r.steps.size() <= 200;
+    }
+
+    function cookSessionCreateOk(groupId) {
+      let d = request.resource.data;
+      let keys = ['recipeId', 'recipe', 'hostUid', 'hostName', 'startedAt', 'endsAt', 'status'];
+      return isGroupOwner(groupId)
+        && d.keys().hasOnly(keys) && d.keys().hasAll(keys)
+        && d.hostUid == request.auth.uid
+        && d.recipeId is string && d.recipeId.size() > 0 && d.recipeId.size() <= 100
+        && d.hostName is string && d.hostName.size() <= 60
+        && d.startedAt == request.time
+        && d.endsAt is timestamp
+        && d.endsAt >= request.time + duration.value(350, 'm')
+        && d.endsAt <= request.time + duration.value(370, 'm')
+        && d.status == 'open'
+        && cookRecipeOk(d.recipe);
+    }
+
+    // Progress may be written only while the session is open and before both endsAt and startedAt + 6 h.
+    function cookSessionLive(s) {
+      return s.status == 'open'
+        && request.time < s.endsAt
+        && request.time < s.startedAt + duration.value(6, 'h');
+    }
+
+    function cookProgressOk() {
+      let d = request.resource.data;
+      let keys = ['name', 'step', 'totalSteps', 'done', 'updatedAt'];
+      return d.keys().hasOnly(keys) && d.keys().hasAll(keys)
+        && d.name is string && d.name.size() <= 60
+        && d.step is int && d.totalSteps is int
+        && d.step >= 0 && d.step <= d.totalSteps && d.totalSteps <= 200
+        && d.done is bool
+        && d.updatedAt == request.time;
+    }
+
+    match /groups/{groupId}/cookSessions/{sessionId} {
+      allow read: if isMember(groupId) || (signedIn() && resource.data.hostUid == request.auth.uid);
+      allow create: if cookSessionCreateOk(groupId);
+      // The host ends it: 'open' -> 'ended', nothing else changes.
+      allow update: if signedIn()
+        && resource.data.hostUid == request.auth.uid
+        && resource.data.status == 'open'
+        && request.resource.data.status == 'ended'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if signedIn() && resource.data.hostUid == request.auth.uid;
+
+      match /progress/{uid} {
+        allow read: if signedIn()
+          && (uid == request.auth.uid || get(cookSessionPath(groupId, sessionId)).data.hostUid == request.auth.uid);
+        allow create, update: if isUser(uid)
+          && isMember(groupId)
+          && cookSessionLive(get(cookSessionPath(groupId, sessionId)).data)
+          && cookProgressOk();
+        allow delete: if signedIn() && get(cookSessionPath(groupId, sessionId)).data.hostUid == request.auth.uid;
+      }
+    }
+
+    // ------------------------------------------------------------------ meal trains
+    match /groups/{groupId}/mealTrains/{trainId} {
+      allow read: if isMember(groupId);
+      allow create: if isMember(groupId)
+        && request.resource.data.organizerUid == request.auth.uid
+        && noPrivateFields(request.resource.data);
+      allow update: if isMember(groupId)
+        && resource.data.organizerUid == request.auth.uid
+        && request.resource.data.organizerUid == request.auth.uid
+        && noPrivateFields(request.resource.data);
+      allow delete: if isMember(groupId) && resource.data.organizerUid == request.auth.uid;
+
+      // Address, dropoff window, recipient phone.
+      match /private/{docId} {
+        allow read: if isMember(groupId)
+          && (isOrganizer(groupId, trainId) || isRecipient(groupId, trainId) || hasLiveClaim(groupId, trainId));
+        allow write: if isMember(groupId) && (isOrganizer(groupId, trainId) || isRecipient(groupId, trainId));
+      }
+
+      // One doc per day. ONLY the organizer creates days (inside the train's start..end); a member claims an
+      // existing OPEN day for themselves, edits their own dish, or gives the day back (volunteerUid -> null).
+      // Members may only touch the volunteer/dish fields, so they can never move a day or invent one: before
+      // this, a member could create their own slot + claim index and read the private address without the
+      // organizer ever offering that day.
+      function slotMemberKeysOk() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['volunteerUid', 'volunteerName', 'dishTitle', 'recipeId', 'takeout', 'note', 'updatedAt', '_ts']);
+      }
+
+      function epochDayInTrain() {
+        let train = getAfter(trainPath(groupId, trainId)).data;
+        return request.resource.data.epochDay is int
+          && request.resource.data.epochDay >= train.startEpochDay
+          && request.resource.data.epochDay <= train.endEpochDay;
+      }
+
+      match /slots/{slotId} {
+        allow read: if isMember(groupId);
+        allow create: if isMember(groupId)
+          && getAfter(trainPath(groupId, trainId)).data.organizerUid == request.auth.uid
+          && epochDayInTrain();
+        allow update: if isMember(groupId)
+          && (isOrganizer(groupId, trainId)
+              // the person the meals are for writes only that day's delivery note
+              || (isRecipient(groupId, trainId)
+                  && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveryNote', 'updatedAt', '_ts']))
+              // the claimer edits their dish, or gives the day back (volunteerUid -> null)
+              || (resource.data.get('volunteerUid', null) == request.auth.uid
+                  && request.resource.data.get('volunteerUid', null) in [request.auth.uid, null]
+                  && slotMemberKeysOk())
+              // anyone in the group claims an existing open day for themselves
+              || (resource.data.get('volunteerUid', null) == null
+                  && request.resource.data.get('volunteerUid', null) == request.auth.uid
+                  && slotMemberKeysOk()));
+        // Removing a day is the organizer's call (a claimer gives a day back instead).
+        allow delete: if isMember(groupId) && isOrganizer(groupId, trainId);
+      }
+
+      // claims/{uid} {slotId}: written with (or after) the slot claim; must point at a slot the writer holds.
+      // _ts = the sync layer's per-field write stamps (core/.../sync/FirestoreFieldSync.kt).
+      match /claims/{uid} {
+        allow read: if isMember(groupId) && (uid == request.auth.uid || isOrganizer(groupId, trainId));
+        allow create, update: if isMember(groupId)
+          && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['slotId', 'updatedAt', '_ts'])
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)/mealTrains/$(trainId)/slots/$(request.resource.data.slotId)).data.get('volunteerUid', null) == request.auth.uid;
+        allow delete: if isMember(groupId) && (uid == request.auth.uid || isOrganizer(groupId, trainId));
+      }
+    }
+
+    // ------------------------------------------------------------------ recipient's public summary
+    // The token is the secret: get by id only, never list. Written by the organizer; can never hold an address.
+    match /publicSummaries/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.organizerUid == request.auth.uid
+        && request.resource.data.groupId is string && request.resource.data.trainId is string
+        && isMember(request.resource.data.groupId)
+        && get(trainPath(request.resource.data.groupId, request.resource.data.trainId)).data.organizerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['organizerUid', 'groupId', 'trainId', 'title', 'recipientName',
+             'startEpochDay', 'endEpochDay', 'days', 'updatedAt', '_ts']);
+      // Update: the summary stays bound to the train it was made for (groupId/trainId never change), and the
+      // writer must STILL organize that train and still be in its group (a removed member's old token is dead).
+      allow update: if signedIn()
+        && resource.data.organizerUid == request.auth.uid
+        && request.resource.data.organizerUid == request.auth.uid
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.trainId == resource.data.trainId
+        && isMember(resource.data.groupId)
+        && get(trainPath(resource.data.groupId, resource.data.trainId)).data.organizerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['organizerUid', 'groupId', 'trainId', 'title', 'recipientName',
+             'startEpochDay', 'endEpochDay', 'days', 'updatedAt', '_ts']);
+      allow delete: if signedIn() && resource.data.organizerUid == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------ in-app feedback
+    // feedback/{id} {type, message, screen, appVersion, device, os, uid, email, createdAt, status}: anyone, signed in
+    // or not, creates one with exactly this shape (sizes match domain/.../feedback/Feedback.kt FeedbackLimits).
+    // Nobody else reads one, and nobody changes or deletes one from a client: Todd reads them with
+    // tools/feedback-digest.js (Admin SDK). Todd's change (app 1.0.20): a signed-in person reads their OWN (get, and a
+    // list that asks for uid == their uid) to see "Shipped in 1.0.x" / "Closed" in Settings > Feedback.
+    function feedbackOk(d) {
+      let keys = ['type', 'message', 'screen', 'appVersion', 'device', 'os', 'uid', 'email', 'createdAt', 'status'];
+      return d.keys().hasOnly(keys) && d.keys().hasAll(keys)
+        && d.type in ['bug', 'idea', 'other']
+        && d.message is string && d.message.size() >= 1 && d.message.size() <= 2000
+        && d.message.matches('(?s).*\\S.*') // not whitespace only (the app trims and refuses a blank message)
+        && d.screen is string && d.screen.size() <= 100
+        && d.appVersion is string && d.appVersion.size() <= 40
+        && d.device is string && d.device.size() <= 100
+        && d.os is string && d.os.size() <= 40
+        && ((signedIn() && d.uid == request.auth.uid) || (!signedIn() && d.uid == null))
+        && (d.email == null || (signedIn() && d.email == request.auth.token.email))
+        && d.createdAt == request.time
+        && d.status == 'new';
+    }
+
+    match /feedback/{id} {
+      allow create: if feedbackOk(request.resource.data);
+      allow get, list: if signedIn() && resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------ ideas board (Todd's change, app 1.0.10)
+    // ideas/{id}  {title, detail, uid, firstName, createdAt, votes, status, hidden}
+    //   .../votes/{uid}  {at}: one vote per person; the idea's `votes` moves by exactly one in the same batch
+    // ideaPosts/{uid}  {last}: when this person last posted an idea (one per 10 minutes)
+    // Only ideas posted here show; the private feedback/* entries never do. Todd (verified email) can hide an idea,
+    // set its status, or delete it. Votes don't decide what gets built: the app says so.
+    //
+    // Todd's change (1.0.22): up and down votes with a net score.
+    // ideas/{id}  + {up, down, score}: score == up - down, and `votes` moves with score, equal to it (apps up to 1.0.21
+    //   show `votes`). An idea without `score` is the old shape and reads as up = votes, down = 0.
+    //   .../votes/{uid}  {value: 1 | -1, at}: the person's one vote. An old {at} vote doc counts as +1.
+    // Any vote change (none / up / down, in any direction) writes the person's vote doc AND the idea's counts in one
+    // batch, and each side checks the other with get / getAfter, so the counts always equal the vote docs and can't
+    // be set by hand. Hidden ideas take no votes. Apps up to 1.0.21 keep their own +1 / -1 path, on old-shape ideas
+    // only, so nothing they do can break a new-shape count (they get "couldn't count that vote" there).
+    function ideaPath(id) {
+      return /databases/$(database)/documents/ideas/$(id);
+    }
+
+    function ideaVotePath(id, uid) {
+      return /databases/$(database)/documents/ideas/$(id)/votes/$(uid);
+    }
+
+    function ideaPostPath(uid) {
+      return /databases/$(database)/documents/ideaPosts/$(uid);
+    }
+
+    function ideaTextOk(d) {
+      return d.title is string && d.title.size() >= 3 && d.title.size() <= 80 && d.title.matches('(?s).*\\S.*')
+        && d.detail is string && d.detail.size() <= 500
+        && d.firstName is string && d.firstName.size() >= 1 && d.firstName.size() <= 30;
+    }
+
+    // Todd's change (1.0.22): an idea written by an app up to 1.0.21 (no up / down / score yet).
+    function ideaIsOldShape(d) {
+      return !('score' in d);
+    }
+
+    // Todd's change (1.0.22): the person's vote before / after this write: 1, -1 or 0 (none). An old {at} doc is +1.
+    function ideaVoteBefore(id, uid) {
+      return exists(ideaVotePath(id, uid)) ? get(ideaVotePath(id, uid)).data.get('value', 1) : 0;
+    }
+
+    function ideaVoteAfter(id, uid) {
+      return existsAfter(ideaVotePath(id, uid)) ? getAfter(ideaVotePath(id, uid)).data.get('value', 1) : 0;
+    }
+
+    // Todd's change (1.0.22): [before] / [after] = the idea before and after the batch; [vb] / [va] = the voter's vote
+    // before and after. The vote must change, and the counts move with it exactly (an old-shape idea is converted).
+    // `votes` moves by the same amount as the score (not checked equal to it: deleteAccount lowers `votes` alone, and
+    // an idea must still take votes after that).
+    function ideaCountsMove(before, after, vb, va) {
+      let up0 = before.get('up', before.votes);
+      let down0 = before.get('down', 0);
+      let up = up0 - (vb == 1 ? 1 : 0) + (va == 1 ? 1 : 0);
+      let down = down0 - (vb == -1 ? 1 : 0) + (va == -1 ? 1 : 0);
+      return vb != va
+        && before.hidden == false
+        && after.diff(before).affectedKeys().hasOnly(['votes', 'up', 'down', 'score'])
+        && after.up == up && after.down == down && after.score == up - down
+        && after.votes == before.votes + (up - down) - (up0 - down0);
+    }
+
+    function ideaVoteOk(id, uid, before, after) {
+      return ideaCountsMove(before, after, ideaVoteBefore(id, uid), ideaVoteAfter(id, uid));
+    }
+
+    match /ideas/{id} {
+      // Lists must ask for hidden == false (Todd sees everything).
+      // Todd's change (moderation, 2026-11-27): a new idea is hidden until it is checked (functions onIdeaCreated /
+      // moderateIdeas); its author can still read it (a list must then ask for uid == theirs).
+      allow read: if signedIn()
+        && (resource.data.hidden == false || isTodd() || resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && (
+          // Todd's change (1.0.22): the new shape starts at 0 up, 0 down, score 0
+          (request.resource.data.keys().hasOnly(['title', 'detail', 'uid', 'firstName', 'createdAt', 'votes', 'up', 'down', 'score', 'status', 'hidden'])
+            && request.resource.data.keys().hasAll(['title', 'detail', 'uid', 'firstName', 'createdAt', 'votes', 'up', 'down', 'score', 'status', 'hidden'])
+            && request.resource.data.up == 0 && request.resource.data.down == 0 && request.resource.data.score == 0)
+          // apps up to 1.0.21
+          || (request.resource.data.keys().hasOnly(['title', 'detail', 'uid', 'firstName', 'createdAt', 'votes', 'status', 'hidden'])
+            && request.resource.data.keys().hasAll(['title', 'detail', 'uid', 'firstName', 'createdAt', 'votes', 'status', 'hidden'])))
+        && ideaTextOk(request.resource.data)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.votes == 0
+        && request.resource.data.status == 'new'
+        && request.resource.data.hidden == false
+        // the rate-limit stamp is written in the same batch
+        && getAfter(ideaPostPath(request.auth.uid)).data.last == request.time;
+      allow update: if signedIn() && (
+        // Todd's change (1.0.22): vote up, vote down, switch, or take a vote back; the counts move with the vote doc
+        ideaVoteOk(id, request.auth.uid, resource.data, request.resource.data)
+        // apps up to 1.0.21, on an old-shape idea only: a vote, or taking one back: the count moves by one and the
+        // person's vote doc appears / goes with it
+        || (ideaIsOldShape(resource.data) && ideaIsOldShape(request.resource.data) && resource.data.hidden == false
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])
+          && ((request.resource.data.votes == resource.data.votes + 1
+                && !exists(ideaVotePath(id, request.auth.uid)) && existsAfter(ideaVotePath(id, request.auth.uid)))
+            || (request.resource.data.votes == resource.data.votes - 1
+                && exists(ideaVotePath(id, request.auth.uid)) && !existsAfter(ideaVotePath(id, request.auth.uid)))))
+        // Todd: status and hidden, and (moderation, 2026-11-27) his Approve / Reject in the app's Review ideas list
+        || (isTodd()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'hidden', 'moderation', 'moderationReason', 'moderatedAt'])
+          && (!('moderation' in request.resource.data)
+            || request.resource.data.moderation in ['pending', 'approved', 'rejected', 'needs_human'])
+          && request.resource.data.status in ['new', 'considering', 'planned', 'shipped', 'notPlanned']
+          && request.resource.data.hidden is bool));
+      allow delete: if isTodd();
+
+      match /votes/{uid} {
+        allow read: if isUser(uid) || isTodd();
+        // Todd's change (1.0.22): {value: 1 | -1, at}, only your own, only with the idea's matching counts
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['value', 'at']) && request.resource.data.keys().hasAll(['value', 'at'])
+          && request.resource.data.value in [1, -1]
+          && request.resource.data.at == request.time
+          && ideaVoteOk(id, uid, get(ideaPath(id)).data, getAfter(ideaPath(id)).data);
+        allow delete: if isUser(uid)
+          && ideaVoteOk(id, uid, get(ideaPath(id)).data, getAfter(ideaPath(id)).data);
+        // apps up to 1.0.21, on an old-shape idea only: {at}, with the idea's `votes` moving by one
+        allow create: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time
+          && ideaIsOldShape(get(ideaPath(id)).data) && ideaIsOldShape(getAfter(ideaPath(id)).data)
+          && getAfter(ideaPath(id)).data.votes == get(ideaPath(id)).data.votes + 1;
+        allow delete: if isUser(uid)
+          && ideaIsOldShape(get(ideaPath(id)).data) && ideaIsOldShape(getAfter(ideaPath(id)).data)
+          && getAfter(ideaPath(id)).data.votes == get(ideaPath(id)).data.votes - 1;
+      }
+    }
+
+    // ------------------------------------------------------------------ learned import formats (app 1.0.11)
+    // importFormats/{id}: a declarative mapping for a recipe file format, learned once with advanced features and
+    // then read on every phone instead of asking again. Written only by the saveImportFormat function (Admin SDK);
+    // every signed-in person reads them; Todd can delete a bad one.
+    match /importFormats/{id} {
+      allow read: if signedIn();
+      allow create, update: if false;
+      allow delete: if isTodd();
+    }
+
+    // ------------------------------------------------------------------ reports (app 1.0.13, store readiness)
+    // reports/{id} {reporterUid, targetType, targetPath, targetOwnerUid, reason, note, excerpt, kind, createdAt,
+    //               status}: a signed-in person reports an idea, a shared group recipe, a group or an advanced features
+    //               answer. Create only (nobody changes or deletes one from a client); Todd (verified email) can read
+    //               them, and tools/feedback-digest.js lists them with the Admin SDK. Blocks are users/{uid}/blocked/*
+    //               (the person's own tree, above).
+    function reportOk(d) {
+      let keys = ['reporterUid', 'targetType', 'targetPath', 'targetOwnerUid', 'reason', 'note', 'excerpt', 'kind',
+                  'createdAt', 'status'];
+      return d.keys().hasOnly(keys) && d.keys().hasAll(keys)
+        && d.reporterUid == request.auth.uid
+        && d.targetType in ['idea', 'groupRecipe', 'group', 'aiAnswer']
+        && d.targetPath is string && d.targetPath.size() >= 1 && d.targetPath.size() <= 300
+        && (d.targetOwnerUid == null || (d.targetOwnerUid is string && d.targetOwnerUid.size() <= 128))
+        && d.reason in ['offensive', 'harassment', 'sexual', 'dangerous', 'spam', 'wrong', 'other']
+        && d.note is string && d.note.size() <= 500
+        && d.excerpt is string && d.excerpt.size() <= 2000
+        && d.kind is string && d.kind.size() <= 20
+        && d.createdAt == request.time
+        && d.status == 'new';
+    }
+
+    match /reports/{id} {
+      allow create: if signedIn() && reportOk(request.resource.data);
+      allow read: if isTodd();
+      allow update, delete: if false;
+    }
+
+    // purchases/{id} (Phase 8): written only by the RevenueCat webhook (Admin SDK). No rule = no client access.
+
+    match /ideaPosts/{uid} {
+      allow read: if isUser(uid);
+      allow create, update: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['last']) && request.resource.data.last == request.time
+        // Todd's change (2026-11-28): one idea per 10 minutes (was one a minute); onIdeaCreated also rejects more
+        // than 3 a day.
+        && (resource == null || resource.data.last < request.time - duration.value(600, 's'));
+      allow delete: if false;
+    }
+  }
+}

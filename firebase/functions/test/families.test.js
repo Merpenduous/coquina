@@ -1,0 +1,104 @@
+// Family (2026-11-27): the pure decisions in families.js.
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const F = require('../families');
+
+const DAY = 24 * 60 * 60 * 1000;
+const fam = (...uids) => ({ members: Object.fromEntries(uids.map((u) => [u, { name: u }])), memberUids: uids });
+
+test('cleanName trims and squeezes; empty or long is refused', () => {
+  assert.equal(F.cleanName('  Our   kitchen '), 'Our kitchen');
+  assert.equal(F.cleanName('   '), null);
+  assert.equal(F.cleanName('x'.repeat(61)), null);
+  assert.equal(F.cleanName(7), null);
+});
+
+test('makeCode draws 8 characters from the invite alphabet, evenly (top bytes rejected)', () => {
+  const { randomBytes } = require('node:crypto');
+  for (let i = 0; i < 200; i++) assert.match(F.makeCode(randomBytes), /^[A-HJKMNP-Z2-9]{8}$/);
+  // All bytes >= 248 are skipped: a source that gives only those first must still end with a full code.
+  let calls = 0;
+  const rigged = (n) => (calls++ === 0 ? Buffer.alloc(n, 250) : Buffer.alloc(n, 0));
+  assert.equal(F.makeCode(rigged), 'AAAAAAAA');
+});
+
+test('decideFamilyJoin: valid, already a member, expired, unknown, in another family, full', () => {
+  const now = 1000 * DAY;
+  const invite = { familyId: 'f1', expiresAt: now + DAY };
+  assert.deepEqual(F.decideFamilyJoin({ invite, family: fam('a'), membership: null, uid: 'b', now }), { ok: true, alreadyMember: false });
+  assert.deepEqual(F.decideFamilyJoin({ invite, family: fam('a', 'b'), membership: { familyId: 'f1' }, uid: 'b', now }), { ok: true, alreadyMember: true });
+  assert.equal(F.decideFamilyJoin({ invite: { ...invite, expiresAt: now }, family: fam('a'), uid: 'b', now }).code, 'failed-precondition');
+  assert.equal(F.decideFamilyJoin({ invite: null, family: null, uid: 'b', now }).code, 'not-found');
+  assert.equal(F.decideFamilyJoin({ invite, family: null, uid: 'b', now }).code, 'not-found');
+  const other = F.decideFamilyJoin({ invite, family: fam('a'), membership: { familyId: 'f9' }, uid: 'b', now });
+  assert.equal(other.code, 'failed-precondition');
+  assert.match(other.message, /already in a family/);
+  const full = fam(...Array.from({ length: F.MAX_FAMILY }, (_, i) => `u${i}`));
+  assert.equal(F.decideFamilyJoin({ invite, family: full, uid: 'b', now }).code, 'resource-exhausted');
+});
+
+test('decideLeave: no roles, any member removes any member; the last one out', () => {
+  assert.deepEqual(F.decideLeave({ family: fam('a', 'b'), uid: 'b', target: 'a' }), { ok: true, lastOne: false });
+  assert.deepEqual(F.decideLeave({ family: fam('a'), uid: 'a', target: 'a' }), { ok: true, lastOne: true });
+  assert.equal(F.decideLeave({ family: fam('a'), uid: 'z', target: 'a' }).code, 'not-found');
+  assert.equal(F.decideLeave({ family: fam('a'), uid: 'a', target: 'z' }).code, 'not-found');
+});
+
+test('entitlement: any member with a pack ever bought or on the allowlist; the policy switch', () => {
+  assert.equal(F.memberEntitled({ uid: 'a', actions: { bought: 100, used: 0, balance: 100 } }), true);
+  assert.equal(F.memberEntitled({ uid: 'a', actions: { bought: 0, used: 5, balance: 0 } }), true);
+  assert.equal(F.memberEntitled({ uid: 'a', actions: null }), false);
+  assert.equal(F.memberEntitled({ uid: 'a', allowlist: { uids: ['a'] } }), true);
+  assert.equal(F.memberEntitled({ uid: 'a', email: 'A@x.com', emailVerified: true, allowlist: { emails: ['a@x.com'] } }), true);
+  assert.equal(F.memberEntitled({ uid: 'a', email: 'a@x.com', emailVerified: false, allowlist: { emails: ['a@x.com'] } }), false);
+  assert.equal(F.familyEntitled([false, true, false]), true);
+  assert.equal(F.familyEntitled([false, false]), false);
+  assert.equal(F.familyEntitled([false], 'always'), true);
+  assert.equal(F.FAMILY_SYNC_POLICY, 'anyMemberEntitled');
+});
+
+// App 1.0.41: the family switcher (several families per person; the current one per account; "Just me").
+test('familiesOf reads old records (familyId only) and new ones (familyIds), without repeats', () => {
+  const f = require('../families');
+  assert.deepEqual(f.familiesOf(null), []);
+  assert.deepEqual(f.familiesOf({ familyId: 'a' }), ['a']);
+  assert.deepEqual(f.familiesOf({ familyId: 'b', familyIds: ['a', 'b'] }), ['a', 'b']);
+  assert.deepEqual(f.familiesOf({ familyIds: ['a'] }), ['a'], 'just me: no current one');
+});
+
+test('leaving: the current family moves to another one; just me stays just me; the last one removes the record', () => {
+  const f = require('../families');
+  assert.deepEqual(f.afterLeaving({ familyId: 'a', familyIds: ['a', 'b'] }, 'a'), { familyIds: ['b'], familyId: 'b' });
+  assert.deepEqual(f.afterLeaving({ familyId: 'a', familyIds: ['a', 'b'] }, 'b'), { familyIds: ['a'], familyId: 'a' });
+  assert.deepEqual(f.afterLeaving({ familyIds: ['a', 'b'] }, 'a'), { familyIds: ['b'], familyId: null });
+  assert.equal(f.afterLeaving({ familyId: 'a' }, 'a'), null);
+});
+
+test('joining another family needs keep (older apps never send it), and at most 5 families', () => {
+  const f = require('../families');
+  const now = Date.now();
+  const invite = { familyId: 'b', expiresAt: now + 1000 };
+  const family = { members: { ann: {} } };
+  const one = { familyId: 'a', familyIds: ['a'] };
+  assert.equal(f.decideFamilyJoin({ invite, family, membership: one, uid: 'bob', now }).ok, false);
+  assert.deepEqual(f.decideFamilyJoin({ invite, family, membership: one, uid: 'bob', now, keep: true }),
+    { ok: true, alreadyMember: false });
+  const five = { familyIds: ['a', 'c', 'd', 'e', 'g'] };
+  assert.equal(f.decideFamilyJoin({ invite, family, membership: five, uid: 'bob', now, keep: true }).code,
+    'resource-exhausted');
+});
+
+test('switching: only to one of your families you are still in, or to just me; pickFamily never names a stranger', () => {
+  const f = require('../families');
+  const m = { familyId: 'a', familyIds: ['a', 'b'] };
+  assert.equal(f.decideSwitch(m, { memberUids: ['bob'] }, 'bob', 'b').ok, true);
+  assert.equal(f.decideSwitch(m, { memberUids: ['ann'] }, 'bob', 'b').ok, false, 'removed meanwhile');
+  assert.equal(f.decideSwitch(m, { memberUids: ['bob'] }, 'bob', 'zz').ok, false);
+  assert.equal(f.decideSwitch(m, null, 'bob', null).ok, true);
+  assert.equal(f.pickFamily(m, 'b'), 'b');
+  assert.equal(f.pickFamily(m, 'zz'), null);
+  assert.equal(f.pickFamily(m, undefined), 'a');
+  assert.equal(f.pickFamily({ familyIds: ['a'] }, undefined), null, 'just me');
+});

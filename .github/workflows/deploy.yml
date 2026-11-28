@@ -1,0 +1,95 @@
+# Coquina server deploy. STARTS ONLY BY HAND (Actions > deploy > Run workflow, on main): pressing it is Todd's approval.
+# GitHub's "Required reviewers" needs a paid plan for a private repo; with GitHub Pro, add `push: branches: [main]`
+# below and tick Required reviewers on the "production" environment to get the one-tap approval on every push instead.
+# Every deploy job is in the Environment "production" (main only).
+# Google access: Workload Identity Federation (no JSON key), impersonating coquina-deployer, which is bound ONLY to
+# subject repo:Merpenduous/coquina:environment:production (so these jobs must keep `environment: production`).
+# Release practices (docs/CI.md): backward-compatible server, backup and tests before every deploy.
+name: deploy
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT: recipe-14bb2
+  DEPLOYER: coquina-deployer@recipe-14bb2.iam.gserviceaccount.com
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  firebase:
+    name: Firebase (backup, then functions + rules + hosting)
+    needs: ci
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER }}
+          create_credentials_file: true
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: npm ci
+        working-directory: firebase/functions
+      # Backup first (release practice 3): the live Firestore rules and the live functions list, kept 90 days as a run
+      # artifact. Rollback: redeploy the previous commit, or paste firestore-ruleset.json's source in the console.
+      - name: Back up the live rules and functions
+        run: |
+          set -euo pipefail
+          mkdir -p backup
+          npx --yes firebase-tools@14 functions:list --project "$PROJECT" --json > backup/functions-list.json
+          TOKEN=$(gcloud auth print-access-token)
+          curl -sf -H "Authorization: Bearer $TOKEN" \
+            "https://firebaserules.googleapis.com/v1/projects/$PROJECT/releases/cloud.firestore" > backup/firestore-release.json
+          RULESET=$(node -e "console.log(require('./backup/firestore-release.json').rulesetName||'')")
+          curl -sf -H "Authorization: Bearer $TOKEN" "https://firebaserules.googleapis.com/v1/$RULESET" > backup/firestore-ruleset.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-backup-${{ github.sha }}
+          path: backup/
+          retention-days: 90
+      - name: Deploy functions + Firestore rules
+        working-directory: firebase
+        run: npx --yes firebase-tools@14 deploy --only functions,firestore:rules --project "$PROJECT" --non-interactive --force
+      - name: Deploy hosting (privacy, terms, delete-account, join pages)
+        working-directory: hosting
+        run: npx --yes firebase-tools@14 deploy --only hosting --project "$PROJECT" --non-interactive
+
+  web:
+    name: Cloudflare web app
+    needs: ci
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    environment: production
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

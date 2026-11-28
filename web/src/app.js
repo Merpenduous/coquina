@@ -1,0 +1,191 @@
+// Coquina on the web: shell, sign-in and routing.
+import { h, clear, toast } from './dom.js';
+import { state, setUser, onStateChange, inFamilySpace } from './store.js';
+import { dialog } from './dom.js';
+import { watchUser, signInGoogle, signInApple, appleEnabled, isEmulator, familyEnabled } from './firebase.js';
+import { renderBox } from './views/box.js';
+import { renderRecipe } from './views/recipe.js';
+import { renderPlan } from './views/plan.js';
+import { renderGrocery } from './views/grocery.js';
+import { renderCookbook } from './views/cookbook.js';
+import { renderAccount, LEGAL } from './views/account.js';
+import { renderAdd } from './views/add.js';
+import { renderFamily } from './views/family.js';
+import { renderGroups } from './views/groups.js';
+
+const root = document.getElementById('app');
+let authKnown = false;
+
+const NAV = [
+  ['#/box', 'Recipes'],
+  ['#/plan', 'Meal plan'],
+  ['#/grocery', 'Grocery'],
+  ['#/cookbook', 'Cookbook'],
+  ['#/groups', 'Groups'],
+  ['#/account', 'Account'],
+];
+
+// An invite link (https://coquina.classical.coffee/family/CODE) opens the Family page with the code filled in.
+{
+  const m = /^\/family\/([A-Za-z0-9-]{8,9})\/?$/.exec(location.pathname);
+  if (m) history.replaceState(null, '', `/#/family/${m[1]}`);
+  const j = /^\/join\/([A-Za-z0-9-]{8,9})\/?$/.exec(location.pathname);
+  if (j) history.replaceState(null, '', `/#/groups/join/${j[1]}`);
+}
+
+function route() {
+  const raw = location.hash.replace(/^#/, '') || '/box';
+  const [path, query = ''] = raw.split('?');
+  const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+  return { name: parts[0] || 'box', arg: parts[1], rest: parts.slice(2), params: new URLSearchParams(query) };
+}
+
+function signInScreen() {
+  const err = h('p.error', { role: 'alert' });
+  const go = (fn) => async () => {
+    err.textContent = '';
+    try {
+      await fn();
+    } catch (e) {
+      const code = e?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+      err.textContent = code === 'auth/unauthorized-domain'
+        ? 'Sign-in is not switched on for this web address yet.'
+        : code === 'auth/account-exists-with-different-credential'
+          ? 'That email already has a Coquina account with the other sign-in. Use the button you use in the app.'
+          : "Couldn't sign you in. Please try again.";
+    }
+  };
+  return h('main.signin',
+    h('div.signin-card',
+      h('div.brand-big', 'Coquina'),
+      h('p.lede', 'Your recipe box, meal plan and grocery list, on the big screen.'),
+      h('p.muted', 'Sign in with the same account you use in the Coquina app.'),
+      h('div.stack',
+        h('button.btn.provider.google', { onclick: go(signInGoogle) }, h('span.g', 'G'), 'Sign in with Google'),
+        appleEnabled ? h('button.btn.provider.apple', { onclick: go(signInApple) }, h('span.a', ''), 'Sign in with Apple') : null),
+      err,
+      isEmulator ? h('p.muted.small', 'Local test mode: signing in uses the Firebase emulator, not real accounts.') : null,
+      h('p.small.links',
+        h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy'), ' · ',
+        h('a', { href: LEGAL.terms, target: '_blank', rel: 'noopener' }, 'Terms'), ' · ',
+        h('a', { href: LEGAL.deleteAccount, target: '_blank', rel: 'noopener' }, 'Delete your account'))));
+}
+
+function shell(content, current) {
+  return [
+    h('header.top.no-print',
+      h('a.brand', { href: '#/box' }, 'Coquina'),
+      h('nav', NAV.map(([href, label]) => h('a', { href, class: href === `#/${current}` ? 'on' : '', 'aria-current': href === `#/${current}` ? 'page' : null }, label)))),
+    state.error ? h('div.banner.no-print', { role: 'alert' }, state.error) : null,
+    state.syncBlocked ? h('div.banner.pack.no-print', { role: 'status' },
+      h('span', 'View only: saving changes to your recipes, meal plan and grocery list needs a Coquina feature pack. Everything already in your account stays here.'),
+      h('button.btn.small', { onclick: packInfo }, 'Get a pack')) : null,
+    inFamilySpace() && (current === 'plan' || current === 'grocery') ? h('div.banner.soft.no-print', `Shared with ${state.family?.name || 'your family'}`) : null,
+    content,
+    h('footer.foot.no-print',
+      h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy'), ' · ',
+      h('a', { href: LEGAL.terms, target: '_blank', rel: 'noopener' }, 'Terms'), ' · ',
+      h('a', { href: LEGAL.deleteAccount, target: '_blank', rel: 'noopener' }, 'Delete your account'), ' · ',
+      h('span', '© Bluegrass Digital Strategies')),
+  ];
+}
+
+/** Keeps focus, caret and scroll across a re-render, for inputs marked data-keep. */
+function keepFocus(fn) {
+  const a = document.activeElement;
+  const key = a?.dataset?.keep;
+  const sel = key && 'selectionStart' in a ? [a.selectionStart, a.selectionEnd] : null;
+  const value = key ? a.value : null;
+  const y = scrollY;
+  fn();
+  if (key) {
+    const b = root.querySelector(`[data-keep="${key}"]`);
+    if (b) {
+      if (value != null && b.value !== value) b.value = value;
+      b.focus();
+      if (sel) try { b.setSelectionRange(...sel); } catch { /* not a text input */ }
+    }
+  }
+  scrollTo(0, y);
+}
+
+/** Packs are sold in the app (Google Play / App Store), so the web explains where to get one. */
+function packInfo() {
+  dialog('Get a feature pack', () => h('div',
+    h('p', 'Feature packs are bought in the Coquina app on your phone: Settings > Advanced features. One pack turns on cloud saving for your account (and your family), and adds advanced-feature actions that never expire.'),
+    h('p.muted', 'Once the pack is on your account, this page saves again by itself; no need to reload.'),
+    h('p', h('a.btn', { href: 'https://play.google.com/store/apps/details?id=digital.bluegrass.coquina', target: '_blank', rel: 'noopener' }, 'Coquina on Google Play'), ' ',
+      h('span.muted', 'On iPhone: in the Coquina app.'))));
+}
+
+let lastRoute = '';
+
+/** [fromData]: a Firestore change, not a navigation. Forms that hold typing (add, cookbook designer) are not rebuilt. */
+function render(fromData = false) {
+  if (!authKnown) {
+    clear(root, h('div.loading', 'Coquina'));
+    return;
+  }
+  if (!state.user) {
+    clear(root, signInScreen());
+    document.title = 'Coquina';
+    return;
+  }
+  // A dialog is open: let it be (it re-reads state when it closes).
+  if (document.querySelector('dialog[open]')) return;
+  const r = route();
+  if (fromData === true && location.hash === lastRoute && (r.name === 'add' || r.name === 'cookbook') && root.querySelector('#main')) return;
+  const main = h('main.page', { id: 'main' });
+  const views = {
+    box: () => renderBox(main),
+    recipe: () => renderRecipe(main, r.arg),
+    plan: () => renderPlan(main),
+    grocery: () => renderGrocery(main),
+    cookbook: () => renderCookbook(main, r.params),
+    account: () => renderAccount(main),
+    add: () => renderAdd(main),
+    family: () => (familyEnabled ? renderFamily(main, r.arg) : renderGroups(main)),
+    groups: () => renderGroups(main, r.arg, r.rest),
+  };
+  (views[r.name] || views.box)();
+  const here = location.hash;
+  const tab = r.name === 'recipe' || r.name === 'add' ? 'box' : r.name === 'family' ? 'groups' : r.name;
+  keepFocus(() => clear(root, shell(main, tab)));
+  if (here !== lastRoute) {
+    lastRoute = here;
+    scrollTo(0, 0);
+    const title = main.querySelector('h1')?.textContent;
+    document.title = title ? `${title} · Coquina` : 'Coquina';
+  }
+}
+
+watchUser((user) => {
+  authKnown = true;
+  if ((user?.uid ?? null) !== (state.user?.uid ?? null)) setUser(user);
+  else render();
+});
+onStateChange(() => render(true));
+addEventListener('hashchange', () => render());
+
+// Offline: the page keeps working from Firestore's local copy and catches up when the connection is back.
+function netBanner() {
+  document.body.classList.toggle('offline', !navigator.onLine);
+}
+addEventListener('online', () => { netBanner(); toast('Back online. Your changes are syncing.'); });
+addEventListener('offline', () => { netBanner(); toast("You're offline. Changes are kept and sent when you're back online.", { ms: 6000 }); });
+netBanner();
+
+// Anything unexpected: say so plainly instead of failing silently.
+addEventListener('unhandledrejection', (e) => {
+  console.error(e.reason);
+  toast('Something went wrong. If it keeps happening, reload the page.');
+});
+
+// Keyboard: "/" jumps to the search box on pages that have one.
+addEventListener('keydown', (e) => {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || /input|textarea|select/i.test(document.activeElement?.tagName || '')) return;
+  const s = root.querySelector('input.search');
+  if (s) { e.preventDefault(); s.focus(); }
+});
+document.addEventListener('close', () => setTimeout(render), true);

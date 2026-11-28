@@ -1,0 +1,20 @@
+# Coquina web: static site + a small Worker, on the CLASSICAL.COFFEE Cloudflare account (Todd@classical.coffee's Account),
+# which todd@bluegrass.digital is a member of (since 2026-11-26), so the Bluegrass wrangler OAuth login deploys it.
+# Deploy with the wrangler OAuth login (todd@bluegrass.digital) and CLOUDFLARE_API_TOKEN unset: that token is Marty's
+# CarryLine account. Build first (node build.mjs). Custom domain coquina.classical.coffee needs the classical.coffee
+# zone, which lives in that account.
+name = "coquina-web"
+account_id = "9666e7803710600332e9d5631c88b84e"
+main = "src/worker.js"
+compatibility_date = "2026-09-15"
+workers_dev = false
+
+routes = [
+  { pattern = "coquina.classical.coffee", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "single-page-application"

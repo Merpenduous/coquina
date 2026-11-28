@@ -1,0 +1,96 @@
+// Recipe box: search, course and favourite filters, cards.
+import { h, add, letterTile } from '../dom.js';
+import { state, recipeList } from '../store.js';
+import { photoUrlOf } from '../firebase.js';
+import { minutesText, totalMinutes } from '../model.js';
+
+const FILTERS = [
+  ['all', 'All'], ['fav', 'Favorites'], ['BREAKFAST', 'Breakfast'], ['LUNCH', 'Lunch'], ['DINNER', 'Dinner'],
+  ['SNACKS', 'Snacks'],
+];
+const SORTS = [['recent', 'Recently added'], ['az', 'A to Z'], ['rated', 'Top rated'], ['cooked', 'Most cooked']];
+
+const ui = { q: '', filter: 'all', sort: 'recent' };
+
+export function matches(r, q) {
+  if (!q) return true;
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hay = [r.title, r.description, ...(r.tags || []), ...(r.ingredients || []).map((i) => i.name || i.raw)]
+    .join(' ').toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+export function sortRecipes(list, sort) {
+  const by = {
+    recent: (a, b) => (b.createdAt || 0) - (a.createdAt || 0),
+    az: (a, b) => (a.title || '').localeCompare(b.title || ''),
+    rated: (a, b) => (b.rating || 0) - (a.rating || 0) || (a.title || '').localeCompare(b.title || ''),
+    cooked: (a, b) => (b.cookedCount || 0) - (a.cookedCount || 0) || (a.title || '').localeCompare(b.title || ''),
+  }[sort];
+  return [...list].sort(by);
+}
+
+export function recipeCard(r, { draggable = false, compact = false } = {}) {
+  const img = h('div.card-photo', letterTile(r.title));
+  photoUrlOf(r).then((url) => {
+    if (!url) return;
+    const i = h('img', { src: url, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+    i.onload = () => img.replaceChildren(i);
+  });
+  const mins = minutesText(totalMinutes(r));
+  const a = h(compact ? 'a.card.compact' : 'a.card', {
+    href: `#/recipe/${encodeURIComponent(r.id)}`,
+    draggable: draggable ? 'true' : null,
+    ondragstart: draggable ? (e) => {
+      e.dataTransfer.setData('application/x-coquina-recipe', r.id);
+      e.dataTransfer.effectAllowed = 'copy';
+    } : null,
+  },
+  img,
+  h('div.card-text',
+    h('div.card-title', r.title || 'Untitled'),
+    h('div.card-meta',
+      r.favorite ? h('span.fav', { title: 'Favorite' }, '♥') : null,
+      r.rating ? h('span.stars', '★'.repeat(r.rating)) : null,
+      mins ? h('span', mins) : null)));
+  return a;
+}
+
+export function renderBox(main) {
+  const all = recipeList();
+  const grid = h('div.grid');
+  const count = h('p.muted');
+
+  const draw = () => {
+    let list = all.filter((r) => matches(r, ui.q));
+    if (ui.filter === 'fav') list = list.filter((r) => r.favorite);
+    else if (ui.filter !== 'all') list = list.filter((r) => (r.courses || []).includes(ui.filter));
+    list = sortRecipes(list, ui.sort);
+    grid.replaceChildren(...list.map((r) => recipeCard(r)));
+    count.textContent = list.length === all.length ? `${all.length} recipes` : `${list.length} of ${all.length} recipes`;
+    if (!list.length) {
+      grid.append(h('div.empty', all.length
+        ? 'Nothing matches. Try another word or filter.'
+        : 'Your recipe box is empty. Use + Add a recipe, or add them in the Coquina app.'));
+    }
+    for (const b of chips.children) b.classList.toggle('on', b.dataset.f === ui.filter);
+  };
+
+  const chips = h('div.chips', FILTERS.map(([f, label]) =>
+    h('button.chip', { dataset: { f }, onclick: () => { ui.filter = f; draw(); } }, label)));
+
+  add(main, 
+    h('div.page-head',
+      h('h1', 'Recipe box'),
+      h('div.tools',
+        h('input.search', {
+          type: 'search', placeholder: 'Search recipes and ingredients', value: ui.q, 'aria-label': 'Search',
+          oninput: (e) => { ui.q = e.target.value; draw(); },
+        }),
+        h('a.btn', { href: '#/add' }, '+ Add a recipe'),
+        h('select', { 'aria-label': 'Sort', onchange: (e) => { ui.sort = e.target.value; draw(); } },
+          SORTS.map(([v, l]) => h('option', { value: v, selected: ui.sort === v ? true : null }, l))))),
+    chips, count, grid);
+  if (!state.loaded.recipes) grid.append(h('div.empty', 'Loading your recipes…'));
+  else draw();
+}

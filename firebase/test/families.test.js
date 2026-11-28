@@ -1,0 +1,297 @@
+// Family (2026-11-27): firestore.rules for families / familyMembers / familyInvites / shared data, and the callables
+// createFamily, familyInvite, joinFamily, leaveFamily, familyStatus (functions/families.js).
+// Needs the Firestore + Functions emulators (skips without them):
+//   firebase emulators:exec --only firestore,functions,auth --project demo-coquina "npm test"
+'use strict';
+
+const { describe, it, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
+const {
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, Timestamp, setLogLevel,
+} = require('firebase/firestore');
+
+setLogLevel('silent');
+const { PROJECT_ID, RULES, firestoreEmulator, callCallable, functionsReachable } = require('./helpers');
+
+const skip = firestoreEmulator() ? false : 'Firestore/Functions emulators not running (use firebase emulators:exec)';
+const DAY = 24 * 60 * 60 * 1000;
+
+describe('family: rules and callables', { skip }, () => {
+  let env;
+
+  before(async () => {
+    const [host, port] = firestoreEmulator().split(':');
+    env = await initializeTestEnvironment({ projectId: PROJECT_ID, firestore: { rules: RULES, host, port: Number(port) } });
+  });
+  after(async () => { if (env) await env.cleanup(); });
+  beforeEach(async () => { await env.clearFirestore(); });
+
+  const db = (uid) => env.authenticatedContext(uid).firestore();
+  const anon = () => env.unauthenticatedContext().firestore();
+  const seed = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
+  const read = async (path) => {
+    let data = null;
+    await seed(async (f) => { const s = await getDoc(doc(f, path)); data = s.exists() ? s.data() : null; });
+    return data;
+  };
+  const member = (name) => ({ name, photoUrl: null, joinedAt: Timestamp.now() });
+  const F = 'families/f1';
+
+  /** f1: "ann" and "bob"; "cat" is in nobody's family; invite FAMK2345 (live) for f1. */
+  async function seedFamily({ expiresAt = Date.now() + 10 * DAY } = {}) {
+    await seed(async (f) => {
+      await setDoc(doc(f, F), {
+        name: 'Clarks', createdBy: 'ann', createdAt: Timestamp.now(),
+        members: { ann: member('Ann'), bob: member('Bob') }, memberUids: ['ann', 'bob'], entitled: false,
+      });
+      await setDoc(doc(f, 'familyMembers/ann'), { familyId: 'f1' });
+      await setDoc(doc(f, 'familyMembers/bob'), { familyId: 'f1' });
+      await setDoc(doc(f, 'familyInvites/FAMK2345'), { familyId: 'f1', createdBy: 'ann', expiresAt: Timestamp.fromMillis(expiresAt) });
+      await setDoc(doc(f, `${F}/plan/p1`), { id: 'p1', epochDay: 20000, kind: 'RECIPE', title: 'Soup', _ts: { title: 1 } });
+    });
+  }
+
+  // ---------------------------------------------------------------- rules
+  it('members read the family and its shared data; others and signed-out people do not', async () => {
+    await seedFamily();
+    await assertSucceeds(getDoc(doc(db('ann'), F)));
+    await assertSucceeds(getDoc(doc(db('bob'), `${F}/plan/p1`)));
+    await assertSucceeds(getDocs(query(collection(db('bob'), 'families'), where('memberUids', 'array-contains', 'bob'))));
+    await assertFails(getDoc(doc(db('cat'), F)));
+    await assertFails(getDoc(doc(db('cat'), `${F}/plan/p1`)));
+    await assertFails(getDoc(doc(anon(), `${F}/plan/p1`)));
+  });
+
+  it('every member writes plan, grocery and wishes (create and update); nobody hard-deletes; other collections are closed', async () => {
+    await seedFamily();
+    await assertSucceeds(setDoc(doc(db('bob'), `${F}/plan/p2`), { id: 'p2', title: 'Tacos', _ts: { title: 2 } }));
+    await assertSucceeds(updateDoc(doc(db('bob'), `${F}/plan/p1`), { isDeleted: true, '_ts.isDeleted': 3 }));
+    await assertSucceeds(setDoc(doc(db('ann'), `${F}/grocery/g1`), { id: 'g1', name: 'milk' }));
+    await assertSucceeds(setDoc(doc(db('ann'), `${F}/mealWishes/w1`), { id: 'w1', title: 'Pie', wishedBy: 'ann' }));
+    await assertSucceeds(setDoc(doc(db('bob'), `${F}/recipes/r9`), { id: 'r9', title: 'Pie', ingredients: ['1 crust'], steps: ['Bake.'] }));
+    await assertSucceeds(getDoc(doc(db('ann'), `${F}/recipes/r9`)));
+    await assertFails(deleteDoc(doc(db('ann'), `${F}/plan/p1`)));
+    await assertFails(setDoc(doc(db('ann'), `${F}/secrets/x`), { a: 1 }));
+    await assertFails(setDoc(doc(db('cat'), `${F}/plan/p3`), { id: 'p3' }));
+  });
+
+  it('a member may only rename the family from a client; membership and the rest are functions-only', async () => {
+    await seedFamily();
+    await assertSucceeds(updateDoc(doc(db('bob'), F), { name: 'The Clarks' }));
+    await assertFails(updateDoc(doc(db('bob'), F), { name: '' }));
+    await assertFails(updateDoc(doc(db('bob'), F), { memberUids: ['ann', 'bob', 'cat'] }));
+    await assertFails(updateDoc(doc(db('bob'), F), { entitled: true }));
+    await assertFails(updateDoc(doc(db('cat'), F), { name: 'Mine now' }));
+    await assertFails(setDoc(doc(db('cat'), 'families/f2'), { name: 'X', memberUids: ['cat'], members: { cat: member('Cat') } }));
+    await assertFails(deleteDoc(doc(db('ann'), F)));
+  });
+
+  // Todd's change (app 1.0.39): "For the whole family": any member switches advanced features off or on for everyone.
+  it('a member may set advancedOff (a bool, alone); nobody else, and never together with other keys', async () => {
+    await seedFamily();
+    await assertSucceeds(updateDoc(doc(db('bob'), F), { advancedOff: true }));
+    await assertSucceeds(updateDoc(doc(db('ann'), F), { advancedOff: false }));
+    await assertFails(updateDoc(doc(db('bob'), F), { advancedOff: 'yes' }));
+    await assertFails(updateDoc(doc(db('bob'), F), { advancedOff: true, entitled: true }));
+    await assertFails(updateDoc(doc(db('bob'), F), { advancedOff: true, name: 'Both' }));
+    await assertFails(updateDoc(doc(db('cat'), F), { advancedOff: true }));
+    // An older app's rename still works.
+    await assertSucceeds(updateDoc(doc(db('bob'), F), { name: 'The Clarks' }));
+  });
+
+  it('familyMembers is readable by its own person only and written by nobody; invites are closed', async () => {
+    await seedFamily();
+    await assertSucceeds(getDoc(doc(db('ann'), 'familyMembers/ann')));
+    await assertFails(getDoc(doc(db('bob'), 'familyMembers/ann')));
+    await assertFails(setDoc(doc(db('cat'), 'familyMembers/cat'), { familyId: 'f1' }));
+    await assertFails(getDoc(doc(db('ann'), 'familyInvites/FAMK2345')));
+    await assertFails(setDoc(doc(db('ann'), 'familyInvites/ZZZZ2345'), { familyId: 'f1' }));
+  });
+
+  // ---------------------------------------------------------------- callables
+  describe('callables', () => {
+    before(async () => {
+      assert.ok(await functionsReachable(), 'functions emulator should answer on 5001');
+    });
+
+    // App 1.0.41: the family switcher. Older apps send no `keep` and read only familyId.
+    it('switcher: keep joins a second family; switchFamily moves the current one (or to just me); older callers unchanged', async () => {
+      await seedFamily();
+      await seed(async (f) => {
+        await setDoc(doc(f, 'families/f2'), {
+          name: 'Smiths', createdBy: 'cat', createdAt: Timestamp.now(),
+          members: { cat: member('Cat') }, memberUids: ['cat'], entitled: false,
+        });
+        await setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f2', familyIds: ['f2'] });
+      });
+      // An older app (no keep) is still refused while in a family.
+      const old = await callCallable('joinFamily', { code: 'FAMK2345' }, { uid: 'cat' });
+      assert.equal(old.body.error?.status, 'FAILED_PRECONDITION');
+      // A new app joins too; the joined family becomes current, the other one is kept.
+      const r = await callCallable('joinFamily', { code: 'FAMK2345', keep: true }, { uid: 'cat' });
+      assert.equal(r.body.result.familyId, 'f1');
+      assert.deepEqual(await read('familyMembers/cat'), { familyId: 'f1', familyIds: ['f2', 'f1'], joinedAt: (await read('familyMembers/cat')).joinedAt });
+      // Switch back, then to "just me", then to a family they are not in.
+      assert.equal((await callCallable('switchFamily', { familyId: 'f2' }, { uid: 'cat' })).body.result.familyId, 'f2');
+      assert.equal((await read('familyMembers/cat')).familyId, 'f2');
+      assert.equal((await callCallable('switchFamily', { familyId: null }, { uid: 'cat' })).body.result.familyId, null);
+      const justMe = await read('familyMembers/cat');
+      assert.equal(justMe.familyId, undefined);
+      assert.deepEqual(justMe.familyIds, ['f2', 'f1']);
+      const stranger = await callCallable('switchFamily', { familyId: 'zz' }, { uid: 'cat' });
+      assert.equal(stranger.body.error?.status, 'NOT_FOUND');
+      // Other members' records never change.
+      assert.deepEqual(await read('familyMembers/ann'), { familyId: 'f1' });
+      // Invites and status can name either family.
+      assert.ok((await callCallable('familyInvite', { familyId: 'f2' }, { uid: 'cat' })).body.result.code);
+      assert.equal((await callCallable('familyStatus', { familyId: 'f1' }, { uid: 'cat' })).body.result.familyId, 'f1');
+    });
+
+    it('switcher: leaving the current family moves to the other one; being removed keeps your other family', async () => {
+      await seedFamily();
+      await seed(async (f) => {
+        await setDoc(doc(f, 'families/f2'), {
+          name: 'Smiths', createdBy: 'bob', createdAt: Timestamp.now(),
+          members: { bob: member('Bob'), cat: member('Cat') }, memberUids: ['bob', 'cat'], entitled: false,
+        });
+        await setDoc(doc(f, 'familyMembers/bob'), { familyId: 'f1', familyIds: ['f1', 'f2'] });
+      });
+      // Ann removes Bob from f1: Bob is still in f2, which becomes his current family.
+      const removed = await callCallable('leaveFamily', { uid: 'bob' }, { uid: 'ann' });
+      assert.equal(removed.body.result.left, true);
+      assert.equal((await read('familyMembers/bob')).familyId, 'f2');
+      assert.deepEqual((await read('familyMembers/bob')).familyIds, ['f2']);
+      // Bob leaves f2 by name: no families left, the record goes.
+      await callCallable('leaveFamily', { familyId: 'f2' }, { uid: 'bob' });
+      assert.equal(await read('familyMembers/bob'), null);
+      assert.deepEqual((await read('families/f2')).memberUids, ['cat']);
+    });
+
+    it('all of them need sign-in', async () => {
+      for (const name of ['createFamily', 'familyInvite', 'joinFamily', 'leaveFamily', 'familyStatus', 'switchFamily']) {
+        const r = await callCallable(name, {}, null);
+        assert.equal(r.body.error?.status, 'UNAUTHENTICATED', name);
+      }
+    });
+
+    it("Rule A: starting a family needs a pack (or the allowlist); joining does not", async () => {
+      const no = await callCallable('createFamily', { name: 'Free' }, { uid: 'dan', email: 'dan@example.com' });
+      assert.equal(no.body.error?.status, 'FAILED_PRECONDITION');
+      assert.match(no.body.error?.message, /Advanced features pack/);
+      await seed(async (f) => { await setDoc(doc(f, 'config/familyAllowlist'), { uids: ['dan'], emails: [] }); });
+      const yes = await callCallable('createFamily', { name: 'Allowed' }, { uid: 'dan' });
+      assert.ok(yes.body.result?.familyId);
+    });
+
+    it('createFamily makes a one-person family and refuses a second one', async () => {
+      await seed(async (f) => { await setDoc(doc(f, 'users/cat/entitlements/actions'), { bought: 75, used: 0, balance: 75 }); });
+      const r = await callCallable('createFamily', { name: '  Our   kitchen ' }, { uid: 'cat', email: 'cat@example.com' });
+      const fid = r.body.result.familyId;
+      assert.ok(fid);
+      const fam = await read(`families/${fid}`);
+      assert.equal(fam.name, 'Our kitchen');
+      assert.deepEqual(fam.memberUids, ['cat']);
+      assert.equal(fam.members.cat.name, 'cat');
+      assert.equal(fam.members.cat.role, undefined, 'no roles');
+      assert.equal((await read('familyMembers/cat')).familyId, fid);
+      const again = await callCallable('createFamily', { name: 'Two' }, { uid: 'cat' });
+      assert.equal(again.body.error?.status, 'FAILED_PRECONDITION');
+    });
+
+    it('familyInvite: any member gets a fresh 14-day code and link; a non-member does not', async () => {
+      await seedFamily();
+      const r = await callCallable('familyInvite', {}, { uid: 'bob' });
+      const { code, expiresAt, link } = r.body.result;
+      assert.match(code, /^[A-HJKMNP-Z2-9]{8}$/);
+      assert.equal(link, `https://coquina.classical.coffee/family/${code}`);
+      assert.ok(Math.abs(expiresAt - (Date.now() + 14 * DAY)) < 60 * 1000);
+      assert.equal((await read(`familyInvites/${code}`)).familyId, 'f1');
+      const no = await callCallable('familyInvite', {}, { uid: 'cat' });
+      assert.equal(no.body.error?.status, 'FAILED_PRECONDITION');
+    });
+
+    it('joinFamily joins once (any case, dash), and the new member reads the shared plan', async () => {
+      await seedFamily();
+      const r = await callCallable('joinFamily', { code: 'famk-2345' }, { uid: 'cat', email: 'cat@example.com' });
+      assert.deepEqual(r.body.result, { familyId: 'f1', name: 'Clarks', alreadyMember: false });
+      const fam = await read(F);
+      assert.deepEqual(fam.memberUids, ['ann', 'bob', 'cat']);
+      assert.equal((await read('familyMembers/cat')).familyId, 'f1');
+      await assertSucceeds(getDoc(doc(db('cat'), `${F}/plan/p1`)));
+      const again = await callCallable('joinFamily', { code: 'FAMK2345' }, { uid: 'cat' });
+      assert.equal(again.body.result.alreadyMember, true);
+      assert.equal((await read(F)).memberUids.length, 3);
+    });
+
+    it('joinFamily refuses bad, unknown and expired codes, and someone already in another family', async () => {
+      await seedFamily({ expiresAt: Date.now() - 1000 });
+      assert.equal((await callCallable('joinFamily', { code: 'nope' }, { uid: 'cat' })).body.error?.status, 'INVALID_ARGUMENT');
+      assert.equal((await callCallable('joinFamily', { code: 'ZZZZ2345' }, { uid: 'cat' })).body.error?.status, 'NOT_FOUND');
+      assert.equal((await callCallable('joinFamily', { code: 'FAMK2345' }, { uid: 'cat' })).body.error?.status, 'FAILED_PRECONDITION');
+      await seed(async (f) => {
+        await setDoc(doc(f, 'familyInvites/FAMK2345'), { familyId: 'f1', createdBy: 'ann', expiresAt: Timestamp.fromMillis(Date.now() + DAY) });
+        await setDoc(doc(f, 'familyMembers/dan'), { familyId: 'f9' });
+      });
+      const busy = await callCallable('joinFamily', { code: 'FAMK2345' }, { uid: 'dan' });
+      assert.equal(busy.body.error?.status, 'FAILED_PRECONDITION');
+      assert.match(busy.body.error?.message, /already in a family/);
+    });
+
+    it('leaveFamily: you leave; any member removes another; the last one out deletes the family and its data', async () => {
+      await seedFamily();
+      await seed(async (f) => {
+        await setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f1' });
+        await updateDoc(doc(f, F), { memberUids: ['ann', 'bob', 'cat'], 'members.cat': member('Cat') });
+      });
+      // bob removes cat (no roles: any member may)
+      const rm = await callCallable('leaveFamily', { uid: 'cat' }, { uid: 'bob' });
+      assert.deepEqual(rm.body.result, { left: true, familyDeleted: false });
+      assert.deepEqual((await read(F)).memberUids, ['ann', 'bob']);
+      assert.equal(await read('familyMembers/cat'), null);
+      await assertFails(getDoc(doc(db('cat'), `${F}/plan/p1`)));
+      // a non-member cannot remove anyone
+      assert.equal((await callCallable('leaveFamily', { uid: 'ann' }, { uid: 'cat' })).body.error?.status, 'NOT_FOUND');
+      // bob leaves, then ann (the last) leaves
+      assert.equal((await callCallable('leaveFamily', {}, { uid: 'bob' })).body.result.familyDeleted, false);
+      const last = await callCallable('leaveFamily', {}, { uid: 'ann' });
+      assert.equal(last.body.result.familyDeleted, true);
+      assert.equal(await read(F), null);
+      assert.equal(await read(`${F}/plan/p1`), null);
+      assert.equal(await read('familyMembers/ann'), null);
+    });
+
+    it('deleteAccount leaves the family; the last account deleted takes the family and its data with it', async () => {
+      await seedFamily();
+      const bob = await callCallable('deleteAccount', null, { uid: 'bob' });
+      assert.equal(bob.body.result?.ok, true, JSON.stringify(bob.body));
+      assert.equal(bob.body.result.deleted.familyLeft, 1);
+      assert.deepEqual((await read(F)).memberUids, ['ann']);
+      assert.equal((await read(F)).members.bob, undefined);
+      assert.equal(await read('familyMembers/bob'), null);
+      assert.ok(await read(`${F}/plan/p1`), 'the shared plan stays for the others');
+      const ann = await callCallable('deleteAccount', null, { uid: 'ann' });
+      assert.equal(ann.body.result.deleted.familyDeleted, 1);
+      assert.equal(await read(F), null);
+      assert.equal(await read(`${F}/plan/p1`), null);
+    });
+
+    it('familyStatus: entitled when ANY member bought a pack or is on the allowlist; stored on the family', async () => {
+      await seedFamily();
+      let r = await callCallable('familyStatus', {}, { uid: 'ann' });
+      assert.deepEqual(r.body.result, { familyId: 'f1', entitled: false });
+      await seed(async (f) => { await setDoc(doc(f, 'users/bob/entitlements/actions'), { bought: 100, used: 3, balance: 97 }); });
+      r = await callCallable('familyStatus', {}, { uid: 'ann' });
+      assert.deepEqual(r.body.result, { familyId: 'f1', entitled: true });
+      assert.equal((await read(F)).entitled, true);
+      await seed(async (f) => {
+        await deleteDoc(doc(f, 'users/bob/entitlements/actions'));
+        await setDoc(doc(f, 'config/familyAllowlist'), { uids: ['ann'], emails: [] });
+      });
+      r = await callCallable('familyStatus', {}, { uid: 'bob' });
+      assert.equal(r.body.result.entitled, true);
+      r = await callCallable('familyStatus', {}, { uid: 'cat' });
+      assert.deepEqual(r.body.result, { familyId: null, entitled: false });
+    });
+  });
+});
