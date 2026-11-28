@@ -21,6 +21,13 @@ workflows:
           include: true
           source: true
       cancel_previous_builds: true
+    # Only a push that changes pubspec.yaml (a release bump) builds, like .github/workflows/android.yml: an iPhone
+    # build costs ~50 of the 500 free Mac minutes a month, and CI-only pushes need no TestFlight build. A build started
+    # by hand (tools\codemagic.ps1 -Start) is not a push.
+    when:
+      changeset:
+        includes:
+          - 'pubspec.yaml'
     instance_type: mac_mini_m2
     integrations:
       app_store_connect: Codemagic
