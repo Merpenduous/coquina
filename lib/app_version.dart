@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 /// pubspec.yaml's `version: 1.0.0+100` as "name (code)"; `--dart-define=COQUINA_VERSION=...` overrides it.
-const String fallbackAppVersion = String.fromEnvironment('COQUINA_VERSION', defaultValue: '1.0.43 (143)');
+const String fallbackAppVersion = String.fromEnvironment('COQUINA_VERSION', defaultValue: '1.0.44 (144)');
 
 String _appVersion = fallbackAppVersion;
 

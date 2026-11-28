@@ -43,7 +43,11 @@ Future<String> addScanned(CloudServices cloud, BarcodeLookup lookup, String code
 
 /// Todd's change (1.0.40): a scan from the Pantry tab puts the product in the pantry, full; one already there (the
 /// same thing by name, as Tidy pantry matches) is marked full again instead of added twice.
-Future<String> addScannedToPantry(CloudServices cloud, BarcodeLookup lookup, String code) async {
+Future<String> addScannedToPantry(CloudServices cloud, BarcodeLookup lookup, String code) async =>
+    (await scanIntoPantry(cloud, lookup, code)).line;
+
+/// [addScannedToPantry], also giving the pantry item's id and name (the scan screen then asks how much is there).
+Future<({String line, String id, String name})> scanIntoPantry(CloudServices cloud, BarcodeLookup lookup, String code) async {
   final BarcodeProduct? product = await lookup.lookup(code);
   final String name = product?.name ?? 'Item $code';
   // Todd's barcode pantry: the exact package amount goes first in the note ("500 g pack"); cooking takes from it.
@@ -56,12 +60,21 @@ Future<String> addScannedToPantry(CloudServices cloud, BarcodeLookup lookup, Str
           .withLevel(PantryLevel.full)
           .copyWith(usesSinceRestock: 0, note: pack == null ? same.note : pack.noteWith(same.note)),
     ]);
-    return '${same.name} (full again)';
+    return (line: '${same.name} (full again)', id: same.id, name: same.name);
   }
+  final String id = Ids.newId();
   await cloud.data.pantry.upsert(<PantryItem>[
-    PantryItem(Ids.newId(), name, category: category, level: PantryLevel.full, note: pack?.label),
+    PantryItem(id, name, category: category, level: PantryLevel.full, note: pack?.label),
   ]);
-  return pack == null ? name : '$name (${pack.label})';
+  return (line: pack == null ? name : '$name (${pack.label})', id: id, name: name);
+}
+
+/// Todd's change (1.0.44, feedback vAIRXAvOdDjO73spu2f5): "After scanning a barcode, ask how much you have with 5
+/// bars". [bars] 1..5 = a fifth of the package each (5 = full).
+Future<void> setScannedAmount(CloudServices cloud, String id, int bars) async {
+  final PantryItem? item = (await cloud.data.pantry.all()).where((PantryItem p) => p.id == id).firstOrNull;
+  if (item == null) return;
+  await cloud.data.pantry.upsert(<PantryItem>[item.withFraction(bars.clamp(1, 5) / 5)]);
 }
 
 class BarcodeScanScreen extends ConsumerStatefulWidget {
@@ -82,6 +95,10 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
   bool _busy = false;
   final List<String> _added = <String>[];
 
+  /// Todd's change (1.0.44): the pantry item just scanned, for "How much is there?" (5 bars; null = none yet).
+  ({String id, String name})? _last;
+  int _bars = 5;
+
   @override
   void initState() {
     super.initState();
@@ -98,18 +115,29 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
     final String code = (raw ?? '').trim();
     if (_busy || !isProductBarcode(code)) return;
     setState(() => _busy = true);
-    final String line = widget.target == ScanTarget.pantry
-        ? await addScannedToPantry(ref.read(cloudServicesProvider), ref.read(barcodeLookupProvider), code)
-        : await addScanned(
+    String line;
+    ({String id, String name})? last;
+    if (widget.target == ScanTarget.pantry) {
+      final ({String line, String id, String name}) r =
+          await scanIntoPantry(ref.read(cloudServicesProvider), ref.read(barcodeLookupProvider), code);
+      line = r.line;
+      last = (id: r.id, name: r.name);
+    } else {
+      line = await addScanned(
             ref.read(cloudServicesProvider),
             ref.read(barcodeLookupProvider),
             code,
             stores: ref.read(storeBookProvider),
           );
+    }
     if (!mounted) return;
     setState(() {
       _busy = false;
       _added.insert(0, line);
+      if (last != null) {
+        _last = last;
+        _bars = 5;
+      }
     });
   }
 
@@ -162,6 +190,18 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
                     key: const ValueKey<String>('scan-added'),
                     style: text.bodyMedium,
                   ),
+                  if (_last case final ({String id, String name}) last) ...<Widget>[
+                    const SizedBox(height: Spacing.sm),
+                    Text('How much ${last.name} is there?', style: text.labelLarge),
+                    const SizedBox(height: Spacing.xs),
+                    _AmountBars(
+                      bars: _bars,
+                      onPick: (int n) {
+                        setState(() => _bars = n);
+                        unawaited(setScannedAmount(ref.read(cloudServicesProvider), last.id, n));
+                      },
+                    ),
+                  ],
                   if (widget.target == ScanTarget.grocery)
                     ValueListenableBuilder<bool>(
                       valueListenable: ref.read(storeBookProvider).scansToMaster,
@@ -186,6 +226,50 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Five bars to tap: how much of the package is left (5 = full). Todd's change (1.0.44).
+class _AmountBars extends StatelessWidget {
+  const _AmountBars({required this.bars, required this.onPick});
+
+  final int bars;
+  final ValueChanged<int> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Row(
+      key: const ValueKey<String>('scan-amount'),
+      children: <Widget>[
+        for (int n = 1; n <= 5; n++) ...<Widget>[
+          if (n > 1) const SizedBox(width: Spacing.xs),
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: n == bars,
+              label: n == 5 ? 'Full' : '$n of 5',
+              child: InkWell(
+                key: ValueKey<String>('scan-amount-$n'),
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => onPick(n),
+                child: Container(
+                  height: 36,
+                  alignment: Alignment.center,
+                  child: Container(
+                    height: 14,
+                    decoration: BoxDecoration(
+                      color: n <= bars ? scheme.primary : scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

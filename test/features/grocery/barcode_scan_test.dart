@@ -3,6 +3,7 @@ import 'package:coquina/domain/grocery/store_book.dart';
 import 'package:coquina/domain/model/models.dart';
 import 'package:coquina/domain/pantry/pantry_package.dart';
 import 'package:coquina/features/grocery/grocery_controller.dart' show StoreBookFile, itemFromText;
+import 'package:coquina/features/grocery/restock.dart';
 import 'package:coquina/features/grocery/barcode_scan_screen.dart';
 import 'package:coquina/services/cloud_services.dart';
 import 'package:coquina/services/grocery/barcode_lookup.dart';
@@ -123,5 +124,38 @@ void main() {
     expect(await addScanned(cloud, lookup, '5000159484695', stores: stores), 'Barilla Spaghetti');
     items = await cloud.data.grocery.all();
     expect(items.single.store, isNull);
+  });
+
+  // Todd's change (1.0.44, feedback vAIRXAvOdDjO73spu2f5): after a pantry scan, 5 bars say how much is there.
+  test('a pantry scan gives the item id; picking bars sets how much is left (5 = full)', () async {
+    final CloudServices cloud = CloudServices.inMemory();
+    addTearDown(cloud.close);
+    final _Lookup lookup = _Lookup(<String, String>{'5000159484695': 'Barilla Spaghetti'});
+    final ({String line, String id, String name}) r = await scanIntoPantry(cloud, lookup, '5000159484695');
+    expect(r.name, 'Barilla Spaghetti');
+    await setScannedAmount(cloud, r.id, 2);
+    expect((await cloud.data.pantry.all()).single.fraction, closeTo(0.4, 1e-9));
+    await setScannedAmount(cloud, r.id, 5);
+    expect((await cloud.data.pantry.all()).single.fraction, 1.0);
+  });
+
+  // Todd's change (1.0.44, feedback 50G7uMGbGmzB2tTJq9QA): bought on the list = full in the pantry; undo puts it back.
+  test('checking an item off fills or adds its pantry item; the check-back undoes it', () async {
+    final CloudServices cloud = CloudServices.inMemory();
+    addTearDown(cloud.close);
+    await cloud.data.pantry.upsert(<PantryItem>[PantryItem('p-eggs', 'Eggs', category: PantryCategory.fridge).withLevel(PantryLevel.low)]);
+    final PantryRestock eggs = (await restockFromGrocery(cloud, itemFromText('1 dozen eggs')))!;
+    expect(eggs.id, 'p-eggs');
+    PantryItem e = (await cloud.data.pantry.all()).single;
+    expect(e.level, PantryLevel.full);
+    final PantryRestock milk = (await restockFromGrocery(cloud, itemFromText('Milk')))!;
+    expect(milk.before, isNull);
+    expect((await cloud.data.pantry.all()).map((PantryItem p) => p.name).toSet(), <String>{'Eggs', 'Milk'});
+    await undoRestock(cloud, milk);
+    await undoRestock(cloud, eggs);
+    final List<PantryItem> after = await cloud.data.pantry.all();
+    expect(after.map((PantryItem p) => p.name).toList(), <String>['Eggs']);
+    e = after.single;
+    expect(e.level, PantryLevel.low);
   });
 }

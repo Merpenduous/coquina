@@ -17,6 +17,7 @@ import '../../domain/misc.dart';
 import '../../domain/model/models.dart';
 import '../../domain/parse/parsing.dart';
 import '../../services/cloud_services.dart';
+import 'restock.dart';
 
 /// Kroger is deferred (no developer account yet, so no cart API): the list only offers a plain "Search at Kroger"
 /// link per item. The query is the same cleaned product phrase Meijer gets (MeijerSearch.query: no amounts, units,
@@ -393,7 +394,19 @@ class GroceryController {
       unawaited(_stores.update((StoreBook b) => b.checkedOff(s, item, _now())));
     }
     _run(() => _cloud.data.grocery.setChecked(item.id, checked));
+    // Todd's change (1.0.44): bought = full in the pantry; checking it back on puts the pantry back.
+    _run(() async {
+      if (checked) {
+        final PantryRestock? r = await restockFromGrocery(_cloud, item);
+        if (r != null) _restocked[item.id] = r;
+      } else if (_restocked.remove(item.id) case final PantryRestock r) {
+        await undoRestock(_cloud, r);
+      }
+    });
   }
+
+  /// What each check-off this session did to the pantry (by grocery item id), for the check-back.
+  final Map<String, PantryRestock> _restocked = <String, PantryRestock>{};
 
   /// "2 lb chicken thighs" -> Chicken thighs, 2 lb. Added to the master list (and to the store being shown).
   void addManual(String text) {

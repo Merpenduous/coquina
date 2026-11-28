@@ -30,6 +30,19 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
+## 1.0.44 (2026-11-28): open feedback round 2: 5 bars after a scan, bought = full in the pantry
+
+Todd 22:19Z "build and ship all open feedback". Two new items, both Todd's (app 1.0.41):
+- **vAIRXAvOdDjO73spu2f5 "After scanning a barcode, ask how much you have with 5 bars"**: the pantry scan screen
+  shows "How much <item> is there?" with 5 tappable bars for the item just scanned (default 5 = full; n bars =
+  fraction n/5; the camera keeps going). `scanIntoPantry` (returns line, id, name; `addScannedToPantry` wraps it),
+  `setScannedAmount`, `_AmountBars` (keys scan-amount-1..5) in barcode_scan_screen.dart.
+- **50G7uMGbGmzB2tTJq9QA "When you mark something as bought from the store, add it to the pantry as full"**:
+  `lib/features/grocery/restock.dart`: a check-off fills the pantry item that is the same thing (pantryDuplicateOf,
+  else PantryMatcher.bestFor) or adds it full; GroceryController remembers what each check-off did this session and
+  the check-back undoes it (`undoRestock`). The only check-off path is GroceryController.setChecked.
+- Tests: barcode_scan_test.dart (+2). Full suite 2461, analyzer clean. No server change.
+
 ## 1.0.43 (2026-11-28): open feedback: in-app group invites, Share recipes on the group page, advanced hidden until read
 
 Todd 17:50Z "Build and ship all open feedback". Three new items, all from one tester (Galaxy S21, app 1.0.40):
