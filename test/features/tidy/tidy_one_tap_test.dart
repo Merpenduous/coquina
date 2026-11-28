@@ -1,7 +1,5 @@
 // Todd's change (1.0.34): "Clean up and Organize: one tap runs all recipes in the background with one review at the
 // end, and remember which recipes were already done so later runs skip them unless edited."
-import 'dart:async';
-
 import 'package:coquina/domain/cloud_contracts.dart';
 import 'package:coquina/domain/fakes/cloud_fakes.dart';
 import 'package:coquina/domain/model/models.dart';
