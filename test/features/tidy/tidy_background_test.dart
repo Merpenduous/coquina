@@ -53,9 +53,11 @@ Future<void> _settledUntil(TidyRunFile f, bool Function() done) async {
 }
 
 Future<void> _until(bool Function() done) async {
-  // Up to 10 s: under the full suite on this PC 1 s was not always enough (flaky in 1.0.15 runs).
-  for (int i = 0; i < 5000 && !done(); i++) {
-    await Future<void>.delayed(const Duration(milliseconds: 2));
+  // Up to 30 s of wall time: under the full suite on this PC 1 s was not always enough (flaky in 1.0.15 runs), and
+  // Codemagic's Mac ran out of a 5000-tick budget (iPhone build #11, 2026-11-28).
+  final Stopwatch w = Stopwatch()..start();
+  while (!done() && w.elapsed < const Duration(seconds: 30)) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
   }
   expect(done(), isTrue);
 }
