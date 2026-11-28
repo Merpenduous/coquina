@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/no_shrink.dart';
 import '../../design/spacing.dart';
 import '../../design/sync_badge.dart';
 import '../../design/type.dart';
@@ -132,7 +133,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                             else ...<Widget>[
                               _ProfileCard(user),
                               Semantics(header: true, child: const CategoryHeading('Sync')),
-                              StreamBuilder<int?>(
+                              // Todd's change (1.0.38): rows that change height by themselves never shrink back
+                              // while Settings is open (NoShrink), so the page doesn't jump while you scroll.
+                              NoShrink(child: StreamBuilder<int?>(
                                 stream: _lastSync,
                                 builder: (BuildContext context, AsyncSnapshot<int?> last) => _StatusRow(
                                   icon: sync is SyncStatusIdle ? Icons.cloud_done_rounded : Icons.phone_android_rounded,
@@ -141,11 +144,11 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                       ? null
                                       : 'Last synced ${relativeTimeSpan(last.data!, _cloud.data.clock())}',
                                 ),
-                              ),
-                              SyncBadge(sync), // M2-sync: quiet indicator
+                              )),
+                              NoShrink(child: SyncBadge(sync)), // M2-sync: quiet indicator
                               // Todd's change (1.0.27): "Cloud sync needs a pack". Shown while it is paused for that.
                               if (_cloud.syncGate case final CloudSyncGate gate)
-                                StateFlowBuilder<bool>(
+                                NoShrink(child: StateFlowBuilder<bool>(
                                   flow: gate.needsPack,
                                   builder: (BuildContext context, bool needsPack) => needsPack
                                       ? _StatusRow(
@@ -156,7 +159,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                           onPressed: widget.onOpenPlus,
                                         )
                                       : const SizedBox.shrink(),
-                                ),
+                                )),
                             ],
                             // 1.0.13: Plus became Advanced features (packs of actions; the family allowlist stays).
                             Semantics(header: true, child: const CategoryHeading('Advanced features')),
@@ -214,7 +217,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                               body: cookbookBody,
                               onPressed: deleting ? null : () => unawaited(startCookbook(context, ref)),
                             ),
-                            PhotoBackupSection(enabled: !deleting),
+                            NoShrink(child: PhotoBackupSection(enabled: !deleting)),
                             Semantics(header: true, child: const CategoryHeading('Tidy up')),
                             _StatusRow(
                               icon: Icons.auto_fix_high_rounded,
