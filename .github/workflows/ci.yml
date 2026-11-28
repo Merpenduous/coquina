@@ -37,9 +37,7 @@ jobs:
           if [ "${RUNNER_OS}" = "Windows" ]; then
             flutter test
           else
-            # tidy_background_test races the clock off Windows (flaky on Codemagic's Mac and GitHub's Linux); it runs on
-            # Windows (the PC, RUNNER=self-hosted) like the golden files.
-            TESTS=$(grep -rLE "matchesGoldenFile|shot\(tester" --include='*_test.dart' test | grep -v 'tidy_background_test.dart' | sort)
+            TESTS=$(grep -rLE "matchesGoldenFile|shot\(tester" --include='*_test.dart' test | sort)
             flutter test $TESTS
           fi
 

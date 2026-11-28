@@ -121,7 +121,7 @@ abstract class AiTidyController<T> {
   AiTidyController(this.cloud, {TidyRunFile? runFile, TidyDoneStore? done})
       : runFile = runFile ?? TidyRunFile(),
         done = done ?? TidyDoneStore() {
-    unawaited(_load());
+    _loading = _load();
     // Signing in or out (the Sign in button goes to Settings and back) re-checks by itself.
     String? uid = cloud.auth.signedInUser.value?.uid;
     _userSub = cloud.auth.signedInUser.stream.listen((AuthUser? u) {
@@ -210,6 +210,11 @@ abstract class AiTidyController<T> {
     if (!_disposed) state.value = f(state.value);
   }
 
+  late Future<void> _loading;
+
+  /// Done when the list is loaded and any saved run is brought back (tests wait on it instead of polling).
+  Future<void> get loading => _loading;
+
   Future<void> _load() async {
     final List<Recipe> all = List<Recipe>.of(await cloud.data.recipes.all())
       ..sort((Recipe a, Recipe b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
@@ -267,7 +272,7 @@ abstract class AiTidyController<T> {
     if (s.stage == AiStage.running || s.busy) return;
     unawaited(runFile.clear());
     _update((AiTidyState<T> it) => AiTidyState<T>(readiness: it.readiness));
-    unawaited(_load());
+    _loading = _load();
   }
 
   /// Shown on a review brought back after the app was closed mid-run.
