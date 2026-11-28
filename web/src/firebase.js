@@ -1,0 +1,277 @@
+// Firebase for the web: Auth (Google, Apple), Firestore (the app's own documents), Storage (backed-up photos).
+// The config is put in at build time (build.mjs): the real recipe-14bb2 web app, or the local emulator suite
+// (project demo-coquina, as the Flutter tests use).
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth, connectAuthEmulator, onAuthStateChanged, GoogleAuthProvider, OAuthProvider, signInWithPopup,
+  signInWithRedirect, signOut, browserLocalPersistence, setPersistence,
+} from 'firebase/auth';
+import {
+  initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
+  collection, doc, onSnapshot, runTransaction, updateDoc, setDoc, writeBatch, query, where, serverTimestamp, Timestamp,
+  deleteField, arrayRemove,
+} from 'firebase/firestore';
+import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL } from 'firebase/storage';
+import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
+import { stampedWrite, newId, isLive } from './model.js';
+
+/* global __COQUINA_CONFIG__ */
+const CONFIG = __COQUINA_CONFIG__;
+
+export const isEmulator = !!CONFIG.emulator;
+export const appleEnabled = !!CONFIG.appleEnabled;
+/** Family on the web: on once the family rules and functions are live (config "familyEnabled": true). */
+export const familyEnabled = !!CONFIG.familyEnabled;
+
+const app = initializeApp(CONFIG.firebase);
+export const auth = getAuth(app);
+let cache;
+try {
+  cache = persistentLocalCache({ tabManager: persistentMultipleTabManager() });
+} catch {
+  cache = memoryLocalCache();
+}
+export const db = initializeFirestore(app, { localCache: isEmulator ? memoryLocalCache() : cache });
+export const storage = getStorage(app);
+const functions = getFunctions(app, 'us-central1');
+
+if (isEmulator) {
+  const host = location.hostname;
+  const p = CONFIG.ports || {};
+  connectAuthEmulator(auth, `http://${host}:${p.auth || 9099}`, { disableWarnings: true });
+  connectFirestoreEmulator(db, host, p.firestore || 8080);
+  connectStorageEmulator(storage, host, p.storage || 9199);
+  connectFunctionsEmulator(functions, host, p.functions || 5001);
+}
+
+/**
+ * The app's own deleteAccount callable (functions/index.js): deletes the caller's cloud data and sign-in. It needs a
+ * server without App Check enforcement on that function, because the web has no App Check.
+ */
+export async function deleteAccountNow() {
+  const res = await httpsCallable(functions, 'deleteAccount', { timeout: 300000 })({});
+  return res.data;
+}
+
+/** The provider the person signed in with: 'google.com', 'apple.com' or null. */
+export function providerOf(user) {
+  return user?.providerData?.[0]?.providerId ?? null;
+}
+setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+export function watchUser(cb) {
+  return onAuthStateChanged(auth, cb);
+}
+
+const small = () => matchMedia('(max-width: 700px)').matches;
+
+async function signInWith(provider) {
+  try {
+    return await signInWithPopup(auth, provider);
+  } catch (e) {
+    // A blocked popup (some phones and in-app browsers): go round by redirect instead.
+    if (e?.code === 'auth/popup-blocked' || e?.code === 'auth/operation-not-supported-in-this-environment') {
+      return signInWithRedirect(auth, provider);
+    }
+    throw e;
+  }
+}
+
+export function signInGoogle() {
+  const p = new GoogleAuthProvider();
+  p.setCustomParameters({ prompt: 'select_account' });
+  return small() && !isEmulator ? signInWithRedirect(auth, p) : signInWith(p);
+}
+
+export function signInApple() {
+  const p = new OAuthProvider('apple.com');
+  p.addScope('email');
+  p.addScope('name');
+  return small() && !isEmulator ? signInWithRedirect(auth, p) : signInWith(p);
+}
+
+export function signOutNow() {
+  return signOut(auth);
+}
+
+/**
+ * Where a collection lives: [owner] is a uid (-> users/{uid}) or an explicit base path such as `families/{fid}` (the
+ * family's shared plan, grocery and wishes use the same document format as the personal ones).
+ */
+function basePath(owner) {
+  return owner.includes('/') ? owner : `users/${owner}`;
+}
+
+/**
+ * Live documents of {base}/{segment}: calls [onChange] with a Map id -> data (deleted ones left out) on every change,
+ * and [onError] if the listener dies. Returns the unsubscribe function.
+ */
+export function watchCollection(owner, segment, onChange, onError) {
+  return onSnapshot(collection(db, `${basePath(owner)}/${segment}`), { includeMetadataChanges: false }, (snap) => {
+    const out = new Map();
+    for (const d of snap.docs) {
+      const data = d.data();
+      if (isLive(data)) out.set(d.id, { ...data, id: d.id });
+    }
+    onChange(out, snap.metadata);
+  }, onError);
+}
+
+/** One document, live; [onChange] gets its data or null. */
+export function watchDoc(path, onChange, onError) {
+  return onSnapshot(doc(db, path), (snap) => onChange(snap.exists() ? snap.data() : null), onError);
+}
+
+/**
+ * Writes [fields] to {base}/{segment}/{id} the way the phone does: one transaction that reads the document, stamps
+ * each changed field in `_ts`, and sets only those with merge (FirestoreFieldSync.push).
+ */
+export async function pushFields(owner, segment, id, fields) {
+  const ref = doc(db, `${basePath(owner)}/${segment}/${id}`);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const write = stampedWrite(snap.exists() ? snap.data() : null, fields, Date.now());
+      // Delta sync (app 1.0.36): phones re-read only documents whose `_m` (server time of the last write) is newer than
+      // their last sync, so every write to these collections stamps it in the same set.
+      if (write) tx.set(ref, DELTA_SYNCED.test(`${basePath(owner)}/${segment}`) ? { ...write, _m: serverTimestamp() } : write, { merge: true });
+      return write;
+    });
+  } catch (e) {
+    // "Cloud sync needs a pack" (firestore.rules sync gate): the server refuses saves to the person's own recipes,
+    // plan, pantry and grocery when no pack is on the account. Say so once, plainly, instead of a connection error.
+    if (e?.code === 'permission-denied' && basePath(owner).startsWith('users/') && SYNC_GATED.includes(segment)) {
+      syncRefused();
+      e.handled = true;
+    }
+    throw e;
+  }
+}
+
+/** Collections the phones read by `_m` (delta sync): users/{uid}/recipes|pantry|plan|grocery, families/{fid}/plan|grocery. */
+const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery))$/;
+
+/** The collections the server's sync gate covers (keep in step with firestore.rules mayCloudSync). */
+export const SYNC_GATED = ['recipes', 'plan', 'pantry', 'grocery'];
+
+let refusedListeners = [];
+/** [fn] runs when the server first refuses a save because the account has no pack. */
+export function onSyncRefused(fn) { refusedListeners.push(fn); }
+function syncRefused() {
+  globalThis.__coquinaRefusedAt = Date.now();
+  for (const fn of refusedListeners) fn();
+}
+
+/** The person's action ledger (users/{uid}/entitlements/actions; readable by them, written only by the server). */
+export function watchEntitlement(uid, onChange) {
+  return watchDoc(`users/${uid}/entitlements/actions`, (d) => onChange(d), () => onChange(null));
+}
+
+export async function createDoc(owner, segment, fields) {
+  const id = newId();
+  await pushFields(owner, segment, id, fields);
+  return id;
+}
+
+/** A soft delete, exactly the phone's tombstone. */
+export function deleteDoc(owner, segment, id) {
+  return pushFields(owner, segment, id, { isDeleted: true });
+}
+
+/** Calls one of the app's callable functions (us-central1) and returns its data. */
+export async function call(name, data = {}) {
+  const res = await httpsCallable(functions, name, { timeout: 60000 })(data);
+  return res.data;
+}
+
+/**
+ * Shares a recipe snapshot with the family: families/{fid}/recipes/{recipeId} (set, merge), keyed by the sharer's own
+ * box id, which family plan entries and meal wishes point at (REVISED family model, 2026-11-27 16:40Z).
+ */
+export function shareRecipe(fid, recipeId, snapshot, sharedBy) {
+  return setDoc(doc(db, `families/${fid}/recipes/${recipeId}`), { id: recipeId, ...snapshot, sharedBy, sharedAt: Date.now() }, { merge: true });
+}
+
+// ------------------------------------------------------------------ groups (cooking classes etc.; app GroupDocs)
+
+/** The person's groups, live (groups where memberUids contains them). */
+export function watchGroups(uid, onChange, onError) {
+  return onSnapshot(query(collection(db, 'groups'), where('memberUids', 'array-contains', uid)), (snap) => {
+    onChange(new Map(snap.docs.map((d) => [d.id, { ...d.data(), id: d.id }])));
+  }, onError);
+}
+
+const INVITE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const INVITE_DAYS = 30;
+export function newInviteCode() {
+  const b = crypto.getRandomValues(new Uint8Array(8));
+  return [...b].map((x) => INVITE_ALPHABET[x % INVITE_ALPHABET.length]).join('');
+}
+
+/** Creates a group the way the app does (GroupDocs.groupData + inviteData, one batch). Returns its id. */
+export async function createGroup(name, me) {
+  const id = newId();
+  const code = newInviteCode();
+  const expires = Timestamp.fromMillis(Date.now() + INVITE_DAYS * 86400000);
+  const batch = writeBatch(db);
+  batch.set(doc(db, `groups/${id}`), {
+    name, ownerUid: me.uid,
+    members: { [me.uid]: { name: me.name, photoUrl: me.photoUrl || null, role: 'owner', joinedAt: Timestamp.now() } },
+    memberUids: [me.uid], inviteCode: code, inviteExpiresAt: expires, createdAt: serverTimestamp(),
+  });
+  batch.set(doc(db, `invites/${code}`), { groupId: id, createdBy: me.uid, expiresAt: expires, createdAt: serverTimestamp() });
+  await batch.commit();
+  return id;
+}
+
+/** The owner's fresh invite code (old one retired), like the app's replaceInvite. */
+export async function rotateGroupInvite(group, me) {
+  const code = newInviteCode();
+  const expires = Timestamp.fromMillis(Date.now() + INVITE_DAYS * 86400000);
+  const batch = writeBatch(db);
+  batch.update(doc(db, `groups/${group.id}`), { inviteCode: code, inviteExpiresAt: expires });
+  if (group.inviteCode && group.inviteCode !== code) batch.delete(doc(db, `invites/${group.inviteCode}`));
+  batch.set(doc(db, `invites/${code}`), { groupId: group.id, createdBy: me, expiresAt: expires, createdAt: serverTimestamp() });
+  await batch.commit();
+  return code;
+}
+
+/** A member (not the owner) leaves: their own entry goes, nothing else changes. */
+export function leaveGroup(groupId, me) {
+  return updateDoc(doc(db, `groups/${groupId}`), { [`members.${me}`]: deleteField(), memberUids: arrayRemove(me) });
+}
+
+/** The owner deletes a group once they are its only member. */
+export async function deleteGroup(group) {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, `groups/${group.id}`));
+  if (group.inviteCode) batch.delete(doc(db, `invites/${group.inviteCode}`));
+  await batch.commit();
+}
+
+export function renameGroup(groupId, name) {
+  return updateDoc(doc(db, `groups/${groupId}`), { name });
+}
+
+/** A group's shared recipe copies, live. */
+export function watchGroupRecipes(groupId, onChange, onError) {
+  return watchCollection(`groups/${groupId}`, 'recipes', onChange, onError);
+}
+
+/** A family's name (the only family field  a member may write from a client). */
+export async function renameFamily(fid, name) {
+  return updateDoc(doc(db, `families/${fid}`), { name });
+}
+const photoUrls = new Map();
+
+/** A recipe's photo to show: an http(s) URL as is, else its backed-up copy (photoRef, owner-only), else null. */
+export async function photoUrlOf(recipe) {
+  const p = recipe.photo;
+  if (typeof p === 'string' && /^https?:\/\//i.test(p)) return p;
+  const r = recipe.photoRef;
+  if (typeof r !== 'string' || !r) return null;
+  if (photoUrls.has(r)) return photoUrls.get(r);
+  const promise = getDownloadURL(storageRef(storage, r)).catch(() => null);
+  photoUrls.set(r, promise);
+  return promise;
+}

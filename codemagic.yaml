@@ -6,12 +6,21 @@
 #     environment variable group `coquina_ios`, decoded into ios/Runner/GoogleService-Info.plist at build time
 #     (git-ignored; the Runner target lists it, so a build without it fails, like an Android release without
 #     google-services.json).
-# Both workflows start by hand only (no triggering block), so a push never spends build minutes on its own.
+# ios-testflight starts on every push to main (CI/auto-deploy, 2026-11-28; TestFlight only, never the App Store) and
+# by hand; android-tests starts by hand only. GitHub Actions builds Android (docs/CI.md).
 
 workflows:
   ios-testflight:
     name: iOS to TestFlight
     max_build_duration: 90
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+      cancel_previous_builds: true
     instance_type: mac_mini_m2
     integrations:
       app_store_connect: Codemagic

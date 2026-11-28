@@ -1,0 +1,28 @@
+// OPTIONAL, NOT DEPLOYED. Todd's change (1.0.27): "Cloud sync needs a pack", enforced on the server too.
+// The app (1.0.27+) already stops syncing for an account without a pack; this makes the server refuse sync WRITES
+// from older apps and from the web for such accounts. Reads stay allowed, so existing cloud data is never lost and a
+// person who buys a pack later gets everything back. Deleting an account is unaffected (deleteAccount uses the Admin SDK).
+//
+// To use: in firestore.rules, inside `match /databases/{database}/documents`, add the two functions below, and change
+// the per-user write rule (currently line ~86):
+//     allow write: if isUser(uid) && collection != 'entitlements' && collection != 'consents';
+// to:
+//     allow write: if isUser(uid) && collection != 'entitlements' && collection != 'consents'
+//       && (!(collection in ['recipes', 'plan', 'pantry', 'grocery']) || mayCloudSync(uid));
+// then run the rules tests (add cases: no pack -> sync write refused, read allowed; bought -> allowed; family -> allowed)
+// and deploy with `firebase deploy --only firestore:rules --project recipe-14bb2` after Todd's OK.
+//
+// CAUTION before deploying: an older app (1.0.26 and below, iPhone 1.0.11) for a no-pack account would then see its
+// sync pushes refused. It keeps the data locally and retries; nothing is lost, but its sync shows an error.
+
+    function familyListed() {
+      let a = get(/databases/$(database)/documents/config/familyAllowlist).data;
+      return request.auth.uid in a.get('uids', [])
+        || (request.auth.token.email_verified == true && request.auth.token.email in a.get('emails', []));
+    }
+
+    function mayCloudSync(uid) {
+      let path = /databases/$(database)/documents/users/$(uid)/entitlements/actions;
+      let d = exists(path) ? get(path).data : {};
+      return d.get('bought', 0) > 0 || d.get('used', 0) > 0 || d.get('balance', 0) > 0 || familyListed();
+    }

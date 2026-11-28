@@ -1,0 +1,172 @@
+// Phase 8 billing (app 1.0.13): advanced feature actions, sold as packs. Pure helpers (no Firebase) for unit tests.
+//
+// Todd, 2026-11-26: "Free with feature packs. Billing from day 1" and then "No free actions. Do a demo of a recipe".
+// So: nobody gets free actions; only bought packs and the family allowlist run advanced features. The app shows a
+// made-ahead example instead (assets, no AI).
+//
+//   users/{uid}/entitlements/actions  {balance, bought, used, refunded, updatedAt}  the person's ledger; clients read it
+//                                     (rules: entitlements are readable by their owner) and NEVER write it.
+//   purchases/{store}_{transaction}   {uid, productId, actions, store, environment, refunded, ...}: one per store
+//                                     transaction, so a repeated webhook never credits twice. No client access.
+//   usage/_global_YYYY-MM             also {packActions, bonusMicros}: packs sold this month raise the month's caps.
+'use strict';
+
+const { ACTION_PACKS, ACTION_COSTS, AI_LIMITS, PAID_LIMITS } = require('../config');
+
+/** Actions a product credits, or 0 for an unknown product. */
+function packActions(productId) {
+  return Number(ACTION_PACKS[String(productId || '')] || 0);
+}
+
+/**
+ * What one request costs, in actions. organize = 3 for every started 20 recipes in the payload; scan = 2 (handwritten
+ * card); everything else 1. An organize payload that cannot be read counts as one batch.
+ */
+function actionCost(kind, payload) {
+  if (kind === 'tidybatch') return batchSize(payload);
+  if (kind === 'organize') {
+    let n = 0;
+    try {
+      const p = JSON.parse(String(payload || ''));
+      n = Array.isArray(p && p.recipes) ? p.recipes.length : 0;
+    } catch (_) {
+      n = 0;
+    }
+    const batches = Math.max(1, Math.ceil(n / ACTION_COSTS.organizeBatch));
+    return batches * ACTION_COSTS.organizePerBatch;
+  }
+  return Number(ACTION_COSTS[kind] || ACTION_COSTS.default);
+}
+
+/** Todd's change (1.0.38): recipes in a tidybatch payload (1 action / use each); an unreadable payload counts as 1. */
+function batchSize(payload) {
+  try {
+    const p = JSON.parse(String(payload || ''));
+    return Math.max(1, Array.isArray(p && p.recipes) ? p.recipes.length : 0);
+  } catch (_) {
+    return 1;
+  }
+}
+
+/** This month's caps, raised by packs sold this month (Phase 8: "globalPerMonth scaled with packs sold"). */
+function caps(globalSnapData) {
+  const d = globalSnapData || {};
+  const packActionsSold = Math.max(0, Number(d.packActions) || 0);
+  const bonusMicros = Math.max(0, Number(d.bonusMicros) || 0);
+  return {
+    count: AI_LIMITS.globalPerMonth + packActionsSold,
+    spendMicros: Math.round(AI_LIMITS.monthlySpendDollars * 1e6) + bonusMicros,
+  };
+}
+
+/** Pack spend allowance for [actions] actions, in micro-dollars (cost per action x the safety factor). */
+function bonusMicrosFor(actions) {
+  return Math.round(actions * AI_LIMITS.packSpendPerActionDollars * 1e6);
+}
+
+/**
+ * A non-family request: {allowed:true} or {allowed:false, reason:'balance'|'global'}. The balance is checked first
+ * (that is the person's own answer: buy a pack); then the month's caps for the whole app.
+ */
+function decideLedger({ balance, cost, globalCount, spentMicros, globalData }) {
+  const b = Number(balance) || 0;
+  if (b < cost) return { allowed: false, reason: 'balance' };
+  const c = caps(globalData);
+  if ((Number(globalCount) || 0) + cost > c.count || (Number(spentMicros) || 0) >= c.spendMicros) {
+    return { allowed: false, reason: 'global' };
+  }
+  return { allowed: true };
+}
+
+/**
+ * Todd's change (1.0.25 server): a request paid with actions. The balance first (buy a pack); then the paid backstops
+ * (config PAID_LIMITS), never the $50 free/family cap. {allowed:true} or {allowed:false, reason:'balance'|'paused'}.
+ */
+function decidePaid({ balance, cost, paidSpentMicros = 0, userDaySpentMicros = 0 }) {
+  const b = Number(balance) || 0;
+  if (b < cost) return { allowed: false, reason: 'balance' };
+  if ((Number(paidSpentMicros) || 0) >= Math.round(PAID_LIMITS.monthlyCapDollars * 1e6)) {
+    return { allowed: false, reason: 'paused', which: 'month' };
+  }
+  if ((Number(userDaySpentMicros) || 0) >= Math.round(PAID_LIMITS.perUserDailyDollars * 1e6)) {
+    return { allowed: false, reason: 'paused', which: 'day' };
+  }
+  return { allowed: true };
+}
+
+const PAUSED_MESSAGE = 'Advanced features are paused for a little while. Your actions are safe: nothing was used. '
+  + 'Try again later.';
+
+/** usage/_paid_YYYY-MM and usage/_paiduser_<uid>_<YYYY-MM-DD> document ids. */
+const paidUsageId = (month) => `_paid_${month}`;
+const paidUserUsageId = (uid, day) => `_paiduser_${uid}_${day}`;
+
+/** True when adding [addMicros] to [beforeMicros] crosses PAID_LIMITS.warnAt of [capMicros] (log it once). */
+function crossesWarning(beforeMicros, addMicros, capMicros) {
+  const line = capMicros * PAID_LIMITS.warnAt;
+  return beforeMicros < line && beforeMicros + addMicros >= line;
+}
+
+function balanceMessage(balance, cost) {
+  const b = Math.max(0, Number(balance) || 0);
+  if (b <= 0) {
+    return 'Advanced features need actions. See an example or get a pack in Settings > Advanced features.';
+  }
+  return `This needs ${cost} actions and you have ${b}. Get a pack in Settings > Advanced features.`;
+}
+
+/** The person behind a RevenueCat event: the first id that is not anonymous (app user id = Firebase uid). */
+function candidateUids(event) {
+  const e = event || {};
+  const ids = [e.app_user_id, e.original_app_user_id, ...(Array.isArray(e.aliases) ? e.aliases : [])];
+  const out = [];
+  for (const id of ids) {
+    if (typeof id === 'string' && id && !id.startsWith('$RCAnonymousID') && /^[A-Za-z0-9_-]{1,128}$/.test(id)
+      && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** purchases/{id}: one per store transaction ('_' joins; anything outside [A-Za-z0-9_.-] becomes '-'). */
+function purchaseId(event) {
+  const e = event || {};
+  const tx = e.transaction_id || e.original_transaction_id || e.id;
+  if (!tx) return null;
+  const clean = (s) => String(s).replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 200);
+  return `${clean(e.store || 'store')}_${clean(tx)}`;
+}
+
+/** What an event means for the ledger: 'credit' | 'refund' | 'unrefund' | 'ignore'. */
+function eventAction(event) {
+  const type = String((event && event.type) || '');
+  if (type === 'NON_RENEWING_PURCHASE' || type === 'INITIAL_PURCHASE') return 'credit';
+  // RevenueCat sends CANCELLATION when a non-subscription purchase is refunded.
+  if (type === 'CANCELLATION') return 'refund';
+  if (type === 'REFUND_REVERSED') return 'unrefund';
+  return 'ignore';
+}
+
+/**
+ * The ledger change for [action] given the purchase record that is already there (or null). Returns null for no
+ * change (a repeat), or {record, delta} where record is what the purchase doc becomes and delta the balance change.
+ */
+function planPurchase(action, existing, actions) {
+  if (action === 'credit') {
+    if (existing) return null; // already credited (or refunded before the purchase event arrived)
+    return { record: { refunded: false, credited: true }, delta: actions };
+  }
+  if (action === 'refund') {
+    if (!existing) return { record: { refunded: true, credited: false }, delta: 0 };
+    if (existing.refunded) return null;
+    return { record: { refunded: true }, delta: existing.credited === false ? 0 : -Number(existing.actions || actions) };
+  }
+  if (action === 'unrefund') {
+    if (!existing || !existing.refunded || existing.credited === false) return null;
+    return { record: { refunded: false }, delta: Number(existing.actions || actions) };
+  }
+  return null;
+}
+
+module.exports = { packActions, actionCost, batchSize, caps, bonusMicrosFor, decideLedger, decidePaid, PAUSED_MESSAGE, paidUsageId,
+  paidUserUsageId, crossesWarning, balanceMessage, candidateUids,
+  purchaseId, eventAction, planPurchase };

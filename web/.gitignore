@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.wrangler/
+config/*
+!config/firebase-web.json
+*.log
+emulator/*.rules
+emulator/*.log

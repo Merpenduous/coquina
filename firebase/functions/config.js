@@ -1,0 +1,174 @@
+// Every AI cost limit in one place. Change a number here and the callables, the quota line in the app and the
+// tests all follow (tests read these constants instead of repeating them).
+'use strict';
+
+const AI_LIMITS = Object.freeze({
+  /** AI helps per person per calendar month (UTC) without Coquina Plus. 30 until 2026-11-25 (Todd: "protect me from
+   *  free people costing me money now"); Phase 8 replaces it with a one-time 15-action starter + bought packs. */
+  freePerMonth: 15,
+  /** All free (not Plus) helps together per calendar month (UTC), app-wide: what free people can cost in total
+   *  (~1.4-3.5c each on Opus 5.5, so about $5-10 a month at most). Plus / family never count against it. */
+  freeGlobalPerMonth: 300,
+  /** AI helps per person per calendar month (UTC) with Coquina Plus (Play subscription or family allowlist). */
+  plusPerMonth: 300,
+  /** Soft daily cap without Plus (UTC day): stops one person burning the month in an afternoon. */
+  freePerDay: 15,
+  /** Soft daily cap with Plus (UTC day). */
+  plusPerDay: 60,
+  /** Hard ceiling for the whole app per calendar month (UTC): the bill can never run away. */
+  globalPerMonth: 2000,
+  /** Real-dollar ceiling for ALL AI (free + Plus/family) per calendar month (UTC), from each call's token usage x
+   *  MODEL_PRICES (Todd, 2026-11-25: "make it so they add up to $50 a month"). Calls already running when it is
+   *  reached can pass it by a few cents. */
+  monthlySpendDollars: 50,
+  /** Longest payload (characters of JSON) accepted from the app. A recipe is a few KB. */
+  maxPayloadChars: 20000,
+  /** Todd's change (app 1.0.10): a "scan" payload carries up to [scanMaxImages] downscaled JPEG photos (base64). */
+  scanMaxPayloadChars: 2500000,
+  scanMaxImages: 3,
+  /** Todd's change (app 1.0.11): "learnformat" gets the start of an unknown file. */
+  learnFormatMaxPayloadChars: 40000,
+  /** Uses one request counts as: a photo scan is about two (Phase 8 notes); everything else one. */
+  usesPerKind: { scan: 2 },
+  /** saveImportFormat: at most this many learned formats saved per person per day. */
+  formatSavesPerDay: 10,
+  /** Phase 8 (app 1.0.13): every pack action sold this month raises the month's spend cap by this much (Opus 5.5
+   *  measured ~1.4c per tidied recipe; x1.5 so a busy month of paid use never hits the free cap). */
+  packSpendPerActionDollars: 0.021,
+});
+
+/**
+ * Todd's change (2026-11-27, "50 dollar cap is for paid?" -> "Yes"): requests paid with bought pack actions do NOT
+ * stop at the $50 month cap above (that cap is for free, demo and family use). They have their own backstops:
+ *  - monthlyCapDollars: all paid AI together per calendar month (UTC), counted in usage/_paid_YYYY-MM spentMicros;
+ *  - perUserDailyDollars: one account per UTC day (usage/_paiduser_<uid>_<YYYY-MM-DD> spentMicros), so a bug loop or
+ *    a misused account cannot burn money (about 350 tidied recipes a day at ~1.4c, far above any real use);
+ *  - warnAt: a warning is logged once a counter passes this share of its cap.
+ * When a backstop is reached the request is refused with reason 'paused' and nothing is charged.
+ */
+const PAID_LIMITS = Object.freeze({ monthlyCapDollars: 200, perUserDailyDollars: 5, warnAt: 0.8 });
+const PAID_MONTHLY_CAP_USD = PAID_LIMITS.monthlyCapDollars;
+
+/**
+ * Phase 8 billing (Todd 2026-11-25, final; 2026-11-26: "No free actions. Do a demo of a recipe"). Consumable packs,
+ * the same product ids on Google Play and the App Store; actions never expire (App Store 3.1.1). Nobody gets free
+ * actions; the family allowlist is unlimited (its own monthly caps above).
+ */
+const ACTION_PACKS = Object.freeze({
+  coquina_pack_75: 75, // $4.99
+  coquina_pack_175: 175, // $9.99
+  coquina_pack_400: 400, // $19.99, "best value"
+});
+
+/** Actions per request: 1 = one tidied recipe or one small help; organize = 3 for every 20 recipes; scan = 2. */
+const ACTION_COSTS = Object.freeze({ default: 1, scan: 2, organizeBatch: 20, organizePerBatch: 3 });
+
+/**
+ * US$ per million tokens, for the monthly spend cap (Anthropic list prices, 2026-11). A model not listed here (e.g.
+ * a refusal fallback) is priced at the dearest row, so the cap errs towards stopping early.
+ */
+const MODEL_PRICES = Object.freeze({
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+});
+
+/** Server-side kinds. The app's AiKind enum maps onto these in FunctionsAiGateway. */
+const AI_KINDS = Object.freeze(['simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain',
+  'organize', 'tidy', 'scan', 'learnformat',
+  // Todd's change (1.0.38): batch Clean up, up to 6 recipes per call (1 action per recipe, unchanged ones given back).
+  'tidybatch',
+  // Todd's change (1.0.21): "Adapt to my preferences" (swaps per the cook's wishes, saved as a copy; 1 use).
+  'adapt']);
+
+/** Firestore paths, so rules, functions and tests agree. */
+const PATHS = Object.freeze({
+  usageCollection: 'usage',
+  familyAllowlist: 'config/familyAllowlist',
+  playEntitlement: (uid) => `users/${uid}/entitlements/play`,
+  /** Phase 8: the person's action ledger (server writes only; the owner reads it). */
+  actions: (uid) => `users/${uid}/entitlements/actions`,
+  /** Phase 8: one doc per store transaction (webhook idempotency). No client access. */
+  purchases: 'purchases',
+  /** Learned import formats: written only by saveImportFormat (Admin SDK), read by every signed-in user. */
+  importFormats: 'importFormats',
+  /** Todd's change (1.0.22): the person's acceptance records (create-only by the owner; firestore.rules). */
+  consent: (uid, id) => `users/${uid}/consents/${id}`,
+  /** Todd's change (1.0.22): the latest "partly" Adapt answer waiting for Save (server writes only; owner may read). */
+  adaptPending: (uid) => `users/${uid}/entitlements/adaptPending`,
+});
+
+/**
+ * Todd's change (1.0.22): the Adapt disclaimer. The app shows exactly [text] once per [version] and writes
+ * users/{uid}/consents/adapt_v{version} (textHash = sha256 of [text], hex) before the first Adapt; aiRequest refuses
+ * kind 'adapt' while that record is missing. Change the text = bump the version (the app's AdaptLogic must match).
+ */
+const ADAPT_DISCLAIMER_TEXT = 'Adapted recipes are created automatically as a convenience. They may miss ingredients, '
+  + 'substitutions or cross-contact. Do not rely on them for food allergies, intolerances or medical diets. Always '
+  + 'check every label and ingredient yourself.';
+const ADAPT_DISCLAIMER = Object.freeze({
+  version: 1,
+  text: ADAPT_DISCLAIMER_TEXT,
+  textHash: require('node:crypto').createHash('sha256').update(ADAPT_DISCLAIMER_TEXT, 'utf8').digest('hex'),
+  docId: 'adapt_v1',
+});
+
+/** Todd's change (1.0.22): a "partly" Adapt answer can be saved (and paid for) for this long. */
+const ADAPT_PENDING_HOURS = 24;
+
+/** Callable region; must match FirebaseConfig.FUNCTIONS_REGION in the app. */
+const REGION = 'us-central1';
+
+/** Todd, 2026-11-27 17:40Z: the web app's origins, allowed ONLY on the family callables and deleteAccount (never aiRequest). */
+const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.web.app'];
+
+/**
+ * Kill switch for the real model. false = every aiRequest gets the canned stub answer ("stub": true) and the app
+ * keeps its offline rules. Flip to false and redeploy aiRequest to roll back without touching any other code.
+ */
+const AI_ENABLED = true;
+
+// App Check on aiRequest + getQuota only (every other callable still enforces it). OFF on purpose since 2026-11-24.
+// Todd: "make the AI work, and assume that we aren't giving enough usage to make it worth someone's time to hack the
+// app". His phone runs GrapheneOS, which Play Integrity does not certify. Sign-in and AI_LIMITS are the protection:
+// raising those limits or opening the app to the public is the time to revisit this.
+const AI_ENFORCE_APP_CHECK = false;
+
+/**
+ * Claude via Anthropic Workload Identity Federation: NO API key anywhere. The deployed function asks the Google
+ * metadata server for an identity token (audience https://api.anthropic.com) for the default compute service account
+ * 235618445593-compute@developer.gserviceaccount.com, and the SDK exchanges it for a short-lived Anthropic token
+ * under the federation rule below. These are identifiers, not secrets.
+ */
+const ANTHROPIC = Object.freeze({
+  model: 'claude-opus-5-5',
+  organizationId: 'dc30f998-df6a-4c62-aba0-c19c9b959577',
+  federationRuleId: 'fdrl_015tCcbpXoGkuqA5b4zFKCoU',
+  serviceAccountId: 'svac_01PLpGePnaqMCd7fa9aQtuJ6',
+  // Single workspace (Default) on the rule, so workspaceId is omitted and the server picks it.
+  baseURL: 'https://api.anthropic.com',
+  audience: 'https://api.anthropic.com',
+  /** Per-attempt HTTP timeout. With maxRetries 2 the worst case (3 x 50 s + backoff) stays under aiRequest's 180 s. */
+  timeoutMs: 50000,
+  maxRetries: 2,
+  /** Metadata-server identity token fetch timeout. */
+  identityTimeoutMs: 5000,
+  /** Token exchange (identity token -> Anthropic token) timeout; the SDK sets none of its own. */
+  exchangeTimeoutMs: 15000,
+  /** Server-side refusal fallback (beta). Set false to send plain requests without the beta header. */
+  serverSideFallback: true,
+  fallbackBeta: 'server-side-fallback-2026-07-01',
+});
+
+/** aiRequest's function timeout (seconds). Must stay above ANTHROPIC.timeoutMs x (maxRetries + 1). */
+const AI_FUNCTION_TIMEOUT_SECONDS = 180;
+
+/**
+ * Phase 8: export (and so deploy) revenueCatWebhook. false until Todd has turned on Secret Manager and set
+ * REVENUECAT_WEBHOOK_AUTH (billing-setup.md step 4): while the function is exported, every deploy of this codebase
+ * checks its secret, and with the Secret Manager API off that check fails the whole deploy (2026-11-27). The emulator
+ * always exports it (tests).
+ */
+const REVENUECAT_WEBHOOK_ENABLED = true; // 2026-11-27 02:35Z: secret set (Secret Manager v1), webhook deployed
+
+module.exports = { WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };

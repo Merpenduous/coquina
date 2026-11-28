@@ -1,0 +1,14 @@
+{
+  "hosting": {
+    "public": "public",
+    "cleanUrls": true,
+    "trailingSlash": false,
+    "ignore": ["firebase.json", "**/.*"],
+    "redirects": [
+      { "source": "/", "destination": "/privacy", "type": 302 }
+    ],
+    "rewrites": [
+      { "source": "/join/**", "destination": "/join/index.html" }
+    ]
+  }
+}

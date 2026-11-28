@@ -1,0 +1,388 @@
+// Meal plan: a month calendar. Drag a meal to another day to move it, drag a recipe from the side list onto a day
+// to plan it, or use a day's + and a meal's menu (which also work by touch and keyboard).
+import { h, add, toast, dialog, confirmDialog } from '../dom.js';
+import { state, uid, recipeList, space, inFamilySpace, familySpaceId } from '../store.js';
+import { pushFields, createDoc, deleteDoc, photoUrlOf, shareRecipe } from '../firebase.js';
+import {
+  SLOTS, epochDayOf, dateOfEpochDay, todayEpochDay, weekdayOf, isoOfEpochDay, epochDayOfIso, newPlanFields, slotOf,
+  recipeSnapshot, recipeFromSnapshot,
+} from '../model.js';
+import { matches, sortRecipes } from './box.js';
+import { addPlanToGrocery } from './grocery.js';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+  'November', 'December'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const SLOT_ORDER = Object.fromEntries(SLOTS.map((s, i) => [s.wire, i]));
+const SLOT_BY = Object.fromEntries(SLOTS.map((s) => [s.wire, s]));
+
+const t = dateOfEpochDay(todayEpochDay());
+const ui = { y: t.y, m: t.m, q: '', weekStart: Number(localStorage.getItem('coquina.weekStart') || 0), view: null, weekAnchor: null };
+
+export function dayLabel(day, long = false) {
+  const { y, m, d } = dateOfEpochDay(day);
+  const wd = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][weekdayOf(day)];
+  return long ? `${wd}, ${MONTHS[m - 1]} ${d}, ${y}` : `${wd.slice(0, 3)} ${MONTHS[m - 1].slice(0, 3)} ${d}`;
+}
+
+export function entriesByDay() {
+  const by = new Map();
+  for (const e of state.plan.values()) {
+    if (!Number.isInteger(e.epochDay)) continue;
+    if (!by.has(e.epochDay)) by.set(e.epochDay, []);
+    by.get(e.epochDay).push(e);
+  }
+  for (const list of by.values()) {
+    list.sort((a, b) => SLOT_ORDER[slotOf(a, entryRecipe(a))]
+      - SLOT_ORDER[slotOf(b, entryRecipe(b))] || (a.title || '').localeCompare(b.title || ''));
+  }
+  return by;
+}
+
+/** The recipe behind a plan entry: the person's own copy, else the snapshot a family entry carries. */
+export function entryRecipe(e) {
+  if (!e.recipeId) return null;
+  if (state.recipes.has(e.recipeId)) return state.recipes.get(e.recipeId);
+  const snap = state.familyRecipes.get(e.recipeId);
+  return snap ? recipeFromSnapshot(snap, e.recipeId) : null;
+}
+
+/**
+ * Fields for a new plan entry: always the personal PlanEntry shape. In a family, the recipe is also shared as a snapshot
+ * at families/{fid}/recipes/{recipeId} so everyone can open it (REVISED model, 16:40Z).
+ */
+export async function planFields(base, recipe) {
+  const fid = familySpaceId();
+  if (fid && recipe && !recipe.snapshot) {
+    const snap = recipeSnapshot(recipe, await photoUrlOf(recipe).catch(() => null));
+    await shareRecipe(fid, recipe.id, snap, uid()).catch(() => {});
+  }
+  return newPlanFields(base);
+}
+/** Moves a plan entry to another day (and slot): only epochDay / course change, as the phone's swap does. */
+export function moveEntry(e, toDay, toSlot) {
+  const fields = { epochDay: toDay };
+  if (toSlot && toSlot !== e.course) fields.course = toSlot;
+  if (toDay === e.epochDay && !fields.course) return Promise.resolve();
+  return pushFields(space(), 'plan', e.id, fields).then(() => {
+    toast(`Moved to ${dayLabel(toDay)}`, {
+      action: 'Undo',
+      onAction: () => pushFields(space(), 'plan', e.id, { epochDay: e.epochDay, ...(fields.course ? { course: e.course ?? null } : {}) }),
+    });
+  }).catch(() => toast("Couldn't move it. Check your connection."));
+}
+
+/** A copy of a planned meal on another day (Ctrl / Option-drag). */
+export async function copyEntry(e, day) {
+  const base = {
+    epochDay: day, kind: e.kind || 'RECIPE', title: e.title || 'Untitled', recipeId: e.recipeId ?? null, servings: e.servings ?? null,
+    note: e.note ?? null, makesExtra: !!e.makesExtra, course: e.course ?? null,
+  };
+  const f = newPlanFields(base);
+  return createDoc(space(), 'plan', f).then(() => toast(`Copied to ${dayLabel(day)}`)).catch(() => toast("Couldn't copy it. Check your connection."));
+}
+
+export async function planRecipe(r, day, slot) {
+  const f = await planFields({ epochDay: day, kind: 'RECIPE', title: r.title || 'Untitled', recipeId: r.id, course: slot }, r);
+  return createDoc(space(), 'plan', f).then(() => toast(`${r.title} planned for ${dayLabel(day)}`))
+    .catch(() => toast("Couldn't add it. Check your connection."));
+}
+
+/** A meal wish onto a day: a family plan entry pointing at the wish's recipe, and the wish marked as planned. */
+export async function planWish(w, day) {
+  const r = state.recipes.get(w.recipeId) || (state.familyRecipes.has(w.recipeId) ? recipeFromSnapshot(state.familyRecipes.get(w.recipeId), w.recipeId) : null);
+  const id = await createDoc(space(), 'plan', newPlanFields({
+    epochDay: day, kind: 'RECIPE', title: w.title || r?.title || 'Untitled', recipeId: w.recipeId ?? null, course: slotOf({}, r),
+  })).catch(() => null);
+  if (!id) { toast("Couldn't plan it. Check your connection."); return; }
+  await pushFields(space(), 'mealWishes', w.id, { plannedFor: day, planEntryId: id }).catch(() => {});
+  toast(`${w.title} planned for ${dayLabel(day)}`);
+}
+
+function wishPanel() {
+  const open = [...state.wishes.values()].filter((w) => w.plannedFor == null).sort((a, b) => (b.wishedAt || 0) - (a.wishedAt || 0));
+  return h('section.wishes',
+    h('h2', 'Meal wishes'),
+    h('p.muted.small', open.length ? 'Drag a wish onto a day to plan it.' : 'Nothing wished for yet. Tap "Sounds good" on a recipe to add one.'),
+    h('div.side-list', open.map((w) => h('div.side-item.wish', {
+      draggable: 'true', title: 'Drag onto a day',
+      ondragstart: (ev) => { ev.dataTransfer.setData('application/x-coquina-wish', w.id); ev.dataTransfer.effectAllowed = 'copy'; },
+    }, h('span.grip', '⋮⋮'), h('span', w.title, h('span.wish-by', `  ${w.wishedByName || 'Someone'}`)),
+    h('button.icon.small', {
+      'aria-label': `Remove the wish for ${w.title}`,
+      onclick: () => deleteDoc(space(), 'mealWishes', w.id).catch(() => toast("Couldn't remove it.")),
+    }, '×')))));
+}
+
+function defaultSlot(r) {
+  return slotOf({}, r);
+}
+
+function slotSelect(value) {
+  return h('select', { 'aria-label': 'Meal' }, SLOTS.map((s) =>
+    h('option', { value: s.wire, selected: s.wire === value ? true : null }, s.label)));
+}
+
+/** "Add to meal plan" from a recipe page. */
+export async function planRecipeDialog(r) {
+  const res = await dialog(`Plan ${r.title}`, (close) => {
+    const date = h('input', { type: 'date', value: isoOfEpochDay(todayEpochDay()), required: true });
+    const slot = slotSelect(defaultSlot(r));
+    return h('form.form', {
+      onsubmit: (e) => { e.preventDefault(); close({ day: epochDayOfIso(date.value), slot: slot.value }); },
+    }, h('label', 'Day', date), h('label', 'Meal', slot),
+    h('div.row.end', h('button.btn', { type: 'submit' }, 'Add')));
+  });
+  if (res && res.day != null) planRecipe(r, res.day, res.slot);
+}
+
+/** A day's +: a recipe (searchable), leftovers or a note. */
+async function addToDay(day) {
+  const res = await dialog(`Add to ${dayLabel(day, true)}`, (close) => {
+    const slot = slotSelect('DINNER');
+    const q = h('input.search', { type: 'search', placeholder: 'Find a recipe', autofocus: true });
+    const list = h('div.pick-list');
+    const draw = () => {
+      const rs = sortRecipes(recipeList().filter((r) => matches(r, q.value)), 'az').slice(0, 60);
+      list.replaceChildren(...rs.map((r) => h('button.pick', {
+        type: 'button', onclick: () => close({ kind: 'RECIPE', recipe: r, slot: slot.value }),
+      }, r.title)));
+      if (!rs.length) list.append(h('p.muted', 'No recipes match.'));
+    };
+    q.addEventListener('input', draw);
+    draw();
+    const note = h('input', { placeholder: 'e.g. Eat out, Pizza night', maxlength: 200 });
+    return h('div.form',
+      h('label', 'Meal', slot), q, list,
+      h('div.or', 'or'),
+      h('div.row',
+        note,
+        h('button.btn.ghost', { type: 'button', onclick: () => note.value.trim() && close({ kind: 'NOTE', title: note.value.trim(), slot: slot.value }) }, 'Add note'),
+        h('button.btn.ghost', { type: 'button', onclick: () => close({ kind: 'LEFTOVERS', title: 'Leftovers', slot: slot.value }) }, 'Leftovers')));
+  });
+  if (!res) return;
+  if (res.kind === 'RECIPE') return planRecipe(res.recipe, day, res.slot);
+  createDoc(space(), 'plan', await planFields({ epochDay: day, kind: res.kind, title: res.title, course: res.slot }, null))
+    .catch(() => toast("Couldn't add it. Check your connection."));
+}
+
+/**
+ * Clicking a meal (Todd, 2026-11-27): just the four meal buttons; a tap changes the meal at once. Moving to another
+ * day is by dragging. A small × removes it (with Undo).
+ */
+let openPop = null;
+function closePop() {
+  if (!openPop) return;
+  openPop.remove();
+  document.removeEventListener('pointerdown', onOutside, true);
+  document.removeEventListener('keydown', onKey, true);
+  openPop = null;
+}
+function onOutside(ev) { if (openPop && !openPop.contains(ev.target)) closePop(); }
+function onKey(ev) { if (ev.key === 'Escape') closePop(); }
+
+function coursePopover(e, anchor) {
+  closePop();
+  const r = entryRecipe(e);
+  const current = slotOf(e, r);
+  const pop = h('div.course-pop', { role: 'dialog', 'aria-label': `Meal for ${e.title}` },
+    SLOTS.map((s) => h('button.course-btn', {
+      class: `slot-${s.wire.toLowerCase()} ${s.wire === current ? 'on' : ''}`, 'aria-pressed': s.wire === current ? 'true' : 'false',
+      onclick: () => {
+        closePop();
+        if (s.wire === current) return;
+        pushFields(space(), 'plan', e.id, { course: s.wire }).catch(() => toast("Couldn't change it. Check your connection."));
+      },
+    }, s.label)),
+    h('button.icon.small.pop-remove', {
+      'aria-label': `Remove ${e.title} from the plan`, title: 'Remove',
+      onclick: () => {
+        closePop();
+        deleteDoc(space(), 'plan', e.id).then(() => toast('Removed from the plan', {
+          action: 'Undo', onAction: () => pushFields(space(), 'plan', e.id, { isDeleted: false }),
+        })).catch(() => toast("Couldn't remove it."));
+      },
+    }, '×'));
+  document.body.append(pop);
+  const a = anchor.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  pop.style.left = `${Math.max(8, Math.min(a.left + scrollX, scrollX + innerWidth - w - 8))}px`;
+  pop.style.top = `${a.bottom + scrollY + 4}px`;
+  openPop = pop;
+  pop.querySelector('.course-btn.on, .course-btn')?.focus();
+  setTimeout(() => {
+    document.addEventListener('pointerdown', onOutside, true);
+    document.addEventListener('keydown', onKey, true);
+  });
+}
+function chip(e) {
+  const r = entryRecipe(e);
+  const s = SLOT_BY[slotOf(e, r)];
+  return h('button.meal', {
+    class: `slot-${s.wire.toLowerCase()} kind-${(e.kind || 'RECIPE').toLowerCase()}`,
+    draggable: 'true', title: `${s.label}: ${e.title}`,
+    ondragstart: (ev) => {
+      ev.dataTransfer.setData('application/x-coquina-plan', e.id);
+      ev.dataTransfer.effectAllowed = 'move';
+      ev.currentTarget.classList.add('dragging');
+    },
+    ondragend: (ev) => ev.currentTarget.classList.remove('dragging'),
+    onclick: (ev) => coursePopover(e, ev.currentTarget),
+  }, h('span.slot', s.short), h('span.meal-title', e.title || 'Untitled'));
+}
+
+function dropTarget(cell, day) {
+  cell.addEventListener('dragover', (ev) => {
+    const types = ev.dataTransfer.types;
+    if (types.includes('application/x-coquina-plan') || types.includes('application/x-coquina-recipe') || types.includes('application/x-coquina-wish')) {
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = types.includes('application/x-coquina-plan') && !(ev.ctrlKey || ev.altKey || ev.metaKey) ? 'move' : 'copy';
+      cell.classList.add('over');
+    }
+  });
+  cell.addEventListener('dragleave', () => cell.classList.remove('over'));
+  cell.addEventListener('drop', (ev) => {
+    ev.preventDefault();
+    cell.classList.remove('over');
+    const pid = ev.dataTransfer.getData('application/x-coquina-plan');
+    const rid = ev.dataTransfer.getData('application/x-coquina-recipe');
+    const wid = ev.dataTransfer.getData('application/x-coquina-wish');
+    if (wid) {
+      const w = state.wishes.get(wid);
+      if (w) planWish(w, day);
+    } else if (pid) {
+      const e = state.plan.get(pid);
+      if (e && (ev.ctrlKey || ev.altKey || ev.metaKey)) copyEntry(e, day);
+      else if (e) moveEntry(e, day, null);
+    } else if (rid) {
+      const r = state.recipes.get(rid);
+      if (r) planRecipe(r, day, defaultSlot(r));
+    }
+  });
+}
+
+export function renderPlan(main) {
+  const by = entriesByDay();
+  const today = todayEpochDay();
+  if (ui.view == null) ui.view = localStorage.getItem('coquina.planView') || (innerWidth < 700 ? 'week' : 'month');
+  if (ui.weekAnchor == null) ui.weekAnchor = today - ((weekdayOf(today) - ui.weekStart + 7) % 7);
+
+  let start;
+  let count;
+  let title;
+  if (ui.view === 'week') {
+    ui.weekAnchor -= (weekdayOf(ui.weekAnchor) - ui.weekStart + 7) % 7;
+    start = ui.weekAnchor;
+    count = 7;
+    const a = dateOfEpochDay(start);
+    const b = dateOfEpochDay(start + 6);
+    title = a.m === b.m ? `${MONTHS[a.m - 1]} ${a.d}–${b.d}, ${b.y}` : `${MONTHS[a.m - 1].slice(0, 3)} ${a.d} – ${MONTHS[b.m - 1].slice(0, 3)} ${b.d}, ${b.y}`;
+  } else {
+    const first = epochDayOf(ui.y, ui.m, 1);
+    const lead = (weekdayOf(first) - ui.weekStart + 7) % 7;
+    start = first - lead;
+    const daysInMonth = new Date(Date.UTC(ui.y, ui.m, 0)).getUTCDate();
+    count = Math.ceil((lead + daysInMonth) / 7) * 7;
+    title = `${MONTHS[ui.m - 1]} ${ui.y}`;
+  }
+
+  const go = (dir) => {
+    if (ui.view === 'week') {
+      ui.weekAnchor += dir * 7;
+    } else {
+      let m = ui.m + dir;
+      let y = ui.y;
+      if (m < 1) { m = 12; y--; } else if (m > 12) { m = 1; y++; }
+      ui.y = y; ui.m = m;
+    }
+    rerender(main);
+  };
+  const toToday = () => {
+    ui.y = t.y; ui.m = t.m;
+    ui.weekAnchor = today - ((weekdayOf(today) - ui.weekStart + 7) % 7);
+    rerender(main);
+  };
+  const setView = (v) => {
+    ui.view = v;
+    localStorage.setItem('coquina.planView', v);
+    // Keep the same stretch of time in view.
+    if (v === 'week') {
+      const inMonth = today >= epochDayOf(ui.y, ui.m, 1) && dateOfEpochDay(today).m === ui.m;
+      ui.weekAnchor = inMonth ? today : epochDayOf(ui.y, ui.m, 1);
+    } else {
+      const d = dateOfEpochDay(ui.weekAnchor + 3);
+      ui.y = d.y; ui.m = d.m;
+    }
+    rerender(main);
+  };
+
+  const grid = h('div.month', { class: ui.view === 'week' ? 'week' : '', role: 'grid', 'aria-label': title },
+    Array.from({ length: 7 }, (_, i) => h('div.dow', { role: 'columnheader' }, DAYS[(i + ui.weekStart) % 7])));
+  const shown = [];
+  for (let i = 0; i < count; i++) {
+    const day = start + i;
+    const { m, d } = dateOfEpochDay(day);
+    const list = by.get(day) || [];
+    shown.push(...list);
+    const cell = h('div.day', {
+      role: 'gridcell',
+      class: [ui.view === 'month' && m !== ui.m ? 'other' : '', day === today ? 'today' : '', day < today ? 'past' : ''].join(' '),
+      'aria-label': dayLabel(day, true),
+    },
+    h('div.day-head', h('span.num', ui.view === 'week' ? `${DAYS[weekdayOf(day)]} ${d}` : String(d)),
+      h('button.add', { 'aria-label': `Add to ${dayLabel(day, true)}`, onclick: () => addToDay(day) }, '+')),
+    h('div.meals', list.map(chip), ui.view === 'week' && !list.length ? h('span.muted.small.empty-day', 'Nothing planned') : null));
+    dropTarget(cell, day);
+    grid.append(cell);
+  }
+  const upcoming = shown.filter((e) => e.epochDay >= today);
+
+  const side = h('aside.side');
+  const q = h('input.search', { type: 'search', placeholder: 'Find a recipe', value: ui.q, 'data-keep': 'plan-q' });
+  const list = h('div.side-list');
+  const drawSide = () => {
+    const rs = sortRecipes(recipeList().filter((r) => matches(r, ui.q)), 'az');
+    list.replaceChildren(...rs.map((r) => h('div.side-item', {
+      draggable: 'true', title: 'Drag onto a day',
+      ondragstart: (ev) => { ev.dataTransfer.setData('application/x-coquina-recipe', r.id); ev.dataTransfer.effectAllowed = 'copy'; },
+    }, h('span.grip', '⋮⋮'), h('span', r.title), h('button.icon.small', {
+      'aria-label': `Plan ${r.title}`, onclick: () => planRecipeDialog(r),
+    }, '+'))));
+    if (!rs.length) list.append(h('p.muted', recipeList().length ? 'No recipes match.' : 'No recipes yet.'));
+  };
+  q.addEventListener('input', () => { ui.q = q.value; drawSide(); });
+  drawSide();
+  if (inFamilySpace()) side.append(wishPanel());
+  side.append(h('h2', 'Recipes'), h('p.muted.small', 'Drag one onto a day. Hold Ctrl (Option on a Mac) while dragging a meal to copy it.'), q, list);
+
+  add(main,
+    h('div.page-head',
+      h('h1', 'Meal plan'),
+      h('div.tools',
+        h('div.seg', { role: 'group', 'aria-label': 'View' },
+          h('button', { class: ui.view === 'week' ? 'on' : '', 'aria-pressed': ui.view === 'week' ? 'true' : 'false', onclick: () => setView('week') }, 'Week'),
+          h('button', { class: ui.view === 'month' ? 'on' : '', 'aria-pressed': ui.view === 'month' ? 'true' : 'false', onclick: () => setView('month') }, 'Month')),
+        h('button.btn.ghost', { 'aria-label': ui.view === 'week' ? 'Previous week' : 'Previous month', onclick: () => go(-1) }, '‹'),
+        h('strong.month-name', title),
+        h('button.btn.ghost', { 'aria-label': ui.view === 'week' ? 'Next week' : 'Next month', onclick: () => go(1) }, '›'),
+        h('button.btn.ghost', { onclick: toToday }, 'Today'))),
+    h('div.row.wrap.plan-actions',
+      h('div.legend', SLOTS.map((s) => h('span', { class: `meal slot-${s.wire.toLowerCase()}` }, h('span.slot', s.short), s.label))),
+      h('span.spacer'),
+      h('button.btn.ghost.small', {
+        disabled: upcoming.length ? null : true,
+        title: 'Puts the ingredients of the meals still to come in this view on your grocery list',
+        onclick: () => addPlanToGrocery(upcoming),
+      }, `Add ${ui.view === 'week' ? "this week's" : "this month's"} meals to the grocery list`),
+      h('a.btn.ghost.small', { href: '#/cookbook' }, 'Make a cookbook'),
+      h('select.small', {
+        'aria-label': 'Week starts on',
+        onchange: (e) => { ui.weekStart = Number(e.target.value); localStorage.setItem('coquina.weekStart', e.target.value); rerender(main); },
+      }, h('option', { value: 0, selected: ui.weekStart === 0 ? true : null }, 'Weeks start Sunday'),
+      h('option', { value: 1, selected: ui.weekStart === 1 ? true : null }, 'Weeks start Monday'))),
+    h('div.plan-layout', grid, side));
+}
+function rerender(main) {
+  main.replaceChildren();
+  renderPlan(main);
+}

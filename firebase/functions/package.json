@@ -1,0 +1,19 @@
+{
+  "name": "coquina-functions",
+  "private": true,
+  "description": "Coquina Cloud Functions (placeholder; the Functions agent fills this in). Emulator only: demo-coquina.",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "serve": "firebase emulators:start --only functions",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.13.0",
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0",
+    "google-auth-library": "^11.3.4"
+  }
+}

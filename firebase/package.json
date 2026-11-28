@@ -1,0 +1,13 @@
+{
+  "name": "coquina-firebase-tests",
+  "private": true,
+  "description": "Rules + Cloud Functions tests for Coquina. Emulator only (project demo-coquina). Run from this folder: firebase emulators:exec --only firestore,functions,auth,storage --project demo-coquina \"npm test\"",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\"",
+    "test:unit": "node --test test/unit.test.js"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0"
+  }
+}

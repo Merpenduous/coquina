@@ -1,0 +1,175 @@
+// The signed-in person's data, kept live from Firestore. Screens read from here and re-render on change.
+//
+// Family (app 1.0.29+): familyMembers/{uid} names the person's family. While they are in one AND it is entitled
+// (families/{fid}.entitled), the plan, grocery list and meal wishes are the family's (families/{fid}/...); otherwise
+// the personal users/{uid}/plan|grocery. The recipe box is always personal.
+import { watchCollection, watchDoc, familyEnabled, call, watchGroups, onSyncRefused, watchEntitlement } from './firebase.js';
+
+export const state = {
+  user: null,
+  recipes: new Map(),
+  plan: new Map(),
+  grocery: new Map(),
+  wishes: new Map(),
+  groups: new Map(), // groups/{g} the person is in (cooking classes)
+  familyRecipes: new Map(), // families/{fid}/recipes: snapshots shared by members, by their box id
+  loaded: { recipes: false, plan: false, grocery: false, family: false },
+  error: null,
+  // Cloud sync needs a pack (server rule): true once the server refused a save of the person's own data and the
+  // ledger shows no pack. The page then works view-only for recipes, plan, pantry and grocery.
+  syncBlocked: false,
+  entitled: null, // from users/{uid}/entitlements/actions; null = unknown (family-allowlist accounts read as false here)
+  familyId: null,
+  family: null, // families/{fid} data
+  space: null, // 'users/{uid}' or 'families/{fid}': where plan and grocery live right now
+};
+
+const listeners = new Set();
+let unsubs = [];
+let spaceUnsubs = [];
+let pending = false;
+
+export function onStateChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function changed() {
+  if (pending) return;
+  pending = true;
+  queueMicrotask(() => {
+    pending = false;
+    for (const fn of listeners) fn();
+  });
+}
+
+const errorText = (e) => (e?.code === 'permission-denied'
+  ? 'The server refused to show some of your data. Try signing out and in again.'
+  : "Couldn't reach Coquina's server. Check your connection; the page will catch up.");
+
+/** Points plan / grocery / wishes at [space] (re-subscribing only when it really changes). */
+function useSpace(space) {
+  if (space === state.space) return;
+  for (const u of spaceUnsubs) u();
+  spaceUnsubs = [];
+  state.space = space;
+  state.plan = new Map();
+  state.grocery = new Map();
+  state.wishes = new Map();
+  state.familyRecipes = new Map();
+  state.loaded.plan = false;
+  state.loaded.grocery = false;
+  if (!space) { changed(); return; }
+  const segs = space.startsWith('families/') ? ['plan', 'grocery', 'mealWishes', 'recipes'] : ['plan', 'grocery'];
+  const key = { mealWishes: 'wishes', recipes: 'familyRecipes' };
+  for (const seg of segs) {
+    spaceUnsubs.push(watchCollection(space, seg, (docs) => {
+      state[key[seg] || seg] = docs;
+      if (seg === 'plan' || seg === 'grocery') state.loaded[seg] = true;
+      changed();
+    }, (e) => { state.error = errorText(e); changed(); }));
+  }
+  changed();
+}
+
+function pickSpace() {
+  if (!state.user) return useSpace(null);
+  const shared = familyEnabled && state.familyId && state.family && state.family.entitled === true
+    && (state.family.memberUids || []).includes(state.user.uid);
+  useSpace(shared ? `families/${state.familyId}` : `users/${state.user.uid}`);
+}
+
+let familyDocUnsub = null;
+function watchFamily(fid) {
+  familyDocUnsub?.();
+  familyDocUnsub = null;
+  state.family = null;
+  if (!fid) { state.loaded.family = true; pickSpace(); return; }
+  familyDocUnsub = watchDoc(`families/${fid}`, (data) => {
+    state.family = data;
+    state.loaded.family = true;
+    pickSpace();
+    changed();
+  }, () => { state.family = null; state.loaded.family = true; pickSpace(); changed(); });
+  // Recompute "is anyone entitled" on open (the app does the same); harmless if it fails.
+  call('familyStatus', {}).catch(() => {});
+}
+
+export function setUser(user) {
+  for (const u of unsubs) u();
+  unsubs = [];
+  familyDocUnsub?.();
+  familyDocUnsub = null;
+  state.user = user;
+  state.recipes = new Map();
+  state.loaded = { recipes: false, plan: false, grocery: false, family: !familyEnabled, groups: false };
+  state.groups = new Map();
+  state.error = null;
+  state.syncBlocked = false;
+  state.entitled = null;
+  state.familyId = null;
+  state.family = null;
+  state.space = undefined;
+  useSpace(null);
+  if (user) {
+    unsubs.push(watchCollection(user.uid, 'recipes', (docs) => {
+      state.recipes = docs;
+      state.loaded.recipes = true;
+      changed();
+    }, (e) => { state.error = errorText(e); changed(); }));
+    unsubs.push(watchEntitlement(user.uid, (d) => {
+      state.entitled = !!d && ((d.bought || 0) > 0 || (d.used || 0) > 0 || (d.balance || 0) > 0);
+      if (state.entitled) state.syncBlocked = false; // bought a pack: saving works again
+      changed();
+    }));
+    unsubs.push(watchGroups(user.uid, (groups) => { state.groups = groups; state.loaded.groups = true; changed(); },
+      () => { state.loaded.groups = true; changed(); }));
+    if (familyEnabled) {
+      unsubs.push(watchDoc(`familyMembers/${user.uid}`, (data) => {
+        const fid = data?.familyId || null;
+        if (fid !== state.familyId || !state.loaded.family) {
+          state.familyId = fid;
+          watchFamily(fid);
+        }
+        changed();
+      }, () => { state.familyId = null; watchFamily(null); }));
+    } else {
+      pickSpace();
+    }
+  }
+  changed();
+}
+
+onSyncRefused(() => {
+  if (state.syncBlocked) return;
+  state.syncBlocked = true;
+  changed();
+});
+
+/** Saving to the person's own recipes / plan / pantry / grocery is refused by the server (no pack). */
+export function viewOnly() {
+  return state.syncBlocked && !(state.space || '').startsWith('families/');
+}
+
+export function uid() {
+  return state.user?.uid;
+}
+
+/** Where plan and grocery writes go right now: the person's own space or the family's. */
+export function space() {
+  return state.space || (state.user ? `users/${state.user.uid}` : null);
+}
+
+/** The family's id while plan and grocery are the family's, else null. */
+export function familySpaceId() {
+  return inFamilySpace() ? state.space.slice('families/'.length) : null;
+}
+
+export function inFamilySpace() {
+  return !!state.space && state.space.startsWith('families/');
+}
+
+/** Recipes as an array. */
+export function recipeList() {
+  return [...state.recipes.values()];
+}

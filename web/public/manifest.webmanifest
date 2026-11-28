@@ -1,0 +1,10 @@
+{
+  "name": "Coquina",
+  "short_name": "Coquina",
+  "description": "Your recipe box, meal plan and grocery list.",
+  "start_url": "/#/plan",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#F0493E",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

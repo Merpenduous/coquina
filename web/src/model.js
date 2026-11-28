@@ -1,0 +1,524 @@
+// Pure helpers for Coquina's synced documents (no Firebase imports, so node --test can load this file).
+//
+// The documents are the app's own: users/{uid}/recipes|plan|grocery/{id}, written by the phone's sync
+// (lib/services/sync/firestore_field_sync.dart in the Flutter app). Every field carries a stamp in `_ts`
+// (epoch millis), deletes are `isDeleted: true` with their own stamp, and a document created on the phone holds
+// every field of the model, defaults included (SyncMappers.*Fields, encodeDefaults = true, without "id").
+// The shapes below follow lib/domain/model/models.dart; keep them in step with it.
+
+export const TS = '_ts';
+export const DELETED = 'isDeleted';
+
+/** MealSlot wire names (lib/domain/model/meal_slot.dart), in the app's order. */
+export const SLOTS = [
+  { wire: 'BREAKFAST', label: 'Breakfast', short: 'B', course: 'BREAKFAST' },
+  { wire: 'LUNCH', label: 'Lunch', short: 'L', course: 'LUNCH' },
+  { wire: 'DINNER', label: 'Dinner', short: 'D', course: 'DINNER' },
+  { wire: 'SNACK', label: 'Snack', short: 'S', course: 'SNACKS' },
+];
+
+/** Grocery aisles (AisleCategory) in walking order. */
+export const AISLES = [
+  ['PRODUCE', 'Produce'], ['BAKERY', 'Bakery'], ['MEAT_SEAFOOD', 'Meat & seafood'], ['DAIRY_EGGS', 'Dairy & eggs'],
+  ['BAKING', 'Baking'], ['SPICES', 'Spices'], ['CANNED_JARRED', 'Canned & jarred'],
+  ['PASTA_GRAINS', 'Pasta, rice & grains'], ['CONDIMENTS', 'Oils & condiments'], ['SNACKS', 'Snacks'],
+  ['FROZEN', 'Frozen'], ['BEVERAGES', 'Beverages'], ['OTHER', 'Other'],
+];
+export const AISLE_LABEL = Object.fromEntries(AISLES);
+export const AISLE_ORDER = Object.fromEntries(AISLES.map(([w], i) => [w, i]));
+
+/** java.time.LocalDate.toEpochDay() for a calendar date (local y/m/d, no time zone involved). */
+export function epochDayOf(y, m, d) {
+  return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+}
+
+/** epochDay -> {y, m, d}. */
+export function dateOfEpochDay(day) {
+  const t = new Date(day * 86400000);
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
+}
+
+/** Today in the viewer's own time zone, as an epochDay (the phone uses LocalDate.now() the same way). */
+export function todayEpochDay(now = new Date()) {
+  return epochDayOf(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+
+/** 'YYYY-MM-DD' <-> epochDay, for <input type="date">. */
+export function isoOfEpochDay(day) {
+  const { y, m, d } = dateOfEpochDay(day);
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+export function epochDayOfIso(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  return m ? epochDayOf(+m[1], +m[2], +m[3]) : null;
+}
+
+/** 0 = Sunday .. 6 = Saturday (1970-01-01 was a Thursday). */
+export function weekdayOf(day) {
+  return (((day + 4) % 7) + 7) % 7;
+}
+
+/** Kotlin Ids.newId(): a random v4 UUID in lower-case 8-4-4-4-12 form. */
+export function newId(cryptoObj = globalThis.crypto) {
+  return cryptoObj.randomUUID();
+}
+
+/** A live (not deleted) document? `isDeleted` is read like kotlinx booleanOrNull, so "true" in any case counts. */
+export function isLive(data) {
+  const f = data?.[DELETED];
+  return !(f === true || (typeof f === 'string' && f.toLowerCase() === 'true'));
+}
+
+/**
+ * The write for a set of field changes on a document whose server copy is [remote] (null = no document yet).
+ * Each changed field is stamped max(now, its server stamp + 1), so what the person just did on the web is the newest
+ * write of that field even when a phone's clock runs ahead; the app's per-field merge then keeps it everywhere.
+ * Returns null when nothing would change. The result is for `set(ref, result, {merge: true})`, which merges `_ts`
+ * key by key exactly as the phone's push does.
+ */
+export function stampedWrite(remote, fields, now) {
+  const rts = (remote && remote[TS]) || {};
+  const write = {};
+  const ts = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (k === TS || k === 'id') continue;
+    if (remote && k in remote && sameValue(remote[k], v)) continue;
+    write[k] = v;
+    ts[k] = Math.max(now, Number(rts[k] ?? 0) + 1);
+  }
+  // A deleted document that gets an edit is revived by the app's merge (FieldMerge._revive); say so explicitly.
+  if (remote && !isLive(remote) && !(DELETED in write) && Object.keys(write).length) {
+    write[DELETED] = false;
+    ts[DELETED] = Math.max(...Object.values(ts));
+  }
+  if (!Object.keys(write).length) return null;
+  return { ...write, [TS]: ts };
+}
+
+function sameValue(a, b) {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+/** Every field of a new plan entry (PlanEntry.toJson(encodeDefaults: true) minus id, plus isDeleted). */
+export function newPlanFields({ epochDay, kind = 'RECIPE', title, recipeId = null, servings = null, note = null,
+  makesExtra = false, course = null }) {
+  if (!Number.isInteger(epochDay)) throw new Error('epochDay must be an integer');
+  if (!['RECIPE', 'LEFTOVERS', 'NOTE'].includes(kind)) throw new Error('bad kind');
+  if (course != null && !SLOTS.some((s) => s.wire === course)) throw new Error('bad course');
+  return { epochDay, kind, title: String(title), recipeId, servings, note, makesExtra, course, [DELETED]: false };
+}
+
+const UNIT_WORDS = new Set(['cup', 'cups', 'tbsp', 'tsp', 'lb', 'lbs', 'oz', 'can', 'cans', 'bag', 'bags', 'box', 'boxes',
+  'bunch', 'bunches', 'jar', 'jars', 'pack', 'packs', 'dozen', 'gallon', 'gallons', 'quart', 'quarts', 'loaf', 'loaves']);
+
+/** "2 lemons" -> {amount 2, name lemons}; "1/2 lb ham" -> {amount 0.5, unitText lb, name ham}; else just the name. */
+export function parseQuantity(text) {
+  const s = String(text).trim().replace(/\s+/g, ' ');
+  const m = /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s+(.+)$/.exec(s);
+  if (!m) return { amount: null, unitText: null, name: s };
+  const q = m[1];
+  let min;
+  if (q.includes(' ')) { const [w, f] = q.split(' '); const [a, b] = f.split('/'); min = +w + a / b; }
+  else if (q.includes('/')) { const [a, b] = q.split('/'); min = a / b; }
+  else min = +q;
+  if (!Number.isFinite(min) || min <= 0) return { amount: null, unitText: null, name: s };
+  let rest = m[2];
+  let unitText = null;
+  const first = rest.split(' ')[0].toLowerCase().replace(/\.$/, '');
+  if (UNIT_WORDS.has(first) && rest.includes(' ')) {
+    unitText = first;
+    rest = rest.slice(rest.indexOf(' ') + 1);
+  }
+  return { amount: { min: Math.round(min * 1000) / 1000, max: null }, unitText, name: rest };
+}
+
+const AISLE_WORDS = [
+  ['PRODUCE', 'apple avocado banana basil berry broccoli cabbage carrot celery cilantro cucumber garlic ginger grape herb kale lemon lettuce lime mushroom onion orange parsley pepper potato scallion shallot spinach squash tomato zucchini fruit vegetable'],
+  ['BAKERY', 'bagel baguette bread bun croissant loaf pita roll tortilla'],
+  ['MEAT_SEAFOOD', 'bacon beef chicken fish ham lamb pork salmon sausage shrimp steak thigh breast tuna turkey'],
+  ['DAIRY_EGGS', 'butter cheese cream egg milk yogurt parmesan cheddar mozzarella'],
+  ['BAKING', 'baking flour sugar yeast vanilla cocoa chocolate'],
+  ['SPICES', 'cinnamon cumin oregano paprika salt spice thyme nutmeg'],
+  ['CANNED_JARRED', 'bean broth canned chickpea stock soup'],
+  ['PASTA_GRAINS', 'pasta rice noodle oat quinoa spaghetti couscous cereal'],
+  ['CONDIMENTS', 'oil vinegar ketchup mustard mayonnaise mayo honey soy sauce tahini salsa'],
+  ['SNACKS', 'chip cracker pretzel popcorn nut'],
+  ['FROZEN', 'frozen ice'],
+  ['BEVERAGES', 'coffee juice soda tea water wine beer'],
+].map(([a, w]) => [a, new Set(w.split(' '))]);
+
+/** A rough aisle for a hand-typed item, from its key words; OTHER when nothing fits. */
+export function guessAisle(key) {
+  const words = String(key).split(' ').map(singular);
+  for (const [aisle, set] of AISLE_WORDS) if (words.some((w) => set.has(w))) return aisle;
+  return 'OTHER';
+}
+
+/** Every field of a new hand-added grocery item (GroceryItem.toJson(encodeDefaults: true) + sortOrder). */
+export function newGroceryFields({ name: typed, sortOrder, store = null, category }) {
+  const { amount, unitText, name } = parseQuantity(typed);
+  category = category || guessAisle(groceryKey(name));
+  const shown = displayName(name);
+  const f = {
+    key: groceryKey(name), name: shown, amount, unit: null, unitText, category,
+    fromRecipes: [], checked: false, manual: true, pantryNote: null, sources: [], sortOrder: Math.trunc(sortOrder),
+    [DELETED]: false,
+  };
+  // `store` is written only when set (models.dart: `if (store != null) 'store': store`).
+  if (store) f.store = store;
+  return f;
+}
+
+const LEADING = new Set(['large', 'medium', 'small', 'ripe', 'extra-large', 'jumbo', 'fresh', 'chopped', 'minced',
+  'diced', 'sliced']);
+
+/** The app's _displayName: drop leading descriptors, collapse spaces, capitalise the first letter. */
+export function displayName(name) {
+  const words = String(name).trim().replace(/\s+/g, ' ').split(' ');
+  while (words.length > 1 && LEADING.has(words[0].toLowerCase())) words.shift();
+  const s = words.join(' ');
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
+
+const DESCRIPTORS = new Set([...LEADING, 'organic', 'whole', 'boneless', 'skinless', 'of', 'the', 'a', 'an',
+  'cup', 'cups', 'tbsp', 'tsp', 'lb', 'lbs', 'oz', 'pound', 'pounds', 'ounce', 'ounces']);
+
+/** A simplified GroceryLogic.keyOf: lower case, no parentheses, before a comma, descriptors out, singular words. */
+export function groceryKey(name) {
+  let s = String(name).toLowerCase().replace(/\([^)]*\)/g, ' ');
+  s = s.split(',')[0];
+  const key = s.split(/\s+/).map((w) => w.replace(/^-+|-+$/g, '')).filter((w) => w && !DESCRIPTORS.has(w))
+    .map(singular).join(' ');
+  return key || String(name).toLowerCase().trim();
+}
+
+export function singular(w) {
+  if (w.length <= 3 || w.endsWith('ss') || w.endsWith('us')) return w;
+  if (w.endsWith('ies')) return w.slice(0, -3) + 'y';
+  if (/(ches|shes|xes|oes)$/.test(w)) return w.slice(0, -2);
+  if (w.endsWith('s')) return w.slice(0, -1);
+  return w;
+}
+
+/** The slot a plan entry shows in: its own course, else the recipe's first course, else dinner (PlanCourses.slotOf). */
+export function slotOf(entry, recipe) {
+  if (entry.course && SLOTS.some((s) => s.wire === entry.course)) return entry.course;
+  const courses = recipe?.courses || [];
+  for (const s of SLOTS) if (courses.includes(s.course)) return s.wire;
+  return 'DINNER';
+}
+
+/** Grocery item -> the list it shows on: its store, or '' for All. */
+export function listOf(item) {
+  return item.store ? String(item.store) : '';
+}
+
+/** Amount + unit text for a grocery or ingredient line. */
+export function amountText(amount, unit, unitText) {
+  if (!amount || amount.min == null) return '';
+  const n = (x) => {
+    const r = Math.round(x * 100) / 100;
+    const whole = Math.trunc(r);
+    const frac = r - whole;
+    const fr = [[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1 / 3, '⅓'], [2 / 3, '⅔']].find(([v]) => Math.abs(frac - v) < 0.02);
+    if (fr) return (whole ? whole : '') + fr[1];
+    return String(r);
+  };
+  const a = amount.max != null && amount.max !== amount.min ? `${n(amount.min)}–${n(amount.max)}` : n(amount.min);
+  const many = (amount.max ?? amount.min) > 1;
+  const u = unitText || unitLabel(unit, many);
+  return u ? `${a} ${u}` : a;
+}
+
+const UNIT_LABELS = { TSP: 'tsp', TBSP: 'tbsp', CUP: ['cup', 'cups'], FL_OZ: 'fl oz', PINT: ['pint', 'pints'],
+  QUART: ['quart', 'quarts'], GALLON: ['gallon', 'gallons'], ML: 'ml', L: 'l', OZ: 'oz', LB: ['lb', 'lb'], G: 'g', KG: 'kg',
+  INCH: ['inch', 'inches'], CM: 'cm' };
+
+export function unitLabel(unit, many) {
+  const l = UNIT_LABELS[unit];
+  if (!l) return unit ? String(unit).toLowerCase() : '';
+  return Array.isArray(l) ? l[many ? 1 : 0] : l;
+}
+
+/** Minutes -> "1 hr 15 min". */
+export function minutesText(m) {
+  if (m == null || m <= 0) return '';
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return h ? (r ? `${h} hr ${r} min` : `${h} hr`) : `${r} min`;
+}
+
+export function totalMinutes(r) {
+  if (r.totalMinutes != null) return r.totalMinutes;
+  if (r.prepMinutes == null && r.cookMinutes == null) return null;
+  return (r.prepMinutes || 0) + (r.cookMinutes || 0);
+}
+
+/** The recipes planned between two epochDays (inclusive), in day and slot order, each once, with its days. */
+export function cookbookRecipes(plan, recipes, fromDay, toDay) {
+  const order = Object.fromEntries(SLOTS.map((s, i) => [s.wire, i]));
+  const entries = plan
+    .filter((e) => e.kind === 'RECIPE' && e.recipeId && e.epochDay >= fromDay && e.epochDay <= toDay)
+    .filter((e) => recipes.has(e.recipeId))
+    .sort((a, b) => a.epochDay - b.epochDay
+      || order[slotOf(a, recipes.get(a.recipeId))] - order[slotOf(b, recipes.get(b.recipeId))]
+      || a.title.localeCompare(b.title));
+  const seen = new Map();
+  for (const e of entries) {
+    const r = recipes.get(e.recipeId);
+    if (!seen.has(r.id)) seen.set(r.id, { recipe: r, days: [] });
+    const slot = slotOf(e, r);
+    const days = seen.get(r.id).days;
+    if (!days.some((d) => d.epochDay === e.epochDay && d.slot === slot)) days.push({ epochDay: e.epochDay, slot });
+  }
+  return [...seen.values()];
+}
+
+// ------------------------------------------------------------------ recipes written on the web
+
+const UNIT_MAP = {
+  tsp: 'TSP', teaspoon: 'TSP', teaspoons: 'TSP', t: 'TSP',
+  tbsp: 'TBSP', tbs: 'TBSP', tablespoon: 'TBSP', tablespoons: 'TBSP', T: 'TBSP',
+  cup: 'CUP', cups: 'CUP', c: 'CUP',
+  'fl oz': 'FL_OZ', floz: 'FL_OZ', pint: 'PINT', pints: 'PINT', pt: 'PINT', quart: 'QUART', quarts: 'QUART', qt: 'QUART',
+  gallon: 'GALLON', gallons: 'GALLON', gal: 'GALLON', ml: 'ML', milliliter: 'ML', milliliters: 'ML', l: 'L', liter: 'L',
+  liters: 'L', litre: 'L', oz: 'OZ', ounce: 'OZ', ounces: 'OZ', lb: 'LB', lbs: 'LB', pound: 'LB', pounds: 'LB',
+  g: 'G', gram: 'G', grams: 'G', kg: 'KG', kilogram: 'KG', kilograms: 'KG', inch: 'INCH', inches: 'INCH', cm: 'CM',
+};
+const VULGAR = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 0.125, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875 };
+
+function num(s) {
+  s = s.trim();
+  const v = /^(\d+)?\s*([½¼¾⅓⅔⅛⅜⅝⅞])$/.exec(s);
+  if (v) return (+v[1] || 0) + VULGAR[v[2]];
+  const mixed = /^(\d+)\s+(\d+)\/(\d+)$/.exec(s);
+  if (mixed) return +mixed[1] + mixed[2] / mixed[3];
+  const frac = /^(\d+)\/(\d+)$/.exec(s);
+  if (frac) return frac[1] / frac[2];
+  return /^\d+(\.\d+)?$/.test(s) ? +s : NaN;
+}
+
+/** One ingredient line -> the app's Ingredient shape (every field, as encodeDefaults writes it). */
+export function parseIngredient(raw, section = null) {
+  const line = String(raw).trim().replace(/\s+/g, ' ');
+  const Q = '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d*\\s*[½¼¾⅓⅔⅛⅜⅝⅞]|\\d+(?:\\.\\d+)?)';
+  const m = new RegExp(`^(${Q})(?:\\s*(?:-|–|to)\\s*(${Q}))?\\s*(.*)$`).exec(line);
+  let amount = null;
+  let unit = null;
+  let unitText = null;
+  let rest = line;
+  if (m && m[3] !== undefined) {
+    const min = num(m[1]);
+    const max = m[2] ? num(m[2]) : null;
+    if (Number.isFinite(min) && min > 0) {
+      amount = { min: Math.round(min * 1000) / 1000, max: Number.isFinite(max) ? Math.round(max * 1000) / 1000 : null };
+      rest = m[3];
+      const two = /^(fl\.?\s*oz)\.?\s+(.*)$/i.exec(rest);
+      const one = /^([A-Za-z]+)\.?\s+(.*)$/.exec(rest);
+      if (two) { unit = 'FL_OZ'; rest = two[2]; }
+      else if (one && (UNIT_MAP[one[1]] || UNIT_MAP[one[1].toLowerCase()]) && !(one[1] === 'T' && false)) {
+        unit = UNIT_MAP[one[1]] || UNIT_MAP[one[1].toLowerCase()];
+        rest = one[2];
+      } else if (one && /^(cans?|cloves?|pinch(es)?|dash(es)?|sticks?|slices?|bunch(es)?|heads?|packages?|pkg|jars?|bags?|sprigs?|handfuls?)$/i.test(one[1])) {
+        unitText = one[1].toLowerCase();
+        rest = one[2];
+      }
+    }
+  }
+  let note = null;
+  const comma = rest.indexOf(',');
+  let name = rest;
+  if (comma > 0) { name = rest.slice(0, comma).trim(); note = rest.slice(comma + 1).trim() || null; }
+  return { raw: line, amount, unit, unitText, name: name || line, note, section: section || null };
+}
+
+/** Text lines -> ingredients; a line ending in ':' (or "## x") starts a section. */
+export function ingredientsFromText(text) {
+  const out = [];
+  let section = null;
+  for (const l of String(text).split(/\r?\n/)) {
+    const t = l.trim().replace(/^[-*•]\s*/, '');
+    if (!t) continue;
+    const head = /^(?:#+\s*)?(.+?):$/.exec(t) || /^#+\s*(.+)$/.exec(t);
+    if (head && !/\d/.test(head[1].slice(0, 2))) { section = head[1].trim(); continue; }
+    out.push(parseIngredient(t, section));
+  }
+  return out;
+}
+
+export function stepsFromText(text) {
+  const out = [];
+  let section = null;
+  for (const l of String(text).split(/\r?\n/)) {
+    const t = l.trim();
+    if (!t) continue;
+    const head = /^#+\s*(.+)$/.exec(t) || (/^(.{1,40}):$/.exec(t));
+    if (head) { section = head[1].trim(); continue; }
+    out.push({ text: t.replace(/^(\d+[.)]|step\s*\d+[:.)]?)\s*/i, ''), section, ingredientRefs: [], detail: null, highlights: [] });
+  }
+  return out;
+}
+
+/** Ingredients back to editable text, with section headings. */
+export function ingredientsToText(list) {
+  const lines = [];
+  let section;
+  for (const i of list || []) {
+    if ((i.section || null) !== (section ?? null)) { section = i.section || null; if (section) lines.push(`${section}:`); }
+    lines.push(i.raw || i.name || '');
+  }
+  return lines.join('\n');
+}
+
+export function stepsToText(list) {
+  const lines = [];
+  let section;
+  for (const s of list || []) {
+    if ((s.section || null) !== (section ?? null)) { section = s.section || null; if (section) lines.push(`## ${section}`); }
+    lines.push(s.text || '');
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Edited ingredient text -> the ingredient list, keeping each unchanged line's original object (so amounts the app
+ * parsed itself stay exactly as they were) and parsing only new or changed lines.
+ */
+export function mergeIngredients(oldList, text) {
+  const pool = new Map();
+  for (const i of oldList || []) {
+    const k = `${i.section || ''}\u0000${(i.raw || '').trim()}`;
+    if (!pool.has(k)) pool.set(k, []);
+    pool.get(k).push(i);
+  }
+  return ingredientsFromText(text).map((n) => {
+    const same = pool.get(`${n.section || ''}\u0000${n.raw}`);
+    return same && same.length ? same.shift() : n;
+  });
+}
+
+export function mergeSteps(oldList, text) {
+  const pool = new Map();
+  for (const s of oldList || []) {
+    const k = `${s.section || ''}\u0000${(s.text || '').trim()}`;
+    if (!pool.has(k)) pool.set(k, []);
+    pool.get(k).push(s);
+  }
+  return stepsFromText(text).map((n) => {
+    const same = pool.get(`${n.section || ''}\u0000${n.text}`);
+    return same && same.length ? same.shift() : n;
+  });
+}
+
+/** Every field of a new recipe (Recipe.toJson(encodeDefaults: true) minus id; easeRating only when set). */
+export function newRecipeFields(src, now) {
+  const title = String(src.title || '').trim().slice(0, 200);
+  if (!title) throw new Error('title');
+  const int = (v) => (Number.isInteger(v) && v > 0 ? v : null);
+  return {
+    title, description: String(src.description || ''), photo: src.photo || null, photoRef: null,
+    prepMinutes: int(src.prepMinutes), cookMinutes: int(src.cookMinutes), totalMinutes: int(src.totalMinutes),
+    servings: int(src.servings), yieldText: src.yieldText || null, sourceUrl: src.sourceUrl || null,
+    sourceName: src.sourceName || null, ingredients: src.ingredients || [], steps: src.steps || [], simplifiedSteps: null,
+    tags: src.tags || [], courses: (src.courses || []).filter((c) => ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'].includes(c)),
+    favorite: false, rating: null, notes: String(src.notes || ''), boxId: 'my-box', cookedCount: 0,
+    createdAt: now, updatedAt: now, [DELETED]: false,
+  };
+}
+
+/** Scales an amount for a different number of servings. */
+export function scaleAmount(amount, factor) {
+  if (!amount || amount.min == null || factor === 1) return amount;
+  return { min: amount.min * factor, max: amount.max != null ? amount.max * factor : null };
+}
+
+// ------------------------------------------------------------------ family (shared plan, meal wishes)
+
+/**
+ * The recipe snapshot shared with a family (families/{fid}/recipes/{recipeId}, keyed by the sharer's box id; plan
+ * entries and meal wishes point at it by recipeId), so every member can open and cook it though boxes are personal: {title, ingredients: [line], steps: [text],
+ * photoUrl?, servings?, sourceUrl?, prepMinutes?, cookMinutes?, totalMinutes?} (absent rather than null).
+ */
+export function recipeSnapshot(r, photoUrl = null) {
+  const s = {
+    title: String(r.title || 'Untitled'),
+    ingredients: (r.ingredients || []).map((i) => i.raw || i.name || '').filter(Boolean),
+    steps: (r.steps || []).map((x) => x.text || '').filter(Boolean),
+  };
+  const url = photoUrl || (typeof r.photo === 'string' && /^https:\/\//i.test(r.photo) ? r.photo : null);
+  if (url && /^https:\/\//i.test(url)) s.photoUrl = url;
+  for (const k of ['servings', 'prepMinutes', 'cookMinutes', 'totalMinutes']) if (Number.isInteger(r[k]) && r[k] > 0) s[k] = r[k];
+  if (r.sourceUrl) s.sourceUrl = r.sourceUrl;
+  return s;
+}
+
+/** A snapshot back into a recipe-shaped object the screens can show (read-only; id = the original recipe id). */
+export function recipeFromSnapshot(snap, id = null) {
+  if (!snap || typeof snap !== 'object') return null;
+  return {
+    id, snapshot: true, title: snap.title || 'Untitled', description: '', photo: snap.photoUrl || null,
+    servings: snap.servings ?? null, prepMinutes: snap.prepMinutes ?? null, cookMinutes: snap.cookMinutes ?? null,
+    totalMinutes: snap.totalMinutes ?? null, sourceUrl: snap.sourceUrl || null,
+    ingredients: (snap.ingredients || []).map((t) => parseIngredient(String(t))),
+    steps: (snap.steps || []).map((t) => ({ text: String(t), section: null })), courses: [], tags: [], notes: '',
+  };
+}
+
+/** Every field of a new meal wish (families/{fid}/mealWishes). */
+export function newWishFields({ recipeId, title, uid, name, now }) {
+  return {
+    recipeId: recipeId || null, title: String(title || 'Untitled'), wishedBy: uid, wishedByName: name || 'Someone',
+    wishedAt: now, plannedFor: null, planEntryId: null, [DELETED]: false,
+  };
+}
+
+/** Text for an invite code typed any way ("abcd 2345", "ABCD-2345") -> "ABCD2345", or null. */
+export function normalizeInviteCode(s) {
+  const c = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/.test(c) ? c : null;
+}
+
+// ------------------------------------------------------------------ meal trains (groups/{g}/mealTrains, app 1.0.33)
+
+/** Bit 0 = Monday .. bit 6 = Sunday (MealTrainLogic.maskBit). weekdayOf gives 0 = Sunday. */
+export function maskBitOfDay(day) {
+  const wd = weekdayOf(day); // 0 Sun .. 6 Sat
+  return 1 << ((wd + 6) % 7);
+}
+
+/** The days a train needs meals: every day in range on a weekday in the mask (at most 120). */
+export function trainDays(startDay, endDay, mask) {
+  const out = [];
+  for (let d = startDay; d <= endDay && out.length < 120; d++) if (mask & maskBitOfDay(d)) out.push(d);
+  return out;
+}
+
+/** Every field of a new train doc (MealTrainRepository._enqueueTrain's public half). */
+export function newTrainFields({ groupId, organizerUid, recipientName, householdSize = null, allergies = null, startEpochDay,
+  endEpochDay, daysNeededMask = 127, takeoutOk = true, now }) {
+  return {
+    groupId, organizerUid, recipientName: String(recipientName).trim(), householdSize, allergies: allergies || null,
+    startEpochDay, endEpochDay, daysNeededMask, takeoutOk, createdAt: now, updatedAt: now, [DELETED]: false,
+  };
+}
+
+/** A new, open sign-up day (id `${trainId}-${epochDay}`, as the app makes them). */
+export function newSlotFields(trainId, epochDay, now) {
+  return {
+    trainId, epochDay, volunteerUid: null, volunteerName: null, dishTitle: null, recipeId: null, takeout: false,
+    note: null, updatedAt: now, [DELETED]: false,
+  };
+}
+
+export const slotId = (trainId, epochDay) => `${trainId}-${epochDay}`;
+
+/** Security review (1.0.38): a recipe's source as a web link (http or https with a host), or null for anything else. */
+export function webLink(url) {
+  if (typeof url !== 'string' || !url.trim()) return null;
+  try {
+    const u = new URL(url.trim());
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? u : null;
+  } catch {
+    return null;
+  }
+}

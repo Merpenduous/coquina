@@ -1,0 +1,19 @@
+{
+  "name": "coquina-web",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Coquina on the web: recipe box, meal plan and grocery list against the app's own Firestore data",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --watch",
+    "test": "node --test test/*.test.js",
+    "deploy": "node build.mjs && wrangler deploy"
+  },
+  "dependencies": {
+    "firebase": "^12.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
