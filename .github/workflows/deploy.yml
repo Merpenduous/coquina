@@ -53,12 +53,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p backup
-          npx --yes firebase-tools@14 functions:list --project "$PROJECT" --json > backup/functions-list.json
+          # Errors are printed, not swallowed: --json writes a failure INTO the file and curl -s hid the rest (the
+          # 2026-11-28 run failed here with nothing in the log).
+          if ! npx --yes firebase-tools@14 functions:list --project "$PROJECT" --json > backup/functions-list.json; then
+            echo "::error::functions:list failed:"; cat backup/functions-list.json; exit 1
+          fi
           TOKEN=$(gcloud auth print-access-token)
-          curl -sf -H "Authorization: Bearer $TOKEN" \
+          curl -fsS -H "Authorization: Bearer $TOKEN" \
             "https://firebaserules.googleapis.com/v1/projects/$PROJECT/releases/cloud.firestore" > backup/firestore-release.json
           RULESET=$(node -e "console.log(require('./backup/firestore-release.json').rulesetName||'')")
-          curl -sf -H "Authorization: Bearer $TOKEN" "https://firebaserules.googleapis.com/v1/$RULESET" > backup/firestore-ruleset.json
+          if [ -z "$RULESET" ]; then echo "::error::no live Firestore ruleset found"; cat backup/firestore-release.json; exit 1; fi
+          curl -fsS -H "Authorization: Bearer $TOKEN" "https://firebaserules.googleapis.com/v1/$RULESET" > backup/firestore-ruleset.json
       - uses: actions/upload-artifact@v4
         with:
           name: live-backup-${{ github.sha }}
@@ -89,7 +94,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm test
-      - run: npm run deploy
+      # wrangler is not a dependency of web/ (it is installed globally on Todd's PC), so the runner fetches a pinned one.
+      - run: node build.mjs && npx --yes wrangler@4.131.0 deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
