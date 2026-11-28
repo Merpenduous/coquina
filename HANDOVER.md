@@ -23,6 +23,20 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
+## 1.0.40 (2026-11-28): Scan button on List and Pantry, Protein you can pick
+
+- **Scan button** (Todd, last night + David's request; Todd couldn't find the 1.0.35 scanner, a small QR icon in the
+  List top bar): a red "Scan" floating button bottom right on List and Pantry (`lib/features/grocery/scan_fab.dart`;
+  the top-bar icon is gone, key `grocery-scan` kept on the new button). Pantry scans go to `/scan-pantry`
+  (`BarcodeScanScreen(target: ScanTarget.pantry)`, `addScannedToPantry`): the product goes in full; the same thing
+  already there (pantryDuplicateOf) is marked full again. Lists end with `Spacing.fabClearance` so the button never
+  covers the last row. Test: test/features/grocery/barcode_scan_test.dart.
+- **Protein you can pick**: `Recipe.protein` (optional, written only when set; older apps/web ignore it); the recipe
+  screen's "Protein" row shows the guess as "Chicken (guessed)" until picked (no clear: field-level sync and a removed
+  field don't mix). ProteinGuess.of = pick, else `guess`. Not done: Organize filling it (server).
+- Still to do in the barcode pantry item: exact package amounts (Open Food Facts product_quantity), running-low math,
+  store memory, sections collapsed by default.
+
 ## 1.0.39 (2026-11-28): Tidy everything, natural voices, Settings switches, Library filters
 
 - **Tidy everything** (Todd's queue item 1): Tidy up > Tidy everything (`lib/features/tidy/tidy_everything.dart` +
@@ -60,6 +74,11 @@ Coquina has real users now, so every session follows these:
   Cards: clock before the minutes, liked rating as stars. Not done yet: a stored, editable protein (review/edit
   screens) and Organize filling it; today it is always the guess.
 - Server tests: functions unit 120/120; emulator 226/226 (speak 7, families advancedOff 1).
+- **Privacy page** (Recipe\Claude\hosting\public\privacy\index.html, backup `hosting\privacy-index.html.bak-2026-11-28`,
+  kept OUT of public\ because hosting publishes every non-dot file): effective date Nov 28; natural reading voice
+  (step text -> Google Cloud Text-to-Speech, only when picked); Services list adds Google Cloud TTS, Firebase Cloud
+  Messaging (family notify push address) and Open Food Facts (barcode only). **NOT deployed**: Todd runs, from
+  Recipe\Claude\hosting: `powershell -NoProfile -File ..\firebase\tools\with-deployer.ps1 firebase deploy --only hosting --project recipe-14bb2`.
 
 ### Next (planned, not built): family switcher — PLAN FOR TODD'S OK
 

@@ -328,6 +328,9 @@ class DetailController {
   /// Todd's change (1.0.39): Easy / Medium / Takes effort, from the recipe screen.
   void setEase(int ease) => unawaited(_cloud.data.recipes.setEase(recipeId, ease));
 
+  /// Todd's change (1.0.39): the main protein (the Library's Protein filter reads it; the guess until picked).
+  void setProtein(String protein) => unawaited(_cloud.data.recipes.setProtein(recipeId, protein));
+
   void _say(String msg, {bool offerAgain = false}) =>
       _update(_local.copyWith(message: msg, messageId: _local.messageId + 1, offerAddAgain: offerAgain));
 

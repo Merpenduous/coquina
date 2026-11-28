@@ -13,11 +13,17 @@ import '../../design/spacing.dart';
 import '../../domain/model/models.dart';
 import '../../services/cloud_services.dart';
 import '../../services/grocery/barcode_lookup.dart';
+import '../../domain/misc.dart';
+import '../../domain/pantry/pantry.dart';
+import '../pantry/pantry_controller.dart' show pantryDuplicateOf;
 import '../shell/providers.dart';
 import 'grocery_controller.dart' show itemFromText;
 
 /// The lookup the app uses (tests override it).
 final Provider<BarcodeLookup> barcodeLookupProvider = Provider<BarcodeLookup>((Ref ref) => OpenFoodFactsLookup());
+
+/// Todd's change (1.0.40): where a scan goes.
+enum ScanTarget { grocery, pantry }
 
 /// Looks [code] up and adds the product to the grocery list. Returns the line added ("Item 0123..." when unknown).
 Future<String> addScanned(CloudServices cloud, BarcodeLookup lookup, String code) async {
@@ -27,10 +33,25 @@ Future<String> addScanned(CloudServices cloud, BarcodeLookup lookup, String code
   return item.name;
 }
 
+/// Todd's change (1.0.40): a scan from the Pantry tab puts the product in the pantry, full; one already there (the
+/// same thing by name, as Tidy pantry matches) is marked full again instead of added twice.
+Future<String> addScannedToPantry(CloudServices cloud, BarcodeLookup lookup, String code) async {
+  final String name = await lookup.nameOf(code) ?? 'Item $code';
+  final PantryCategory category = SpiceStarter.categoryOf(name);
+  final PantryItem? same = pantryDuplicateOf(await cloud.data.pantry.all(), name, category);
+  if (same != null) {
+    await cloud.data.pantry.upsert(<PantryItem>[same.copyWith(level: PantryLevel.full)]);
+    return '${same.name} (full again)';
+  }
+  await cloud.data.pantry.upsert(<PantryItem>[PantryItem(Ids.newId(), name, category: category, level: PantryLevel.full)]);
+  return name;
+}
+
 class BarcodeScanScreen extends ConsumerStatefulWidget {
-  const BarcodeScanScreen({super.key, required this.onBack});
+  const BarcodeScanScreen({super.key, required this.onBack, this.target = ScanTarget.grocery});
 
   final VoidCallback onBack;
+  final ScanTarget target;
 
   @override
   ConsumerState<BarcodeScanScreen> createState() => _BarcodeScanScreenState();
@@ -54,7 +75,8 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
     final String code = (raw ?? '').trim();
     if (_busy || !isProductBarcode(code)) return;
     setState(() => _busy = true);
-    final String line = await addScanned(ref.read(cloudServicesProvider), ref.read(barcodeLookupProvider), code);
+    final String line = await (widget.target == ScanTarget.pantry ? addScannedToPantry : addScanned)(
+        ref.read(cloudServicesProvider), ref.read(barcodeLookupProvider), code);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -70,7 +92,7 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
       color: scheme.surface,
       child: Column(
         children: <Widget>[
-          SubTopBar(title: 'Scan a barcode', onNav: widget.onBack),
+          SubTopBar(title: widget.target == ScanTarget.pantry ? 'Scan into the pantry' : 'Scan a barcode', onNav: widget.onBack),
           Expanded(
             child: Stack(
               fit: StackFit.expand,

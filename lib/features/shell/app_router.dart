@@ -105,6 +105,7 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
                 child: PantryScreen(
                   onOpenStarter: () => context.push(Routes.starter),
                   onOpenCanMake: () => context.push(Routes.canMake),
+                  onScan: () => context.push('/scan-pantry'),
                 ),
               ),
             ),
@@ -333,6 +334,13 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               onBack: () => popBack(context),
               onDraft: (String key) => context.pushReplacement(Routes.check(key)),
             ),
+          ),
+        ),
+        GoRoute(
+          path: '/scan-pantry',
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.pantry,
+            child: BarcodeScanScreen(target: ScanTarget.pantry, onBack: () => popBack(context)),
           ),
         ),
         GoRoute(

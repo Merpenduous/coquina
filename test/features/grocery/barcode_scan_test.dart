@@ -56,4 +56,20 @@ void main() {
     expect(items.map((GroceryItem i) => i.name).toSet(), <String>{'Barilla Spaghetti', 'Item 96385074'});
     expect(items.every((GroceryItem i) => i.manual), isTrue);
   });
+
+  // Todd's change (1.0.40): the scanner on the Pantry tab.
+  test('a scan from the Pantry adds the product full; the same thing again is marked full, not added twice', () async {
+    final CloudServices cloud = CloudServices.inMemory();
+    addTearDown(cloud.close);
+    final _Lookup lookup = _Lookup(<String, String>{'5000159484695': 'Barilla Spaghetti'});
+    expect(await addScannedToPantry(cloud, lookup, '5000159484695'), 'Barilla Spaghetti');
+    final PantryItem first = (await cloud.data.pantry.all()).single;
+    expect(first.level, PantryLevel.full);
+    await cloud.data.pantry.upsert(<PantryItem>[first.copyWith(level: PantryLevel.low)]);
+    expect(await addScannedToPantry(cloud, lookup, '5000159484695'), 'Barilla Spaghetti (full again)');
+    final List<PantryItem> after = await cloud.data.pantry.all();
+    expect(after.length, 1);
+    expect(after.single.level, PantryLevel.full);
+    expect(await cloud.data.grocery.all(), isEmpty, reason: 'nothing goes on the grocery list');
+  });
 }

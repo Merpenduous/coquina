@@ -345,6 +345,7 @@ final class Recipe {
     this.createdAt = 0,
     this.updatedAt = 0,
     this.easeRating,
+    this.protein,
     this.makeSecondsTotal = 0,
     this.makeTimedCount = 0,
   });
@@ -394,6 +395,7 @@ final class Recipe {
         createdAt: KotlinJson.optional(json, 'createdAt', KotlinJson.decodeLong, () => 0),
         updatedAt: KotlinJson.optional(json, 'updatedAt', KotlinJson.decodeLong, () => 0),
         easeRating: KotlinJson.nullable(json, 'easeRating', KotlinJson.decodeInt),
+        protein: KotlinJson.nullable(json, 'protein', KotlinJson.decodeString),
         makeSecondsTotal: KotlinJson.optional(json, 'makeSecondsTotal', KotlinJson.decodeLong, () => 0),
         makeTimedCount: KotlinJson.optional(json, 'makeTimedCount', KotlinJson.decodeInt, () => 0),
       );
@@ -440,6 +442,10 @@ final class Recipe {
   /// (green smile), null = not asked yet. Not in Kotlin: written only when set (defaults included or not), so every
   /// JSON the Kotlin app recorded still encodes byte for byte, and older app versions ignore the field.
   final int? easeRating;
+
+  /// Todd's change (1.0.39): the main protein the cook picked (one of ProteinGuess.names); null = guessed from the
+  /// ingredients. Not in Kotlin: written only when set, like [easeRating], so older apps and the web app ignore it.
+  final String? protein;
 
   /// Todd's change (1.0.29): "your average time to make it". Each timed cook (Cook mode opened to "You made it!", see
   /// MakeTime) adds its seconds to [makeSecondsTotal] and 1 to [makeTimedCount]; the average is total / count. Not in
@@ -494,6 +500,7 @@ final class Recipe {
       if (d || createdAt != 0) 'createdAt': createdAt,
       if (d || updatedAt != 0) 'updatedAt': updatedAt,
       if (easeRating != null) 'easeRating': easeRating,
+      if (protein != null) 'protein': protein,
       if (makeSecondsTotal != 0) 'makeSecondsTotal': makeSecondsTotal,
       if (makeTimedCount != 0) 'makeTimedCount': makeTimedCount,
     };
@@ -525,6 +532,7 @@ final class Recipe {
     int? createdAt,
     int? updatedAt,
     Object? easeRating = unset,
+    Object? protein = unset,
     int? makeSecondsTotal,
     int? makeTimedCount,
   }) =>
@@ -554,6 +562,7 @@ final class Recipe {
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
         easeRating: copyArg<int?>(easeRating, this.easeRating),
+        protein: copyArg<String?>(protein, this.protein),
         makeSecondsTotal: makeSecondsTotal ?? this.makeSecondsTotal,
         makeTimedCount: makeTimedCount ?? this.makeTimedCount,
       );
@@ -586,6 +595,7 @@ final class Recipe {
       other.createdAt == createdAt &&
       other.updatedAt == updatedAt &&
       other.easeRating == easeRating &&
+      other.protein == protein &&
       other.makeSecondsTotal == makeSecondsTotal &&
       other.makeTimedCount == makeTimedCount;
 
@@ -616,6 +626,7 @@ final class Recipe {
         createdAt,
         updatedAt,
         easeRating,
+        protein,
         makeSecondsTotal,
         makeTimedCount,
       ]);

@@ -17,12 +17,16 @@ import '../add/form_fields.dart';
 import '../common/menus.dart';
 import '../common/messages.dart';
 import '../shell/providers.dart';
+import '../grocery/scan_fab.dart';
 import 'pantry_controller.dart';
 
 class PantryScreen extends ConsumerStatefulWidget {
-  const PantryScreen({super.key, required this.onOpenStarter, this.onOpenCanMake});
+  const PantryScreen({super.key, required this.onOpenStarter, this.onOpenCanMake, this.onScan});
 
   final VoidCallback onOpenStarter;
+
+  /// Todd's change (1.0.40): scan a package's barcode into the pantry (null hides the button).
+  final VoidCallback? onScan;
 
   /// Todd's change (1.0.4): the list behind "You can make".
   final VoidCallback? onOpenCanMake;
@@ -103,6 +107,8 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
       key: _messenger,
       child: Scaffold(
         backgroundColor: scheme.surface,
+        // Todd's change (1.0.40): the barcode scanner, bottom right, as on the List tab.
+        floatingActionButton: widget.onScan == null ? null : ScanFab(key: const ValueKey<String>('pantry-scan'), onPressed: widget.onScan!),
         body: Column(
           children: <Widget>[
             BrandTopBar(
@@ -250,7 +256,8 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
       }
     }
     return ListView(
-      padding: const EdgeInsets.only(left: Spacing.lg, right: Spacing.lg, top: Spacing.md, bottom: Spacing.xl),
+      // 1.0.40: room at the end so the Scan button never covers the last item.
+      padding: const EdgeInsets.only(left: Spacing.lg, right: Spacing.lg, top: Spacing.md, bottom: Spacing.fabClearance),
       children: children,
     );
   }

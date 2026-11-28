@@ -4,8 +4,8 @@
 // without being rewritten: 4-5 Easy, 3 Medium, 1-2 Takes effort. A pick writes 5, 3 or 1.
 // Time: Quick under 30 minutes, Average 30-60, Long over 60, from totalMinutes or else prep + cook. A recipe with no
 // time shows only while no time filter is on.
-// Protein: guessed from the title and ingredient names (no field is stored, so every recipe already has one and no
-// server or older app is involved).
+// Protein: the cook's pick (Recipe.protein, set on the recipe screen) or else guessed from the title and ingredient
+// names, so every recipe has one without a server or an older app being involved.
 import '../model/models.dart';
 import 'recipe_search.dart' show SearchText;
 
@@ -74,6 +74,14 @@ abstract final class ProteinGuess {
   /// Main-dish words only from the title and ingredient names; eggs count when the title says so, or in a recipe that
   /// is not baking (eggs are in most baking).
   static String of(Recipe r) {
+    // Todd's change (1.0.39): the cook's own pick wins over the guess.
+    final String? picked = r.protein;
+    if (picked != null && names.contains(picked)) return picked;
+    return guess(r);
+  }
+
+  /// From the title and ingredients only (what a new recipe starts with).
+  static String guess(Recipe r) {
     final String title = ' ${SearchText.fold(r.title)} ';
     final String all = ' ${SearchText.fold(<String>[r.title, for (final Ingredient i in r.ingredients) i.name].join(' '))} ';
     bool has(String hay, String w) => hay.contains(' $w ');

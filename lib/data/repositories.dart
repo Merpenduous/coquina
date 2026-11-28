@@ -259,6 +259,9 @@ class RecipeRepository {
   /// Todd's change (1.0.39): "how easy was this to make" set on the recipe screen (1, 3 or 5; see EaseLevel).
   Future<Recipe?> setEase(String id, int ease) => update(id, (Recipe it) => it.copyWith(easeRating: ease));
 
+  /// Todd's change (1.0.39): the main protein, picked on the recipe screen (one of ProteinGuess.names).
+  Future<Recipe?> setProtein(String id, String protein) => update(id, (Recipe it) => it.copyWith(protein: protein));
+
   /// The original steps are never touched.
   Future<Recipe?> setSimplified(String id, List<Step>? steps) =>
       update(id, (Recipe it) => it.copyWith(simplifiedSteps: steps));

@@ -13,6 +13,7 @@
 // "Add N to store". In a store's list the checkbox marks the item bought, which also takes it off All and teaches that
 // store's path. Swipe on All: right removes, left puts in a store; in a store: right marks bought, left moves it.
 // The Shop the list button opens the list of stores (shop_stores_screen.dart); picking one shows its list here.
+import 'scan_fab.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -320,17 +321,13 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
           backgroundColor: scheme.surface,
           // The buttons sit in the bottom bar so Undo snackbars float above them instead of covering them.
           bottomNavigationBar: state.loaded ? SafeArea(top: false, child: _actions(state)) : null,
+          // Todd's change (1.0.40): the barcode scanner, bottom right (it was a small icon in the top bar).
+          floatingActionButton: widget.onScan == null ? null : ScanFab(key: const ValueKey<String>('grocery-scan'), onPressed: widget.onScan!),
           body: Column(
             children: <Widget>[
               BrandTopBar(
                 'Grocery list',
                 actions: <Widget>[
-                  if (widget.onScan != null)
-                    IconButton(
-                      key: const ValueKey<String>('grocery-scan'),
-                      onPressed: widget.onScan,
-                      icon: const Icon(Icons.qr_code_scanner_rounded, semanticLabel: 'Scan a barcode'),
-                    ),
                   if (state.loaded && !state.isEmpty)
                     IconButton(
                       key: const ValueKey<String>('grocery-clear-all'),
@@ -418,7 +415,7 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
     final TextTheme text = Theme.of(context).textTheme;
     final int skipped = state.skipped.length;
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: Spacing.lg, vertical: Spacing.sm),
+      padding: const EdgeInsets.fromLTRB(Spacing.lg, Spacing.sm, Spacing.lg, Spacing.fabClearance), // 1.0.40: room for Scan
       children: <Widget>[
         _AddItemRow(onAdd: _vm.addManual, suggest: _vm.stores.suggestions),
         if (state.loaded && state.isEmpty) const _EmptyList(),

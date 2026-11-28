@@ -41,6 +41,17 @@ void main() {
     expect(ProteinGuess.of(_r('Garden salad', <String>['1 head lettuce'])), 'Vegetarian');
   });
 
+  test('a protein the cook picked wins over the guess; it is written only when set', () {
+    final Recipe soup = _r('Bean soup', <String>['1 can beans', '1 ham hock']);
+    expect(ProteinGuess.of(soup), 'Pork');
+    final Recipe picked = soup.copyWith(protein: 'Beans and lentils');
+    expect(ProteinGuess.of(picked), 'Beans and lentils');
+    expect(ProteinGuess.guess(picked), 'Pork');
+    expect(soup.toJson().containsKey('protein'), isFalse, reason: 'older apps and the web app see nothing new');
+    expect(Recipe.fromJson(picked.toJson()), picked);
+    expect(ProteinGuess.of(soup.copyWith(protein: 'Unicorn')), 'Pork', reason: 'an unknown name falls back to the guess');
+  });
+
   test('they search with the other filters, and are never saved', () {
     final List<Recipe> box = <Recipe>[
       _r('Lemon chicken', <String>['chicken'], total: 25, ease: 5),

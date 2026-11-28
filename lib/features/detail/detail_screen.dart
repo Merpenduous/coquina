@@ -13,6 +13,7 @@ import '../../design/spacing.dart';
 import '../../design/type.dart' show upper;
 import '../../domain/advanced_feature.dart';
 import '../cooking/made_it.dart' show EaseRow;
+import '../../domain/search/library_filters.dart' show ProteinGuess;
 import '../../domain/contracts.dart';
 import '../../domain/cooking/make_time.dart';
 import '../../domain/kotlin_compat.dart';
@@ -327,6 +328,44 @@ class _DetailContent extends ConsumerWidget {
                   Text('How easy', style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
                   const SizedBox(width: Spacing.sm),
                   Flexible(child: EaseRow(ease: recipe.easeRating, onPick: vm.setEase)),
+                ],
+              ),
+            ),
+            // Todd's change (1.0.39): the main protein, for the Library's Protein filter. Shows the guess (marked so)
+            // until the cook picks one.
+            Padding(
+              padding: const EdgeInsets.only(top: Spacing.xs),
+              child: Row(
+                children: <Widget>[
+                  Text('Protein', style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+                  const SizedBox(width: Spacing.sm),
+                  Flexible(
+                    child: PopupMenuButton<String>(
+                    key: const ValueKey<String>('detail-protein'),
+                    tooltip: 'Change the main protein',
+                    initialValue: ProteinGuess.of(recipe),
+                    onSelected: vm.setProtein,
+                    itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                      for (final String n in ProteinGuess.names) PopupMenuItem<String>(value: n, child: Text(n)),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              recipe.protein == null ? '${ProteinGuess.of(recipe)} (guessed)' : ProteinGuess.of(recipe),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.labelLarge!.copyWith(color: scheme.primary),
+                            ),
+                          ),
+                          Icon(Icons.arrow_drop_down_rounded, color: scheme.primary),
+                        ],
+                      ),
+                    ),
+                  )),
                 ],
               ),
             ),
