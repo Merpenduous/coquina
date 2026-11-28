@@ -409,7 +409,7 @@ const deleteAccount = onCall({ ...aiCallableOptions(), timeoutSeconds: 300, cors
 });
 
 // Groups agent: joinGroup({code}) lives in groups.js (invite codes; the only way to join a group).
-const { joinGroup } = require('./groups');
+const { joinGroup, inviteToGroup } = require('./groups');
 
 // Family (Todd, 2026-11-27): shared plan / grocery / meal wishes; membership only through these callables.
 const { createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily } = require('./families');
@@ -714,7 +714,7 @@ const speak = onCall({ ...aiCallableOptions(), timeoutSeconds: 60 }, async (requ
   return { ok: true, audio: audio.toString('base64'), cached, counted: charged != null, ...(charged ? charged.extra : {}) };
 });
 
-module.exports = { aiRequest, getQuota, deleteAccount, joinGroup, createFamily, familyInvite, joinFamily, leaveFamily,
+module.exports = { aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, saveImportFormat, onIdeaCreated, moderateIdeas,
   stopBilling, onFamilyGroceryAdded, speak };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

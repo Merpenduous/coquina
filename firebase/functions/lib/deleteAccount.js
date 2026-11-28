@@ -215,6 +215,13 @@ async function deleteUserData(db, uid, { email = null } = {}) {
   const reads = await db.collection('voiceReads').where('uid', '==', uid).get();
   await commitInChunks(db, reads.docs.map((d) => (b) => b.delete(d.ref)));
 
+  // 3b3. App 1.0.43: in-app group invites to them and from them (groupInvites, written by inviteToGroup).
+  const [invitesTo, invitesFrom] = await Promise.all([
+    db.collection('groupInvites').where('toUid', '==', uid).get(),
+    db.collection('groupInvites').where('fromUid', '==', uid).get(),
+  ]);
+  await commitInChunks(db, [...invitesTo.docs, ...invitesFrom.docs].map((d) => (b) => b.delete(d.ref)));
+
   // 3c. app 1.0.13: ideas, votes, feedback, reports, learned formats, purchases (see the header, step 5b).
   await deleteSocial(db, uid, email, counts);
 

@@ -272,6 +272,13 @@ service cloud.firestore {
 
     // Invite codes: never readable from a client (joinGroup reads them with the Admin SDK). The group's owner
     // creates one in the same batch that sets groups/{g}.inviteCode to it; it expires within 31 days.
+    // App 1.0.43: in-app group invites, written ONLY by the inviteToGroup callable (Admin SDK). The invitee reads them
+    // (`where toUid == me`) and deletes one when they join or say no thanks. Nobody else reads them.
+    match /groupInvites/{inviteId} {
+      allow read, delete: if signedIn() && resource.data.toUid == request.auth.uid;
+      allow create, update: if false;
+    }
+
     match /invites/{code} {
       allow read: if false;
       allow create: if signedIn()

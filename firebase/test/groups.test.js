@@ -286,4 +286,53 @@ describe('groups: rules and joinGroup', { skip }, () => {
       assert.ok(!(await read(G)).memberUids.includes('eve'));
     });
   });
+
+  // App 1.0.43: in-app invites (feedback rn6tEHKwllnbVmHG5yrd).
+  describe('inviteToGroup callable + groupInvites rules', () => {
+    before(async () => {
+      assert.ok(await functionsReachable(), 'functions emulator should answer on 5001');
+    });
+
+    /** "bob" shares family f1 with "mem"; "zed" shares nothing with anyone. */
+    const seedFamily = () => seed((f) => setDoc(doc(f, 'families/f1'), { name: 'Fam', memberUids: ['mem', 'bob'] }));
+
+    it('a member invites someone they share a family with; only the invitee reads or deletes it; joining works', async () => {
+      await seedGroup();
+      await seedFamily();
+      const r = await callCallable('inviteToGroup', { groupId: 'g1', toUid: 'bob' }, { uid: 'mem', email: 'mem@example.com' });
+      assert.deepEqual(r.body.result, { ok: true }, JSON.stringify(r.body));
+      const inv = await read('groupInvites/bob_g1');
+      assert.equal(inv.groupName, 'Supper Club');
+      assert.equal(inv.fromUid, 'mem');
+      assert.equal(inv.code, 'ABCD2345');
+      // only bob reads it (the query too); nobody writes one from a client
+      await assertSucceeds(getDocs(query(collection(db('bob'), 'groupInvites'), where('toUid', '==', 'bob'))));
+      await assertFails(getDoc(doc(db('mem'), 'groupInvites/bob_g1')));
+      await assertFails(getDoc(doc(db('zed'), 'groupInvites/bob_g1')));
+      await assertFails(setDoc(doc(db('mem'), 'groupInvites/zed_g1'), { toUid: 'zed', groupId: 'g1', code: 'ABCD2345' }));
+      await assertFails(updateDoc(doc(db('bob'), 'groupInvites/bob_g1'), { code: 'ZZZZ2345' }));
+      // bob joins with the code and clears the invite
+      const joined = await callCallable('joinGroup', { code: inv.code }, { uid: 'bob' });
+      assert.equal(joined.body.result?.alreadyMember, false, JSON.stringify(joined.body));
+      await assertFails(deleteDoc(doc(db('mem'), 'groupInvites/bob_g1')));
+      await assertSucceeds(deleteDoc(doc(db('bob'), 'groupInvites/bob_g1')));
+    });
+
+    it('refuses strangers, non-members, people already in, and a group without a working code', async () => {
+      await seedGroup();
+      await seedFamily();
+      const stranger = await callCallable('inviteToGroup', { groupId: 'g1', toUid: 'zed' }, { uid: 'mem' });
+      assert.equal(stranger.body.error?.status, 'PERMISSION_DENIED');
+      const outsider = await callCallable('inviteToGroup', { groupId: 'g1', toUid: 'mem' }, { uid: 'bob' });
+      assert.equal(outsider.body.error?.status, 'PERMISSION_DENIED');
+      const already = await callCallable('inviteToGroup', { groupId: 'g1', toUid: 'mem2' }, { uid: 'mem' });
+      assert.equal(already.body.error?.status, 'ALREADY_EXISTS');
+      const nobody = await callCallable('inviteToGroup', { groupId: 'g1', toUid: 'bob' }, null);
+      assert.equal(nobody.body.error?.status, 'UNAUTHENTICATED');
+      await seed((f) => updateDoc(doc(f, G), { inviteCode: 'QRST6789' }));
+      const noCode = await callCallable('inviteToGroup', { groupId: 'g1', toUid: 'bob' }, { uid: 'mem' });
+      assert.equal(noCode.body.error?.status, 'FAILED_PRECONDITION');
+      assert.equal(await read('groupInvites/bob_g1'), null);
+    });
+  });
 });

@@ -5,7 +5,7 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 
 // groups.js requires firebase-functions / firebase-admin at load time but touches Firestore only inside the handler.
-const { normalizeCode, decideJoin, INVITE_ALPHABET, INVITE_LENGTH, MAX_MEMBERS } = require('../functions/groups');
+const { normalizeCode, decideJoin, decideInvite, INVITE_ALPHABET, INVITE_LENGTH, MAX_MEMBERS } = require('../functions/groups');
 
 const NOW = 1_800_000_000_000;
 const invite = (over = {}) => ({ groupId: 'g1', createdBy: 'own', expiresAt: NOW + 1000, ...over });
@@ -41,5 +41,27 @@ describe('groups.js (pure)', () => {
     assert.equal(decideJoin({ ...base, invite: invite(), group: group({ members: full }) }).code, 'resource-exhausted');
     assert.equal(decideJoin({ ...base, invite: invite(), group: group({ removedUids: ['new'] }) }).code, 'permission-denied');
     assert.equal(decideJoin({ ...base, invite: invite(), group: group({ removedUids: ['other'] }) }).ok, true);
+  });
+});
+
+// App 1.0.43: in-app invites (inviteToGroup).
+describe('decideInvite (pure)', () => {
+  const g = (over = {}) => ({ name: 'Fam', inviteCode: 'ABCD2345', memberUids: ['own', 'ann'], ...over });
+  const base = { uid: 'ann', toUid: 'bob', knows: true, invite: invite(), code: 'ABCD2345', now: NOW };
+
+  it('a member may invite someone they share a group or family with', () => {
+    assert.deepEqual(decideInvite({ ...base, group: g() }), { ok: true });
+  });
+  it('refuses: no group, not a member, already in, removed, a stranger, full, no working code', () => {
+    assert.equal(decideInvite({ ...base, group: null }).code, 'not-found');
+    assert.equal(decideInvite({ ...base, group: g({ memberUids: ['own'] }) }).code, 'permission-denied');
+    assert.equal(decideInvite({ ...base, group: g({ memberUids: ['own', 'ann', 'bob'] }) }).code, 'already-exists');
+    assert.equal(decideInvite({ ...base, group: g({ removedUids: ['bob'] }) }).code, 'permission-denied');
+    assert.equal(decideInvite({ ...base, knows: false, group: g() }).code, 'permission-denied');
+    const full = Array.from({ length: MAX_MEMBERS }, (_, i) => (i === 0 ? 'ann' : `m${i}`));
+    assert.equal(decideInvite({ ...base, group: g({ memberUids: full }) }).code, 'resource-exhausted');
+    assert.equal(decideInvite({ ...base, invite: invite({ expiresAt: NOW - 1 }), group: g() }).code, 'failed-precondition');
+    assert.equal(decideInvite({ ...base, invite: null, group: g() }).code, 'failed-precondition');
+    assert.equal(decideInvite({ ...base, code: 'ZZZZ2345', group: g() }).code, 'failed-precondition');
   });
 });
