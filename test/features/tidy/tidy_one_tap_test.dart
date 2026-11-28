@@ -7,6 +7,7 @@ import 'package:coquina/domain/parse/parsing.dart';
 import 'package:coquina/domain/tidy/clean_up.dart';
 import 'package:coquina/features/tidy/ai_tidy_controller.dart';
 import 'package:coquina/features/tidy/tidy_done.dart';
+import 'package:coquina/services/ai/functions_ai_gateway.dart';
 import 'package:coquina/services/cloud_services.dart';
 import 'package:coquina/services/tidy/tidy_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,8 +16,17 @@ import 'package:flutter_test/flutter_test.dart';
 class _Fixer implements AiGateway {
   int asked = 0;
 
+  /// Offline (no answer, no quota) after this many asks; null = always online.
+  int? offlineAfter;
+
+  bool get _offline => offlineAfter != null && asked >= offlineAfter!;
+
   @override
   Future<AiResult> ask(AiKind kind, String payload) async {
+    if (_offline) {
+      asked++;
+      return const AiResultError(FunctionsAiGateway.offlineMessage);
+    }
     asked++;
     final String title = RegExp(r'"title":"([^"]*)"').firstMatch(payload)?.group(1) ?? '';
     final String fixed = title.replaceAll('aple', 'apple').replaceAll('sop', 'soup');
@@ -24,7 +34,7 @@ class _Fixer implements AiGateway {
   }
 
   @override
-  Future<AiQuota?> remaining() async => const AiQuota(0, 30, null, false);
+  Future<AiQuota?> remaining() async => _offline && asked > offlineAfter! ? null : const AiQuota(0, 30, null, false);
 }
 
 Future<void> _until(bool Function() done) async {
@@ -93,6 +103,23 @@ void main() {
     // Start over: everything counts as new again.
     await third.forgetDone();
     expect(third.doneCounts.value.$2, 0);
+  });
+
+  // 1.0.36 (Todd: "they don't remember recipes they've already done"): done as soon as each answer is in.
+  test('a run that stops early still remembers every recipe it got an answer for, changed or not', () async {
+    gateway.offlineAfter = 2;
+    final CleanUpController first = await started();
+    await first.runAllNew();
+    await _until(() => first.state.value.stage == AiStage.review);
+    expect(first.state.value.stopped, isNotNull, reason: 'the connection went after two');
+    // The review is never applied, and the app is closed: the two answered recipes are still done.
+    await _until(() => first.doneCounts.value == (1, 2));
+    gateway.offlineAfter = null;
+    final CleanUpController second = await started();
+    expect(second.doneCounts.value, (1, 2));
+    await second.runAllNew();
+    await _until(() => second.state.value.stage == AiStage.review);
+    expect(gateway.asked, 2 + 1 + 1, reason: 'two answers, the lost ask, then only the one left');
   });
 
   test('the fingerprint follows content; Clean up ignores tags, Organize does not', () {

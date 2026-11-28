@@ -447,7 +447,7 @@ class CloudServices {
         clock: data.clock,
         uid: () => auth.signedInUser.value?.uid,
       ),
-      tidyAi: TidyAi(gated, () => auth.signedInUser.value != null),
+      tidyAi: TidyAi(gated, () => auth.signedInUser.value != null, offlineWaits: FirebaseProvider.isUnderTests ? const <Duration>[] : TidyAi.appOfflineWaits),
       fileImports: FileImports(
         recipes: data.recipes,
         filesDir: filesDir,

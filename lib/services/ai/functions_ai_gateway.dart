@@ -184,7 +184,7 @@ abstract final class AiResponses {
       case true:
         final Object? text = data['text'];
         if (text is! String) return const AiResultError(FunctionsAiGateway.genericMessage);
-        return AiResultOk(text, _int(data['remaining']));
+        return AiResultOk(text, _int(data['remaining']), counted: data['counted'] != false);
       case false:
         switch (data['reason']) {
           case 'limit':

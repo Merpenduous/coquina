@@ -87,7 +87,18 @@ class TidyDoneStore {
 
   Future<bool> isDone(Recipe r) async => (await _load())[r.id] == fingerprint(r);
 
-  Future<void> markDone(Iterable<Recipe> recipes) async {
+  /// 1.0.36: marks now come after every answer, so writes are queued one after another (two at once would race
+  /// on the same .tmp file).
+  Future<void> _writing = Future<void>.value();
+
+  Future<void> markDone(Iterable<Recipe> recipes) {
+    final List<Recipe> list = List<Recipe>.of(recipes);
+    final Future<void> next = _writing.then((_) => _markDone(list), onError: (Object _) => _markDone(list));
+    _writing = next.catchError((Object _) {});
+    return next;
+  }
+
+  Future<void> _markDone(List<Recipe> recipes) async {
     final Map<String, String> d = await _load();
     bool any = false;
     for (final Recipe r in recipes) {

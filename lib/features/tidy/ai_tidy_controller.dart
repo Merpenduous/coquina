@@ -314,7 +314,13 @@ abstract class AiTidyController<T> {
         }
         run = await ask(picked, () => !state.value.stopping,
             (int done, int total) => _update((AiTidyState<T> it) => it.copyWith(progress: (done, total))),
-            (AiRun<T> soFar) => unawaited(runFile.write(_saved(soFar, finished: false, replace: s.replace))));
+            (AiRun<T> soFar) {
+              unawaited(runFile.write(_saved(soFar, finished: false, replace: s.replace)));
+              // Todd's change (1.0.36, "they don't remember recipes they've already done"): each recipe is done as
+              // soon as its answer is in, changed or not, so a run that stops, is stopped or is killed never sends it
+              // again (until it is edited). Applying later re-marks it as it is after the change.
+              unawaited(done.markDone(<Recipe>[for (final (Recipe, T) r in soFar.results) r.$1]).then((_) => _countDone()));
+            });
       } on Object {
         // Must-do 7: anything at all (TidyAi already hands back what came before its own stop).
         run = AiRun<T>(const <Never>[], const <(String, String)>[], 0, FunctionsAiGateway.genericMessage);

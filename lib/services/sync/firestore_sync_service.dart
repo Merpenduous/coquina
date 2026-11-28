@@ -18,6 +18,12 @@
 // - Phase 6 prep: [setSyncSucceededHook] runs after a pull or push that reached the server and left nothing queued for
 //   the signed-in account (deletes the one-time databases/kotlin-backup copy).
 //
+// - Delta sync (1.0.36, Todd: "Change sync to reread changes"): pushes stamp `_m` (FirestoreFieldSync) and each
+//   listener reads only documents with `_m` past that collection's cursor (SyncCursors), with a full read when there
+//   is no cursor, once a day, and on Sync now ([pullAll]). Cursors move only after a server snapshot's documents were
+//   all applied, and are forgotten whenever the local synced rows are removed or swapped (another account, a family
+//   or pack change, a wipe). See HANDOVER.md "1.0.36".
+//
 // Dart differences (no behaviour change): Kotlin's coroutine scope is plain futures (listener batches are applied
 // with `unawaited`); `withTimeoutOrNull` around the seed pull returns false at the deadline but cannot cancel the
 // pull, which then finishes in the background exactly as an un-timed pull would.
@@ -32,6 +38,7 @@ import '../../data/sync_outbox_writer.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/sync/field_merge.dart';
+import 'sync_cursors.dart';
 import 'sync_remote.dart';
 import 'sync_scheduler.dart';
 
@@ -124,6 +131,8 @@ class FirestoreSyncService implements SyncService {
   void _routeChanged() {
     _detachListeners();
     _newest.clear();
+    // The plan and list tables now hold another copy (or the person's own rows came or went): read them all again.
+    _cursors.forgetAllNow();
     if (_uid.value == null) return;
     unawaited(enqueueUnsynced().then((_) {}, onError: (Object _) {}));
     if (_foreground) _attachListeners();
@@ -141,6 +150,15 @@ class FirestoreSyncService implements SyncService {
   late final SyncOutboxDao _outboxDao;
   late final SyncOutboxWriter _outbox;
   late final bool _observeAuth;
+
+  /// Delta sync (1.0.36): how far each collection has been read into this database.
+  late final SyncCursors _cursors = SyncCursors(_settings);
+
+  /// Tests: the cursors.
+  SyncCursors get cursors => _cursors;
+
+  /// Bumped at every attach/detach, so a late snapshot of a closed listener never moves a cursor.
+  int _listenGen = 0;
 
   /// Kotlin `by lazy`: created on first use, null when there is no Firebase here.
   late final SyncRemote? _remote = () {
@@ -264,6 +282,7 @@ class FirestoreSyncService implements SyncService {
           await _outboxDao.tagUntagged(old);
         }
         _newest.clear();
+        await _cursors.load();
         await _switchLocalDataTo(newUid);
         _uid.value = newUid;
         _problem = null;
@@ -310,6 +329,8 @@ class FirestoreSyncService implements SyncService {
       await _outboxDao.claimCooks(newUid);
     });
     if (owner != newUid) {
+      // Delta sync: the database no longer holds what the cursors describe (another account's rows just went).
+      await _cursors.forgetAll();
       try {
         await _settings.setSyncOwnerUid(newUid);
       } on Exception {
@@ -648,11 +669,34 @@ class FirestoreSyncService implements SyncService {
     if (_listeningFor == key && _listeners.isNotEmpty) return;
     _closeAll();
     _listeningFor = key;
+    final int gen = _listenGen;
     for (final (SyncCollection _, String path) in _routes(u)) {
+      final SyncReadPlan plan = _cursors.plan(path, _clock());
+      final int startedAt = _clock();
+      // The applies this listener started; a cursor moves only once all of them succeeded.
+      final List<Future<Object?>> applying = <Future<Object?>>[];
+      bool fullApplied = false;
+      // One failed apply stops this listener moving the cursor at all (a later success must not skip past it).
+      bool failedOnce = false;
       _listeners.add(r.listen(
         path,
+        sinceMicros: plan.sinceMicros,
         onDocs: (List<RemoteDoc> docs) {
-          unawaited(_applyAll(path, docs).then((_) {}, onError: (Object _) {}));
+          final Future<Object?> f = _applyAll(path, docs).then((Object? failed) => failed, onError: (Object e) => e);
+          applying.add(f);
+          unawaited(f);
+        },
+        onServerSnapshot: (int? maxModified) {
+          final List<Future<Object?>> waitFor = List<Future<Object?>>.of(applying);
+          applying.clear();
+          unawaited(Future.wait(waitFor).then((List<Object?> results) async {
+            if (results.any((Object? f) => f != null)) failedOnce = true;
+            if (failedOnce || gen != _listenGen || _uid.value != u) return;
+            // The first server snapshot of a full read holds every document: the daily check is done.
+            final bool markFull = plan.isFull && !fullApplied;
+            fullApplied = true;
+            await _cursors.advance(path, maxModified, fullAtMillis: markFull ? startedAt : null);
+          }, onError: (Object _) {}));
         },
         onError: (Object e) {
           _problem = _problemFor(r, e, SyncProblemSource.listen);
@@ -669,6 +713,7 @@ class FirestoreSyncService implements SyncService {
   }
 
   void _closeAll() {
+    _listenGen++;
     for (final ListenHandle l in List<ListenHandle>.of(_listeners)) {
       try {
         l.close();
@@ -698,6 +743,7 @@ class FirestoreSyncService implements SyncService {
     _foreground = false;
     _detachListeners();
     _scheduler.cancel();
+    _cursors.forgetAllNow();
     return _drainLock.withLock(() => _applyLock.withLock(() {
           _newest.clear();
           return block();

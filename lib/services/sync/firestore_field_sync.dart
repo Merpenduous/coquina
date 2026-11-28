@@ -10,10 +10,18 @@
 // - Dart keeps int and double apart (the VM does), so a pantry fraction 1.0 stays a double and a servings 4 an int64.
 //
 // Reusable for any `_ts` collection (groups/{g}/recipes, meal trains): `FirestoreFieldSync(() => firestore)`.
+//
+// Delta sync (1.0.36, Todd: "Change sync to reread changes"): a push to one of the synced collections
+// (users/{uid}/recipes|pantry|plan|grocery, families/{fid}/plan|grocery) also sets a top-level `_m` =
+// serverTimestamp() in the same write, so a phone can listen to `where('_m', '>', its cursor)` and read only what changed.
+// `_m` is never a field of the StampedDoc (older apps decode it as an unknown field and drop it; they never write it
+// back, because FieldMerge.changes only writes fields that changed). Group and meal-train paths are NOT stamped: their
+// rules list the keys a write may touch.
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../data/sync_outbox_writer.dart' show SyncCollection;
 import '../../domain/sync/field_merge.dart';
 import 'sync_remote.dart';
 
@@ -33,7 +41,11 @@ class FirestoreFieldSync with SyncRemote {
       final StampedDoc remote = snap.exists ? fromFirestore(snap.data() ?? const <String, dynamic>{}) : StampedDoc.empty;
       final StampedDoc merged = FieldMerge.merge(remote, local);
       final StampedDoc write = FieldMerge.changes(remote, merged);
-      if (!write.isEmpty) tx.set(ref, toFirestore(write), SetOptions(merge: true));
+      if (!write.isEmpty) {
+        final Map<String, Object?> data = toFirestore(write);
+        if (stampsModified(collectionPath)) data[modifiedField] = FieldValue.serverTimestamp();
+        tx.set(ref, data, SetOptions(merge: true));
+      }
       return merged;
     });
   }
@@ -47,7 +59,23 @@ class FirestoreFieldSync with SyncRemote {
       _docs((await _firestore.collection(collectionPath).get(const GetOptions(source: Source.server))).docs);
 
   static List<RemoteDoc> _docs(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) =>
-      <RemoteDoc>[for (final QueryDocumentSnapshot<Map<String, dynamic>> d in docs) RemoteDoc(d.id, fromFirestore(d.data()))];
+      <RemoteDoc>[for (final QueryDocumentSnapshot<Map<String, dynamic>> d in docs) _remoteDoc(d.id, d.data())];
+
+  static RemoteDoc _remoteDoc(String id, Map<String, dynamic> data) =>
+      RemoteDoc(id, fromFirestore(data), modifiedMicros: modifiedMicrosOf(data[modifiedField]));
+
+  /// Delta sync: the top-level field holding the server time of a document's last sync write.
+  static const String modifiedField = '_m';
+
+  /// Only the per-person and family sync collections carry `_m` (see the header).
+  static bool stampsModified(String collectionPath) => SyncCollection.fromPath(collectionPath) != null;
+
+  /// `_m` as microseconds since the epoch; null when missing or not a timestamp (an old writer never sets it).
+  static int? modifiedMicrosOf(Object? v) => switch (v) {
+        final Timestamp t => t.seconds * 1000000 + t.nanoseconds ~/ 1000,
+        final DateTime t => t.microsecondsSinceEpoch,
+        _ => null,
+      };
 
   @override
   ListenHandle listen(
@@ -55,8 +83,14 @@ class FirestoreFieldSync with SyncRemote {
     required void Function(List<RemoteDoc> docs) onDocs,
     required void Function(Object error) onError,
     void Function()? onReady,
+    int? sinceMicros,
+    void Function(int? maxModifiedMicros)? onServerSnapshot,
   }) {
-    final Stream<QuerySnapshot<Map<String, dynamic>>> snapshots = _firestore.collection(collectionPath).snapshots();
+    final CollectionReference<Map<String, dynamic>> col = _firestore.collection(collectionPath);
+    final Query<Map<String, dynamic>> query = sinceMicros == null
+        ? col
+        : col.where(modifiedField, isGreaterThan: Timestamp.fromMicrosecondsSinceEpoch(sinceMicros));
+    final Stream<QuerySnapshot<Map<String, dynamic>>> snapshots = query.snapshots();
     final StreamSubscription<QuerySnapshot<Map<String, dynamic>>> sub = snapshots.listen(
       (QuerySnapshot<Map<String, dynamic>> snap) {
         // A snapshot served from the cache alone (offline) says nothing about the server: not "ready".
@@ -64,9 +98,17 @@ class FirestoreFieldSync with SyncRemote {
         final List<RemoteDoc> docs = <RemoteDoc>[
           for (final DocumentChange<Map<String, dynamic>> c in snap.docChanges)
             if (c.type != DocumentChangeType.removed && !c.doc.metadata.hasPendingWrites)
-              RemoteDoc(c.doc.id, fromFirestore(c.doc.data() ?? const <String, dynamic>{})),
+              _remoteDoc(c.doc.id, c.doc.data() ?? const <String, dynamic>{}),
         ];
         if (docs.isNotEmpty) onDocs(docs);
+        if (!snap.metadata.isFromCache && onServerSnapshot != null) {
+          int? max;
+          for (final QueryDocumentSnapshot<Map<String, dynamic>> d in snap.docs) {
+            final int? m = modifiedMicrosOf(d.data()[modifiedField]);
+            if (m != null && (max == null || m > max)) max = m;
+          }
+          onServerSnapshot(max);
+        }
       },
       onError: (Object e) => onError(e),
       cancelOnError: true,
@@ -115,7 +157,7 @@ class FirestoreFieldSync with SyncRemote {
     }
     final Map<String, JsonElement> fields = <String, JsonElement>{
       for (final MapEntry<String, Object?> e in data.entries)
-        if (e.key != FieldMerge.tsField) e.key: toJson(e.value),
+        if (e.key != FieldMerge.tsField && e.key != modifiedField) e.key: toJson(e.value),
     };
     return StampedDoc(fields: fields, ts: <String, int>{
       for (final MapEntry<String, int> e in ts.entries)

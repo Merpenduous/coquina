@@ -107,6 +107,11 @@ abstract class SettingsStore {
 
   Future<void> setCloudSyncEntitledUid(String? uid);
 
+  /// Delta sync (1.0.36): the per-collection read cursors as one JSON string (SyncCursors), or null.
+  Future<String?> syncCursors();
+
+  Future<void> setSyncCursors(String? json);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
@@ -154,6 +159,9 @@ abstract final class SettingsKeys {
 
   /// Todd's change (1.0.27): string uid. Not a Kotlin key.
   static const String cloudSyncEntitledUid = 'cloud_sync_entitled_uid';
+
+  /// Delta sync (1.0.36): JSON string (SyncCursors). Not a Kotlin key.
+  static const String syncCursors = 'sync_cursors';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -240,6 +248,13 @@ class DataStoreSettings implements SettingsStore {
   @override
   Future<void> setSyncOwnerUid(String? uid) =>
       _put(SettingsKeys.syncOwnerUid, uid == null ? null : StringPreference(uid));
+
+  @override
+  Future<String?> syncCursors() async => (await store.current()).string(SettingsKeys.syncCursors);
+
+  @override
+  Future<void> setSyncCursors(String? json) =>
+      _put(SettingsKeys.syncCursors, json == null ? null : StringPreference(json));
 
   @override
   Stream<bool> get photoBackupOn => _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.photoBackupOn) ?? true);
@@ -400,6 +415,14 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<void> setSyncOwnerUid(String? uid) async => _syncOwner = uid;
 
+  String? _syncCursors;
+
+  @override
+  Future<String?> syncCursors() async => _syncCursors;
+
+  @override
+  Future<void> setSyncCursors(String? json) async => _syncCursors = json;
+
   @override
   Stream<bool> get photoBackupOn => _photoBackup.stream;
 
@@ -498,6 +521,7 @@ class InMemorySettings implements SettingsStore {
     _photoNetwork.value = false;
     _photoTold.value = false;
     _syncOwner = null;
+    _syncCursors = null;
     _cloudSyncEntitled = null;
     _units.value = UnitSystem.us;
     _starter.value = false;

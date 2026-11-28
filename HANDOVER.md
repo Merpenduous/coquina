@@ -6,6 +6,77 @@ Flutter rebuild of Coquina, so one codebase ships to Android and iPhone. It repl
 
 Update this file at every milestone. Newest status first.
 
+## Release practices after launch (Todd, 2026-11-27; carry into every future handover)
+
+Coquina has real users now, so every session follows these:
+
+1. **Bundle app changes.** Ship store releases every few days, not after each fix. Small changes wait for the next bundle.
+2. **Backward-compatible server and database.** Every Firestore rules, functions or data-shape change must keep working
+   for older app versions still on people's phones. Add fields, never rename or remove what an old build reads or writes.
+   Deprecate first, remove only once no live build uses it.
+3. **Back up and test before every deploy.** Save the live rules/functions (`*.bak-<date><letter>`, plus
+   `Recipe\Outputs\firebase-backups\`), run functions unit + emulator tests, and keep the rollback steps written down.
+4. **Staged rollout, beta tracks first.** Android goes internal, then open/closed testing, then production with a
+   Play staged rollout (start small, watch crashes/ANRs, then widen). iPhone goes TestFlight first.
+5. **Web and server fixes can ship the same day** (with Todd's typed deploy OK, per the usual rule), as long as rule 2 holds.
+6. **Remote feature flags.** Finished work goes in behind a flag that can be switched on from the server (Firebase Remote
+   Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
+   remote ones going forward.
+
+## 1.0.36 (2026-11-28): delta sync ("Change sync to reread changes")
+
+Todd, 05:07Z: opening the app re-read every synced document (Firestore bills a listener that was away more than 30
+minutes as a new query). Now it reads only what changed.
+
+- **Write side** (`lib/services/sync/firestore_field_sync.dart`): every push to `users/{uid}/recipes|pantry|plan|grocery`
+  and `families/{fid}/plan|grocery` also sets top-level `_m = serverTimestamp()` in the same transaction write
+  (`stampsModified`). Group, meal-train and mealWishes paths are NOT stamped (their rules list allowed keys). `_m` is
+  never a StampedDoc field (`fromFirestore` drops it); older apps decode it as an unknown field and drop it, and never
+  write it back. **No rules, index or functions change** (single-field indexes are automatic; the users/families rules
+  have no key lists). The web app stamps `_m` too since its 06201a70 (coordinator, 05:13Z).
+- **Read side** (`firestore_sync_service.dart` `_attachListeners`, `lib/services/sync/sync_cursors.dart`): per collection
+  path a cursor `{m, full}` in settings key `sync_cursors` (JSON). Listener plan: no cursor / last full read 24 h old /
+  clock moved back -> full listener (as before); else `where('_m', '>', m - 1)` (= `>= m`, one doc re-read to cover an
+  equal microsecond; a wider overlap would re-read a whole bulk upload every open). The cursor moves only after a
+  server snapshot's documents were ALL applied (one failed apply freezes it for that listener), using the max `_m` of
+  the snapshot's whole result set; a full listener's first applied server snapshot records `full`.
+- **Forgotten** (next open reads everything): different account takes the phone (`_switchLocalDataTo`, owner change),
+  family / pack route change (`_routeChanged`), wipe (`haltForWipe` + settings.clearAll). Same account signing in again
+  keeps them.
+- **Docs without `_m`** (iPhone 1.0.11, Android < 1.0.36, functions) never match a delta query: they arrive at the
+  daily full read or Settings > Sync now (`pullAll` is still a full read). So during the switch-over an edit made on an
+  old build can take up to a day to show on a 1.0.36 phone, unless Sync now is tapped.
+- **Measured**: `test/services/sync/delta_sync_test.dart` (fake billed like Firestore): 200 recipes, 3 edited elsewhere,
+  reopen an hour later = **203 reads before, 7 after (96.6% fewer)**. `delta_sync_emulator_test.dart` on the real
+  Firestore emulator (admin token, `COQUINA_EMULATORS=1`): 100 docs full read 100, delta after 3 edits **3**; an old-app
+  write (no `_m`) is not matched; a no-op push does not move `_m`.
+- No remote kill switch (release practice 6): a `config/app` doc readable by signed-in users would need a rules deploy.
+  Safety net instead: the daily full read and Sync now.
+
+### 1.0.36 also: Clean up on Todd's iPhone "Stopped early" after 28 recipes, all "nothing to change" (05:16-05:18Z)
+
+- **Logs** (aiRequest, gcloud via with-deployer): 54 calls 05:16-05:22Z, **all HTTP 200, stop_reason end_turn**, no
+  limit/timeout/cap error; the last Clean up (tidy) call was 05:18:35Z and nothing came after it. So the phone could
+  not reach the server (locked / in the background / lost network) and the quota read failed too -> offline stop.
+- **Nothing to change**: the whole recipe is sent (input 1.1k-1.9k tokens, not truncated); the tidy prompt is
+  deliberately conservative since 1.0.25-1.0.29 ("fix real problems only", no format-only edits) and the server's
+  repairTidy undoes trivial edits, so clean recipes come back unchanged.
+- **Charge**: the server already gives back a Clean up whose answer is unchanged (`counted: false`, index.js
+  unchangedAnswer). usage/9Jc24..._2026-11 dayCount 39 vs 69 calls in today's log (31 tidy) = ~30 given back
+  automatically; the app ignored `counted` and showed "Used 28". Fixed in the app: `AiResultOk.counted`
+  (functions_ai_gateway reads `counted != false`), TidyAi counts only counted answers.
+- **Resume**: `TidyAi.offlineWaits` (app: ~2.5 min of waits, `appOfflineWaits`): really offline (no answer AND no
+  quota) waits and asks again for the same recipe; on an iPhone the wait pauses while suspended and finishes on return.
+  Stop still works during a wait. Tests in test/services/tidy/tidy_core_test.dart (cleanUpRun_offline_*,
+  *_isNotCountedAsUsed, theServersCountedFalse_*).
+- Not done: sending Clean up in batches like Organize needs a new server kind (deploy).
+- **Remembering done recipes** (Todd: "they don't remember recipes they've already done"): 1.0.34 marked a recipe
+  done only when the review was reached (nothing to change) or applied, so a killed run, or a review left without
+  Apply, forgot them. Now `AiTidyController.run`'s onStep marks every answered recipe done at once (changed or not;
+  Apply re-marks it as it is after the change); an edit still makes it new (content fingerprint).
+  `TidyDoneStore.markDone` writes are queued. Offline waits are off under tests (`FirebaseProvider.isUnderTests`).
+  Test: tidy_one_tap_test "a run that stops early still remembers...".
+
 ## Status
 
 | Date | Phase | State |

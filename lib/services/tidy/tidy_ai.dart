@@ -103,10 +103,24 @@ final class AiRun<T> {
 }
 
 class TidyAi {
-  TidyAi(this._gateway, this._signedIn);
+  TidyAi(this._gateway, this._signedIn, {this.offlineWaits = const <Duration>[]});
 
   final AiGateway _gateway;
   final bool Function() _signedIn;
+
+  /// Todd's change (1.0.36, a Clean up run on an iPhone "Stopped early. Can't reach advanced features" after 28 of its
+  /// recipes, 2026-11-28 05:18Z, with no failed request in the server's log: the phone lost the connection, most likely
+  /// locked or in the background). When the gateway can't reach the server AND the quota can't be read either (really
+  /// offline), the run waits these and asks again for the same recipe instead of stopping. On an iPhone a wait is
+  /// paused while the app is suspended and finishes when it comes back, so the run carries on where it was. Empty =
+  /// stop at once (tests).
+  final List<Duration> offlineWaits;
+
+  /// The app's waits: about two minutes of trying while the app is open.
+  static const List<Duration> appOfflineWaits = <Duration>[
+    Duration(seconds: 5), Duration(seconds: 10), Duration(seconds: 15), Duration(seconds: 20), //
+    Duration(seconds: 30), Duration(seconds: 30), Duration(seconds: 30),
+  ];
 
   Future<AiReadiness> readiness() async {
     if (!_signedIn()) return AiReadiness.signedOut;
@@ -236,9 +250,17 @@ class TidyAi {
       final List<Recipe> batch = batches[i];
       if (!keepGoing()) return stop(stopped);
       onProgress(i, batches.length);
-      final AiResult r;
+      AiResult r;
       try {
         r = await _gateway.ask(kind, payload(batch));
+        // 1.0.36: really offline (no answer, no quota either) = wait for the connection, then the same recipe again.
+        for (final Duration wait in offlineWaits) {
+          if (!(r is AiResultError && r.message == FunctionsAiGateway.offlineMessage)) break;
+          if (await _gateway.remaining() != null) break; // the server answers: it was this recipe (handled below)
+          await Future<void>.delayed(wait);
+          if (!keepGoing()) return stop(stopped);
+          r = await _gateway.ask(kind, payload(batch));
+        }
       } on Object {
         return stop(FunctionsAiGateway.genericMessage); // deviation: Kotlin lost the run here (see the header)
       }
@@ -284,7 +306,9 @@ class TidyAi {
           }
           switch (a) {
             case AiAnswerOk<List<(Recipe, T)>>(:final List<(Recipe, T)> value):
-              setUsed(getUsed() + 1);
+              // 1.0.36: a Clean up (or Go further) answer that changed nothing is given back by the server
+              // (counted: false); the screen counted it anyway and said "Used 28" for a run that cost nothing.
+              if (r.counted) setUsed(getUsed() + 1);
               refusedInARow = 0;
               results.addAll(value);
             // The server counts its stand-in answer too, so the screen must not say it was free.

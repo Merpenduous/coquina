@@ -427,16 +427,21 @@ sealed class AiResult {
 /// [text] is the model's answer (often JSON for structured kinds); [remaining] asks left this period, if known.
 @immutable
 final class AiResultOk extends AiResult {
-  const AiResultOk(this.text, this.remaining);
+  const AiResultOk(this.text, this.remaining, {this.counted = true});
 
   final String text;
   final int? remaining;
 
-  AiResultOk copyWith({String? text, Object? remaining = unset}) =>
-      AiResultOk(text ?? this.text, copyArg<int?>(remaining, this.remaining));
+  /// 1.0.36: false when the server gave the use back (`counted: false`: a Clean up that changed nothing, a "partly"
+  /// Adapt, a Go further pass that couldn't go further). Older servers never say, so it reads as counted.
+  final bool counted;
+
+  AiResultOk copyWith({String? text, Object? remaining = unset, bool? counted}) =>
+      AiResultOk(text ?? this.text, copyArg<int?>(remaining, this.remaining), counted: counted ?? this.counted);
 
   @override
-  bool operator ==(Object other) => other is AiResultOk && other.text == text && other.remaining == remaining;
+  bool operator ==(Object other) =>
+      other is AiResultOk && other.text == text && other.remaining == remaining && other.counted == counted;
 
   @override
   int get hashCode => Object.hash(text, remaining);

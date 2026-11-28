@@ -116,9 +116,12 @@ class RestFirestoreException implements Exception {
 
 /// FirestoreFieldSync's algorithm over the emulator's REST API, as the signed-in user [idToken].
 class RestFirestoreRemote with SyncRemote {
-  RestFirestoreRemote(this.idToken);
+  RestFirestoreRemote(this.idToken, {this.stampsM = true});
 
   final String idToken;
+
+  /// False = write like an app before 1.0.36 (no `_m`).
+  final bool stampsM;
 
   static const String _db = 'http://$emulatorHost:8080/v1/projects/$demoProject/databases/(default)';
   static const String _docsName = 'projects/$demoProject/databases/(default)/documents';
@@ -157,6 +160,11 @@ class RestFirestoreRemote with SyncRemote {
           'update': <String, Object?>{'name': name, 'fields': encodeFields(data)},
           // SetOptions.merge(): the mask is every leaf field path of the data (nested maps merge key by key).
           'updateMask': <String, Object?>{'fieldPaths': leafPaths(data)},
+          // Delta sync (1.0.36): FieldValue.serverTimestamp() on the wire.
+          if (stampsM && FirestoreFieldSync.stampsModified(collectionPath))
+            'updateTransforms': <Object?>[
+              <String, Object?>{'fieldPath': FirestoreFieldSync.modifiedField, 'setToServerValue': 'REQUEST_TIME'},
+            ],
         });
       }
       await _call('POST', '$_db/documents:commit', <String, Object?>{'writes': writes, 'transaction': tx});
@@ -180,17 +188,64 @@ class RestFirestoreRemote with SyncRemote {
           'GET', '$_db/documents/$collectionPath?pageSize=300${page == null ? '' : '&pageToken=${Uri.encodeQueryComponent(page)}'}');
       for (final Object? d in (m['documents'] as List<Object?>?) ?? const <Object?>[]) {
         final Map<String, Object?> doc = d! as Map<String, Object?>;
-        final String n = doc['name']! as String;
-        out.add(RemoteDoc(n.substring(n.lastIndexOf('/') + 1), FirestoreFieldSync.fromFirestore(decodeFields(doc['fields'] as Map<String, Object?>?))));
+        out.add(_remoteDoc(doc));
       }
       page = m['nextPageToken'] as String?;
     } while (page != null && page.isNotEmpty);
+    reads += out.isEmpty ? 1 : out.length;
+    return out;
+  }
+
+  /// Documents returned by reads, as Firestore bills them (an empty result counts one).
+  int reads = 0;
+
+  static RemoteDoc _remoteDoc(Map<String, Object?> doc) {
+    final String n = doc['name']! as String;
+    final Map<String, Object?> data = decodeFields(doc['fields'] as Map<String, Object?>?);
+    return RemoteDoc(n.substring(n.lastIndexOf('/') + 1), FirestoreFieldSync.fromFirestore(data),
+        modifiedMicros: FirestoreFieldSync.modifiedMicrosOf(data[FirestoreFieldSync.modifiedField]));
+  }
+
+  /// The delta read a listener with `sinceMicros` makes: `where('_m', '>', since)`, as a REST runQuery.
+  Future<List<RemoteDoc>> fetchChangedSince(String collectionPath, int sinceMicros) async {
+    final int cut = collectionPath.lastIndexOf('/');
+    final String parent = collectionPath.substring(0, cut);
+    final String collectionId = collectionPath.substring(cut + 1);
+    final (int code, Object? got) = await _send('POST', Uri.parse('$_db/documents/$parent:runQuery'),
+        body: <String, Object?>{
+          'structuredQuery': <String, Object?>{
+            'from': <Object?>[<String, Object?>{'collectionId': collectionId}],
+            'where': <String, Object?>{
+              'fieldFilter': <String, Object?>{
+                'field': <String, Object?>{'fieldPath': FirestoreFieldSync.modifiedField},
+                'op': 'GREATER_THAN',
+                'value': <String, Object?>{
+                  'timestampValue': DateTime.fromMicrosecondsSinceEpoch(sinceMicros, isUtc: true).toIso8601String(),
+                },
+              },
+            },
+          },
+        },
+        bearer: idToken);
+    if (code >= 300) {
+      final Object? err = got is List && got.isNotEmpty ? (got.first as Map<String, Object?>)['error'] : (got as Map?)?['error'];
+      throw RestFirestoreException(err is Map ? (err['status'] as String? ?? 'UNKNOWN') : 'UNKNOWN', code, got);
+    }
+    final List<RemoteDoc> out = <RemoteDoc>[
+      for (final Object? e in (got as List<Object?>?) ?? const <Object?>[])
+        if ((e! as Map<String, Object?>)['document'] != null) _remoteDoc((e as Map<String, Object?>)['document']! as Map<String, Object?>),
+    ];
+    reads += out.isEmpty ? 1 : out.length;
     return out;
   }
 
   @override
   ListenHandle listen(String collectionPath,
-          {required void Function(List<RemoteDoc> docs) onDocs, required void Function(Object error) onError, void Function()? onReady}) =>
+          {required void Function(List<RemoteDoc> docs) onDocs,
+          required void Function(Object error) onError,
+          void Function()? onReady,
+          int? sinceMicros,
+          void Function(int? maxModifiedMicros)? onServerSnapshot}) =>
       throw UnsupportedError('no listeners over REST');
 
   @override

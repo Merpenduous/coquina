@@ -44,6 +44,28 @@ class _Script implements AiGateway {
   Future<AiQuota?> remaining() async => quota;
 }
 
+/// Offline (no answer, no quota) for the first [offlineFor] asks, then answers [answer] with a quota.
+class _Offline implements AiGateway {
+  _Offline({required this.offlineFor, required this.answer, this.onAsk});
+
+  final int offlineFor;
+  final AiResult answer;
+  final void Function()? onAsk;
+  int asked = 0;
+
+  bool get _down => asked <= offlineFor;
+
+  @override
+  Future<AiResult> ask(AiKind kind, String payload) async {
+    asked++;
+    onAsk?.call();
+    return _down ? const AiResultError(FunctionsAiGateway.offlineMessage) : answer;
+  }
+
+  @override
+  Future<AiQuota?> remaining() async => _down ? null : const AiQuota(0, 30, null, false);
+}
+
 class _Lost implements AiGateway {
   int count = 4;
 
@@ -272,6 +294,49 @@ void main() {
       n,
       (int i) => Recipe('r${i + 1}', 'R',
           ingredients: <Ingredient>[IngredientParser.parse('1 egg')], steps: const <Step>[Step('Cook.')]));
+
+  // 1.0.36 (Todd's iPhone, 2026-11-28 05:18Z): the connection went after 28 recipes and the run stopped.
+  test('cleanUpRun_offline_waitsForTheConnection_andCarriesOnWithTheSameRecipe', () async {
+    final _Offline g = _Offline(offlineFor: 3, answer: tidyOk('R'));
+    final AiRun<CleanedText> run = await TidyAi(g, () => true,
+            offlineWaits: const <Duration>[Duration.zero, Duration.zero, Duration.zero, Duration.zero])
+        .cleanUp(box(3));
+    expect(run.stopped, isNull);
+    expect(run.results.length, 3);
+    expect(g.asked, 3 + 3); // three lost tries for the first recipe, then one each
+  });
+
+  test('cleanUpRun_offlineLongerThanTheWaits_stopsAsBefore', () async {
+    final _Offline g = _Offline(offlineFor: 99, answer: tidyOk('R'));
+    final AiRun<CleanedText> run =
+        await TidyAi(g, () => true, offlineWaits: const <Duration>[Duration.zero, Duration.zero]).cleanUp(box(2));
+    expect(run.stopped, '${FunctionsAiGateway.offlineMessage} ${TidyAi.mayCount}');
+    expect(g.asked, 3);
+  });
+
+  test('cleanUpRun_stoppedWhileWaiting_stopsThere', () async {
+    bool going = true;
+    final _Offline g = _Offline(offlineFor: 99, answer: tidyOk('R'), onAsk: () => going = false);
+    final AiRun<CleanedText> run =
+        await TidyAi(g, () => true, offlineWaits: const <Duration>[Duration.zero]).cleanUp(box(2), keepGoing: () => going);
+    expect(run.stopped, TidyAi.stopped);
+  });
+
+  test('theServersCountedFalse_reachesTheResult_andAnOlderServerReadsAsCounted', () {
+    expect((AiResponses.toResult(<String, Object?>{'ok': true, 'text': '{}', 'counted': false}) as AiResultOk).counted,
+        isFalse);
+    expect((AiResponses.toResult(<String, Object?>{'ok': true, 'text': '{}'}) as AiResultOk).counted, isTrue);
+  });
+
+  test('cleanUpRun_anAnswerTheServerGaveBack_isNotCountedAsUsed', () async {
+    final _Script g = _Script(quota, <AiResult>[
+      AiResultOk('{"title":"R","ingredients":["1 egg"],"steps":["Cook."],"changes":[],"unchanged":true}', 5, counted: false),
+      tidyOk('R'),
+    ]);
+    final AiRun<CleanedText> run = await TidyAi(g, () => true).cleanUp(box(2));
+    expect(run.results.length, 2);
+    expect(run.used, 1);
+  });
 
   test('organizeRun_stopsCleanlyAtTheLimit_keepingWhatCame', () async {
     final _Script g = _Script(quota, <AiResult>[organizeOk(20), const AiResultLimitReached('No more this month.', null)]);
