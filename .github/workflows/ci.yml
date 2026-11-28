@@ -8,7 +8,10 @@ on:
   workflow_call:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Per calling workflow: android.yml and deploy.yml run this file through workflow_call, where github.workflow is
+  # THEIR name, so their CI no longer lands in the push run's group and cancels it (main showed a 2 s "cancelled" ci
+  # on the PR #1 merge). Two pushes to the same ref still cancel the older run of the same workflow.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
