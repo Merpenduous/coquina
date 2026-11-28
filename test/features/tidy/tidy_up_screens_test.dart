@@ -126,6 +126,9 @@ void main() {
     await _show(tester, c, _tool(TidyTool.organize));
     await _wait(tester, 'Uses 1 advanced feature use.');
     await _wait(tester, 'Missing details (2)');
+    // Todd's change (1.0.34): the one-tap button, enabled once the done-recipes count is in.
+    await _wait(tester, 'Organize all new (3)');
+    await tester.pumpAndSettle();
     await shot(tester, '62-organize-pick');
     expect(_enabled(tester, 'Suggest for 2 recipes'), isTrue);
     await _tap(tester, find.text('Suggest for 2 recipes'));

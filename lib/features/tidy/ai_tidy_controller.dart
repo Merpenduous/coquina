@@ -20,6 +20,7 @@ import '../../services/tidy/tidy_repository.dart';
 import '../../domain/cloud_contracts.dart';
 import '../../domain/model/course.dart';
 import 'tidy_parts.dart';
+import 'tidy_done.dart';
 import 'tidy_run_file.dart';
 
 enum AiStage { pick, running, review, done }
@@ -117,7 +118,9 @@ final class AiTidyState<T> {
 // 1.0.12: the controllers live as long as the app (TidyRuns), not as long as the screen, so a run keeps going when
 // the screen is left; each answer is saved ([runFile]) and a run cut short by a killed app comes back as a review.
 abstract class AiTidyController<T> {
-  AiTidyController(this.cloud, {TidyRunFile? runFile}) : runFile = runFile ?? TidyRunFile() {
+  AiTidyController(this.cloud, {TidyRunFile? runFile, TidyDoneStore? done})
+      : runFile = runFile ?? TidyRunFile(),
+        done = done ?? TidyDoneStore() {
     unawaited(_load());
     // Signing in or out (the Sign in button goes to Settings and back) re-checks by itself.
     String? uid = cloud.auth.signedInUser.value?.uid;
@@ -131,6 +134,40 @@ abstract class AiTidyController<T> {
 
   final CloudServices cloud;
   final TidyRunFile runFile;
+
+  /// Todd's change (1.0.34): which recipes this tool already did (skipped by [runAllNew] until edited).
+  final TidyDoneStore done;
+
+  /// (new or edited, already done) for the one-tap button.
+  final ValueNotifier<(int, int)> doneCounts = ValueNotifier<(int, int)>((0, 0));
+
+  Future<void> _countDone() async {
+    if (_disposed) return;
+    try {
+      // The box as it is now (an applied change is in the store, not in the list this screen loaded).
+      final List<Recipe> all = await cloud.data.recipes.all();
+      final int fresh = (await done.notDone(all)).length;
+      if (!_disposed) doneCounts.value = (fresh, all.length - fresh);
+    } on Object {
+      // The box closed meanwhile (a wipe, a test ending): the counts just stay as they were.
+    }
+  }
+
+  /// Todd's change (1.0.34): one tap runs every recipe that is new or edited since this tool last did it, in the
+  /// background, with one review at the end.
+  Future<void> runAllNew() async {
+    if (state.value.stage != AiStage.pick) return;
+    final Set<String> fresh = <String>{for (final Recipe r in await done.notDone(await cloud.data.recipes.all())) r.id};
+    if (fresh.isEmpty) return;
+    selectOnly(<Recipe>[for (final Recipe r in state.value.recipes) if (fresh.contains(r.id)) r]);
+    run();
+  }
+
+  /// "Start over": every recipe counts as new again.
+  Future<void> forgetDone() async {
+    await done.forgetAll();
+    await _countDone();
+  }
   final ValueNotifier<AiTidyState<T>> state = ValueNotifier<AiTidyState<T>>(AiTidyState<T>());
   StreamSubscription<AuthUser?>? _userSub;
   bool _disposed = false;
@@ -170,6 +207,7 @@ abstract class AiTidyController<T> {
   Future<void> _load() async {
     final List<Recipe> all = List<Recipe>.of(await cloud.data.recipes.all())
       ..sort((Recipe a, Recipe b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    unawaited(Future<void>.microtask(_countDone));
     _update((AiTidyState<T> s) => s.copyWith(
           loaded: true,
           recipes: all,
@@ -309,6 +347,8 @@ abstract class AiTidyController<T> {
     // Todd's change (1.0.25): a review with nothing to apply is not kept for later, so it never comes back on the
     // next visit or launch (the screen still shows it until it is left).
     if (changed.isEmpty) unawaited(runFile.clear());
+    // Todd's change (1.0.34): nothing to change = done (until edited).
+    unawaited(done.markDone(<Recipe>[for (final (Recipe, T) r in same) r.$1]).then((_) => _countDone()));
   }
 
   void applyAccepted() {
@@ -321,6 +361,15 @@ abstract class AiTidyController<T> {
         final ApplyResult result =
             await apply(<(Recipe, T)>[for (final AiRow<T> r in rows) (r.recipe, r.value)], replace: s.replace);
         unawaited(runFile.clear());
+        // Todd's change (1.0.34): every reviewed recipe is done now (applied ones as they are after applying; the ones
+        // turned down as they were), so the next one-tap run skips them until they are edited.
+        final List<Recipe> reviewed = <Recipe>[];
+        for (final AiRow<T> r in s.rows) {
+          final Recipe? fresh = await cloud.data.recipes.get(r.recipe.id);
+          if (fresh != null) reviewed.add(fresh);
+        }
+        await done.markDone(reviewed);
+        await _countDone();
         _update((AiTidyState<T> it) => it.copyWith(busy: false, stage: AiStage.done, result: result));
       } on Object {
         _update((AiTidyState<T> it) =>
@@ -352,7 +401,7 @@ abstract class AiTidyController<T> {
 }
 
 class OrganizeController extends AiTidyController<OrganizeSuggestion> {
-  OrganizeController(super.cloud, {super.runFile});
+  OrganizeController(super.cloud, {super.runFile, super.done});
 
   @override
   bool startSelected(Recipe recipe) => OrganizeLogic.needsOrganizing(recipe);
@@ -405,7 +454,7 @@ class OrganizeController extends AiTidyController<OrganizeSuggestion> {
 }
 
 class CleanUpController extends AiTidyController<CleanedText> {
-  CleanUpController(super.cloud, {super.runFile});
+  CleanUpController(super.cloud, {super.runFile, super.done});
 
   @override
   bool startSelected(Recipe recipe) => false;

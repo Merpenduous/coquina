@@ -1,4 +1,6 @@
 // The screen half of ui/tidy/AiTidyScreens.kt: Organize and Clean up.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -78,6 +80,7 @@ class _OrganizeScreenState extends ConsumerState<OrganizeScreen> {
                 widget.onSignIn,
                 button: 'Suggest for ${recipeCount(s.selected.length)}',
                 header: <Widget>[
+                  OneTapRun(vm: _vm, verb: 'Organize'),
                   Text('Suggests courses, tags and cuisine (saved as a tag). 20 recipes per advanced feature use.',
                       style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
                   Segmented(
@@ -214,7 +217,8 @@ class _CleanUpScreenState extends ConsumerState<CleanUpScreen> {
               widget.onSignIn,
               button: 'Clean up ${recipeCount(s.selected.length)}',
               header: <Widget>[
-                Text('Pick recipes to clean up. 1 advanced feature use per recipe.', style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
+                OneTapRun(vm: _vm, verb: 'Clean up'),
+                Text('Or pick recipes to clean up. 1 advanced feature use per recipe.', style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
@@ -476,4 +480,54 @@ List<Widget> _review<T>(
         child: PrimaryPillButton('Done', key: const ValueKey<String>('review-done'), onPressed: onDone),
       ),
   ];
+}
+
+/// Todd's change (1.0.34): "one tap runs all recipes in the background with one review at the end, and remember which
+/// recipes were already done so later runs skip them unless edited".
+class OneTapRun extends StatelessWidget {
+  const OneTapRun({super.key, required this.vm, required this.verb});
+
+  final AiTidyController<Object?> vm;
+  final String verb;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<(int, int)>(
+        valueListenable: vm.doneCounts,
+        builder: (BuildContext context, (int, int) counts, _) {
+          final TextTheme text = Theme.of(context).textTheme;
+          final ColorScheme scheme = Theme.of(context).colorScheme;
+          final (int fresh, int done) = counts;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              PrimaryPillButton(
+                fresh == 0 ? 'All recipes done' : '$verb all new ($fresh)',
+                key: const ValueKey<String>('one-tap-run'),
+                icon: Icons.auto_awesome_rounded,
+                enabled: fresh > 0,
+                onPressed: () => unawaited(vm.runAllNew()),
+              ),
+              const SizedBox(height: Spacing.xs),
+              Text(
+                done == 0
+                    ? 'New and edited recipes. Runs in the background, with one review at the end.'
+                    : 'Runs in the background, with one review at the end. ${recipeCount(done)} done before '
+                        'are skipped until you edit them.',
+                key: const ValueKey<String>('one-tap-note'),
+                style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
+              ),
+              if (done > 0)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    key: const ValueKey<String>('one-tap-forget'),
+                    onPressed: () => unawaited(vm.forgetDone()),
+                    child: const Text('Start over (include them again)'),
+                  ),
+                ),
+              const Divider(),
+            ],
+          );
+        },
+      );
 }

@@ -17,21 +17,26 @@ import '../../domain/tidy/organize.dart';
 import '../../services/cloud_services.dart';
 import '../shell/providers.dart';
 import 'ai_tidy_controller.dart';
+import 'tidy_done.dart';
 import 'tidy_run_file.dart';
 import 'tidy_up_screen.dart' show TidyTool;
 
 class TidyRuns {
   TidyRuns(this._cloud, Directory? files, {TidyRunFile? cleanUpFile, TidyRunFile? organizeFile})
       : _cleanUpFile = cleanUpFile ?? TidyRunFile(file: TidyRunFile.fileIn(files, 'cleanup')),
-        _organizeFile = organizeFile ?? TidyRunFile(file: TidyRunFile.fileIn(files, 'organize'));
+        _organizeFile = organizeFile ?? TidyRunFile(file: TidyRunFile.fileIn(files, 'organize')),
+        _cleanUpDone = TidyDoneStore(file: TidyDoneStore.fileIn(files, 'cleanup'), withTags: false),
+        _organizeDone = TidyDoneStore(file: TidyDoneStore.fileIn(files, 'organize'));
 
   final CloudServices _cloud;
   final TidyRunFile _cleanUpFile;
   final TidyRunFile _organizeFile;
+  final TidyDoneStore _cleanUpDone;
+  final TidyDoneStore _organizeDone;
 
   /// Made on first use: each reads the recipe box and asks the server for the quota.
-  CleanUpController get cleanUp => _cleanUp ??= _watch(CleanUpController(_cloud, runFile: _cleanUpFile));
-  OrganizeController get organize => _organize ??= _watch(OrganizeController(_cloud, runFile: _organizeFile));
+  CleanUpController get cleanUp => _cleanUp ??= _watch(CleanUpController(_cloud, runFile: _cleanUpFile, done: _cleanUpDone));
+  OrganizeController get organize => _organize ??= _watch(OrganizeController(_cloud, runFile: _organizeFile, done: _organizeDone));
   CleanUpController? _cleanUp;
   OrganizeController? _organize;
 
