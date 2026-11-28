@@ -85,7 +85,7 @@ void main() {
     expect(find.bySemanticsLabel('5 of 5, loved it'), findsNothing); // the meal rating waits half an hour
     await tester.tap(find.byKey(const ValueKey<String>('ease-5')));
     await tester.pump();
-    await waitForText(tester, 'Very easy to make');
+    await waitForText(tester, 'Easy to make');
     await tester.ensureVisible(find.text('Save'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));

@@ -70,7 +70,8 @@ class FirestoreFamilyRemote implements FamilyRemote {
       list.add(FamilyMember(uid, n is String && n.isNotEmpty ? n : 'Member', photoUrl: p is String ? p : null));
     });
     list.sort((FamilyMember a, FamilyMember b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    return Family(id, name is String && name.isNotEmpty ? name : 'Our family', list, entitled: d['entitled'] == true);
+    return Family(id, name is String && name.isNotEmpty ? name : 'Our family', list,
+        entitled: d['entitled'] == true, advancedOff: d['advancedOff'] == true);
   }
 
   @override
@@ -185,6 +186,10 @@ class FirestoreFamilyRemote implements FamilyRemote {
           code: e.code);
     }
   }
+
+  @override
+  Future<void> setAdvancedOff(String familyId, bool off) =>
+      _settle(_db.collection('families').doc(familyId).update(<String, Object?>{'advancedOff': off}));
 
   @override
   Future<void> rename(String familyId, String name) =>

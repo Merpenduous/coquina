@@ -85,6 +85,12 @@ abstract class SettingsStore {
 
   Future<void> setAdvancedFeaturesEnabled(bool on);
 
+  /// Todd's change (1.0.39): the advanced features switched off one by one (AdvancedFeature names, comma separated).
+  /// Empty = every feature on (while the switch above is on).
+  Stream<String> get advancedOff;
+
+  Future<void> setAdvancedOff(String names);
+
   /// Todd's change (1.0.16): the "Also add to grocery list" box in Add to a day, as it was last left. Default off.
   Stream<bool> get addToDayAlsoList;
 
@@ -122,6 +128,11 @@ abstract class SettingsStore {
 
   Future<void> setFamilyNotifyRegistered(String? key);
 
+  /// Todd's change (1.0.39): the Cook mode reading voice, a natural voice id; null = the phone's own voice.
+  Future<String?> cookVoice();
+
+  Future<void> setCookVoice(String? voice);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
@@ -158,6 +169,9 @@ abstract final class SettingsKeys {
   /// Todd's change (1.0.15): bool, default true. Not a Kotlin key.
   static const String advancedFeaturesEnabled = 'advanced_features_enabled';
 
+  /// 1.0.39: string, comma-separated AdvancedFeature names. Not a Kotlin key.
+  static const String advancedOff = 'advanced_off';
+
   /// Todd's change (1.0.16): bool, default false. Not a Kotlin key.
   static const String addToDayAlsoList = 'add_to_day_also_list';
 
@@ -176,6 +190,9 @@ abstract final class SettingsKeys {
   /// Family shopping notify (1.0.37): bool, default true; and the last device doc written. Not Kotlin keys.
   static const String familyNotifyOn = 'family_notify_on';
   static const String familyNotifyRegistered = 'family_notify_registered';
+
+  /// Natural voice for Cook mode (1.0.39): string voice id, absent = phone voice. Not a Kotlin key.
+  static const String cookVoice = 'cook_voice';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -284,6 +301,12 @@ class DataStoreSettings implements SettingsStore {
       _put(SettingsKeys.familyNotifyRegistered, key == null ? null : StringPreference(key));
 
   @override
+  Future<String?> cookVoice() async => (await store.current()).string(SettingsKeys.cookVoice);
+
+  @override
+  Future<void> setCookVoice(String? voice) => _put(SettingsKeys.cookVoice, voice == null ? null : StringPreference(voice));
+
+  @override
   Stream<bool> get photoBackupOn => _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.photoBackupOn) ?? true);
 
   @override
@@ -345,6 +368,13 @@ class DataStoreSettings implements SettingsStore {
 
   @override
   Future<void> setAdvancedFeaturesEnabled(bool on) => _put(SettingsKeys.advancedFeaturesEnabled, BoolPreference(on));
+
+  @override
+  Stream<String> get advancedOff => _map((Map<String, PreferenceValue> p) => p.string(SettingsKeys.advancedOff) ?? '');
+
+  @override
+  Future<void> setAdvancedOff(String names) =>
+      _put(SettingsKeys.advancedOff, names.isEmpty ? null : StringPreference(names));
 
   @override
   Stream<bool> get addToDayAlsoList =>
@@ -465,6 +495,14 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<void> setFamilyNotifyRegistered(String? key) async => _familyNotifyRegistered = key;
 
+  String? _cookVoice;
+
+  @override
+  Future<String?> cookVoice() async => _cookVoice;
+
+  @override
+  Future<void> setCookVoice(String? voice) async => _cookVoice = voice;
+
   @override
   Stream<bool> get photoBackupOn => _photoBackup.stream;
 
@@ -530,6 +568,14 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<void> setAdvancedFeaturesEnabled(bool on) async => _advanced.value = on;
 
+  final MutableStateFlow<String> _advancedOff = MutableStateFlow<String>('');
+
+  @override
+  Stream<String> get advancedOff => _advancedOff.stream;
+
+  @override
+  Future<void> setAdvancedOff(String names) async => _advancedOff.value = names;
+
   // Todd's change (1.0.16): Add to a day's "Also add to grocery list", default off.
   final MutableStateFlow<bool> _alsoList = MutableStateFlow<bool>(false);
 
@@ -552,6 +598,7 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<void> clearAll() async {
     _advanced.value = true;
+    _advancedOff.value = '';
     _alsoList.value = false;
     _filters.value = null;
     _sort.value = LibrarySort.recent;
@@ -567,6 +614,7 @@ class InMemorySettings implements SettingsStore {
     _familyNotifyOn = true;
     _familyNotifyRegistered = null;
     _cloudSyncEntitled = null;
+    _cookVoice = null;
     _units.value = UnitSystem.us;
     _starter.value = false;
     _seeded = false;

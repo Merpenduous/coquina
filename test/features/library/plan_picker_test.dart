@@ -246,14 +246,18 @@ void main() {
     for (final Course course in Course.values) {
       expect(find.byKey(SearchPanelKeys.course(course.label)), findsOneWidget);
     }
-    for (final String it in <String>['Favorites', 'Winter', 'Under 30']) {
+    for (final String it in <String>['Winter', 'Under 30']) {
       expect(find.text(it), findsOneWidget);
     }
+    // 1.0.39: Favorites is in the panel and on the main row behind it.
+    expect(find.text('Favorites'), findsNWidgets(2));
     await tester.tap(find.byKey(SearchPanelKeys.course('Lunch')));
     await closeFilters(tester);
     await until(tester, 'lunch only', () => shownSub('Onion Pie') && !shownSub('Beef Stew') && !shownSub('Pancakes'));
     // The picked course shows beside the Filters button; a tap there takes it off.
     expect(shownSub('Filters · 1'), isTrue);
+    await tester.ensureVisible(find.byKey(SearchPanelKeys.active(RecipeFilter.byCourse(Course.lunch))));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(SearchPanelKeys.active(RecipeFilter.byCourse(Course.lunch))));
     await tester.enterText(find.byType(TextField), 'ONÍON');
     await until(tester, 'everything', () => shownSub('Onion Pie') && shownSub('Beef Stew') && shownSub('Pancakes'));

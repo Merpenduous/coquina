@@ -20,6 +20,9 @@ import '../model/course.dart';
 import '../model/models.dart';
 import '../pantry/pantry.dart';
 import 'diet_tags.dart';
+import 'library_filters.dart';
+
+export 'library_filters.dart' show EaseLevel, TimeBucket, ProteinGuess;
 
 /// The two ticks under the search field. None ticked = search everything; ticked = only those fields.
 enum SearchField {
@@ -265,6 +268,14 @@ sealed class RecipeFilter {
   /// Todd's change (1.0.19): recipes with this ingredient; [key] is an [IngredientKeys] key.
   const factory RecipeFilter.ingredient(String key) = RecipeFilterIngredient;
 
+  /// Todd's change (1.0.39): how easy it was to make (three levels), how long it takes, and the main protein.
+  /// One of each at a time, and for this visit only: never saved with the other filters.
+  const factory RecipeFilter.ease(EaseLevel level) = RecipeFilterEase;
+  const factory RecipeFilter.time(TimeBucket bucket) = RecipeFilterTime;
+  const factory RecipeFilter.protein(String name) = RecipeFilterProtein;
+
+  bool get sessionOnly => this is RecipeFilterEase || this is RecipeFilterTime || this is RecipeFilterProtein;
+
   /// Todd's change (1.0.19): how a filter is remembered in settings ("course:LUNCH", "diet:Gluten-free", ...).
   static String toWire(RecipeFilter f) => switch (f) {
         RecipeFilterFavorites() => 'favorites',
@@ -273,6 +284,9 @@ sealed class RecipeFilter {
         RecipeFilterByCourse(:final Course course) => 'course:${course.wire}',
         RecipeFilterDiet(:final String name) => 'diet:$name',
         RecipeFilterIngredient(:final String key) => 'ingredient:$key',
+        RecipeFilterEase(:final EaseLevel level) => 'ease:${level.name}',
+        RecipeFilterTime(:final TimeBucket bucket) => 'time:${bucket.name}',
+        RecipeFilterProtein(:final String name) => 'protein:$name',
       };
 
   /// Null for anything this version does not know.
@@ -295,7 +309,7 @@ sealed class RecipeFilter {
 
   /// A JSON list of [toWire] strings.
   static String encodeAll(Iterable<RecipeFilter> filters) =>
-      jsonEncode(<String>[for (final RecipeFilter f in filters) toWire(f)]);
+      jsonEncode(<String>[for (final RecipeFilter f in filters) if (!f.sessionOnly) toWire(f)]);
 
   /// [encodeAll] read back; anything unreadable is left out (never an error).
   static Set<RecipeFilter> decodeAll(String? saved) {
@@ -413,6 +427,54 @@ final class RecipeFilterIngredient extends RecipeFilter {
   String toString() => 'Ingredient(key=$key)';
 }
 
+/// Todd's change (1.0.39): three levels of "how easy was it to make".
+final class RecipeFilterEase extends RecipeFilter {
+  const RecipeFilterEase(this.level) : super._();
+
+  final EaseLevel level;
+
+  @override
+  bool operator ==(Object other) => other is RecipeFilterEase && other.level == level;
+
+  @override
+  int get hashCode => Object.hash('Ease', level);
+
+  @override
+  String toString() => 'Ease(level=${level.name})';
+}
+
+/// Todd's change (1.0.39): Quick, Average or Long.
+final class RecipeFilterTime extends RecipeFilter {
+  const RecipeFilterTime(this.bucket) : super._();
+
+  final TimeBucket bucket;
+
+  @override
+  bool operator ==(Object other) => other is RecipeFilterTime && other.bucket == bucket;
+
+  @override
+  int get hashCode => Object.hash('Time', bucket);
+
+  @override
+  String toString() => 'Time(bucket=${bucket.name})';
+}
+
+/// Todd's change (1.0.39): the main protein ([ProteinGuess]).
+final class RecipeFilterProtein extends RecipeFilter {
+  const RecipeFilterProtein(this.name) : super._();
+
+  final String name;
+
+  @override
+  bool operator ==(Object other) => other is RecipeFilterProtein && other.name == name;
+
+  @override
+  int get hashCode => Object.hash('Protein', name);
+
+  @override
+  String toString() => 'Protein(name=$name)';
+}
+
 @immutable
 final class FilterChipUi {
   const FilterChipUi(this.filter, this.label, this.selected);
@@ -453,8 +515,23 @@ final class RecipeSearchQuery {
       '${kotlinToString(sortedBy(fields, (SearchField f) => f.index))}'
       '${kotlinToString(sortedNatural(<String>[for (final RecipeFilter f in filters) f.toString()]))}';
 
-  /// Todd's change (1.0.19): what the Filters button counts ("Filters · 3").
-  int get filterCount => filters.length;
+  /// Todd's change (1.0.19): what the Filters button counts ("Filters · 3"). Since 1.0.39 the main row's own chips
+  /// (Favorites, Ease, Time, Protein) are not counted: they show their choice themselves.
+  int get filterCount => filters.where((RecipeFilter f) => !f.sessionOnly && f is! RecipeFilterFavorites).length;
+
+  /// Todd's change (1.0.39): the main row's dropdowns hold one choice each: [filter] replaces any of its kind, null
+  /// clears that kind.
+  /// The kind is the new filter's own class (RecipeFilter.time(...) is typed RecipeFilter), or [T] to clear.
+  RecipeSearchQuery setOne<T extends RecipeFilter>(T? filter) {
+    final Type kind = filter?.runtimeType ?? T;
+    return copyWith(
+      filters: Set<RecipeFilter>.unmodifiable(<RecipeFilter>{
+        for (final RecipeFilter f in filters)
+          if (f.runtimeType != kind) f,
+        ?filter,
+      }),
+    );
+  }
 
   /// Kotlin `toggle(filter: RecipeFilter)`.
   RecipeSearchQuery toggle(RecipeFilter filter) => copyWith(
@@ -617,11 +694,12 @@ class RecipeFinder {
     final List<String> wantedTags = selectedTags;
     final List<RecipeFilter> others = <RecipeFilter>[
       for (final RecipeFilter f in query.filters)
-        if (f is RecipeFilterFavorites || f is RecipeFilterUnder30) f,
+        if (f is RecipeFilterFavorites || f is RecipeFilterUnder30 || f.sessionOnly) f,
     ];
     return RecipeSearchResult(
       query: query,
       chips: List<FilterChipUi>.unmodifiable(<FilterChipUi>[
+        // Todd's change (1.0.39): Favorites also has its own chip on the main row.
         chip(RecipeFilter.favorites, 'Favorites'),
         for (final String t in tagLabels) chip(RecipeFilter.tag(t), t),
         chip(RecipeFilter.under30, 'Under 30'),
@@ -679,6 +757,9 @@ class RecipeFinder {
         RecipeFilterByCourse(:final Course course) => r.courses.contains(course),
         RecipeFilterDiet(:final String key) => r.tags.any((String t) => DietTags.key(t) == key),
         RecipeFilterIngredient(:final String key) => IngredientKeys.of(r).contains(key),
+        RecipeFilterEase(:final EaseLevel level) => EaseLevel.of(r.easeRating) == level,
+        RecipeFilterTime(:final TimeBucket bucket) => TimeBucket.of(r) == bucket,
+        RecipeFilterProtein(:final String name) => ProteinGuess.of(r) == name,
       };
 
   // Kotlin `effectiveTotalMinutes?.let { it <= 30 } == true`: no time is not under 30.

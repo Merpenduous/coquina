@@ -11,6 +11,8 @@ import '../../design/colors.dart';
 import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../design/type.dart' show upper;
+import '../../domain/advanced_feature.dart';
+import '../cooking/made_it.dart' show EaseRow;
 import '../../domain/contracts.dart';
 import '../../domain/cooking/make_time.dart';
 import '../../domain/kotlin_compat.dart';
@@ -127,6 +129,11 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     ref.listen<AsyncValue<bool>>(advancedFeaturesProvider, (AsyncValue<bool>? before, AsyncValue<bool> now) {
       if (now.value == false && _vm.state.value.simplifyOn) _vm.setSimplify(false);
     });
+    // Todd's change (1.0.39): the same when only Simplify is switched off.
+    ref.listen<AsyncValue<Set<AdvancedFeature>>>(advancedOffProvider,
+        (AsyncValue<Set<AdvancedFeature>>? before, AsyncValue<Set<AdvancedFeature>> now) {
+      if ((now.value?.contains(AdvancedFeature.simplify) ?? false) && _vm.state.value.simplifyOn) _vm.setSimplify(false);
+    });
     final bool advanced = advancedFeaturesOn(ref);
     return ValueListenableBuilder<DetailUiState>(
       valueListenable: _vm.state,
@@ -237,7 +244,7 @@ class _DetailContent extends ConsumerWidget {
     // Todd's change (1.0.16): Advanced features off = no Simplify card and only the original steps, even for a beat
     // before the screen's listener has switched the simplified view off.
     final bool advanced = advancedFeaturesOn(ref);
-    final bool simplifyOn = advanced && state.simplifyOn;
+    final bool simplifyOn = featureOn(ref, AdvancedFeature.simplify) && state.simplifyOn;
     final List<Step> steps =
         simplifyOn && recipe.simplifiedSteps != null ? recipe.simplifiedSteps! : recipe.steps;
     final PlatformActions platform = ref.read(platformActionsProvider);
@@ -308,6 +315,18 @@ class _DetailContent extends ConsumerWidget {
                         child: Text('Clear', style: text.labelMedium!.copyWith(color: scheme.primary)),
                       ),
                     ),
+                ],
+              ),
+            ),
+            // Todd's change (1.0.39): how easy it was to make, the same three faces as "You made it!" (all in colour
+            // until one is picked).
+            Padding(
+              padding: const EdgeInsets.only(top: Spacing.xs),
+              child: Row(
+                children: <Widget>[
+                  Text('How easy', style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+                  const SizedBox(width: Spacing.sm),
+                  Flexible(child: EaseRow(ease: recipe.easeRating, onPick: vm.setEase)),
                 ],
               ),
             ),
@@ -382,9 +401,10 @@ class _DetailContent extends ConsumerWidget {
             // Todd's change (1.0.16): the Simplify and standardize card only while Advanced features are on.
             if (advanced) ...<Widget>[
               const SizedBox(height: Spacing.sm),
-              _SimplifyCard(on: state.simplifyOn, busy: state.simplifying, onToggle: vm.setSimplify),
+              if (featureOn(ref, AdvancedFeature.simplify))
+                _SimplifyCard(on: state.simplifyOn, busy: state.simplifying, onToggle: vm.setSimplify),
               // Todd's change (1.0.26): up to two bolder passes, 1 advanced feature use each.
-              if (state.canGoFurther && advancedFeaturesOn(ref))
+              if (state.canGoFurther && featureOn(ref, AdvancedFeature.simplify))
                 Padding(
                   padding: const EdgeInsets.only(top: Spacing.sm),
                   child: Align(
@@ -398,7 +418,7 @@ class _DetailContent extends ConsumerWidget {
                   ),
                 ),
               // Todd's change (1.0.21): "Adapt to my preferences", beside Simplify; only with Advanced features on.
-              if (onAdapt != null)
+              if (onAdapt != null && featureOn(ref, AdvancedFeature.adapt))
                 Padding(
                   padding: const EdgeInsets.only(top: Spacing.sm),
                   child: Align(

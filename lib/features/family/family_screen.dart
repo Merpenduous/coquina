@@ -314,6 +314,17 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
           ),
         // Todd's change (1.0.37): family shopping notify.
         if (_cloud.familyNotify != null) FamilyNotifySwitch(devices: _cloud.familyNotify!, settings: _cloud.data.settings),
+        // Todd's change (1.0.39): advanced features off for every member at once.
+        SwitchListTile(
+          key: const ValueKey<String>('family-advanced-off'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Advanced features for the whole family'),
+          subtitle: Text(f.advancedOff
+              ? "Off for everyone in the family. Nothing is sent from anyone's phone."
+              : "On. Turn off to hide clean up, simplify, organize and the rest on every member's phone."),
+          value: !f.advancedOff,
+          onChanged: _busy ? null : (bool on) => unawaited(_run(() => family.setAdvancedOff(!on))),
+        ),
         const SizedBox(height: Spacing.md),
         PrimaryPillButton('Invite someone', icon: Icons.person_add_rounded, enabled: !_busy, onPressed: () => unawaited(_invite(f))),
         const SizedBox(height: Spacing.sm),

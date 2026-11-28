@@ -14,6 +14,7 @@ import '../../design/colors.dart';
 import '../../design/components.dart';
 import '../../design/spacing.dart';
 import '../../design/type.dart';
+import '../../domain/advanced_feature.dart';
 import '../../domain/contracts.dart';
 import '../../domain/cooking/inline_amounts.dart';
 import '../../domain/cooking/voice_commands.dart';
@@ -24,10 +25,13 @@ import '../common/advanced_features.dart';
 import '../common/messages.dart';
 import '../common/platform_actions.dart';
 import '../detail/recipe_text.dart';
+import '../../services/voice/natural_voice.dart';
 import '../shell/providers.dart';
 import 'cooking_controller.dart';
 import 'rate_later.dart';
 import 'hands_free.dart';
+import 'natural_voice_io.dart';
+import 'voice.dart';
 import 'voice_pack.dart';
 import 'made_it.dart';
 import 'timers.dart';
@@ -99,7 +103,38 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
   /// offline voice pack on a phone with no recognizer).
   /// Built on first use, never in [dispose]: reading `ref` there throws once the widget is unmounted.
   HandsFree? _handsMade;
-  HandsFree get _hands => _handsMade ??= HandsFree(ref.read(voiceIOProvider), pack: ref.read(voicePackProvider));
+  HandsFree get _hands => _handsMade ??= HandsFree(_voiceOut(), pack: ref.read(voicePackProvider));
+
+  /// Todd's change (1.0.39): a natural voice reads when one is picked in Settings (and Advanced features are on); the
+  /// phone's own voice otherwise, or whenever the natural one can't.
+  NaturalVoice? get _natural => ref.read(cloudServicesProvider).naturalVoice;
+  String? _cookVoice;
+  NaturalVoice? _naturalHeld;
+
+  VoiceIO _voiceOut() {
+    final VoiceIO phone = ref.read(voiceIOProvider);
+    final NaturalVoice? natural = _natural;
+    if (natural == null) return phone;
+    return NaturalVoiceIO(phone, natural,
+        voice: () => _naturalAllowed() ? _cookVoice : null,
+        recipeKey: recipeKeyOf(widget.recipeId));
+  }
+
+  Set<AdvancedFeature> _offNow() => ref.read(advancedOffProvider).value ?? const <AdvancedFeature>{};
+
+  bool _naturalAllowed() =>
+      ref.read(advancedFeaturesProvider).value != false && !_offNow().contains(AdvancedFeature.voice);
+
+  bool _simplifyAllowed() =>
+      ref.read(advancedFeaturesProvider).value != false && !_offNow().contains(AdvancedFeature.simplify);
+
+  void _onNaturalNotice() {
+    final String? text = _natural?.notice.value;
+    final ScaffoldMessengerState? m = _messenger.currentState;
+    if (text == null || m == null || !mounted) return;
+    m.hideCurrentSnackBar();
+    m.showSnackBar(coquinaSnackBar(context, text));
+  }
 
   /// Todd's change (1.0.6): hands-free.
   bool _handsFree = false;
@@ -110,7 +145,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
     recipeSource: widget.together?.recipe,
     filesDir: ref.read(appFilesDirProvider),
     // Todd's change (1.0.16): never the simplified steps while Advanced features are off.
-    simplified: widget.simplified && ref.read(advancedFeaturesProvider).value != false,
+    simplified: widget.simplified && _simplifyAllowed(),
   );
   final PageController _pager = PageController();
   StreamSubscription<List<KitchenTimer>>? _timerSub;
@@ -174,6 +209,14 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
     });
     _vm.state.addListener(_onState);
     _restartTick();
+    final NaturalVoice? natural = _naturalHeld = _natural;
+    if (natural != null) {
+      natural.reset();
+      natural.notice.addListener(_onNaturalNotice);
+      unawaited(ref.read(cloudServicesProvider).data.settings.cookVoice().then((String? v) {
+        if (mounted) _cookVoice = isNaturalVoice(v) ? v : null;
+      }, onError: (Object _) {}));
+    }
   }
 
   @override
@@ -182,6 +225,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
     final HandsFree? hands = _handsMade;
     if (hands != null) unawaited(hands.stop());
     _platform.keepScreenOn(false);
+    _naturalHeld?.notice.removeListener(_onNaturalNotice);
     _vm.state.removeListener(_onState);
     _timerSub?.cancel();
     _pendingSub?.cancel();
@@ -451,7 +495,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final bool advanced = advancedFeaturesOn(ref);
+    // Todd's change (1.0.39): the Original / Simplified choice also needs Simplify's own switch.
+    final bool advanced = featureOn(ref, AdvancedFeature.simplify);
     // Todd's change (1.0.18): a messenger and Scaffold of Cook mode's own, only so the "Added ... to your list" bar has
     // somewhere to show (the screen had no Scaffold). No app bar, the same colour and no keyboard resize, so the page
     // lays out exactly as before.
@@ -507,7 +552,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen> {
     // the original steps (the saved simplified ones are kept for when the switch is back on).
     if (!advanced && state.showSimplified) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && ref.read(advancedFeaturesProvider).value == false) _vm.setShowSimplified(false);
+        if (mounted && !_simplifyAllowed()) _vm.setShowSimplified(false);
       });
     }
 

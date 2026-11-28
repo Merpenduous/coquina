@@ -83,6 +83,9 @@ void main() {
       return ra.top < rb.top - 1 || ((ra.top - rb.top).abs() <= 1 && ra.left < rb.left);
     }
 
+    // 1.0.39: the filter row scrolls sideways (Favorites, Ease, Time and Protein come first).
+    await tester.ensureVisible(find.byKey(const ValueKey<String>('library-sort')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('library-sort')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('sort-az')));
@@ -92,6 +95,8 @@ void main() {
     expect(before('Roasted Tomato Basil Soup', 'Weekend Shakshuka'), isTrue);
     expect(await tester.runAsync(() => c.data.settings.librarySort.first), LibrarySort.alphabetical);
 
+    await tester.ensureVisible(find.byKey(const ValueKey<String>('library-sort')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('library-sort')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('sort-stars')));

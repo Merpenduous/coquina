@@ -15,6 +15,8 @@ import '../../domain/model/models.dart';
 import '../../domain/tidy/clean_up.dart';
 import '../../domain/tidy/organize.dart';
 import '../../domain/tidy/tidy_filters.dart';
+import '../../domain/parse/parsing.dart' show StepLinker;
+import '../ai/ai_backed_recipe_ai.dart';
 import '../ai/functions_ai_gateway.dart';
 
 /// Can AI run right now, and what will it cost? Asked BEFORE anything is sent.
@@ -308,6 +310,52 @@ class TidyAi {
     }
     if (current.isNotEmpty) out.add(current);
     return out;
+  }
+
+  /// Todd's change (1.0.39, "Tidy everything"): one Simplify pass over many recipes, one recipe per use (the same
+  /// `simplify` kind the recipe screen uses). [pass] 1 simplifies each recipe's steps; 2 and 3 are the bolder "Go
+  /// further" passes, sent with the recipe's current simplified steps AS its steps (the server reads `pass`). A result
+  /// is (the recipe as sent, the new simplified steps). A pass 2/3 answer that is not shorter-or-equal and different
+  /// is not a refusal, just nothing more to do: that recipe gets no result (and the server gives the use back).
+  Future<AiRun<List<Step>>> simplify(
+    List<Recipe> recipes, {
+    int pass = 1,
+    bool Function()? keepGoing,
+    void Function(int done, int total)? onProgress,
+    void Function(AiRun<List<Step>> soFar)? onStep,
+  }) =>
+      _run<List<Step>>(
+        <List<Recipe>>[for (final Recipe r in recipes) <Recipe>[r]],
+        AiKind.simplify,
+        (List<Recipe> b) => simplifyPayload(b.single, pass),
+        keepGoing ?? () => true,
+        onProgress ?? (int _, int _) {},
+        onStep,
+        (List<Recipe> batch, String text) => checkSimplify(batch.single, text, pass),
+      );
+
+  static String simplifyPayload(Recipe recipe, int pass) {
+    final String base = AiBackedRecipeAi.simplifyPayload(recipe);
+    return pass <= 1 ? base : '${base.substring(0, base.length - 1)},"pass":${pass.clamp(2, 3)}}';
+  }
+
+  static AiAnswer<List<(Recipe, List<Step>)>> checkSimplify(Recipe recipe, String text, int pass) {
+    final Map<String, Object?>? obj = AiJson.parseObject(text);
+    if (obj != null && AiJson.isStub(obj)) return const AiAnswerStub();
+    final List<Step>? steps = AiBackedRecipeAi.parseSteps(text);
+    if (pass <= 1) {
+      if (steps == null || !AiBackedRecipeAi.acceptableStepCount(recipe.steps.length, steps.length)) {
+        return const AiAnswerRefused('steps');
+      }
+      return AiAnswerOk<List<(Recipe, List<Step>)>>(
+          <(Recipe, List<Step>)>[(recipe, StepLinker.link(recipe.ingredients, steps))]);
+    }
+    String norm(Iterable<Step> s) => s.map((Step it) => it.text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '')).join('|');
+    if (steps == null || steps.isEmpty || steps.length > recipe.steps.length || norm(steps) == norm(recipe.steps)) {
+      return const AiAnswerOk<List<(Recipe, List<Step>)>>(<(Recipe, List<Step>)>[]);
+    }
+    return AiAnswerOk<List<(Recipe, List<Step>)>>(
+        <(Recipe, List<Step>)>[(recipe, StepLinker.link(recipe.ingredients, steps))]);
   }
 
   static List<List<Recipe>> _chunked(List<Recipe> xs, int size) => <List<Recipe>>[

@@ -86,6 +86,9 @@ void main() {
     await waitUntil(tester, () => tile.evaluate().isNotEmpty, what: 'the letter tile');
     expect(tile, findsOneWidget);
     await shot(tester, '60-library-tidy-up');
+    // 1.0.39: the filter row scrolls sideways (Favorites, Ease, Time and Protein come first).
+    await tester.ensureVisible(find.text('Tidy up'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Tidy up'));
     await tester.pump();
     for (final String it in <String>[

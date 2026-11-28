@@ -125,6 +125,20 @@ class TidyRepository {
         CleanUpLogic.apply,
       ));
 
+  /// Todd's change (1.0.39, "Tidy everything"): saves simplified steps (the recipe's own steps never change, so the
+  /// original is always one tap away on the recipe screen too). [also] = steps per recipe id that also count as
+  /// "not edited since" (the cleaned-up steps, when the same review cleaned it up first). Undone like any other Tidy
+  /// up change; filed under Clean up, a tool every app version's undo list can read.
+  Future<ApplyResult> applySimplify(List<(Recipe, List<Step>)> reviewed, {Map<String, List<Step>> also = const <String, List<Step>>{}}) =>
+      _toTheEnd(() => _applyToRecipes<List<Step>>(
+            TidyTool.cleanUp,
+            (int n) => 'Simplified ${_recipesLabel(n)}',
+            reviewed,
+            (Recipe now, Recipe seen) =>
+                _listEq(now.steps, seen.steps) || (also[seen.id] != null && _listEq(now.steps, also[seen.id]!)),
+            (Recipe now, List<Step> steps) => now.copyWith(simplifiedSteps: steps),
+          ));
+
   static String _recipesLabel(int n) => n == 1 ? '1 recipe' : '$n recipes';
 
   Future<ApplyResult> _applyToRecipes<T>(

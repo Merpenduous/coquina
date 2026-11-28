@@ -40,8 +40,6 @@ class VoicePackSection extends ConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Semantics(header: true, child: const CategoryHeading('Hands-free')),
-            const SizedBox(height: Spacing.lg),
             Text(voicePackTitle, style: text.labelLarge!.copyWith(color: scheme.onSurface)),
             Text(voicePackLine(s), style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
             const SizedBox(height: Spacing.sm),

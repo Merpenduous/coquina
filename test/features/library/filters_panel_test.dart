@@ -133,6 +133,8 @@ void main() {
     await waitUntil(tester, () => showsOnly(<String>['Beef Chili']), what: 'still dinner with beef');
 
     // A tap on a picked one beside the button takes it off, and that is remembered too.
+    await tester.ensureVisible(find.byKey(SearchPanelKeys.active(RecipeFilter.byCourse(Course.dinner))));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(SearchPanelKeys.active(RecipeFilter.byCourse(Course.dinner))));
     await waitForText(tester, 'Filters · 1');
     await waitUntilAsync(

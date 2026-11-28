@@ -23,6 +23,70 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
+## 1.0.39 (2026-11-28): Tidy everything, natural voices, Settings switches, Library filters
+
+- **Tidy everything** (Todd's queue item 1): Tidy up > Tidy everything (`lib/features/tidy/tidy_everything.dart` +
+  `_screen.dart`, route `/tidy-up/EVERYTHING`, run owned by TidyRuns, strip line above the tab bar). Pick the Simplify
+  level (Off / Simplify / Go further = passes 1-3, the recipe screen's own passes), see the estimate ("at most N uses";
+  unchanged answers are given back by the server), then Clean up -> Organize -> Simplify in the background, one review
+  with everything ticked in three collapsible parts, Apply, Undo all. Simplify reads the cleaned-up steps; writes go
+  Organize -> Clean up -> Simplify (Organize's stale check reads the title). Simplify writes only `simplifiedSteps`
+  (`TidyRepository.applySimplify`, filed under the CLEAN_UP undo tool so no new wire value reaches the undo file);
+  done-lists shared with the single tools (+ `tidy_done_simplify` / `_simplify_further`); single tools refuse to start
+  while it sends (`blockedBy`). `TidyAi.simplify(pass:)`. Tests: test/features/tidy/tidy_everything_test.dart (7).
+- **Natural voices** (queue item 2): Settings > Cooking and voice > Reading voice (5 Neural2 voices or the phone's).
+  Server callable `speak` (functions/lib/speak.js + index.js): first natural read of a recipe = 1 use (kind `voice`,
+  paid mark `voiceReads/{uid}_{recipeKey}`, top-level, no client access, deleted with the account); MP3 cached in
+  Storage `tts/v1/{voice}/{sha256}.mp3` (storage.rules already deny tts/); caps per account 40k chars/day and 900k/month
+  app-wide (cache misses only); switch `config/speak {off:true}`; emulator answers a fake MP3. App:
+  `lib/services/voice/natural_voice.dart` (phone copy of every line, 12 s timeout, falls back to the phone voice on
+  ANY refusal/error, says why once), `just_audio` (new dependency), `features/cooking/natural_voice_io.dart` wraps the
+  phone VoiceIO in Cook mode. recipeKey = sha256 of the id (the id never leaves the phone). **Needs Todd**: enable
+  texttospeech.googleapis.com on recipe-14bb2 (it is DISABLED, checked read-only 2026-11-28) and deploy functions.
+  Privacy page should say voice text goes to Google TTS.
+- **Settings** (queue item 3): regrouped (Account and sync, Advanced features, Cooking and voice, Recipes, Family,
+  Ideas and feedback, Account and data, About); per-feature switches under the main one (`lib/domain/advanced_feature.dart`:
+  Clean up, Organize, Simplify, Adapt, Snap, Natural voice; setting `advanced_off`; `featureOn(ref, f)`; the gate refuses
+  a switched-off feature's kinds); **For the whole family**: Family screen switch writes `families/{fid}.advancedOff`
+  (bool); every member's app then treats Advanced features as off and the gate refuses every kind. **Rules change**
+  (firestore.rules, backup `.bak-2026-11-28e`): a member may update `advancedOff` alone as a bool; older apps' rename
+  unchanged. Until deployed the switch shows the save error. Tests: advanced_feature_switches_test.dart (5),
+  families.test.js (+1).
+- **Library filters** (queue item 4, as Todd OK'd): row = Filters, Favorites, Ease, Time, Protein (dropdown chips
+  showing the choice with an x; one choice each; session only, never saved, not counted on the Filters button).
+  `lib/domain/search/library_filters.dart`: EaseLevel folds the stored 1..5 (4-5 Easy, 3 Medium, 1-2 Takes effort; a pick
+  writes 5/3/1), TimeBucket (<30 / 30-60 / >60), ProteinGuess (keywords from title + ingredients; eggs only outside
+  baking). Ease picker is three levels in Cook mode's "You made it!" and on the recipe screen ("How easy" chips).
+  Cards: clock before the minutes, liked rating as stars. Not done yet: a stored, editable protein (review/edit
+  screens) and Organize filling it; today it is always the guess.
+- Server tests: functions unit 120/120; emulator 226/226 (speak 7, families advancedOff 1).
+
+### Next (planned, not built): family switcher — PLAN FOR TODD'S OK
+
+Today a person is in at most one family: `familyMembers/{uid}.familyId` (written only by functions/families.js) and
+the app's FamilyRoute routes the plan/grocery tables to that one family. The rules already decide membership by
+`families/{fid}.memberUids`, so being in several families needs no rules change.
+1. Server (backward compatible): `familyMembers/{uid}` gains `familyIds: [..]` (every family) and keeps `familyId` =
+   the CURRENT one, which is all older apps read. joinFamily/createFamily take `{keep: true}` from new apps: add the
+   family instead of refusing "already in a family"; older apps send no `keep` and get today's behaviour. leaveFamily
+   `{familyId}` leaves that one (current moves to the next, or the doc goes). New callable `switchFamily({familyId})`
+   (must be in familyIds and in memberUids). familyStatus `{familyId}`. Emulator tests for old + new callers.
+2. App: FamilyRemote reads familyIds; FamilyService exposes the list; a "Our family ▾" picker at the top of Plan and
+   List (only when there are 2+); a switch calls switchFamily, then FamilyRoute re-routes (tables cleared and read
+   fresh for the new family: the route-change path already forgets the sync cursors). The personal plan/list stash is
+   untouched. Family screen lists each family with Leave.
+3. Questions: (a) the current family is per ACCOUNT, so switching on one phone switches your others too (simplest and
+   what older apps follow) — recommended; (b) also offer "Just me" (your own plan/list) in the picker? (c) pack
+   coverage stays per family (any member's pack).
+
+### Next (not started): barcode pantry, feedback ideas
+- Barcode pantry (Todd 05:18Z/05:19Z): scanner buttons bottom-right on Pantry and List; Open Food Facts
+  `product_quantity` + `product_quantity_unit` (exact package amount, never a guess) into the pantry item's amount;
+  running-low math (cooking a recipe subtracts its amounts from matching pantry items; flag what is low); remember the
+  store each scanned item was last moved to (switch to use the master list); pantry sections collapsed by default.
+  `services/grocery/barcode_lookup.dart` + `features/grocery/barcode_scan_screen.dart` (1.0.35) are the start.
+- "Build feedback ideas": feedback-mark.js dry run first (Recipe\Claude\firebase\tools).
+
 ## 1.0.38 (2026-11-28): batch Clean up, steady Settings, security review fixes
 
 - **Batch Clean up** (Todd's queue: "batch Clean up like Organize"): `TidyAi(batchCleanUp: true)` in the app (off under

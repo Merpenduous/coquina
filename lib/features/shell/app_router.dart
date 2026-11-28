@@ -45,6 +45,7 @@ import '../plan/plan_screen.dart';
 import '../plus/plus_screen.dart';
 import '../tidy/ai_tidy_screen.dart';
 import '../tidy/local_tidy_screen.dart';
+import '../tidy/tidy_everything_screen.dart';
 import '../tidy/tidy_up_screen.dart';
 import 'chrome.dart';
 import 'routes.dart';
@@ -530,6 +531,10 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               TidyTool.duplicates =>
                 Chrome(screen: FeedbackScreens.tidyDuplicates, child: DuplicatesScreen(onBack: back)),
               TidyTool.pantry => Chrome(screen: FeedbackScreens.tidyPantry, child: PantryTidyScreen(onBack: back)),
+              TidyTool.everything => Chrome(
+                  screen: FeedbackScreens.tidyEverything,
+                  child: TidyEverythingScreen(onBack: back, onSignIn: openAccount),
+                ),
             };
           },
         ),

@@ -16,6 +16,7 @@ import '../../domain/cloud_contracts.dart';
 import '../../domain/feedback/feedback_status.dart' show NoFeedbackStatus;
 import '../../services/cloud_services.dart';
 import '../../services/sync/cloud_sync_gate.dart';
+import '../../domain/advanced_feature.dart';
 import '../common/advanced_features.dart';
 import '../common/apple_sign_in_button.dart';
 import '../common/google_sign_in_button.dart';
@@ -23,6 +24,7 @@ import '../common/legal_links.dart';
 import '../common/reviewer_sign_in.dart';
 import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
+import '../cooking/cook_voice_section.dart';
 import '../cooking/voice_pack_section.dart';
 import '../export/cookbook_flow.dart';
 import '../export/export_flow.dart';
@@ -132,7 +134,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                               const _SignedOutCard()
                             else ...<Widget>[
                               _ProfileCard(user),
-                              Semantics(header: true, child: const CategoryHeading('Sync')),
+                              // Todd's change (1.0.39): Settings in clear groups.
+                            Semantics(header: true, child: const CategoryHeading('Account and sync')),
                               // Todd's change (1.0.38): rows that change height by themselves never shrink back
                               // while Settings is open (NoShrink), so the page doesn't jump while you scroll.
                               NoShrink(child: StreamBuilder<int?>(
@@ -161,20 +164,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                       : const SizedBox.shrink(),
                                 )),
                             ],
-                            // 1.0.13: Plus became Advanced features (packs of actions; the family allowlist stays).
-                            Semantics(header: true, child: const CategoryHeading('Advanced features')),
-                            // Todd's change (1.0.15): the switch; off hides the packs, the example and every AI button.
-                            AdvancedFeaturesSwitch(enabled: !deleting),
-                            if (advanced)
-                              _StatusRow(
-                                icon: Icons.auto_awesome_rounded,
-                                title: entitlementLabel(plus),
-                                body: plus.source == EntitlementSource.family
-                                    ? 'Unlimited on this account.'
-                                    : 'Clean up, simplify, organize and read handwritten cards. See an example and the '
-                                        'packs.',
-                                onPressed: widget.onOpenPlus,
-                              ),
                             if (user != null) ...<Widget>[
                               OutlinePillButton(
                                 'Sign out',
@@ -191,8 +180,30 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                 style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
                               ),
                             ],
+                            // 1.0.13: Plus became Advanced features (packs of actions; the family allowlist stays).
+                            Semantics(header: true, child: const CategoryHeading('Advanced features')),
+                            // Todd's change (1.0.15): the switch; off hides the packs, the example and every AI button.
+                            AdvancedFeaturesSwitch(enabled: !deleting),
+                            // Todd's change (1.0.39): and each feature on its own.
+                            AdvancedFeatureSwitches(enabled: !deleting),
+                            if (advanced)
+                              _StatusRow(
+                                icon: Icons.auto_awesome_rounded,
+                                title: entitlementLabel(plus),
+                                body: plus.source == EntitlementSource.family
+                                    ? 'Unlimited on this account.'
+                                    : 'Clean up, simplify, organize and read handwritten cards. See an example and the '
+                                        'packs.',
+                                onPressed: widget.onOpenPlus,
+                              ),
+                            if (ref.watch(voicePackProvider) != null || (_cloud.naturalVoice != null && featureOn(ref, AdvancedFeature.voice)))
+                              Semantics(header: true, child: const CategoryHeading('Cooking and voice')),
+                            // Todd's change (1.0.22): the offline voice pack for hands-free (Android only).
+                            if (ref.watch(voicePackProvider) != null) VoicePackSection(enabled: !deleting),
+                            // Todd's change (1.0.39): natural voices for Cook mode.
+                            CookVoiceSection(enabled: !deleting),
                             // Settings > Import: the system file picker (no storage permission needed).
-                            Semantics(header: true, child: const CategoryHeading('Import')),
+                            Semantics(header: true, child: const CategoryHeading('Recipes')),
                             _StatusRow(
                               icon: Icons.archive_rounded,
                               title: fileImportLabel,
@@ -218,7 +229,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                               onPressed: deleting ? null : () => unawaited(startCookbook(context, ref)),
                             ),
                             NoShrink(child: PhotoBackupSection(enabled: !deleting)),
-                            Semantics(header: true, child: const CategoryHeading('Tidy up')),
                             _StatusRow(
                               icon: Icons.auto_fix_high_rounded,
                               title: 'Tidy up recipes and pantry',
@@ -227,8 +237,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                   : 'Find duplicates, tidy the pantry, restore photos. You approve every change.',
                               onPressed: deleting ? null : widget.onOpenTidyUp,
                             ),
-                            // Todd's change (1.0.22): the offline voice pack for hands-free (Android only).
-                            if (ref.watch(voicePackProvider) != null) VoicePackSection(enabled: !deleting),
                             if (widget.onOpenFamily != null && _cloud.family != null) ...<Widget>[
                               Semantics(header: true, child: const CategoryHeading('Family')),
                               _StatusRow(
@@ -239,7 +247,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                               ),
                             ],
                             if (widget.onOpenIdeas != null) ...<Widget>[
-                              Semantics(header: true, child: const CategoryHeading('Ideas')),
+                              Semantics(header: true, child: const CategoryHeading('Ideas and feedback')),
                               _StatusRow(
                                 icon: Icons.lightbulb_outline_rounded,
                                 title: 'Ideas board',
@@ -250,7 +258,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                             // Todd's change (1.0.20): what became of the feedback you sent ("Shipped in 1.0.x"). Not
                             // shown at all in a build with no Firebase (nothing could ever be read).
                             if (user != null && ref.watch(feedbackStatusProvider) is! NoFeedbackStatus) ...<Widget>[
-                              Semantics(header: true, child: const CategoryHeading('Feedback')),
+                              if (widget.onOpenIdeas == null)
+                                Semantics(header: true, child: const CategoryHeading('Ideas and feedback')),
                               // Todd's change (1.0.22): with an "Ideas from everyone" link at the top.
                               YourFeedbackSection(uid: user.uid, onOpenIdeas: deleting ? null : widget.onOpenIdeas),
                             ],

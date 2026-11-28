@@ -43,7 +43,10 @@ import 'consents/adapt_consent.dart';
 import 'ai/advanced_features_gate.dart';
 import 'ai/ai_gate.dart';
 import 'ai/ai_backed_recipe_ai.dart';
+import '../domain/advanced_feature.dart';
 import 'ai/ai_callable.dart';
+import 'voice/just_audio_out.dart';
+import 'voice/natural_voice.dart';
 import 'ai/functions_ai_gateway.dart';
 import 'auth/credential_manager_android.dart';
 import 'auth/apple_revoke.dart';
@@ -162,6 +165,10 @@ class CloudServices {
 
   /// Todd's change (1.0.37): this phone's push address for family grocery notifications. Null without a cloud.
   FamilyNotifyDevices? familyNotify;
+
+  /// Todd's change (1.0.39): natural voices for Cook mode (the `speak` callable). Null without a cloud: the phone's own
+  /// voice reads.
+  NaturalVoice? naturalVoice;
 
   /// Todd's change (1.0.33): the meal train's when-and-where (recipient + day notes). Null without a cloud.
   MealTrainDeliveryRemote? mealTrainDelivery;
@@ -307,6 +314,18 @@ class CloudServices {
       network: ConnectivityPhotoNetwork(),
     );
     if (fb.isAvailable) c.mealTrainDelivery = FirestoreMealTrainDelivery(fb);
+    if (fb.isAvailable) {
+      c.naturalVoice = NaturalVoice(
+        call: callableSpeak(FirebaseAiCallable(fb).call, reasonOf: (Object e) => switch (e) {
+              AiCallException(error: AiCallError.notDeployed) => 'old',
+              AiCallException(error: AiCallError.unauthenticated) => 'signedOut',
+              AiCallException(error: AiCallError.invalidArgument) => 'old',
+              _ => 'offline',
+            }),
+        audio: JustAudioOut(),
+        cacheDir: paths.cacheDir,
+      );
+    }
     if (kFamilyEnabled && fb.isAvailable) {
       c.family = c.makeFamily(FirestoreFamilyRemote(fb), onFamilySyncs: syncGate.setFamilySyncs)..start();
       // Todd's change (1.0.37): family shopping notify (this phone's push address).
@@ -369,7 +388,8 @@ class CloudServices {
     // first; off = nothing is sent and the consent sheet behind it is never reached.
     final AiGateway gated = aiGateway is AdvancedFeaturesGate
         ? aiGateway
-        : AdvancedFeaturesGate(aiGateway, () => data.settings.advancedFeaturesEnabled.first);
+        : AdvancedFeaturesGate(aiGateway, () => data.settings.advancedFeaturesEnabled.first,
+            off: () async => AdvancedFeature.parse(await data.settings.advancedOff.first));
     final PhotoBackup photoBackup = PhotoBackup(
       db: data.db,
       recipes: data.recipes,
@@ -524,17 +544,23 @@ class CloudServices {
   }
 
   /// Family (2026-11-27): the service over [remote], on this container's tables and repositories.
-  FamilyService makeFamily(FamilyRemote remote, {void Function(bool syncs)? onFamilySyncs}) => FamilyService(
-        remote: remote,
-        auth: auth,
-        route: data.familyRoute,
-        tables: FamilyTables(data.db),
-        recipes: data.recipes,
-        plan: data.plan,
-        grocery: data.grocery,
-        onFamilySyncs: onFamilySyncs,
-        now: data.clock,
-      );
+  FamilyService makeFamily(FamilyRemote remote, {void Function(bool syncs)? onFamilySyncs}) {
+    final FamilyService service = FamilyService(
+      remote: remote,
+      auth: auth,
+      route: data.familyRoute,
+      tables: FamilyTables(data.db),
+      recipes: data.recipes,
+      plan: data.plan,
+      grocery: data.grocery,
+      onFamilySyncs: onFamilySyncs,
+      now: data.clock,
+    );
+    // Todd's change (1.0.39): "For the whole family" off stops every advanced feature call too, not only the buttons.
+    final AiGateway g = aiGateway;
+    if (g is AdvancedFeaturesGate) g.familyOff = () => service.family.value?.advancedOff ?? false;
+    return service;
+  }
 
   /// Kotlin `LocalDataWipe.wipe(container, ...)`'s cloud steps: photo backup paused and sync halted (listeners off,
   /// scheduled drain cancelled, drain and apply locks held) around the wipe, file imports stopped first, cloud photos

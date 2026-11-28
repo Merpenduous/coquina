@@ -15,6 +15,7 @@ import '../../domain/model/models.dart';
 import '../../domain/search/library_sort.dart';
 import '../../domain/search/recipe_search.dart';
 import '../../services/cloud_services.dart';
+import '../../domain/advanced_feature.dart';
 import '../common/advanced_features.dart';
 import '../common/feature_flags.dart';
 import '../common/messages.dart';
@@ -607,9 +608,20 @@ class _RecipeCard extends StatelessWidget {
               if (meta.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: Spacing.xxs),
-                  child: Text(
-                    meta,
-                    style: Theme.of(context).textTheme.labelSmall!.copyWith(color: scheme.onSurfaceVariant),
+                  // Todd's change (1.0.39): a clock before the minutes.
+                  child: Row(
+                    children: <Widget>[
+                      if ((recipe.effectiveTotalMinutes ?? 0) > 0) ...<Widget>[
+                        Icon(Icons.schedule_rounded, size: 13, color: scheme.onSurfaceVariant),
+                        const SizedBox(width: 3),
+                      ],
+                      Flexible(
+                        child: Text(
+                          meta,
+                          style: Theme.of(context).textTheme.labelSmall!.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
             ],
@@ -640,10 +652,9 @@ class _RatingBadge extends StatelessWidget {
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          // Todd's change (1.0.39): how much you liked it, as stars.
           children: <Widget>[
-            Icon(Icons.star_rounded, color: scheme.primary, size: 14),
-            const SizedBox(width: 3),
-            Text('$rating', style: Theme.of(context).textTheme.labelSmall!.copyWith(color: scheme.onSurface)),
+            for (int i = 0; i < rating.clamp(1, 5); i++) Icon(Icons.star_rounded, color: scheme.primary, size: 13),
           ],
         ),
       ),
@@ -720,7 +731,7 @@ class _AddRecipeSheet extends ConsumerWidget {
       _AddOption(Icons.photo_camera_rounded, 'Snap a cookbook page', 'Read on your phone; keeps the photo',
           onSnap == null ? null : () => onSnap!('cookbook')),
       // Todd's change (1.0.15): a handwritten card needs Advanced features, so it goes while they are off.
-      if (advancedFeaturesOn(ref))
+      if (featureOn(ref, AdvancedFeature.snap))
         _AddOption(Icons.draw_rounded, 'Scan a handwritten card', 'Advanced features read it; keeps the original',
             onSnap == null ? null : () => onSnap!('handwritten')),
       _AddOption(Icons.edit_note_rounded, 'Write my own', 'Type it in, or paste the whole recipe', onWriteOwn),

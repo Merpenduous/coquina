@@ -151,6 +151,13 @@ class FakeFamilyRemote implements FamilyRemote {
   }
 
   @override
+  Future<void> setAdvancedOff(String familyId, bool off) async {
+    _check();
+    families[familyId] = families[familyId]!.copyWith(advancedOff: off);
+    _changed();
+  }
+
+  @override
   Future<void> rename(String familyId, String newName) async {
     _check();
     families[familyId] = families[familyId]!.copyWith(name: newName);

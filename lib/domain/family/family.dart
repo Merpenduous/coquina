@@ -46,7 +46,7 @@ final class FamilyMember {
 }
 
 final class Family {
-  const Family(this.id, this.name, this.members, {this.entitled = false});
+  const Family(this.id, this.name, this.members, {this.entitled = false, this.advancedOff = false});
 
   final String id;
   final String name;
@@ -57,10 +57,15 @@ final class Family {
   /// families/{fid}.entitled, kept by the familyStatus callable.
   final bool entitled;
 
+  /// Todd's change (1.0.39): families/{fid}.advancedOff, "for the whole family": advanced features are off in every
+  /// member's app (any member may switch it). Older apps never read or write it.
+  final bool advancedOff;
+
   bool get syncs => FamilySync.syncs(entitled);
 
-  Family copyWith({String? name, List<FamilyMember>? members, bool? entitled}) =>
-      Family(id, name ?? this.name, members ?? this.members, entitled: entitled ?? this.entitled);
+  Family copyWith({String? name, List<FamilyMember>? members, bool? entitled, bool? advancedOff}) => Family(
+      id, name ?? this.name, members ?? this.members,
+      entitled: entitled ?? this.entitled, advancedOff: advancedOff ?? this.advancedOff);
 
   @override
   bool operator ==(Object other) =>
@@ -68,10 +73,11 @@ final class Family {
       other.id == id &&
       other.name == name &&
       other.entitled == entitled &&
+      other.advancedOff == advancedOff &&
       _listEq(other.members, members);
 
   @override
-  int get hashCode => Object.hash(id, name, entitled, Object.hashAll(members));
+  int get hashCode => Object.hash(id, name, entitled, advancedOff, Object.hashAll(members));
 
   static bool _listEq(List<FamilyMember> a, List<FamilyMember> b) {
     if (a.length != b.length) return false;
@@ -317,6 +323,9 @@ abstract interface class FamilyRemote {
   Future<bool> refreshEntitlement();
 
   Future<void> rename(String familyId, String name);
+
+  /// Todd's change (1.0.39): the family-wide Advanced features switch (families/{fid}.advancedOff).
+  Future<void> setAdvancedOff(String familyId, bool off);
   Future<void> putRecipe(String familyId, FamilyRecipe recipe);
 
   /// Writes the changed wish fields with their per-field stamps ([deleted] = soft delete).

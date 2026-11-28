@@ -132,6 +132,7 @@ abstract final class FeedbackScreens {
   static const String tidyClean = 'Tidy up (clean up)';
   static const String tidyDuplicates = 'Tidy up (duplicates)';
   static const String tidyPantry = 'Tidy up (pantry)';
+  static const String tidyEverything = 'Tidy up (everything)';
   static const String canMake = 'You can make';
   static const String ideas = 'Ideas';
   static const String snap = 'Snap a recipe';
@@ -145,6 +146,6 @@ abstract final class FeedbackScreens {
     pantryStarter, welcome, welcomeSignIn, welcomeStarter, welcomeSamples, settings, plus, advancedDemo, mealTrains, mealTrain,
     newMealTrain, mealTrainSummary, recipeKeeper, importFile, shopMode, group, groupRecipe, cookTogetherHost,
     cookTogetherCook, tidyUp, tidyOrganize, tidyClean, tidyDuplicates, tidyPantry, canMake, ideas, snap, browse,
-    adapt,
+    adapt, tidyEverything,
   ];
 }

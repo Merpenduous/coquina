@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../design/components.dart';
 import '../../design/spacing.dart';
+import '../../domain/model/models.dart';
 import '../../domain/search/recipe_search.dart';
 import '../common/size_reporter.dart';
 import 'filters_panel.dart';
@@ -42,6 +43,12 @@ abstract final class SearchPanelKeys {
   /// Todd's change (1.0.19): the Filters button, and a picked filter's chip beside it (a tap takes it off).
   static const Key filters = ValueKey<String>('search-filters');
   static Key active(RecipeFilter f) => ValueKey<String>('search-active-$f');
+
+  /// Todd's change (1.0.39): the main row's own chips.
+  static const Key favorites = ValueKey<String>('search-favorites');
+  static const Key ease = ValueKey<String>('search-ease');
+  static const Key time = ValueKey<String>('search-time');
+  static const Key protein = ValueKey<String>('search-protein');
 }
 
 /// Search field, the Ingredients / Meal name ticks, and the Filters button with what is picked: the recipe box and
@@ -176,8 +183,11 @@ class _RecipeSearchPanelState extends State<RecipeSearchPanel> {
           ),
         ];
     Widget filtersButton() => _FiltersButton(count: result.query.filterCount, onPressed: () => _openPanel(layout));
+    // Todd's change (1.0.39): Favorites, Ease, Time and Protein have their own chips on the row; the rest of what is
+    // picked shows beside them.
     List<Widget> picked() => <Widget>[
           for (final RecipeFilter f in result.query.filters)
+            if (!f.sessionOnly && f is! RecipeFilterFavorites)
             TagChip(
               key: SearchPanelKeys.active(f),
               text: filterLabel(f),
@@ -231,11 +241,137 @@ class _RecipeSearchPanelState extends State<RecipeSearchPanel> {
               child: _ChipRow(children: <Widget>[
                 filtersButton(),
                 if (layout == PanelLayout.noTicks) ...searchIn(),
+                ..._mainChips(result),
                 ...picked(),
                 ...widget.rowTrailing,
               ]),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Todd's change (1.0.39, "Library filters"): Favorites, then Ease, Time and Protein, each a dropdown showing its
+/// choice with an x to take it off.
+extension on _RecipeSearchPanelState {
+  List<Widget> _mainChips(RecipeSearchResult result) {
+    final Set<RecipeFilter> on = result.query.filters;
+    T? pickedOf<T extends RecipeFilter>() {
+      for (final RecipeFilter f in on) {
+        if (f is T) return f;
+      }
+      return null;
+    }
+
+    void choose(RecipeFilter? now, RecipeFilter? next) {
+      if (now != null) widget.onToggle(now);
+      if (next != null && next != now) widget.onToggle(next);
+    }
+
+    final RecipeFilterEase? ease = pickedOf<RecipeFilterEase>();
+    final RecipeFilterTime? time = pickedOf<RecipeFilterTime>();
+    final RecipeFilterProtein? protein = pickedOf<RecipeFilterProtein>();
+    final List<String> proteins = _proteinsIn(result.all);
+    return <Widget>[
+      TagChip(
+        key: SearchPanelKeys.favorites,
+        text: 'Favorites',
+        selected: on.contains(RecipeFilter.favorites),
+        icon: Icons.favorite_rounded,
+        onPressed: () => widget.onToggle(RecipeFilter.favorites),
+      ),
+      _DropChip<RecipeFilter>(
+        key: SearchPanelKeys.ease,
+        name: 'Ease',
+        picked: ease,
+        label: ease?.level.label,
+        options: <(RecipeFilter, String)>[
+          for (final EaseLevel l in EaseLevel.values.reversed)
+            (RecipeFilter.ease(l), l.label),
+        ],
+        onPick: (RecipeFilter? f) => choose(ease, f),
+      ),
+      _DropChip<RecipeFilter>(
+        key: SearchPanelKeys.time,
+        name: 'Time',
+        picked: time,
+        label: time?.bucket.label,
+        options: <(RecipeFilter, String)>[
+          for (final TimeBucket b in TimeBucket.values) (RecipeFilter.time(b), '${b.label} (${b.note.toLowerCase()})'),
+        ],
+        onPick: (RecipeFilter? f) => choose(time, f),
+      ),
+      if (proteins.isNotEmpty || protein != null)
+        _DropChip<RecipeFilter>(
+          key: SearchPanelKeys.protein,
+          name: 'Protein',
+          picked: protein,
+          label: protein?.name,
+          options: <(RecipeFilter, String)>[
+            for (final String n in proteins) (RecipeFilter.protein(n), n),
+          ],
+          onPick: (RecipeFilter? f) => choose(protein, f),
+        ),
+    ];
+  }
+}
+
+/// The proteins found in [all], in [ProteinGuess.names] order (only the ones present). Remembered per list.
+List<Object?>? _proteinsFor;
+List<String> _proteinsSeen = const <String>[];
+
+List<String> _proteinsIn(List<Recipe>? all) {
+  if (all == null) return const <String>[];
+  if (identical(all, _proteinsFor)) return _proteinsSeen;
+  final Set<String> present = <String>{for (final Recipe r in all) ProteinGuess.of(r)};
+  _proteinsFor = all;
+  return _proteinsSeen = <String>[for (final String n in ProteinGuess.names) if (present.contains(n)) n];
+}
+
+class _DropChip<T> extends StatelessWidget {
+  const _DropChip({super.key, required this.name, required this.picked, required this.label, required this.options,
+      required this.onPick});
+
+  final String name;
+  final T? picked;
+  final String? label;
+  final List<(T, String)> options;
+  final ValueChanged<T?> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    if (picked != null) {
+      return Semantics(
+        button: true,
+        label: '$name: $label. Tap to take it off.',
+        excludeSemantics: true,
+        child: TagChip(text: label ?? name, selected: true, icon: Icons.close_rounded, onPressed: () => onPick(null)),
+      );
+    }
+    return Semantics(
+      button: true,
+      label: '$name filter',
+      excludeSemantics: true,
+      child: Builder(
+        builder: (BuildContext chip) => TagChip(
+          text: name,
+          selected: false,
+          icon: Icons.arrow_drop_down_rounded,
+          onPressed: () async {
+            final RenderBox box = chip.findRenderObject()! as RenderBox;
+            final RenderBox overlay = Overlay.of(chip).context.findRenderObject()! as RenderBox;
+            final Offset at = box.localToGlobal(Offset(0, box.size.height), ancestor: overlay);
+            final T? v = await showMenu<T>(
+              context: chip,
+              position: RelativeRect.fromLTRB(at.dx, at.dy, overlay.size.width - at.dx, 0),
+              items: <PopupMenuEntry<T>>[
+                for (final (T value, String text) in options) PopupMenuItem<T>(value: value, child: Text(text)),
+              ],
+            );
+            if (v != null) onPick(v);
+          },
+        ),
       ),
     );
   }

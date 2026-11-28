@@ -325,6 +325,9 @@ class DetailController {
   /// Todd's change (1.0.2): the "Clear" button beside the stars.
   void clearRating() => unawaited(_cloud.data.recipes.setRating(recipeId, null));
 
+  /// Todd's change (1.0.39): Easy / Medium / Takes effort, from the recipe screen.
+  void setEase(int ease) => unawaited(_cloud.data.recipes.setEase(recipeId, ease));
+
   void _say(String msg, {bool offerAgain = false}) =>
       _update(_local.copyWith(message: msg, messageId: _local.messageId + 1, offerAddAgain: offerAgain));
 

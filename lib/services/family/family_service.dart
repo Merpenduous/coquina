@@ -224,6 +224,13 @@ class FamilyService {
     await _remote.rename(f.id, name);
   }
 
+  /// Todd's change (1.0.39): advanced features off (or back on) for every member of the family.
+  Future<void> setAdvancedOff(bool off) async {
+    final Family? f = _family.value;
+    if (f == null) return;
+    await _remote.setAdvancedOff(f.id, off);
+  }
+
   /// After a pack purchase: the family may sync now.
   Future<void> recheck() async {
     if (_family.value == null) return;

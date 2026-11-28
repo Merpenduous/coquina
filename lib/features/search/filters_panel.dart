@@ -32,6 +32,9 @@ String filterLabel(RecipeFilter f) => switch (f) {
       RecipeFilterByCourse(:final course) => course.label,
       RecipeFilterDiet(:final String name) => name,
       RecipeFilterIngredient(:final String key) => IngredientKeys.label(key),
+      RecipeFilterEase(:final EaseLevel level) => level.label,
+      RecipeFilterTime(:final TimeBucket bucket) => bucket.label,
+      RecipeFilterProtein(:final String name) => name,
     };
 
 /// Ingredients shown before anything is typed in the panel's ingredient box.

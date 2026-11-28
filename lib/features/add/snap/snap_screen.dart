@@ -16,6 +16,7 @@ import '../../../domain/misc.dart';
 import '../../../domain/model/models.dart';
 import '../../../domain/snap/snap.dart';
 import '../../../services/cloud_services.dart';
+import '../../../domain/advanced_feature.dart';
 import '../../common/advanced_features.dart';
 import '../../common/platform_actions.dart';
 import '../../shell/providers.dart';
@@ -147,7 +148,8 @@ class _SnapScreenState extends ConsumerState<SnapScreen> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
-    final bool advanced = advancedFeaturesOn(ref);
+    // Todd's change (1.0.39): Snap's own switch counts too.
+    final bool advanced = featureOn(ref, AdvancedFeature.snap);
     return Scaffold(
       backgroundColor: scheme.surface,
       bottomNavigationBar: SafeArea(

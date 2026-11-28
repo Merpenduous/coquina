@@ -163,6 +163,12 @@ abstract class AiTidyController<T> {
     run();
   }
 
+  /// 1.0.39: true while Tidy everything is sending (the same recipes would go twice).
+  bool Function()? blockedBy;
+
+  /// Tidy everything marked recipes done in the same store: the "new" count is read again.
+  Future<void> recount() => _countDone();
+
   /// "Start over": every recipe counts as new again.
   Future<void> forgetDone() async {
     await done.forgetAll();
@@ -299,7 +305,7 @@ abstract class AiTidyController<T> {
 
   void run() {
     final AiTidyState<T> s = state.value;
-    if (s.stage != AiStage.pick || !canRun(s.readiness, needed(s))) return;
+    if (s.stage != AiStage.pick || !canRun(s.readiness, needed(s)) || (blockedBy?.call() ?? false)) return;
     _runStarted = DateTime.now();
     _update((AiTidyState<T> it) => it.copyWith(stage: AiStage.running, progress: (0, 0), stopping: false, error: null));
     unawaited(() async {
@@ -424,24 +430,10 @@ class OrganizeController extends AiTidyController<OrganizeSuggestion> {
       cloud.tidyAi.organize(recipes, keepGoing: keepGoing, onProgress: onProgress, onStep: onStep);
 
   @override
-  Map<String, Object?> valueToJson(OrganizeSuggestion v) => <String, Object?>{
-        'recipeId': v.recipeId,
-        'courses': <String>[for (final Course c in v.courses) c.wire],
-        'tags': v.tags,
-        'cuisine': v.cuisine,
-        'unsent': v.unsent,
-      };
+  Map<String, Object?> valueToJson(OrganizeSuggestion v) => organizeToJson(v);
 
   @override
-  OrganizeSuggestion? valueFromJson(Object? j) {
-    if (j is! Map<String, Object?>) return null;
-    List<String> texts(Object? x) => x is List<Object?> ? x.whereType<String>().toList() : const <String>[];
-    final Object? id = j['recipeId'];
-    final Object? cuisine = j['cuisine'];
-    if (id is! String || cuisine is! String) return null;
-    return OrganizeSuggestion(id, <Course>[for (final String w in texts(j['courses'])) ?Course.fromName(w)], texts(j['tags']),
-        cuisine, unsent: texts(j['unsent']));
-  }
+  OrganizeSuggestion? valueFromJson(Object? j) => organizeFromJson(j);
 
   @override
   bool changes(Recipe recipe, OrganizeSuggestion value) =>
@@ -478,18 +470,10 @@ class CleanUpController extends AiTidyController<CleanedText> {
       cloud.tidyAi.cleanUp(recipes, keepGoing: keepGoing, onProgress: onProgress, onStep: onStep);
 
   @override
-  Map<String, Object?> valueToJson(CleanedText v) =>
-      <String, Object?>{'title': v.title, 'ingredients': v.ingredients, 'steps': v.steps, 'changes': v.changes};
+  Map<String, Object?> valueToJson(CleanedText v) => cleanedToJson(v);
 
   @override
-  CleanedText? valueFromJson(Object? j) {
-    if (j is! Map<String, Object?>) return null;
-    List<String>? texts(Object? x) => x is List<Object?> && x.every((Object? e) => e is String) ? x.cast<String>() : null;
-    final Object? title = j['title'];
-    final List<String>? ing = texts(j['ingredients']), steps = texts(j['steps']), changes = texts(j['changes']);
-    if (title is! String || ing == null || steps == null || changes == null) return null;
-    return CleanedText(title, ing, steps, changes);
-  }
+  CleanedText? valueFromJson(Object? j) => cleanedFromJson(j);
 
   @override
   bool changes(Recipe recipe, CleanedText value) => CleanUpLogic.diff(recipe, value).isNotEmpty;
@@ -499,6 +483,37 @@ class CleanUpController extends AiTidyController<CleanedText> {
 
   @override
   Future<ApplyResult> apply(List<(Recipe, CleanedText)> rows, {required bool replace}) => cloud.tidy.applyCleanUp(rows);
+}
+
+/// The saved-run JSON of an Organize suggestion and a Clean up answer (also used by Tidy everything).
+Map<String, Object?> organizeToJson(OrganizeSuggestion v) => <String, Object?>{
+      'recipeId': v.recipeId,
+      'courses': <String>[for (final Course c in v.courses) c.wire],
+      'tags': v.tags,
+      'cuisine': v.cuisine,
+      'unsent': v.unsent,
+    };
+
+OrganizeSuggestion? organizeFromJson(Object? j) {
+  if (j is! Map<String, Object?>) return null;
+  List<String> texts(Object? x) => x is List<Object?> ? x.whereType<String>().toList() : const <String>[];
+  final Object? id = j['recipeId'];
+  final Object? cuisine = j['cuisine'];
+  if (id is! String || cuisine is! String) return null;
+  return OrganizeSuggestion(id, <Course>[for (final String w in texts(j['courses'])) ?Course.fromName(w)], texts(j['tags']),
+      cuisine, unsent: texts(j['unsent']));
+}
+
+Map<String, Object?> cleanedToJson(CleanedText v) =>
+    <String, Object?>{'title': v.title, 'ingredients': v.ingredients, 'steps': v.steps, 'changes': v.changes};
+
+CleanedText? cleanedFromJson(Object? j) {
+  if (j is! Map<String, Object?>) return null;
+  List<String>? texts(Object? x) => x is List<Object?> && x.every((Object? e) => e is String) ? x.cast<String>() : null;
+  final Object? title = j['title'];
+  final List<String>? ing = texts(j['ingredients']), steps = texts(j['steps']), changes = texts(j['changes']);
+  if (title is! String || ing == null || steps == null || changes == null) return null;
+  return CleanedText(title, ing, steps, changes);
 }
 
 /// Todd's change (1.0.25): the run's progress as recipe ranges, not batch numbers: "Recipes 21–40 of 940" (Organize,

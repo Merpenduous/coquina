@@ -7,58 +7,63 @@ import '../../design/spacing.dart';
 import '../../design/type.dart';
 import '../../domain/kotlin_compat.dart';
 import '../../domain/model/models.dart';
+import '../../domain/search/library_filters.dart';
 import '../add/form_fields.dart';
 import 'cooking_controller.dart';
 
-/// Todd's change (1.0.5): the five "how easy was this to make" faces, red frown (1, hard) to green smile (5, easy).
-const List<(IconData, String)> easeFaces = <(IconData, String)>[
-  (Icons.sentiment_very_dissatisfied_rounded, 'Very hard'),
-  (Icons.sentiment_dissatisfied_rounded, 'Hard'),
-  (Icons.sentiment_neutral_rounded, 'OK'),
-  (Icons.sentiment_satisfied_rounded, 'Easy'),
-  (Icons.sentiment_very_satisfied_rounded, 'Very easy'),
-];
-
-/// Red to green through amber (each face readable on the page in light and dark).
-const List<Color> easeColors = <Color>[
-  Color(0xFFD32F2F),
-  Color(0xFFEF6C00),
-  Color(0xFFF9A825),
-  Color(0xFF7CB342),
-  Color(0xFF2E7D32),
-];
-
-/// "How easy was this to make?" as five faces; the picked one is full colour and larger, the rest faded.
+/// "How easy was this to make?" Todd's change (1.0.39): three levels, Takes effort / Medium / Easy, drawn as one, two
+/// or three smiling faces; a pick writes 1, 3 or 5 (the stored 1..5 scale, which older apps and the web app read).
 class EaseRow extends StatelessWidget {
   const EaseRow({super.key, required this.ease, required this.onPick});
 
   final int? ease;
   final ValueChanged<int> onPick;
 
+  static const List<Color> _colors = <Color>[Color(0xFFEF6C00), Color(0xFFF9A825), Color(0xFF2E7D32)];
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Row(
+    final EaseLevel? picked = EaseLevel.of(ease);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
-        for (int i = 1; i <= 5; i++)
+        for (final EaseLevel l in EaseLevel.values)
           Semantics(
-            label: 'How easy: ${easeFaces[i - 1].$2}',
+            label: 'How easy: ${l.label}',
             button: true,
-            selected: ease == i,
+            selected: picked == l,
             excludeSemantics: true,
-            child: IconButton(
-              key: ValueKey<String>('ease-$i'),
-              onPressed: () => onPick(i),
-              iconSize: ease == i ? 44 : 36,
-              icon: Icon(
-                easeFaces[i - 1].$1,
-                color: ease == null || ease == i ? easeColors[i - 1] : scheme.outlineVariant,
+            child: InkWell(
+              key: ValueKey<String>('ease-${l.stored}'),
+              borderRadius: const BorderRadius.all(Radius.circular(24)),
+              onTap: () => onPick(l.stored),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Spacing.xs, vertical: Spacing.xs),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        for (int i = 0; i < l.faces; i++)
+                          Icon(
+                            Icons.sentiment_very_satisfied_rounded,
+                            size: picked == l ? 28 : 24,
+                            color: picked == null || picked == l ? _colors[l.faces - 1] : scheme.outlineVariant,
+                          ),
+                      ],
+                    ),
+                    Text(l.label, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: scheme.onSurfaceVariant)),
+                  ],
+                ),
               ),
             ),
           ),
       ],
-    );
+    ));
   }
 }
 
@@ -129,7 +134,7 @@ class MadeItContent extends StatelessWidget {
         const SizedBox(height: Spacing.sm),
         EaseRow(ease: ease, onPick: onEase),
         Text(
-          ease == null ? "We'll ask how it tasted in half an hour." : '${easeFaces[ease! - 1].$2} to make',
+          ease == null ? "We'll ask how it tasted in half an hour." : '${EaseLevel.of(ease)!.label} to make',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
         ),

@@ -12,13 +12,14 @@ import '../../domain/model/models.dart';
 import '../../domain/recipe_photos.dart';
 import '../../services/cloud_services.dart';
 import '../../services/tidy/tidy_repository.dart';
+import '../../domain/advanced_feature.dart';
 import '../common/advanced_features.dart';
 import '../common/ai_quota_line.dart';
 import '../shell/providers.dart';
 import 'tidy_parts.dart';
 
 /// Kotlin `TidyTool`: the four options, by the names the route carries.
-enum TidyTool { organize, cleanUp, duplicates, pantry }
+enum TidyTool { organize, cleanUp, duplicates, pantry, everything }
 
 extension TidyToolWire on TidyTool {
   /// The Kotlin enum name (the route's `tool` segment).
@@ -27,6 +28,7 @@ extension TidyToolWire on TidyTool {
         TidyTool.cleanUp => 'CLEAN_UP',
         TidyTool.duplicates => 'DUPLICATES',
         TidyTool.pantry => 'PANTRY',
+        TidyTool.everything => 'EVERYTHING',
       };
 }
 
@@ -118,6 +120,10 @@ class _TidyUpScreenState extends ConsumerState<TidyUpScreen> {
     final TextTheme text = Theme.of(context).textTheme;
     // Todd's change (1.0.15): Advanced features off = no Organize / Clean up and no use count, only the free tools.
     final bool advanced = advancedFeaturesOn(ref);
+    // Todd's change (1.0.39): each tool also hides when its own switch is off.
+    final bool organizeOn = featureOn(ref, AdvancedFeature.organize);
+    final bool cleanUpOn = featureOn(ref, AdvancedFeature.cleanUp);
+    final bool anyTidy = organizeOn || cleanUpOn || featureOn(ref, AdvancedFeature.simplify);
     return TidyScaffold(
       title: 'Tidy up',
       onBack: widget.onBack,
@@ -138,6 +144,17 @@ class _TidyUpScreenState extends ConsumerState<TidyUpScreen> {
                         style: text.bodyMedium!.copyWith(color: scheme.onSurface)),
                     if (advanced) ...<Widget>[
                       Semantics(header: true, child: const CategoryHeading('Advanced features')),
+                      // Todd's change (1.0.39): all three in one go, with one review.
+                      if (anyTidy)
+                      _Option(
+                        icon: Icons.cleaning_services_rounded,
+                        title: 'Tidy everything',
+                        body: 'Clean up, Organize and Simplify every new or edited recipe in one go, with one review at '
+                            'the end.',
+                        cost: 'Shows the uses before it starts',
+                        onPressed: () => widget.onOpen(TidyTool.everything),
+                      ),
+                      if (organizeOn)
                       _Option(
                         icon: Icons.auto_awesome_rounded,
                         title: 'Organize recipes',
@@ -145,6 +162,7 @@ class _TidyUpScreenState extends ConsumerState<TidyUpScreen> {
                         cost: '1 advanced feature use for every 20 recipes',
                         onPressed: () => widget.onOpen(TidyTool.organize),
                       ),
+                      if (cleanUpOn)
                       _Option(
                         icon: Icons.auto_fix_high_rounded,
                         title: 'Clean up recipes',
