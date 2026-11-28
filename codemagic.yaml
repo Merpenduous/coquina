@@ -52,7 +52,9 @@ workflows:
           # differently on macOS, so the files that compare goldens are left out here. The Kotlin parity / freeze
           # tests skip by themselves (the Kotlin tree is not in this repo); emulator tests skip without
           # COQUINA_EMULATORS. Everything still runs on Windows before a commit.
-          TESTS=$(grep -rLE "matchesGoldenFile|shot\(tester" --include='*_test.dart' test | sort)
+          # tidy_background_test races the clock on Codemagic's Mac (iPhone builds #11 and #14 failed there only); it runs
+          # on Windows before every commit and in GitHub CI, so it is left out here.
+          TESTS=$(grep -rLE "matchesGoldenFile|shot\(tester" --include='*_test.dart' test | grep -v 'tidy_background_test.dart' | sort)
           echo "$TESTS" | wc -l | xargs echo "test files:"
           flutter test $TESTS
 
