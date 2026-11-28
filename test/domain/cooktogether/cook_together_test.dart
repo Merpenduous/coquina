@@ -316,7 +316,7 @@ void main() {
 
   // The rules file is shared with the Kotlin app; a limit that drifts from it makes every write of that shape fail on
   // the live server.
-  final File rulesFile = File('../firebase/firestore.rules');
+  final File rulesFile = File(File('firebase/firestore.rules').existsSync() ? 'firebase/firestore.rules' : '../firebase/firestore.rules');
   test('Dart: the limits and shapes match firestore.rules (Cook Together)', () {
     final String all = rulesFile.readAsStringSync().replaceAll('\r', '');
     final int from = all.indexOf('function cookRecipeOk');

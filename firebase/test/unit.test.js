@@ -162,8 +162,10 @@ test('seed-allowlist: list file is normalised and validated', () => {
   assert.throws(() => parseList('{"emails":"x"}'));
 });
 
-test('the real family list file exists locally and is git-ignored', () => {
-  const file = path.join(__dirname, '..', 'tools', 'family-allowlist.local.json');
+// Only on Todd's PC: the real list is never in the repo (CI has none), so the test skips where the file is absent.
+const familyListFile = path.join(__dirname, '..', 'tools', 'family-allowlist.local.json');
+test('the real family list file exists locally and is git-ignored', { skip: !fs.existsSync(familyListFile) && 'no local list (CI)' }, () => {
+  const file = familyListFile;
   assert.ok(parseList(fs.readFileSync(file, 'utf8')).emails.length >= 1);
   const ignore = fs.readFileSync(path.join(__dirname, '..', '..', '..', '.gitignore'), 'utf8');
   assert.match(ignore, /^Claude\/firebase\/tools\/family-allowlist\.local\.json\r?$/m);

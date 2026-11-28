@@ -26,7 +26,7 @@ describe('feedback-digest guard (pure)', () => {
     assert.equal(decideTarget(['--project', 'some-other', '--emulator'], {}).ok, false);
     const real = decideTarget(['--project', 'recipe-14bb2'], {});
     assert.deepEqual(real, { ok: true, project: 'recipe-14bb2', emulatorHost: null, real: true, out: DEFAULT_OUT });
-    assert.match(DEFAULT_OUT.replace(/\\/g, '/'), /Recipe\/Outputs\/feedback\/feedback\.md$/);
+    assert.match(DEFAULT_OUT.replace(/\\/g, '/'), /Outputs\/feedback\/feedback\.md$/);
   });
 
   it('a real run is refused while FIRESTORE_EMULATOR_HOST is set; --emulator uses it', () => {

@@ -66,7 +66,7 @@ void main() {
   });
 
   // ---- Dart-only (not in FeedbackTest.kt): the limits must match firestore.rules, which old and new phones share.
-  final File rulesFile = File('../firebase/firestore.rules');
+  final File rulesFile = File(File('firebase/firestore.rules').existsSync() ? 'firebase/firestore.rules' : '../firebase/firestore.rules');
   test('dartOnly_limitsAndKeysMatchFirestoreRules', () {
     final String all = rulesFile.readAsStringSync();
     final int from = all.indexOf('function feedbackOk');

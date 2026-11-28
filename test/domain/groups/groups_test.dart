@@ -229,8 +229,8 @@ void main() {
       cases.forEach((double avg, String expected) => expect(Ratings.format(avg), expected, reason: '$avg'));
     });
 
-    final File groupsJs = File('../firebase/functions/groups.js');
-    final File rulesFile = File('../firebase/firestore.rules');
+    final File groupsJs = File(File('firebase/functions/groups.js').existsSync() ? 'firebase/functions/groups.js' : '../firebase/functions/groups.js');
+    final File rulesFile = File(File('firebase/firestore.rules').existsSync() ? 'firebase/firestore.rules' : '../firebase/firestore.rules');
     test('alphabetAndLengthMatchJoinGroupAndTheRules', () {
       final String js = groupsJs.readAsStringSync();
       expect(RegExp(r"const INVITE_ALPHABET = '([A-Z0-9]+)';").firstMatch(js)!.group(1), InviteCodes.alphabet);
