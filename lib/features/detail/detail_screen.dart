@@ -832,7 +832,12 @@ class _SourceLine extends StatelessWidget {
   Widget build(BuildContext context) {
     // A Recipe Keeper import keeps its id in sourceUrl: "recipekeeper:<id>" is not a link (only the name shows), and a
     // real link drops its "#recipekeeper=<id>" fragment before it is opened.
-    final String? url = RecipeKeeperMapper.linkOf(recipe.sourceUrl);
+    final String? link = RecipeKeeperMapper.linkOf(recipe.sourceUrl);
+    // Security review (1.0.38): only a web link is tappable; anything else shows as plain text.
+    final String? url = link != null && openableLink(link) && !link.toLowerCase().startsWith('tel') &&
+            !link.toLowerCase().startsWith('mailto')
+        ? link
+        : null;
     final String? sourceName = recipe.sourceName;
     String? name = (sourceName != null && sourceName.kotlinIsNotBlank) ? sourceName : null;
     if (name == null && url != null) {

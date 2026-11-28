@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
@@ -383,7 +384,7 @@ class ImportFileController {
     if (text == null || !active()) return null;
     final LearnedFormat? m = fresh ?? await book.match(c.displayName, text);
     if (m == null) return null;
-    final List<LearnedRecipe> got = await compute(_readLearned, (m, text));
+    final List<LearnedRecipe> got = await readLearnedBounded(m, text);
     if (got.isEmpty || !active()) return null;
     final File json = File('${c.workDir.path}${Platform.pathSeparator}learned-${DateTime.now().microsecondsSinceEpoch}.json');
     await c.workDir.create(recursive: true);
@@ -432,7 +433,7 @@ class ImportFileController {
           }
           final LearnedFormat? m = LearnedFormat.fromJson(answer);
           final List<LearnedRecipe> expected = LearnedFormat.answerRecipes(answer);
-          final List<LearnedRecipe> read = m == null ? const <LearnedRecipe>[] : await compute(_readLearned, (m, text));
+          final List<LearnedRecipe> read = m == null ? const <LearnedRecipe>[] : await readLearnedBounded(m, text);
           if (m == null || !LearnedFormat.agrees(read, expected)) {
             return _set(ImportFileRefused(learnFailed, null, was.canTreatAsText));
           }
@@ -741,5 +742,33 @@ class ImportFileController {
   static const String gone = "We couldn't open that file. It may have been moved or deleted. Choose it again.";
 }
 
-/// Off the main isolate: [m] reads [text].
-List<LearnedRecipe> _readLearned((LearnedFormat, String) a) => a.$1.read(a.$2);
+/// Off the main isolate: [m] reads [text], for at most [limit]. Security review (1.0.38): a shared format is written by
+/// someone else, and a pattern in it that backtracks forever would otherwise keep the import (and the phone's CPU)
+/// busy until the app is killed. Past [limit] the reading isolate is killed and nothing is read (the import falls back
+/// to its usual "couldn't read this" path).
+Future<List<LearnedRecipe>> readLearnedBounded(LearnedFormat m, String text,
+    {Duration limit = const Duration(seconds: 20)}) async {
+  final ReceivePort port = ReceivePort();
+  Isolate? isolate;
+  try {
+    isolate = await Isolate.spawn<(SendPort, LearnedFormat, String)>(_readLearnedEntry, (port.sendPort, m, text),
+        onExit: port.sendPort, onError: port.sendPort);
+    final Object? got = await port.first.timeout(limit);
+    return got is List<LearnedRecipe> ? got : const <LearnedRecipe>[];
+  } on Object {
+    return const <LearnedRecipe>[];
+  } finally {
+    isolate?.kill(priority: Isolate.immediate);
+    port.close();
+  }
+}
+
+void _readLearnedEntry((SendPort, LearnedFormat, String) a) {
+  List<LearnedRecipe> out;
+  try {
+    out = a.$2.read(a.$3);
+  } on Object {
+    out = const <LearnedRecipe>[];
+  }
+  Isolate.exit(a.$1, out);
+}

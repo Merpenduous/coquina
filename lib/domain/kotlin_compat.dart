@@ -1563,6 +1563,10 @@ abstract class KotlinRandom {
   /// Kotlin `Random.Default` (not reproducible, like Kotlin's).
   static final KotlinRandom defaultRandom = _DartBackedRandom(math.Random());
 
+  /// Security review (1.0.38): a cryptographically secure source, for anything that is a secret (invite codes, ids
+  /// that act as one). Dart's plain Random() is not meant for secrets.
+  static final KotlinRandom secureRandom = _DartBackedRandom(math.Random.secure());
+
   /// `nextBits(bitCount)`: [bitCount] (0..32) random bits as a non-negative int (signed when bitCount is 32).
   int nextBits(int bitCount);
 

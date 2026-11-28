@@ -230,6 +230,7 @@ void main() {
       'simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain', 'organize', 'tidy', //
       'scan', 'learnformat', // Todd's changes (1.0.10 / 1.0.11)
       'adapt', // Todd's change (1.0.21)
+      'tidybatch', // Todd's change (1.0.38): batch Clean up
       'adaptsave', // Todd's change (1.0.22): handled by aiRequest before its AI_KINDS check (no model call)
     };
     for (final AiKind it in AiKind.values) {

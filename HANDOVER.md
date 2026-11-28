@@ -23,6 +23,56 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
+## 1.0.38 (2026-11-28): batch Clean up, steady Settings, security review fixes
+
+- **Batch Clean up** (Todd's queue: "batch Clean up like Organize"): `TidyAi(batchCleanUp: true)` in the app (off under
+  tests) sends up to 6 recipes per aiRequest, kind `tidybatch`, payload `{"recipes":[{"id":"r0",...}]}` (ids are the
+  places in the batch, no recipe id leaves the phone; `TidyAi.cleanUpBatches` also caps the payload at 18,000 chars).
+  Each answer entry is checked on its own exactly like a single `tidy` (CleanUpLogic.parse + TidyFilters.dropTrivial);
+  `refused: true` entries or ones failing the phone's check are skipped and the rest land. Uses counted = recipes
+  changed (server `givenBack`, `AiResultOk.givenBack`). A server without the kind answers invalid-argument ->
+  notOnYetMessage with nothing counted: the run falls back to one recipe at a time and remembers (`_batchUnsupported`).
+  Progress line follows `TidyAi.cleanUpPerCall`. Tests: test/services/tidy/tidy_batch_test.dart.
+  Server (`Recipe\Claude\firebase\functions`): kind `tidybatch` in config.js AI_KINDS + lib/aiKinds.js (the model
+  returns only changed lines: `ingredientEdits` / `stepEdits` [{index, text}], 12,000 max tokens) + lib/aiGuards.js
+  (`tidyBatchPayloadProblem`, `repairTidyBatch` rebuilds each recipe and runs repairTidy + tidyProblem, a failing
+  recipe comes back as its original with `refused: true`; `TIDY_BATCH_MAX` 6) + lib/ledger.js (`batchSize`: 1 action
+  per recipe) + index.js (family branch counts one use per recipe; `giveBack(n)` partial refunds; a batch that changed
+  nothing is free, otherwise `givenBack` = unchanged + refused). Backups `*.bak-2026-11-28c`.
+- **Steady Settings** (Todd 05:49Z "shaky Settings scrolling"): `lib/design/no_shrink.dart` (`NoShrink` keeps the
+  tallest height a row has had while on screen) around the last-synced row, the sync badge, the needs-a-pack row and
+  Photo backup in account_screen.dart. Test: test/design/no_shrink_test.dart.
+- **Security + stability review** (Todd 05:51Z). Findings, worst first; all fixed unless marked:
+  1. Medium: a shared import format (importFormats/*, read by every phone) could be OVERWRITTEN by any account saving
+     a mapping with the same file signature, and could carry a regex that backtracks forever (every phone importing a
+     matching file would hang). Fixed: saveImportFormat keeps the first sharer's format (index.js); lib/importFormats.js
+     `regexOk` refuses nested repeats and backreferences (test/importFormats.test.js); the app reads learned formats in
+     a killable isolate with a 20 s limit (`readLearnedBounded`, test/features/importfile/learned_bounded_test.dart).
+  2. Medium: group invite codes and group ids came from Dart's plain `Random()`. Fixed: `KotlinRandom.secureRandom`
+     (Random.secure) by default in InviteCodes.generate and GroupsRepository.
+  3. Low/Medium: a recipe's source link (from a web page, a file or another member's shared/family recipe) was handed
+     to the OS whatever its scheme (`intent:`, market:, file: ...). Fixed: `openableLink` (http/https with a host,
+     mailto, tel) in PlatformActions.openUrl/openLink; the detail screen makes only web links tappable.
+  4. Low (web): the same source link on coquina.classical.coffee became an `<a href>` unchecked (CSP already blocks
+     javascript:) and a malformed URL threw and blanked the recipe page. Fixed: `webLink` in web/src/model.js
+     (tests); **web deploy waits for Todd**.
+  5. Low, noted only: family notify trusted `authType === 'app_user'`, a value the SDK's type list leaves out; now any
+     non-system writer with an id counts, and membership is still checked (index.js).
+  Accepted / not changed: App Check stays off for the AI/family callables (GrapheneOS); unauthenticated feedback
+  create (spam) is bounded only by its shape; a new idea is visible for the seconds before onIdeaCreated hides it;
+  /api/import in the Worker follows redirects (Workers have no private network to reach); importFormats fetch is
+  `limit(200)`. Reviewed and fine: storage rules, users/* tree, families/groups/meal-train/cook-session rules,
+  invites, feedback/ideas/reports rules, deleteAccount, RevenueCat webhook (timing-safe secret), the Worker's ID token
+  check, the in-app browser's navigation policy, deep links (join opens a prefilled form, never joins by itself), no
+  secrets in git, no tokens or emails in logs.
+- Server tests: functions unit 114/114 (`node --test test/*.test.js` in functions/), emulator suite 218/218 (alt ports:
+  `$env:FUNCTIONS_EMULATOR_HOST='127.0.0.1:5301'; firebase emulators:exec --config firebase.emu-alt.local.json
+  --only firestore,functions,auth,storage --project demo-coquina "npm test"`; port 8080 is taken on this PC).
+- **Deploy (Todd runs it; the classifier refuses it from a session)**, from `Recipe\Claude\firebase`:
+  `powershell -NoProfile -File tools\with-deployer.ps1 firebase deploy --only functions --project recipe-14bb2`
+  (aiRequest tidybatch, saveImportFormat, onFamilyGroceryAdded). Web: `cd Recipe\Claude\web; npm run deploy` with the
+  wrangler OAuth login and CLOUDFLARE_API_TOKEN unset.
+
 ## 1.0.37 (2026-11-28): Print a cookbook (PDF), family shopping notify
 
 - **Cookbook PDF** (ideas board + Todd 04:18Z): Settings > Print a cookbook (`lib/features/export/cookbook_flow.dart`):

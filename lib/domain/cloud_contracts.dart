@@ -316,9 +316,6 @@ enum AiKind {
   organize('ORGANIZE'),
   tidy('TIDY'),
 
-  /// Todd's change (1.0.38): batch Clean up, up to 6 recipes per call (1 use per recipe it changed).
-  tidyBatch('TIDY_BATCH'),
-
   /// Todd's change (1.0.10): read photos of a handwritten card or a cookbook page (counts as 2 uses on the server).
   scan('SCAN'),
 
@@ -329,7 +326,11 @@ enum AiKind {
   adapt('ADAPT'),
 
   /// Todd's change (1.0.22): Save of a "partly" Adapt answer: pays 1 use on the server, no model call.
-  adaptSave('ADAPT_SAVE');
+  adaptSave('ADAPT_SAVE'),
+
+  /// Todd's change (1.0.38): batch Clean up, up to 6 recipes per call (1 use per recipe it changed). Last, so the
+  /// older kinds keep their places.
+  tidyBatch('TIDY_BATCH');
 
   const AiKind(this.wire);
 

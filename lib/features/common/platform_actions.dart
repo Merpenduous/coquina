@@ -94,6 +94,7 @@ class DevicePlatformActions extends PlatformActions {
 
   @override
   Future<void> openUrl(String url) async {
+    if (!openableLink(url)) return; // security review (1.0.38): web, mail and phone links only
     try {
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } on Object catch (e) {
@@ -103,6 +104,7 @@ class DevicePlatformActions extends PlatformActions {
 
   @override
   Future<bool> openLink(String url) async {
+    if (!openableLink(url)) return false;
     try {
       // An https link opens in the app that claims it (Android app links: the Meijer app), else the browser.
       return await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -202,4 +204,17 @@ Future<String?> copyPhotoInto(Directory dir, String pickedPath, String name) asy
   } on Object {
     return null;
   }
+}
+
+/// Security review (1.0.38): the only links Coquina hands to another app. A recipe's source link comes from a web page,
+/// an imported file or another person (a shared or family recipe), so an `intent:` or other app scheme there must
+/// not start some other app with whatever it carries.
+bool openableLink(String url) {
+  final Uri? u = Uri.tryParse(url.trim());
+  if (u == null) return false;
+  return switch (u.scheme.toLowerCase()) {
+    'http' || 'https' => u.host.isNotEmpty,
+    'mailto' || 'tel' => true,
+    _ => false,
+  };
 }

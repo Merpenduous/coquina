@@ -29,7 +29,7 @@ class GroupsRepository {
     required this._outbox,
     required this._clock,
     KotlinRandom? random,
-  }) : _random = random ?? KotlinRandom.defaultRandom {
+  }) : _random = random ?? KotlinRandom.secureRandom { // invite codes and group ids (security review 1.0.38)
     // Always the CURRENT account (a late emission must not switch back to an old one).
     String? last;
     bool first = true;

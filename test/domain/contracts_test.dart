@@ -159,7 +159,9 @@ void main() {
             // Todd's change (1.0.21): "Adapt to my preferences".
             'ADAPT',
             // Todd's change (1.0.22): Save of a "partly" Adapt answer.
-            'ADAPT_SAVE']);
+            'ADAPT_SAVE',
+            // Todd's change (1.0.38): batch Clean up.
+            'TIDY_BATCH']);
       expect(AiKind.fromWire('MEAL_TRAIN_IDEAS'), AiKind.mealTrainIdeas);
     });
 

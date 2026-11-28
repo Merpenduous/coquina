@@ -407,9 +407,10 @@ abstract final class InviteCodes {
 
   static final RegExp _shape = RegExp('^[$alphabet]{$length}\$');
 
-  /// [random] defaults to Kotlin's `Random.Default` ([KotlinRandom.defaultRandom]).
+  /// [random] defaults to a secure source ([KotlinRandom.secureRandom], security review 1.0.38): the code is the
+  /// only key to the group, so it must not be guessable from the phone's ordinary random numbers.
   static String generate({KotlinRandom? random}) {
-    final KotlinRandom r = random ?? KotlinRandom.defaultRandom;
+    final KotlinRandom r = random ?? KotlinRandom.secureRandom;
     final StringBuffer sb = StringBuffer();
     for (int i = 0; i < length; i++) {
       sb.write(alphabet[r.nextInt(alphabet.length)]);
