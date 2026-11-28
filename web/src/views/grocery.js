@@ -6,6 +6,7 @@ import { state, uid, space } from '../store.js';
 import { entryRecipe } from './plan.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, groceryKey, listOf, newGroceryFields, parseQuantity, displayName } from '../model.js';
+import { familyToggle } from './family_toggle.js';
 
 const ui = { list: '', sel: new Set() };
 
@@ -78,7 +79,8 @@ export function renderGrocery(main) {
       .catch(() => toast("Couldn't add it. Check your connection."));
   };
 
-  add(main, 
+  add(main,
+    familyToggle(),
     h('div.page-head', h('h1', 'Grocery list'), h('div.tools', h('button.btn.ghost', { onclick: () => window.print() }, 'Print list'))),
     h('div.chips', [['', 'All'], ...stores.map((s) => [s, s])].map(([v, label]) =>
       h('button.chip', {

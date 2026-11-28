@@ -20,6 +20,8 @@ export const state = {
   syncBlocked: false,
   entitled: null, // from users/{uid}/entitlements/actions; null = unknown (family-allowlist accounts read as false here)
   familyId: null,
+  familyIds: [], // app 1.0.41+: every family the person is in (familyMembers/{uid}.familyIds); familyId is the current one
+  familyNames: new Map(), // family id -> name, for the Me | Family toggle
   family: null, // families/{fid} data
   space: null, // 'users/{uid}' or 'families/{fid}': where plan and grocery live right now
 };
@@ -87,12 +89,38 @@ function watchFamily(fid) {
   if (!fid) { state.loaded.family = true; pickSpace(); return; }
   familyDocUnsub = watchDoc(`families/${fid}`, (data) => {
     state.family = data;
+    if (data?.name) state.familyNames.set(fid, data.name);
     state.loaded.family = true;
     pickSpace();
     changed();
   }, () => { state.family = null; state.loaded.family = true; pickSpace(); changed(); });
   // Recompute "is anyone entitled" on open (the app does the same); harmless if it fails.
   call('familyStatus', {}).catch(() => {});
+}
+
+/** Reads a family's name once (a member may read families/{fid}). */
+function loadFamilyName(id) {
+  if (state.familyNames.has(id)) return;
+  state.familyNames.set(id, '');
+  const unsub = watchDoc(`families/${id}`, (data) => {
+    unsub?.();
+    if (data?.name) { state.familyNames.set(id, data.name); changed(); }
+  }, () => {});
+}
+
+/**
+ * Todd's change (app/web 1.0.43): "a toggle to go between family and me". The family the toggle's Family side goes
+ * to: the current one, else the one last shown on this browser, else the first.
+ */
+export function toggleFamilyId() {
+  if (state.familyId) return state.familyId;
+  const last = state.user ? localStorage.getItem(`coquina.lastFamily.${state.user.uid}`) : null;
+  return last && state.familyIds.includes(last) ? last : (state.familyIds[0] || null);
+}
+
+/** Switches this ACCOUNT's current family (null = just me), as the phones do; the watcher re-routes the plan and list. */
+export function switchFamily(familyId) {
+  return call('switchFamily', { familyId: familyId || null });
 }
 
 export function setUser(user) {
@@ -108,6 +136,8 @@ export function setUser(user) {
   state.syncBlocked = false;
   state.entitled = null;
   state.familyId = null;
+  state.familyIds = [];
+  state.familyNames = new Map();
   state.family = null;
   state.space = undefined;
   useSpace(null);
@@ -127,6 +157,10 @@ export function setUser(user) {
     if (familyEnabled) {
       unsubs.push(watchDoc(`familyMembers/${user.uid}`, (data) => {
         const fid = data?.familyId || null;
+        state.familyIds = Array.isArray(data?.familyIds) ? data.familyIds.filter((x) => typeof x === 'string')
+          : (fid ? [fid] : []);
+        if (fid) localStorage.setItem(`coquina.lastFamily.${user.uid}`, fid);
+        for (const id of state.familyIds) loadFamilyName(id);
         if (fid !== state.familyId || !state.loaded.family) {
           state.familyId = fid;
           watchFamily(fid);

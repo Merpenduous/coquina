@@ -468,3 +468,10 @@ a.group-card:hover { border-color: var(--accent); }
 
 .banner.pack { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--breakfast); color: var(--ink); }
 
+
+/* Todd's change (1.0.43): the Me | Family toggle above the plan and the grocery list. */
+.family-toggle-row { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; }
+.family-toggle { margin: 0 0 12px; }
+.family-toggle-row .family-toggle { margin: 0; }
+.family-toggle button { min-width: 96px; }
+.family-pick { min-height: 40px; border-radius: 999px; padding: 0 12px; border: 1px solid var(--rule); background: var(--paper); }

@@ -9,6 +9,7 @@ import {
 } from '../model.js';
 import { matches, sortRecipes } from './box.js';
 import { addPlanToGrocery } from './grocery.js';
+import { familyToggle } from './family_toggle.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
   'November', 'December'];
@@ -356,6 +357,7 @@ export function renderPlan(main) {
   side.append(h('h2', 'Recipes'), h('p.muted.small', 'Drag one onto a day. Hold Ctrl (Option on a Mac) while dragging a meal to copy it.'), q, list);
 
   add(main,
+    familyToggle(),
     h('div.page-head',
       h('h1', 'Meal plan'),
       h('div.tools',
