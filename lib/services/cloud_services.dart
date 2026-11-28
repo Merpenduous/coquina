@@ -57,6 +57,8 @@ import 'cooktogether/firestore_cook_together_remote.dart';
 import 'diagnostics/crash_log.dart';
 import 'feedback/firestore_feedback_sender.dart';
 import 'firebase/firebase_provider.dart';
+import 'notify/family_notify.dart';
+import 'notify/firebase_family_notify.dart';
 import 'groups/firestore_groups_remote.dart';
 import 'groups/groups_cache.dart';
 import 'groups/groups_repository.dart';
@@ -157,6 +159,9 @@ class CloudServices {
   /// Family (2026-11-27): the shared plan, grocery list and wishes. Null while kFamilyEnabled is off, where there is no
   /// cloud, and in tests that don't ask for it.
   FamilyService? family;
+
+  /// Todd's change (1.0.37): this phone's push address for family grocery notifications. Null without a cloud.
+  FamilyNotifyDevices? familyNotify;
 
   /// Todd's change (1.0.33): the meal train's when-and-where (recipient + day notes). Null without a cloud.
   MealTrainDeliveryRemote? mealTrainDelivery;
@@ -304,6 +309,15 @@ class CloudServices {
     if (fb.isAvailable) c.mealTrainDelivery = FirestoreMealTrainDelivery(fb);
     if (kFamilyEnabled && fb.isAvailable) {
       c.family = c.makeFamily(FirestoreFamilyRemote(fb), onFamilySyncs: syncGate.setFamilySyncs)..start();
+      // Todd's change (1.0.37): family shopping notify (this phone's push address).
+      c.familyNotify = FamilyNotifyDevices(
+        push: FirebasePushTokens(),
+        docs: FirestoreDeviceDocs(fb),
+        user: c.auth.signedInUser,
+        settings: c.data.settings,
+        platform: Platform.isIOS ? 'ios' : 'android',
+        family: c.family!.routed,
+      )..start();
     }
     // M2-plus: the entitlement check needs the final auth + AI seams, so it is attached after construction.
     plus.attach(c.auth, c.aiGateway);

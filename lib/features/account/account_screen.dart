@@ -23,6 +23,7 @@ import '../common/reviewer_sign_in.dart';
 import '../common/messages.dart';
 import '../common/state_flow_builder.dart';
 import '../cooking/voice_pack_section.dart';
+import '../export/cookbook_flow.dart';
 import '../export/export_flow.dart';
 import '../feedback/your_feedback.dart';
 import '../shell/providers.dart';
@@ -72,6 +73,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   Future<void> _signOut() async {
     setState(() => _signingOut = true);
     try {
+      // Todd's change (1.0.37): this phone stops getting the account's family notifications first.
+      await _cloud.familyNotify?.forget();
       await _cloud.auth.signOut();
     } finally {
       if (mounted) setState(() => _signingOut = false);
@@ -202,6 +205,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                               title: exportLabel,
                               body: exportBody,
                               onPressed: deleting ? null : () => unawaited(startCoquinaExport(context)),
+                            ),
+                            // Todd's change (1.0.37): Print a cookbook as a PDF.
+                            _StatusRow(
+                              key: const ValueKey<String>('settings-cookbook'),
+                              icon: Icons.menu_book_rounded,
+                              title: cookbookLabel,
+                              body: cookbookBody,
+                              onPressed: deleting ? null : () => unawaited(startCookbook(context, ref)),
                             ),
                             PhotoBackupSection(enabled: !deleting),
                             Semantics(header: true, child: const CategoryHeading('Tidy up')),

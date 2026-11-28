@@ -16,6 +16,8 @@ import '../../domain/cloud_contracts.dart';
 import '../../domain/family/family.dart';
 import '../../domain/groups/groups.dart' show InviteCodes;
 import '../../domain/model/models.dart';
+import '../../data/settings/settings_store.dart';
+import '../../services/notify/family_notify.dart';
 import '../../services/cloud_services.dart';
 import '../../services/family/family_service.dart';
 import '../common/feature_flags.dart';
@@ -310,6 +312,8 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
                     child: const Text('Remove'),
                   ),
           ),
+        // Todd's change (1.0.37): family shopping notify.
+        if (_cloud.familyNotify != null) FamilyNotifySwitch(devices: _cloud.familyNotify!, settings: _cloud.data.settings),
         const SizedBox(height: Spacing.md),
         PrimaryPillButton('Invite someone', icon: Icons.person_add_rounded, enabled: !_busy, onPressed: () => unawaited(_invite(f))),
         const SizedBox(height: Spacing.sm),
@@ -611,5 +615,43 @@ class FamilyCard extends StatelessWidget {
             ),
           );
         },
+      );
+}
+
+/// Todd's change (1.0.37): "Tell me when someone adds to the list" (family shopping notify).
+class FamilyNotifySwitch extends StatefulWidget {
+  const FamilyNotifySwitch({super.key, required this.devices, required this.settings});
+
+  final FamilyNotifyDevices devices;
+  final SettingsStore settings;
+
+  @override
+  State<FamilyNotifySwitch> createState() => _FamilyNotifySwitchState();
+}
+
+class _FamilyNotifySwitchState extends State<FamilyNotifySwitch> {
+  bool? _on;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.settings.familyNotifyOn().then((bool on) {
+      if (mounted) setState(() => _on = on);
+    }));
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+        key: const ValueKey<String>('family-notify'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Tell me when someone adds to the list'),
+        subtitle: const Text('One notification per shopping-list update'),
+        value: _on ?? true,
+        onChanged: _on == null
+            ? null
+            : (bool v) {
+                setState(() => _on = v);
+                unawaited(widget.devices.setOn(v));
+              },
       );
 }

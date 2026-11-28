@@ -82,6 +82,8 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
   late final PendingShare _share = ref.read(pendingShareProvider);
   AppLifecycleListener? _lifecycle;
   StreamSubscription<String?>? _familyLink;
+  StreamSubscription<(String, String)>? _familyPush;
+  OverlayEntry? _toast;
 
   @override
   void initState() {
@@ -98,6 +100,8 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
     _router.routerDelegate.addListener(_openShared);
     // Family (2026-11-27): an invite link opens Settings > Family with its code filled in.
     _familyLink = _cloud.family?.pendingCode.stream.listen((_) => _openShared());
+    // Todd's change (1.0.37): a family grocery notification that arrives while the app is open shows at the top.
+    _familyPush = _cloud.familyNotify?.foreground.listen(_showPush, onError: (Object _) {});
     // 1.0.13: the advanced features gate asks through the app's navigator (consent sheet; no actions -> the packs
     // screen with its example).
     final AiGate? gate = _cloud.aiGate;
@@ -144,8 +148,29 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
     }
   }
 
+  void _showPush((String, String) m) {
+    final OverlayState? overlay = _router.routerDelegate.navigatorKey.currentState?.overlay;
+    if (overlay == null) return;
+    _toast?.remove();
+    final OverlayEntry entry = OverlayEntry(
+      builder: (BuildContext context) => PushToast(title: m.$1, body: m.$2, onClose: () => _closeToast()),
+    );
+    _toast = entry;
+    overlay.insert(entry);
+    Future<void>.delayed(const Duration(seconds: 6), () {
+      if (identical(_toast, entry)) _closeToast();
+    });
+  }
+
+  void _closeToast() {
+    _toast?.remove();
+    _toast = null;
+  }
+
   @override
   void dispose() {
+    _closeToast();
+    unawaited(_familyPush?.cancel());
     _cloud.aiGate?.askConsent = null;
     _cloud.aiGate?.onOutOfActions = null;
     _share.removeListener(_openShared);
@@ -168,4 +193,47 @@ class _CoquinaAppState extends ConsumerState<CoquinaApp> {
           CloudPhotosScope(photos: _cloud.cloudPhotos, child: child ?? const SizedBox.shrink()),
         ),
       );
+}
+
+/// Todd's change (1.0.37): a push that arrives while Coquina is open (the OS only shows them when it is not).
+class PushToast extends StatelessWidget {
+  const PushToast({super.key, required this.title, required this.body, required this.onClose});
+
+  final String title;
+  final String body;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    return Positioned(
+      left: 12,
+      right: 12,
+      top: MediaQuery.paddingOf(context).top + 8,
+      child: Material(
+        key: const ValueKey<String>('push-toast'),
+        elevation: 6,
+        borderRadius: BorderRadius.circular(16),
+        color: scheme.inverseSurface,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onClose,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Row(children: <Widget>[
+              Icon(Icons.shopping_cart_rounded, color: scheme.onInverseSurface),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+                  if (title.isNotEmpty) Text(title, style: text.titleSmall!.copyWith(color: scheme.onInverseSurface)),
+                  Text(body, style: text.bodyMedium!.copyWith(color: scheme.onInverseSurface)),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -112,6 +112,16 @@ abstract class SettingsStore {
 
   Future<void> setSyncCursors(String? json);
 
+  /// Family shopping notify (1.0.37): the Settings switch, default on.
+  Future<bool> familyNotifyOn();
+
+  Future<void> setFamilyNotifyOn(bool on);
+
+  /// The last device document written ("uid|id|on"), so it is written only when it changes.
+  Future<String?> familyNotifyRegistered();
+
+  Future<void> setFamilyNotifyRegistered(String? key);
+
   /// Account deletion / "Delete data on this phone": every setting back to a fresh install.
   Future<void> clearAll();
 }
@@ -162,6 +172,10 @@ abstract final class SettingsKeys {
 
   /// Delta sync (1.0.36): JSON string (SyncCursors). Not a Kotlin key.
   static const String syncCursors = 'sync_cursors';
+
+  /// Family shopping notify (1.0.37): bool, default true; and the last device doc written. Not Kotlin keys.
+  static const String familyNotifyOn = 'family_notify_on';
+  static const String familyNotifyRegistered = 'family_notify_registered';
 }
 
 /// Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent (Kotlin would
@@ -255,6 +269,19 @@ class DataStoreSettings implements SettingsStore {
   @override
   Future<void> setSyncCursors(String? json) =>
       _put(SettingsKeys.syncCursors, json == null ? null : StringPreference(json));
+
+  @override
+  Future<bool> familyNotifyOn() async => (await store.current()).boolean(SettingsKeys.familyNotifyOn) ?? true;
+
+  @override
+  Future<void> setFamilyNotifyOn(bool on) => _put(SettingsKeys.familyNotifyOn, BoolPreference(on));
+
+  @override
+  Future<String?> familyNotifyRegistered() async => (await store.current()).string(SettingsKeys.familyNotifyRegistered);
+
+  @override
+  Future<void> setFamilyNotifyRegistered(String? key) =>
+      _put(SettingsKeys.familyNotifyRegistered, key == null ? null : StringPreference(key));
 
   @override
   Stream<bool> get photoBackupOn => _map((Map<String, PreferenceValue> p) => p.boolean(SettingsKeys.photoBackupOn) ?? true);
@@ -423,6 +450,21 @@ class InMemorySettings implements SettingsStore {
   @override
   Future<void> setSyncCursors(String? json) async => _syncCursors = json;
 
+  bool _familyNotifyOn = true;
+  String? _familyNotifyRegistered;
+
+  @override
+  Future<bool> familyNotifyOn() async => _familyNotifyOn;
+
+  @override
+  Future<void> setFamilyNotifyOn(bool on) async => _familyNotifyOn = on;
+
+  @override
+  Future<String?> familyNotifyRegistered() async => _familyNotifyRegistered;
+
+  @override
+  Future<void> setFamilyNotifyRegistered(String? key) async => _familyNotifyRegistered = key;
+
   @override
   Stream<bool> get photoBackupOn => _photoBackup.stream;
 
@@ -522,6 +564,8 @@ class InMemorySettings implements SettingsStore {
     _photoTold.value = false;
     _syncOwner = null;
     _syncCursors = null;
+    _familyNotifyOn = true;
+    _familyNotifyRegistered = null;
     _cloudSyncEntitled = null;
     _units.value = UnitSystem.us;
     _starter.value = false;

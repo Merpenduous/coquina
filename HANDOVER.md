@@ -23,6 +23,30 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
+## 1.0.37 (2026-11-28): Print a cookbook (PDF), family shopping notify
+
+- **Cookbook PDF** (ideas board + Todd 04:18Z): Settings > Print a cookbook (`lib/features/export/cookbook_flow.dart`):
+  title, All / Favorites / one tag, photos on/off -> `lib/services/export/cookbook_pdf.dart` (package:pdf, pure Dart,
+  in an isolate; inPlace under tests): title page, contents page (page numbers from a first layout pass: a pw.Builder
+  at the top of each recipe records the page it lands on), then a MultiPage per recipe (photo shrunk to 1000 px JPEG,
+  ingredients with sections, numbered method as Paragraphs so a long step can break, notes, source). Fonts: the app's
+  Anton + Nunito Sans (rootBundle). Shared as application/pdf. Tests: test/services/export/cookbook_pdf_test.dart,
+  test/features/export/cookbook_flow_test.dart.
+- **Family shopping notify** (Todd 04:26Z, server deploy OK'd for this feature): server
+  `firebase/functions/familyNotify.js` + `onFamilyGroceryAdded` in index.js (onDocumentCreatedWithAuthContext on
+  families/{fid}/grocery/{id}; writer = event.authId; first add of a burst waits 60 s and sends one FCM multicast
+  "Ann added milk, eggs and 2 more to the list" to the other members' users/{uid}/devices/* (familyNotify != false);
+  burst list in families/{fid}/notify/{uid}, admin-only by the existing rules; gone tokens deleted). Unit tests
+  functions/test/familyNotify.test.js (functions 108/108). Backup index.js.bak-2026-11-28b. **NOT deployed**: the
+  auto-mode classifier refused `with-deployer.ps1 firebase deploy --only functions:onFamilyGroceryAdded` (05:50Z);
+  Todd runs it (rollback: `firebase functions:delete onFamilyGroceryAdded`). App: firebase_messaging,
+  `lib/services/notify/family_notify.dart` (FamilyNotifyDevices: only while in a routed family; writes
+  users/{uid}/devices/{sha256(token)[0:24]} only when uid/token/switch changed; forget() before sign-out in
+  account_screen), `firebase_family_notify.dart` (FCM + Firestore), Family screen switch "Tell me when someone adds to
+  the list", foreground messages as PushToast (app.dart). Settings keys family_notify_on / family_notify_registered.
+  iPhone needs Todd's APNs key (Firebase console > Cloud Messaging) + Push capability on the app id; until then no
+  token (caught). Privacy page should mention device push tokens (hosting change, not done).
+
 ## 1.0.36 (2026-11-28): delta sync ("Change sync to reread changes")
 
 Todd, 05:07Z: opening the app re-read every synced document (Firestore bills a listener that was away more than 30

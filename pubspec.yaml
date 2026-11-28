@@ -6,7 +6,7 @@ publish_to: 'none'
 # <versionName>+<versionCode>. Android takes the code after '+', iOS uses it as CFBundleVersion.
 # The code must stay above the Kotlin app's last (15 at 0.2.13). Todd agreed the jump to 100 on 2026-11-24 and froze
 # the Kotlin app the same day; a Kotlin hotfix must stay below 100.
-version: 1.0.36+136
+version: 1.0.37+137
 
 environment:
   sdk: ^3.13.5
@@ -25,6 +25,7 @@ dependencies:
   firebase_app_check: ^0.5.2
   firebase_auth: ^7.1.0
   firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
   firebase_storage: ^14.1.0
   flutter:
     sdk: flutter
@@ -41,6 +42,7 @@ dependencies:
   package_info_plus: ^10.2.2
   path: ^1.9.1
   path_provider: ^2.1.6
+  pdf: ^3.13.1
   purchases_flutter: 11.0.5
   share_plus: ^13.3.1
   sqlite3: ^3.9.2
