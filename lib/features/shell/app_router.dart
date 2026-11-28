@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import '../grocery/barcode_scan_screen.dart';
 import '../family/family_screen.dart';
 import '../account/account_screen.dart';
 import '../add/browser/browser_screen.dart';
@@ -111,7 +112,10 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               (BuildContext context, GoRouterState state) => Chrome(
                 screen: FeedbackScreens.list,
                 // Todd's change (1.0.13): Shop the list opens the list of stores; the one picked shows here.
-                child: GroceryScreen(onShopMode: () => context.push<String>(Routes.shopMode)),
+                child: GroceryScreen(
+                  onShopMode: () => context.push<String>(Routes.shopMode),
+                  onScan: () => context.push('/scan-grocery'),
+                ),
               ),
             ),
             _tabRoute(
@@ -328,6 +332,13 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
               onBack: () => popBack(context),
               onDraft: (String key) => context.pushReplacement(Routes.check(key)),
             ),
+          ),
+        ),
+        GoRoute(
+          path: '/scan-grocery',
+          builder: (BuildContext context, GoRouterState state) => Chrome(
+            screen: FeedbackScreens.settings,
+            child: BarcodeScanScreen(onBack: () => popBack(context)),
           ),
         ),
         GoRoute(

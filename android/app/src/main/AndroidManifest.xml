@@ -10,6 +10,8 @@
     <!-- Todd's change (1.0.6): hands-free Cook mode listens for "next step" (VoiceChannel.kt). Asked for only when
          the cook turns hands-free on. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 1.0.35: scan a barcode to add it to the grocery list (mobile_scanner). -->
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <!-- Matches the Kotlin app's <application>: label, icons, allowBackup, RTL. Auto Backup stays on (Todd,
          2026-11-24) with rules that back up what the Kotlin app did minus databases/kotlin-backup (Phase 6 prep):

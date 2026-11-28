@@ -83,7 +83,7 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Hands-free Cook mode turns what you say into "next step" or "read step 2", on your iPhone where it can.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Coquina uses the camera only if you choose to take a photo of a recipe or a dish.</string>
+	<string>Coquina uses the camera only if you choose to take a photo of a recipe or a dish, or to scan a barcode onto your grocery list.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Coquina opens your photo library only when you pick a photo for a recipe.</string>
 	<key>UIApplicationSceneManifest</key>

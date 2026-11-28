@@ -42,7 +42,10 @@ const String shopTheList = 'Shop the list';
 const String allStores = 'All';
 
 class GroceryScreen extends ConsumerStatefulWidget {
-  const GroceryScreen({super.key, this.onShopMode, this.krogerEnabled = kKrogerEnabled});
+  const GroceryScreen({super.key, this.onShopMode, this.krogerEnabled = kKrogerEnabled, this.onScan});
+
+  /// 1.0.35: scan a package's barcode to add it (null hides the button).
+  final VoidCallback? onScan;
 
   /// Todd's change (1.0.13): opens the list of stores; completes with the store picked there (null = none).
   final Future<String?> Function()? onShopMode;
@@ -322,6 +325,12 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
               BrandTopBar(
                 'Grocery list',
                 actions: <Widget>[
+                  if (widget.onScan != null)
+                    IconButton(
+                      key: const ValueKey<String>('grocery-scan'),
+                      onPressed: widget.onScan,
+                      icon: const Icon(Icons.qr_code_scanner_rounded, semanticLabel: 'Scan a barcode'),
+                    ),
                   if (state.loaded && !state.isEmpty)
                     IconButton(
                       key: const ValueKey<String>('grocery-clear-all'),
