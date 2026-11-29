@@ -30,6 +30,21 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
+## 1.0.45 (2026-11-29): new app icon (terracotta tile, Greek pot)
+
+Todd 21:53Z "make this the app icon. keep the red theme when you are in the app though". Only the launcher icon
+changed; the in-app theme, colours and the splash screen are untouched.
+- Source: Todd's 1408x768 mockup (tile about 550 px). `tools/app_icon/` holds it, `make.py` (crop inside the tile bevel, fill the
+  rounded corners, grow the stone texture past the edges) and `install.py` (writes every size here); the tile is
+  small, so the 1024 App Store image is an upscale. Ask Todd for a larger square original if it ever looks soft.
+- Android: `ic_launcher_foreground` is now the whole opaque tile with the emblem inside the 72dp safe circle, so the
+  background colour (#9C5F42) is only ever seen for a frame. NEW `ic_launcher_monochrome` (white emblem) for Android 13
+  themed icons; it used to reuse the foreground. Legacy `ic_launcher` / `_round` regenerated (minSdk 26, so they only
+  matter to a few launchers).
+- Debug (.dev): same icon on a charcoal tile (debug/res mipmaps, foreground included), replacing the charcoal circle.
+- iOS: every AppIcon.appiconset image regenerated, opaque RGB.
+- The Play Console and App Store Connect listing icons are NOT changed: that is Todd's call.
+
 ## 1.0.44 (2026-11-28): open feedback round 2: 5 bars after a scan, bought = full in the pantry
 
 Todd 22:19Z "build and ship all open feedback". Two new items, both Todd's (app 1.0.41):
