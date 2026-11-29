@@ -714,7 +714,28 @@ const speak = onCall({ ...aiCallableOptions(), timeoutSeconds: 60 }, async (requ
   return { ok: true, audio: audio.toString('base64'), cached, counted: charged != null, ...(charged ? charged.extra : {}) };
 });
 
-module.exports = { aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, createFamily, familyInvite, joinFamily, leaveFamily,
+// Kroger (app 1.0.46): tokens for product search and the customer's cart; the client secret never leaves Secret
+// Manager. See lib/kroger.js. App Check is off here like aiRequest (Todd's GrapheneOS phone never passes it): sign-in
+// plus the KROGER allowlist are the gate.
+const krogerLib = require('./lib/kroger');
+const krogerClientId = defineSecret('KROGER_CLIENT_ID');
+const krogerClientSecret = defineSecret('KROGER_CLIENT_SECRET');
+const krogerToken = onCall({ ...aiCallableOptions(), timeoutSeconds: 30, secrets: [krogerClientId, krogerClientSecret] },
+  krogerLib.makeHandler({
+    db,
+    fetchFn: (...a) => fetch(...a),
+    HttpsError,
+    creds: () => {
+      try {
+        // trim(): a value piped into `secrets:set --data-file -` from PowerShell ends with a newline.
+        return { id: (krogerClientId.value() || '').trim(), secret: (krogerClientSecret.value() || '').trim() };
+      } catch (_) {
+        return null;
+      }
+    },
+  }));
+
+module.exports = { krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, saveImportFormat, onIdeaCreated, moderateIdeas,
   stopBilling, onFamilyGroceryAdded, speak };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

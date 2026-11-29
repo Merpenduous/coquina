@@ -8,8 +8,9 @@
 const bool kMealTrainsEnabled = true;
 
 /// Todd's feedback (1.0.9): a store named Kroger can fill the customer's Kroger cart (best guesses, review, send).
-/// OFF until Bluegrass has Kroger developer credentials and the krogerToken function: see HANDOVER.md "Kroger".
-const bool kKrogerEnabled = false;
+/// ON since 1.0.46 (credentials and the krogerToken function exist). Who sees it is the server's call: krogerToken's
+/// `status` (firebase/functions/lib/kroger.js KROGER; Todd only until he says "turn it on for everyone").
+const bool kKrogerEnabled = true;
 
 /// Todd's change (1.0.16): "Drop you might also like". False: the "You might also like" row (suggest/suggestions_row.dart)
 /// is not built on the recipe box or the recipe page, so nothing is scored and nothing watches the box for it. The

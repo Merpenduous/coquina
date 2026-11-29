@@ -564,14 +564,23 @@ iPhone: ONE Codemagic ios-testflight build from the final commit 220501d (build 
 
 Later on 2026-11-26: `saveImportFormat` redeployed with App Check off (aiCallableOptions, like aiRequest): GrapheneOS phones never pass Play Integrity, so sharing a learned format failed there. Emulator 149/149 first.
 
-### Kroger: what Todd must do (the feature is built and hidden)
-1. Make a Kroger developer account at https://developer.kroger.com (Bluegrass Digital), register an app ("Coquina"),
-   choose the Production environment, scopes `product.compact` and `cart.basic:write`, redirect URI
-   `https://coquina.bluegrass.digital/kroger/callback` (or tell me another; it's `KrogerAuth.redirectUri`).
-2. Store the client id and secret with `D:\VS_Claude\tools\store-secret.ps1 -Name kroger-client` (never paste them in chat).
-3. Then ask me to: write the `krogerToken` function (client-credentials token for search, code exchange for the cart;
-   the secret stays on the server), host the redirect page, wire `HttpKrogerApi` into `krogerApiProvider`, flip
-   `kKrogerEnabled`, and deploy. Kroger's cart API can only add, never remove: the review screen is where things come out.
+### Kroger: LIVE for Todd only since 1.0.46 (2026-11-29)
+- developer.kroger.com app "Coquina", Production, products Cart, Products, Profile, Locations. Registered redirect URIs
+  (exact match): `https://coquina.classical.coffee/kroger/callback` (the one the app uses),
+  `https://recipe-14bb2.web.app/kroger/callback`, `coquina://kroger/callback`.
+- Keys: PC DPAPI store `kroger-client` (client id) and `kroger-client-secret`; Firebase Functions secrets
+  `KROGER_CLIENT_ID` / `KROGER_CLIENT_SECRET` on recipe-14bb2 (Todd piped them in from DPAPI; Claude never sees the
+  secret). Re-set: `[Net.NetworkCredential]::new('', (Get-Content -Raw "$env:USERPROFILE\.claude\secrets\kroger-client-secret.dpapi" | ConvertTo-SecureString)).Password | firebase functions:secrets:set KROGER_CLIENT_SECRET --project recipe-14bb2 --data-file -`
+- Server: `firebase/functions/lib/kroger.js` = callable `krogerToken` (actions status, app, exchange, customer,
+  setStore, disconnect). Refresh tokens + chosen store in `krogerTokens/{uid}` (no rules match, so no app can read it;
+  deleteAccount removes it). **Who sees Kroger = `KROGER` in that file** (`everyone: false`, emails
+  todd@bluegrass.digital). Turning it on for everyone is `everyone: true` + a functions deploy, no app release.
+- Pages: `web/public/kroger/callback.html` (+ `.js`, no inline script for the CSP) and the same in `hosting/public/kroger/`;
+  they bounce `?code&state` to `coquina://kroger/callback`. App: `lib/services/kroger/` (HttpKrogerApi,
+  FunctionsKrogerServer, KrogerCallbacks fed by main.dart's link intake first), review screen
+  `features/grocery/kroger_cart_screen.dart` (Connect Kroger, store by ZIP, prices, aisles, send).
+- Kroger's cart API can only add, never remove or check out: the review screen is where things come out.
+- React Native: not ported yet (do it after Todd has tried the Flutter one); it reads the same `status` flag.
 
 ### Not done / limits
 - The ideas board's admin is Todd's verified Google email (rules `isTodd()`, app `isIdeaAdmin`).

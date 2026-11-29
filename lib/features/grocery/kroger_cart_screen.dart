@@ -1,6 +1,8 @@
 // Todd's feedback (1.0.9): "send the whole list to Kroger cart with best guess, let you remove what you don't want and
 // the search individually". Opened from a Kroger store's list (behind kKrogerEnabled, off until credentials exist):
 // every item gets a best-guess product; take any out, or tap it to search Kroger yourself and pick another; then send.
+// App 1.0.46: live. "Connect Kroger" signs the person in (browser, then back here), and the store row picks the Kroger
+// whose prices and aisles the guesses show (saved on the server, so every device has it).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -47,6 +49,56 @@ class _KrogerCartScreenState extends State<KrogerCartScreen> {
     super.initState();
     for (final KrogerLine l in _lines) {
       unawaited(_guess(l));
+    }
+  }
+
+  bool _connecting = false;
+
+  Future<void> _connect() async {
+    setState(() {
+      _connecting = true;
+      _problem = null;
+      _needsSignIn = false;
+    });
+    try {
+      await widget.api.connect();
+      if (mounted) showToast(context, 'Kroger connected');
+    } on KrogerProblem catch (e) {
+      if (mounted) {
+        setState(() {
+          _problem = e.message;
+          _needsSignIn = e.needsSignIn;
+        });
+      }
+    } on Object {
+      if (mounted) setState(() => _problem = "Couldn't reach Kroger. Try again in a minute.");
+    } finally {
+      if (mounted) setState(() => _connecting = false);
+    }
+  }
+
+  Future<void> _pickStore() async {
+    final KrogerLocation? s = await showModalBottomSheet<KrogerLocation>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useRootNavigator: true,
+      builder: (BuildContext ctx) => _StoreSheet(api: widget.api),
+    );
+    if (s == null || !mounted) return;
+    try {
+      await widget.api.chooseStore(s);
+    } on Object {
+      if (mounted) setState(() => _problem = "Couldn't save the store. Try again.");
+      return;
+    }
+    if (!mounted) return;
+    // New store: new prices, aisles and stock, so guess again.
+    for (final KrogerLine l in _lines) {
+      if (!l.removed) {
+        setState(() => l.searching = true);
+        unawaited(_guess(l));
+      }
     }
   }
 
@@ -139,6 +191,45 @@ class _KrogerCartScreenState extends State<KrogerCartScreen> {
                   'Nothing is sent until you tap Send.',
                   style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
                 ),
+                ValueListenableBuilder<KrogerStatus>(
+                  valueListenable: widget.api.state,
+                  builder: (BuildContext context, KrogerStatus s, _) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      const SizedBox(height: Spacing.sm),
+                      Row(
+                        children: <Widget>[
+                          Icon(Icons.storefront_rounded, color: scheme.onSurfaceVariant),
+                          const SizedBox(width: Spacing.sm),
+                          Expanded(
+                            child: Text(
+                              s.store == null
+                                  ? 'Pick your Kroger for prices and aisles'
+                                  : <String>[s.store!.name, if (s.store!.address.isNotEmpty) s.store!.address].join(' · '),
+                              style: text.bodyMedium,
+                            ),
+                          ),
+                          TextButton(
+                            key: const ValueKey<String>('kroger-store'),
+                            onPressed: () => unawaited(_pickStore()),
+                            child: Text(s.store == null ? 'Pick store' : 'Change'),
+                          ),
+                        ],
+                      ),
+                      if (!s.connected || _needsSignIn)
+                        Padding(
+                          padding: const EdgeInsets.only(top: Spacing.sm),
+                          child: OutlinePillButton(
+                            _connecting ? 'Waiting for Kroger…' : 'Connect Kroger',
+                            key: const ValueKey<String>('kroger-connect'),
+                            onPressed: () {
+                              if (!_connecting) unawaited(_connect());
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
                 if (_problem != null)
                   Padding(
                     padding: const EdgeInsets.only(top: Spacing.sm),
@@ -182,7 +273,13 @@ class _LineRow extends StatelessWidget {
         ? 'Looking at Kroger…'
         : p == null
             ? 'No good match. Tap to search.'
-            : <String>[p.description, if (p.size != null) p.size!, if (p.price != null) '\$${p.price!.toStringAsFixed(2)}'].join(' · ');
+            : <String>[
+                p.description,
+                if (p.size != null) p.size!,
+                if (p.price != null) '\$${p.price!.toStringAsFixed(2)}',
+                if (p.aisle != null) p.aisle!,
+                if (!p.inStock) 'out of stock',
+              ].join(' · ');
     return InkWell(
       onTap: line.searching ? null : onPick,
       child: ConstrainedBox(
@@ -293,6 +390,95 @@ class _SearchSheetState extends State<_SearchSheet> {
                               ),
                           ],
                         ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pick a Kroger by ZIP code (App 1.0.46).
+class _StoreSheet extends StatefulWidget {
+  const _StoreSheet({required this.api});
+
+  final KrogerApi api;
+
+  @override
+  State<_StoreSheet> createState() => _StoreSheetState();
+}
+
+class _StoreSheetState extends State<_StoreSheet> {
+  final TextEditingController _zip = TextEditingController();
+  List<KrogerLocation>? _found;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _zip.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search() async {
+    final String z = _zip.text.trim();
+    if (!RegExp(r'^\d{5}$').hasMatch(z)) {
+      setState(() => _found = const <KrogerLocation>[]);
+      return;
+    }
+    setState(() => _busy = true);
+    List<KrogerLocation> f;
+    try {
+      f = await widget.api.locationsNear(z);
+    } on Object {
+      f = const <KrogerLocation>[];
+    }
+    if (mounted) {
+      setState(() {
+        _found = f;
+        _busy = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    final List<KrogerLocation>? found = _found;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.6,
+        child: Column(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
+              child: TextField(
+                key: const ValueKey<String>('kroger-zip'),
+                controller: _zip,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => unawaited(_search()),
+                decoration: const InputDecoration(labelText: 'ZIP code', prefixIcon: Icon(Icons.search_rounded)),
+              ),
+            ),
+            Expanded(
+              child: _busy
+                  ? const Center(child: CircularProgressIndicator())
+                  : found == null
+                      ? Center(child: Text('Type a ZIP code to find Kroger stores near it.', style: text.bodyMedium))
+                      : found.isEmpty
+                          ? Center(child: Text('No Kroger stores found for that ZIP code.', style: text.bodyMedium))
+                          : ListView(
+                              children: <Widget>[
+                                for (final KrogerLocation l in found)
+                                  ListTile(
+                                    title: Text(l.name),
+                                    subtitle: l.address.isEmpty ? null : Text(l.address),
+                                    onTap: () => Navigator.of(context).pop(l),
+                                  ),
+                              ],
+                            ),
             ),
           ],
         ),

@@ -66,6 +66,15 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
   late final PlatformActions _platform = ref.read(platformActionsProvider);
   final GlobalKey<ScaffoldMessengerState> _messenger = GlobalKey<ScaffoldMessengerState>();
 
+  /// App 1.0.46: whether this account sees Kroger is the server's call; ask again whenever the list opens.
+  late final KrogerApi? _kroger = ref.read(krogerApiProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.krogerEnabled) unawaited(_kroger?.refresh());
+  }
+
   @override
   void dispose() {
     _vm.dispose();
@@ -322,7 +331,15 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
         builder: (BuildContext context, GroceryUiState state, _) => Scaffold(
           backgroundColor: scheme.surface,
           // The buttons sit in the bottom bar so Undo snackbars float above them instead of covering them.
-          bottomNavigationBar: state.loaded ? SafeArea(top: false, child: _actions(state)) : null,
+          bottomNavigationBar: state.loaded
+              ? SafeArea(
+                  top: false,
+                  child: _kroger == null
+                      ? _actions(state)
+                      : ValueListenableBuilder<KrogerStatus>(
+                          valueListenable: _kroger.state, builder: (BuildContext _, KrogerStatus _, Widget? _) => _actions(state)),
+                )
+              : null,
           // Todd's change (1.0.40): the barcode scanner, bottom right (it was a small icon in the top bar).
           floatingActionButton: widget.onScan == null ? null : ScanFab(key: const ValueKey<String>('grocery-scan'), onPressed: widget.onScan!),
           body: Column(
@@ -578,7 +595,8 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
   KrogerApi? _krogerCart(GroceryUiState state) {
     final String? view = state.view;
     if (!widget.krogerEnabled || view == null || StoreChain.of(view) != StoreChain.kroger) return null;
-    return ref.read(krogerApiProvider);
+    final KrogerApi? api = _kroger;
+    return api != null && api.state.value.enabled ? api : null;
   }
 
   Widget _actions(GroceryUiState state) {

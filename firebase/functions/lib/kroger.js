@@ -1,0 +1,197 @@
+// Kroger (app 1.0.46): the server half of "send the whole list to my Kroger cart" (Todd's feedback, 1.0.9).
+//
+// The Kroger client secret lives ONLY in Secret Manager (KROGER_CLIENT_SECRET, set by Todd from the PC's DPAPI store;
+// never in a file, a repo or a chat). The apps never see it. This callable gives them:
+//  - status:     is Kroger on for this account (the remote flag both apps read), the public client id and redirect
+//                addresses, whether the account is connected, and its chosen store;
+//  - app:        a client-credentials token (scope product.compact) for product search and store lookup;
+//  - exchange:   swaps the sign-in code from Kroger's callback for the customer's tokens. The refresh token is kept
+//                HERE (krogerTokens/{uid}, which no app can read: firestore.rules has no match for it) and only a
+//                short-lived access token goes back;
+//  - customer:   a fresh customer access token from the stored refresh token (cart.basic:write);
+//  - setStore:   remembers the person's Kroger store (prices and aisles are per store), on every device;
+//  - disconnect: forgets the tokens.
+// Kroger's cart API can only ADD (PUT /v1/cart/add); nothing here can remove from a cart or check out.
+'use strict';
+
+const API = 'https://api.kroger.com/v1';
+const TOKEN_URL = `${API}/connect/oauth2/token`;
+const COLLECTION = 'krogerTokens';
+
+/**
+ * Who sees Kroger. Todd, 2026-11-29: on for him only until he says "turn it on for everyone"; then set everyone: true
+ * and redeploy (both apps read this through `status`, so no app release is needed).
+ */
+const KROGER = Object.freeze({
+  everyone: false,
+  emails: Object.freeze(['todd@bluegrass.digital']),
+  /** Exactly the addresses registered for the app on developer.kroger.com (Kroger compares them character for character). */
+  redirectUris: Object.freeze([
+    'https://coquina.classical.coffee/kroger/callback',
+    'https://recipe-14bb2.web.app/kroger/callback',
+    'coquina://kroger/callback',
+  ]),
+  appScope: 'product.compact',
+  customerScope: 'cart.basic:write product.compact profile.compact',
+  /** Hand a cached token out only while it has at least this long left. */
+  marginMs: 120000,
+});
+
+class KrogerFailure extends Error {
+  constructor(message, { needsSignIn = false, status = 0 } = {}) {
+    super(message);
+    this.needsSignIn = needsSignIn;
+    this.status = status;
+  }
+}
+
+/** Kroger is on for this signed-in person (verified email on the list, or everyone). */
+function allowed(auth) {
+  if (KROGER.everyone) return true;
+  const t = (auth && auth.token) || {};
+  return t.email_verified === true && typeof t.email === 'string' && KROGER.emails.includes(t.email.toLowerCase());
+}
+
+function basicAuth(id, secret) {
+  return `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}`;
+}
+
+/** One POST to Kroger's token endpoint. Never logs the body (it holds tokens) or the credentials. */
+async function tokenRequest(fetchFn, creds, form) {
+  let res;
+  try {
+    res = await fetchFn(TOKEN_URL, {
+      method: 'POST',
+      headers: {
+        'Authorization': basicAuth(creds.id, creds.secret),
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Accept': 'application/json',
+      },
+      body: new URLSearchParams(form).toString(),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (e) {
+    throw new KrogerFailure("Couldn't reach Kroger. Try again in a minute.");
+  }
+  let j = {};
+  try { j = await res.json(); } catch (_) { j = {}; }
+  if (!res.ok || typeof j.access_token !== 'string') {
+    const grant = j && (j.error === 'invalid_grant' || j.error === 'invalid_token');
+    throw new KrogerFailure(grant ? 'Kroger asked you to connect again.' : `Kroger said no (${res.status}).`,
+      { needsSignIn: grant && form.grant_type !== 'client_credentials', status: res.status });
+  }
+  return {
+    accessToken: j.access_token,
+    expiresIn: Number.isFinite(j.expires_in) ? j.expires_in : 1800,
+    refreshToken: typeof j.refresh_token === 'string' ? j.refresh_token : null,
+  };
+}
+
+const cleanStr = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+/** A store the app picked: Kroger location ids are 8 characters today; anything odd is refused. */
+function storeOf(data) {
+  const locationId = cleanStr(data && data.locationId, 16);
+  if (!/^[0-9A-Za-z]{1,16}$/.test(locationId)) return null;
+  return { locationId, name: cleanStr(data.name, 120) || 'Kroger', address: cleanStr(data.address, 200) };
+}
+
+/**
+ * The callable's body, with everything outside injected so the tests run without Kroger or Firestore.
+ *   db: Firestore (or a fake with collection().doc().get/set/delete)
+ *   creds(): { id, secret } (Secret Manager in production; both trimmed)
+ *   fetchFn: fetch
+ *   now(): epoch millis
+ *   HttpsError: firebase-functions' class
+ */
+function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError }) {
+  let appCache = null; // { accessToken, expiresAt } shared by everyone: it only reads products and stores.
+
+  const credsOrFail = () => {
+    const c = creds();
+    if (!c || !c.id || !c.secret) throw new HttpsError('failed-precondition', 'Kroger is not set up yet.');
+    return c;
+  };
+  const fail = (e) => {
+    if (e instanceof KrogerFailure) return { ok: false, needsSignIn: e.needsSignIn, message: e.message };
+    throw e;
+  };
+  const answer = (t) => ({ ok: true, accessToken: t.accessToken, expiresAt: now() + t.expiresIn * 1000 });
+
+  return async function kroger(request) {
+    const auth = request.auth;
+    if (!auth || !auth.uid) throw new HttpsError('unauthenticated', 'Sign in to use Kroger.');
+    const data = request.data || {};
+    const action = typeof data.action === 'string' ? data.action : '';
+    const ref = db.collection(COLLECTION).doc(auth.uid);
+    const on = allowed(auth);
+
+    if (action === 'status') {
+      if (!on) return { ok: true, enabled: false };
+      const snap = await ref.get();
+      const d = snap.exists ? snap.data() : {};
+      const c = creds() || {};
+      return {
+        ok: true,
+        enabled: Boolean(c.id && c.secret),
+        clientId: c.id || null,
+        redirectUris: KROGER.redirectUris,
+        scope: KROGER.customerScope,
+        connected: typeof d.refreshToken === 'string' && d.refreshToken.length > 0,
+        store: d.store || null,
+      };
+    }
+    if (!on) throw new HttpsError('permission-denied', 'Kroger is not available yet.');
+
+    try {
+      switch (action) {
+        case 'app': {
+          if (appCache && appCache.expiresAt - now() > KROGER.marginMs) return { ok: true, ...appCache };
+          const t = await tokenRequest(fetchFn, credsOrFail(), { grant_type: 'client_credentials', scope: KROGER.appScope });
+          appCache = { accessToken: t.accessToken, expiresAt: now() + t.expiresIn * 1000 };
+          return { ok: true, ...appCache };
+        }
+        case 'exchange': {
+          const code = cleanStr(data.code, 2048);
+          const redirectUri = cleanStr(data.redirectUri, 200);
+          if (!code) throw new HttpsError('invalid-argument', 'No sign-in code.');
+          if (!KROGER.redirectUris.includes(redirectUri)) throw new HttpsError('invalid-argument', 'Unknown redirect address.');
+          const t = await tokenRequest(fetchFn, credsOrFail(), { grant_type: 'authorization_code', code, redirect_uri: redirectUri });
+          if (!t.refreshToken) throw new KrogerFailure("Kroger didn't finish connecting. Try again.");
+          await ref.set({ refreshToken: t.refreshToken, connectedAt: now(), updatedAt: now() }, { merge: true });
+          return answer(t);
+        }
+        case 'customer': {
+          const snap = await ref.get();
+          const rt = snap.exists ? snap.get('refreshToken') : null;
+          if (typeof rt !== 'string' || !rt) return { ok: false, needsSignIn: true, message: 'Connect your Kroger account first.' };
+          let t;
+          try {
+            t = await tokenRequest(fetchFn, credsOrFail(), { grant_type: 'refresh_token', refresh_token: rt });
+          } catch (e) {
+            // A refresh token Kroger no longer accepts is useless: forget it so the app shows Connect.
+            if (e instanceof KrogerFailure && e.needsSignIn) await ref.set({ refreshToken: null, updatedAt: now() }, { merge: true });
+            throw e;
+          }
+          if (t.refreshToken && t.refreshToken !== rt) await ref.set({ refreshToken: t.refreshToken, updatedAt: now() }, { merge: true });
+          return answer(t);
+        }
+        case 'setStore': {
+          const store = storeOf(data);
+          if (!store) throw new HttpsError('invalid-argument', 'Which store?');
+          await ref.set({ store, updatedAt: now() }, { merge: true });
+          return { ok: true, store };
+        }
+        case 'disconnect':
+          await ref.set({ refreshToken: null, updatedAt: now() }, { merge: true });
+          return { ok: true };
+        default:
+          throw new HttpsError('invalid-argument', 'Unknown Kroger action.');
+      }
+    } catch (e) {
+      return fail(e);
+    }
+  };
+}
+
+module.exports = { KROGER, COLLECTION, allowed, storeOf, tokenRequest, makeHandler, KrogerFailure };

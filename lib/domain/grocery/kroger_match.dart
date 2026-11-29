@@ -15,6 +15,7 @@ final class KrogerProduct {
     this.price,
     this.imageUrl,
     this.inStock = true,
+    this.aisle,
   });
 
   final String productId;
@@ -29,6 +30,9 @@ final class KrogerProduct {
   final double? price;
   final String? imageUrl;
   final bool inStock;
+
+  /// App 1.0.46: where it sits in the chosen store ("Aisle 12"), when the search had a location and Kroger says.
+  final String? aisle;
 
   /// From one `data[]` entry of GET /v1/products (fields Kroger documents; anything missing is left out).
   static KrogerProduct? fromJson(Map<String, Object?> j) {
@@ -70,7 +74,20 @@ final class KrogerProduct {
       }
     }
     final Object? brand = j['brand'];
+    String? aisle;
+    final Object? aisles = j['aisleLocations'];
+    if (aisles is List && aisles.isNotEmpty && aisles.first is Map) {
+      final Map<Object?, Object?> a = aisles.first as Map<Object?, Object?>;
+      final Object? d = a['description'];
+      final Object? n = a['number'];
+      if (d is String && d.trim().isNotEmpty) {
+        aisle = d.trim();
+      } else if (n is String && n.trim().isNotEmpty) {
+        aisle = 'Aisle ${n.trim()}';
+      }
+    }
     return KrogerProduct(
+      aisle: aisle,
       productId: id,
       upc: upc,
       description: desc,
