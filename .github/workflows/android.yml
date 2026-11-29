@@ -19,21 +19,18 @@ permissions:
   id-token: write
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-
-  internal:
-    name: Signed AAB to Play internal
-    needs: ci
+  # Cheap check first, so a push without a version bump does not pay for a second CI run (~25 minutes).
+  bump:
+    name: Did this push bump the version?
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.bump.outputs.go }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
-      - name: Did this push bump the version?
-        id: bump
+      - id: bump
         shell: bash
         run: |
           now=$(grep -E '^version:' pubspec.yaml | awk '{print $2}')
@@ -45,20 +42,31 @@ jobs:
             echo "go=false" >> "$GITHUB_OUTPUT"
             echo "::notice::pubspec version unchanged ($now): nothing uploaded."
           fi
+
+  ci:
+    needs: bump
+    if: needs.bump.outputs.go == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  internal:
+    name: Signed AAB to Play internal
+    needs: [bump, ci]
+    if: needs.bump.outputs.go == 'true'
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        if: steps.bump.outputs.go == 'true'
         with:
           distribution: temurin
           java-version: 17
       - uses: subosito/flutter-action@v2
-        if: steps.bump.outputs.go == 'true'
         with:
           flutter-version: 3.47.7
           channel: stable
           cache: true
       # Signing and config files come from secrets and are written outside the repo's tracked files, then removed.
       - name: Write the upload key, Firebase config and dart defines
-        if: steps.bump.outputs.go == 'true'
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -74,21 +82,17 @@ jobs:
           echo "$GOOGLE_SERVICES_B64" | base64 -d > android/app/google-services.json
           echo "$DART_DEFINES_B64" | base64 -d > android-dart-defines.json
       - run: flutter pub get
-        if: steps.bump.outputs.go == 'true'
       - name: Build the release bundle
-        if: steps.bump.outputs.go == 'true'
         env:
           COQUINA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: flutter build appbundle --release --dart-define-from-file=android-dart-defines.json --split-debug-info=build/symbols
       - id: auth
-        if: steps.bump.outputs.go == 'true'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: coquina-play-upload@recipe-14bb2.iam.gserviceaccount.com
           create_credentials_file: true
       - name: Upload to Play internal
-        if: steps.bump.outputs.go == 'true'
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
@@ -97,7 +101,6 @@ jobs:
           track: internal
           status: completed
       - uses: actions/upload-artifact@v4
-        if: steps.bump.outputs.go == 'true'
         with:
           name: symbols-${{ github.sha }}
           path: build/symbols/

@@ -12,7 +12,9 @@ concurrency:
   # THEIR name, so their CI no longer lands in the push run's group and cancels it (main showed a 2 s "cancelled" ci
   # on the PR #1 merge). Two pushes to the same ref still cancel the older run of the same workflow.
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never on main: a cancelled CI there would skip that push's deploy, and the next push's path filter would not see
+  # its changes. Branches still cancel superseded runs.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read

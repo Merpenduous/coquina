@@ -1,13 +1,18 @@
-# Coquina server deploy. STARTS ONLY BY HAND (Actions > deploy > Run workflow, on main): pressing it is Todd's approval.
-# GitHub's "Required reviewers" needs a paid plan for a private repo; with GitHub Pro, add `push: branches: [main]`
-# below and tick Required reviewers on the "production" environment to get the one-tap approval on every push instead.
-# Every deploy job is in the Environment "production" (main only).
+# Coquina server deploy. FULL AUTO (Todd, 2026-11-29: every app builds, submits and deploys with no manual press):
+# runs on every push to main that changes firebase/, hosting/ or web/, after CI passes. Run workflow still works by
+# hand (it deploys everything). Every deploy job is in the Environment "production" (main only, no reviewers).
 # Google access: Workload Identity Federation (no JSON key), impersonating coquina-deployer, which is bound ONLY to
 # subject repo:Merpenduous/coquina:environment:production (so these jobs must keep `environment: production`).
-# Release practices (docs/CI.md): backward-compatible server, backup and tests before every deploy.
+# Release practices (docs/CI.md): backward-compatible server, backup and tests before every deploy, smoke check after.
 name: deploy
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'firebase/**'
+      - 'hosting/**'
+      - 'web/**'
   workflow_dispatch:
 
 concurrency:
@@ -23,13 +28,53 @@ env:
   DEPLOYER: coquina-deployer@recipe-14bb2.iam.gserviceaccount.com
 
 jobs:
-  ci:
+  # What changed since the last deploy that SUCCEEDED (not just this push), so a deploy that failed or was cancelled is
+  # picked up by the next push. No earlier success, or a hand run: deploy everything. A web-only change never
+  # redeploys functions.
+  changes:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      firebase: ${{ steps.all.outputs.all == 'true' || steps.f.outputs.firebase == 'true' }}
+      hosting: ${{ steps.all.outputs.all == 'true' || steps.f.outputs.hosting == 'true' }}
+      web: ${{ steps.all.outputs.all == 'true' || steps.f.outputs.web == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy.yml --branch main --status success -L 1 --json headSha --jq '.[0].headSha // ""')
+          if [ -n "$sha" ] && git cat-file -e "$sha^{commit}" 2>/dev/null; then echo "sha=$sha" >> "$GITHUB_OUTPUT"; fi
+          echo "last successful deploy: ${sha:-none}"
+      - id: all
+        run: echo "all=${{ github.event_name == 'workflow_dispatch' || steps.base.outputs.sha == '' }}" >> "$GITHUB_OUTPUT"
+      - id: f
+        if: steps.all.outputs.all != 'true'
+        uses: dorny/paths-filter@v3
+        with:
+          base: ${{ steps.base.outputs.sha }}
+          filters: |
+            firebase:
+              - 'firebase/**'
+            hosting:
+              - 'hosting/**'
+            web:
+              - 'web/**'
+
+  ci:
+    needs: changes
     uses: ./.github/workflows/ci.yml
 
   firebase:
     name: Firebase (backup, then functions + rules + hosting)
-    needs: ci
+    needs: [changes, ci]
+    if: needs.changes.outputs.firebase == 'true' || needs.changes.outputs.hosting == 'true'
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     environment: production
     timeout-minutes: 30
@@ -70,15 +115,18 @@ jobs:
           path: backup/
           retention-days: 90
       - name: Deploy functions + Firestore rules
+        if: needs.changes.outputs.firebase == 'true'
         working-directory: firebase
         run: npx --yes firebase-tools@14 deploy --only functions,firestore:rules --project "$PROJECT" --non-interactive --force
       - name: Deploy hosting (privacy, terms, delete-account, join pages)
+        if: needs.changes.outputs.hosting == 'true'
         working-directory: hosting
         run: npx --yes firebase-tools@14 deploy --only hosting --project "$PROJECT" --non-interactive
 
   web:
     name: Cloudflare web app
-    needs: ci
+    needs: [changes, ci]
+    if: needs.changes.outputs.web == 'true'
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     environment: production
     timeout-minutes: 15
@@ -99,3 +147,14 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Smoke check: the live site answers after the deploy (rollback: npx wrangler rollback in web/).
+      - name: Live site answers
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://coquina.classical.coffee/) || code=000
+            echo "attempt $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          echo "::error::https://coquina.classical.coffee/ did not answer 200 after the deploy. Roll back with npx wrangler rollback in web/."
+          exit 1

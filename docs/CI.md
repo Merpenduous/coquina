@@ -3,17 +3,18 @@
 Everything builds and ships from GitHub (repo `Merpenduous/coquina`), with Todd's PC as the fallback runner when the
 free GitHub Actions minutes run out. Codemagic still builds the iPhone app.
 
-> **Standing rule (Todd, 2026-11-28):** server and web deploys run ONLY when Todd presses **Run workflow** on the
-> `deploy` workflow (Actions > deploy > Run workflow, branch main). **Claude never triggers the deploy workflow itself**:
-> no `gh workflow run`, no API dispatch, no re-run of a deploy run, even with gh signed in as Merpenduous.
+> **Standing rule (Todd, 2026-11-29, replaces the 2026-11-28 Run-workflow gate):** every app builds, submits and
+> deploys **fully automatically** on merge to `main`, with no manual press. A merge that changes `firebase/`, `hosting/`
+> or `web/` deploys after CI passes; a version bump uploads to Play internal and TestFlight. Claude still never
+> triggers a deploy run itself (no `gh workflow run`, no API dispatch, no re-run of a deploy): merging is the trigger.
 
 ## What runs when
 
 | Trigger | Workflow | What it does | Gate |
 |---|---|---|---|
 | Every push, every pull request | `ci.yml` | Flutter analyze + tests; functions unit tests; Firestore rules + callables against the emulators; web tests + build | none, deploys nothing |
-| **By hand**: Actions > deploy > Run workflow (main) | `deploy.yml` | CI, then **backup** (live Firestore rules + live functions list, kept 90 days as a run artifact), then deploys **functions + Firestore rules + hosting**, and the **Cloudflare web app** | Todd presses Run workflow (his approval); jobs run in Environment **production**, main only. With GitHub Pro: switch to on-push + Required reviewers (below) |
-| Push to `main` that changes `pubspec.yaml`'s version | `android.yml` | CI, then builds the signed release bundle and uploads it to **Play internal** only | none (internal is pre-approved); a push without a version bump uploads nothing |
+| Push to `main` that changes `firebase/`, `hosting/` or `web/` | `deploy.yml` | CI, then **backup** (live Firestore rules + live functions list, kept 90 days as a run artifact), then deploys what changed since the last successful deploy: **functions + Firestore rules**, **hosting**, the **Cloudflare web app** (then checks the site answers 200) | none; jobs run in Environment **production** (main only). Run workflow by hand still deploys everything |
+| Push to `main` that changes `pubspec.yaml`'s version | `android.yml` | (a 10-second version check on every push), then CI, then builds the signed release bundle and uploads it to **Play internal** only | none (internal is pre-approved); a push without a version bump uploads nothing |
 | Push to `main` | Codemagic `ios-testflight` | Builds the iPhone app and sends it to **TestFlight** only (Externals after Apple's beta review) | Codemagic, outside GitHub |
 
 Nothing here ever releases to Play closed/open testing or production, or submits to the App Store. Those stay manual
@@ -25,7 +26,9 @@ Nothing here ever releases to Play closed/open testing or production, or submits
 2. **Backward-compatible server**: add fields, never rename or remove what an older app still reads or writes.
 3. **Backup and test before every deploy**: `deploy.yml` needs CI green and saves the live rules/functions first.
 4. **Beta tracks first**: Play internal, TestFlight; promote by hand.
-5. **Server and web fixes may ship the same day**: they still wait for Todd's approval on the production environment.
+5. **Server and web fixes ship the same day**, automatically. Because nobody looks before it goes live, a server change
+   must pass the emulator tests and stay backward compatible; ship unfinished features switched off (Remote Config or a
+   Firestore config doc) rather than half-built.
 
 ## Minutes per run (GitHub-hosted ubuntu-latest, rough)
 
@@ -36,11 +39,11 @@ Nothing here ever releases to Play closed/open testing or production, or submits
 | Emulator rules + callables | ~4-6 |
 | Web build + tests | ~1 |
 | **ci.yml total** | **~20-25** (jobs run in parallel; minutes are billed per job) |
-| deploy.yml (CI again + Firebase + web), when run | ~30-35 |
-| android.yml (CI again + signed bundle + upload) | ~35-40, only on a version bump |
+| deploy.yml (CI again + Firebase + web), on a server/web push | ~30-35 |
+| android.yml (CI again + signed bundle + upload) | ~35-40, only on a version bump (otherwise ~1) |
 
-So a push to `main` costs about 45 minutes (CI twice: ci.yml and android.yml's own run), plus ~35 for the Android build on
-a version bump and ~35 for each deploy you run, out of 2,000 free minutes a month (private repo, Free plan). When that runs low, flip RUNNER (below).
+So a push to `main` costs about 25 minutes (ci.yml), plus ~35 for the Android build on a version bump and ~35 when it
+changes the server or web, out of 2,000 free minutes a month (private repo, Free plan). When that runs low, flip RUNNER (below).
 
 ## Switching to the PC: the RUNNER variable
 
@@ -84,7 +87,7 @@ Repository **secrets**:
 | `CLOUDFLARE_ACCOUNT_ID` | `9666e7803710600332e9d5631c88b84e` (also in web/wrangler.toml) |
 
 **Environment** `production` (Settings > Environments): deployment branches: `main` only. Required reviewers needs
-GitHub Pro for a private repo; with Pro, tick it (Merpenduous) and add `push: branches: [main]` to deploy.yml's `on:`.
+GitHub Pro for a private repo and is deliberately NOT used: deploys are full auto (2026-11-29).
 The deploy jobs read the same repository variables and secrets.
 
 Google side (Workload Identity Federation, no JSON keys):
@@ -96,7 +99,7 @@ Google side (Workload Identity Federation, no JSON keys):
   to the app in Play Console (Release to testing tracks) for that service account's email.
 
 ## Rollback
-- Functions or rules: revert the commit on `main` (the deploy runs again after approval), or restore the rules from the
+- Functions or rules: revert the commit on `main` (the deploy runs again by itself), or restore the rules from the
   run's `live-backup-<sha>` artifact (`firestore-ruleset.json`).
 - Web: `npx wrangler rollback` in `web/`, or revert and redeploy.
 - Android: Play Console > internal track > previous release.
