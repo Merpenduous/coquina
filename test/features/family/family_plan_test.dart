@@ -25,8 +25,11 @@ void main() {
         wishedByName: 'Bob', wishedAt: 1));
     final CloudServices c = await testCloud(tester, auth: FakeAuthService(initialUser: ann), familyRemote: remote);
     await waitUntil(tester, () => c.family!.routed.value == 'f1', what: 'routed to the family');
-    final int today = DateTime.now().difference(DateTime.utc(1970)).inDays;
-    await tester.runAsync(() => c.data.plan.upsert(PlanEntry('p1', today, PlanKind.recipe, 'Bob Chili', recipeId: 'bobs-chili')));
+    // On this week's Monday, the Plan's first row: "today" put it on Sunday, the last row, out of reach of the scroll
+    // below, so the test failed every Sunday (CI, 2026-11-29).
+    final DateTime now = DateTime.now();
+    final int monday = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(1970)).inDays - (now.weekday - 1);
+    await tester.runAsync(() => c.data.plan.upsert(PlanEntry('p1', monday, PlanKind.recipe, 'Bob Chili', recipeId: 'bobs-chili')));
 
     await pumpApp(tester, c, start: Routes.plan);
     await waitForText(tester, 'Sounds good');
@@ -34,7 +37,7 @@ void main() {
     expect(shown('Add to a day'), isTrue);
 
     // The planned meal is Bob's recipe: it opens from the family's copy.
-    // Today's row may be further down the week: scroll until the planned meal is built (the wish is the other one).
+    // Scroll until the planned meal is built, if the wishes push Monday's row off screen (the wish is the other one).
     for (int i = 0; i < 12 && find.text('Bob Chili').evaluate().length < 2; i++) {
       await tester.drag(find.byType(ListView).first, const Offset(0, -250));
       await tester.pumpAndSettle();
