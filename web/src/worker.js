@@ -85,7 +85,8 @@ export default {
     const out = new Response(res.body, res);
     const h = out.headers;
     h.set('X-Content-Type-Options', 'nosniff');
-    h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    // /kroger/callback carries a one-time sign-in code in its address: never send it on as a referrer.
+    h.set('Referrer-Policy', url.pathname.startsWith('/kroger/') ? 'no-referrer' : 'strict-origin-when-cross-origin');
     h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     h.set('Strict-Transport-Security', 'max-age=31536000');
     // Google and Apple sign-in popups need to talk back to this page.

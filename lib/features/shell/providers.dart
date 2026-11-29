@@ -163,7 +163,8 @@ final Provider<NotInterested> notInterestedProvider =
 final Provider<StoreBookFile> storeBookProvider =
     Provider<StoreBookFile>((Ref ref) => StoreBookFile(file: StoreBookFile.fileIn(ref.watch(appFilesDirProvider))));
 
-/// Todd's feedback (1.0.9): the Kroger API, or null while there are no credentials (always null today).
+/// Todd's feedback (1.0.9): the Kroger API, or null when this build has no Firebase. main.dart installs HttpKrogerApi;
+/// whether this account sees Kroger is [KrogerApi.state] (the server's call).
 final Provider<KrogerApi?> krogerApiProvider = Provider<KrogerApi?>((Ref ref) => null);
 
 /// Todd's change (1.0.10): the ideas board. In memory by default (tests); main.dart installs Firestore.

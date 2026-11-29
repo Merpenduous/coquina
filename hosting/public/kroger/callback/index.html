@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Kroger connected - Coquina</title>
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#1E1E1E,#EDE8E4);--muted:light-dark(#575757,#B4ADA8);--paper:light-dark(#FFFFFF,#1B1A1A);--rule:light-dark(#E3DED9,#46413F)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+header{background:#F0493E;color:#fff;padding:36px 20px 28px}
+header .wrap,main{max-width:560px;margin:0 auto}
+h1{font-family:Impact,'Arial Narrow',sans-serif;font-weight:400;text-transform:uppercase;font-size:clamp(30px,8vw,44px);line-height:1;margin:0;letter-spacing:.5px}
+header p{margin:10px 0 0;opacity:.92}
+main{padding:24px 20px 60px}
+.btn{display:block;text-align:center;text-decoration:none;font-weight:800;border-radius:999px;padding:14px 20px;margin:14px 0;background:#F0493E;color:#fff}
+.muted{color:var(--muted);font-size:15px}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Kroger</h1>
+<p>Connecting your Kroger account to Coquina.</p>
+</div></header>
+<main>
+<section id="ok" hidden>
+  <p>Kroger said yes. Taking you back to Coquina&hellip;</p>
+  <a id="open" class="btn" href="#">Back to Coquina</a>
+  <p class="muted">Nothing happened? Tap the button. Open this on the phone that has Coquina.</p>
+</section>
+<section id="bad" hidden>
+  <p>Kroger didn't connect. You can try again from the grocery list in Coquina.</p>
+  <a id="back" class="btn" href="#">Back to Coquina</a>
+</section>
+<noscript><p>Turn on JavaScript, then tap Connect Kroger in Coquina again.</p></noscript>
+</main>
+<script src="/kroger/callback.js"></script>
+</body>
+</html>

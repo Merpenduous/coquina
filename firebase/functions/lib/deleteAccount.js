@@ -222,6 +222,9 @@ async function deleteUserData(db, uid, { email = null } = {}) {
   ]);
   await commitInChunks(db, [...invitesTo.docs, ...invitesFrom.docs].map((d) => (b) => b.delete(d.ref)));
 
+  // 3b'. app 1.0.46: their Kroger tokens and chosen store (krogerTokens/{uid}).
+  await db.collection('krogerTokens').doc(uid).delete();
+
   // 3c. app 1.0.13: ideas, votes, feedback, reports, learned formats, purchases (see the header, step 5b).
   await deleteSocial(db, uid, email, counts);
 

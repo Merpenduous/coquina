@@ -125,6 +125,8 @@
                 <data android:scheme="coquina" android:host="join" />
                 <!-- Family invites (2026-11-27): coquina://family/<code>. -->
                 <data android:scheme="coquina" android:host="family" />
+                <!-- Kroger sign-in (1.0.46): coquina.classical.coffee/kroger/callback opens coquina://kroger/callback. -->
+                <data android:scheme="coquina" android:host="kroger" />
             </intent-filter>
         </activity>
         <!-- Cook timers (Phase 6): same class name and package as the Kotlin app's receiver, so alarms it set still land. -->

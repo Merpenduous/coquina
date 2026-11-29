@@ -12,6 +12,8 @@ import 'data/app_paths.dart';
 import 'design/licenses.dart';
 import 'features/common/intake.dart';
 import 'features/common/ios_intake.dart';
+import 'features/common/feature_flags.dart';
+import 'features/common/platform_actions.dart';
 import 'features/add/snap/snap_photos.dart' show ChannelTextReader;
 import 'features/common/notifications.dart';
 import 'features/cooking/rate_later.dart';
@@ -25,6 +27,8 @@ import 'services/billing/revenuecat_pack_store.dart';
 import 'services/ideas/ideas.dart';
 import 'services/importfile/learned_formats.dart';
 import 'services/cloud_services.dart';
+import 'services/kroger/functions_kroger_server.dart';
+import 'services/kroger/kroger_api.dart';
 
 /// Phase 7 (iPhone): kept for the life of the app (see main).
 // ignore: unused_element
@@ -70,14 +74,16 @@ Future<void> main() async {
     unawaited(AppIntake(
       platform: ChannelIntakePlatform(),
       share: share,
-      // Family (2026-11-27): a family invite link first, then a group one.
-      offerJoinLink: (String? l) => (cloud.family?.offerLink(l) ?? false) || cloud.groups.offerJoinLink(l),
+      // Family (2026-11-27): a family invite link first, then a group one. App 1.0.46: Kroger's sign-in answer before both.
+      offerJoinLink: (String? l) =>
+          KrogerCallbacks.offer(l) || (cloud.family?.offerLink(l) ?? false) || cloud.groups.offerJoinLink(l),
       cacheDir: paths.cacheDir,
     ).start());
   } else if (Platform.isIOS) {
     unawaited(IosIntake(
             share: share,
-            offerJoinLink: (String? l) => (cloud.family?.offerLink(l) ?? false) || cloud.groups.offerJoinLink(l),
+            offerJoinLink: (String? l) =>
+                KrogerCallbacks.offer(l) || (cloud.family?.offerLink(l) ?? false) || cloud.groups.offerJoinLink(l),
             cacheDir: paths.cacheDir)
         .start());
     // Phase 7: nothing runs in the background on iOS (Todd deferred background work), so sync and photo backup are
@@ -91,6 +97,22 @@ Future<void> main() async {
   if (packs != null) {
     unawaited(packs.identify(cloud.auth.signedInUser.value?.uid));
     cloud.auth.signedInUser.stream.listen((u) => unawaited(packs.identify(u?.uid)));
+  }
+
+  // App 1.0.46: Kroger through the krogerToken function. The server decides who sees it (Todd only for now), so the
+  // status is asked again on every sign-in change and forgotten on sign-out.
+  HttpKrogerApi? kroger;
+  if (kKrogerEnabled && (cloud.firebase?.isAvailable ?? false)) {
+    final HttpKrogerApi k =
+        kroger = HttpKrogerApi(server: FunctionsKrogerServer(cloud.firebase!), openLink: const DevicePlatformActions().openLink);
+    String? krogerUid = cloud.auth.signedInUser.value?.uid;
+    if (krogerUid != null) unawaited(k.refresh());
+    cloud.auth.signedInUser.stream.listen((u) {
+      if (u?.uid == krogerUid) return;
+      krogerUid = u?.uid;
+      k.reset();
+      if (u != null) unawaited(k.refresh());
+    });
   }
 
   runApp(
@@ -110,6 +132,7 @@ Future<void> main() async {
           learnedFormatBookProvider.overrideWithValue(LearnedFormatBook(
               file: LearnedFormatBook.fileIn(paths.filesDir), remote: FirestoreLearnedFormats(cloud.firebase!))),
         if (packs != null) packStoreProvider.overrideWithValue(packs),
+        if (kroger != null) krogerApiProvider.overrideWithValue(kroger),
         ...android,
       ],
       child: CoquinaApp(initialLocation: startLocation(firstRunDone: firstRunDone)),

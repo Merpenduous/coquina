@@ -3,12 +3,37 @@
     "public": "public",
     "cleanUrls": true,
     "trailingSlash": false,
-    "ignore": ["firebase.json", "**/.*"],
+    "ignore": [
+      "firebase.json",
+      "**/.*"
+    ],
     "redirects": [
-      { "source": "/", "destination": "/privacy", "type": 302 }
+      {
+        "source": "/",
+        "destination": "/privacy",
+        "type": 302
+      }
     ],
     "rewrites": [
-      { "source": "/join/**", "destination": "/join/index.html" }
+      {
+        "source": "/join/**",
+        "destination": "/join/index.html"
+      }
+    ],
+    "headers": [
+      {
+        "source": "/kroger/**",
+        "headers": [
+          {
+            "key": "Referrer-Policy",
+            "value": "no-referrer"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "no-store"
+          }
+        ]
+      }
     ]
   }
 }
