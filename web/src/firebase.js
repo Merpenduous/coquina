@@ -162,6 +162,16 @@ function syncRefused() {
   for (const fn of refusedListeners) fn();
 }
 
+/** The account's Advanced features switches (users/{uid}/settings/advanced; the app reads the same doc). */
+export function watchAdvanced(uid, onChange) {
+  return watchDoc(`users/${uid}/settings/advanced`, (d) => onChange(d), () => onChange(null));
+}
+
+/** Saves the account's switches: {enabled: bool, off: 'cleanUp,snap'}. */
+export function saveAdvanced(uid, { enabled, off }) {
+  return setDoc(doc(db, `users/${uid}/settings/advanced`), { enabled: !!enabled, off: String(off || ''), updatedAt: serverTimestamp() }, { merge: true });
+}
+
 /** The person's action ledger (users/{uid}/entitlements/actions; readable by them, written only by the server). */
 export function watchEntitlement(uid, onChange) {
   return watchDoc(`users/${uid}/entitlements/actions`, (d) => onChange(d), () => onChange(null));

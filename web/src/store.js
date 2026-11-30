@@ -3,7 +3,7 @@
 // Family (app 1.0.29+): familyMembers/{uid} names the person's family. While they are in one AND it is entitled
 // (families/{fid}.entitled), the plan, grocery list and meal wishes are the family's (families/{fid}/...); otherwise
 // the personal users/{uid}/plan|grocery. The recipe box is always personal.
-import { watchCollection, watchDoc, familyEnabled, call, watchGroups, onSyncRefused, watchEntitlement } from './firebase.js';
+import { watchCollection, watchDoc, familyEnabled, call, watchGroups, onSyncRefused, watchEntitlement, watchAdvanced } from './firebase.js';
 
 export const state = {
   user: null,
@@ -19,6 +19,7 @@ export const state = {
   // ledger shows no pack. The page then works view-only for recipes, plan, pantry and grocery.
   syncBlocked: false,
   entitled: null, // from users/{uid}/entitlements/actions; null = unknown (family-allowlist accounts read as false here)
+  advanced: null, // users/{uid}/settings/advanced (the account's Advanced features switches); null = not set (all on)
   familyId: null,
   familyIds: [], // app 1.0.41+: every family the person is in (familyMembers/{uid}.familyIds); familyId is the current one
   familyNames: new Map(), // family id -> name, for the Me | Family toggle
@@ -135,6 +136,7 @@ export function setUser(user) {
   state.error = null;
   state.syncBlocked = false;
   state.entitled = null;
+  state.advanced = null;
   state.familyId = null;
   state.familyIds = [];
   state.familyNames = new Map();
@@ -152,6 +154,7 @@ export function setUser(user) {
       if (state.entitled) state.syncBlocked = false; // bought a pack: saving works again
       changed();
     }));
+    unsubs.push(watchAdvanced(user.uid, (d) => { state.advanced = d; changed(); }));
     unsubs.push(watchGroups(user.uid, (groups) => { state.groups = groups; state.loaded.groups = true; changed(); },
       () => { state.loaded.groups = true; changed(); }));
     if (familyEnabled) {
