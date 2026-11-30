@@ -569,6 +569,11 @@ a.group-card:hover { border-color: var(--accent); }
 .gauge .bar.on { background: var(--brand); border-color: var(--brand); }
 .gauge .bar.on.l1 { background: #E8A33D; border-color: #E8A33D; }
 .gauge .chip { margin-left: 6px; padding: 2px 8px; font-size: 12px; }
+.counter { display: inline-flex; align-items: center; gap: 6px; }
+.counter .count-btn { width: 26px; height: 26px; padding: 0; border: 1px solid var(--rule); border-radius: 50%; background: var(--paper-2); color: var(--brand); font-weight: 700; cursor: pointer; line-height: 1; }
+.counter .count-btn:disabled { opacity: .4; cursor: default; }
+.counter .count-n { min-width: 34px; text-align: center; font-weight: 700; }
+.counter .count-n.out { color: #B3261E; }
 .starter-section h3 { margin: 12px 0 4px; }
 .starter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 2px 12px; }
 .starter-grid .starter-item { display: flex; flex-direction: row; gap: 6px; align-items: center; margin: 0; }

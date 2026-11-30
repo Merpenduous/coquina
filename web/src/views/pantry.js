@@ -51,8 +51,33 @@ function setBars(item, bars) {
   pushFields(uid(), 'pantry', item.id, fields).catch(() => toast("Couldn't change it. Check your connection."));
 }
 
+/** Counted items: how many there are; level and fraction follow. Back up from none is a restock. */
+function setCount(item, n) {
+  const fields = { ...core.countFields(n), updatedAt: Date.now() };
+  if (fields.count > (item.count ?? 0)) fields.usesSinceRestock = 0;
+  pushFields(uid(), 'pantry', item.id, fields).catch(() => toast("Couldn't change it. Check your connection."));
+}
+
+/** Count it (one if there is any) or back to the bars (full if there were any); null clears the count. */
+function setCounted(item, counted) {
+  const fields = counted
+    ? core.countFields(item.level === 'OUT' ? 0 : 1)
+    : { count: null, level: (item.count ?? 0) > 0 ? 'FULL' : 'OUT', fraction: (item.count ?? 0) > 0 ? 1 : 0 };
+  pushFields(uid(), 'pantry', item.id, { ...fields, updatedAt: Date.now() }).catch(() => toast("Couldn't change it. Check your connection."));
+}
+
+/** A counted item: "×3" with − and +, as on the phone. */
+function counter(item) {
+  const n = item.count ?? 0;
+  return h('span.counter', { role: 'group', 'aria-label': `${item.name}: ${n} left` },
+    h('button.count-btn', { type: 'button', 'aria-label': `One less ${item.name}`, disabled: n <= 0 ? true : null, onclick: () => setCount(item, n - 1) }, '−'),
+    h('span.count-n', { class: n === 0 ? 'out' : '' }, `×${n}`),
+    h('button.count-btn', { type: 'button', 'aria-label': `One more ${item.name}`, onclick: () => setCount(item, n + 1) }, '+'));
+}
+
 /** The 5-bar gauge: bar i sets i bars; the button beside it sets Out. */
 function gauge(item) {
+  if (item.count !== null) return counter(item);
   const n = core.pantryBars(item);
   return h('span.gauge', { role: 'group', 'aria-label': `${item.name}: ${core.pantryAmountLabel(n)}, ${n} of ${core.PANTRY_BARS} bars` },
     [1, 2, 3, 4, 5].map((i) => h('button.bar', {
@@ -123,6 +148,7 @@ async function editDialog(item) {
     const name = h('input', { value: item.name, maxlength: 100, 'aria-label': 'Name' });
     const cat = categorySelect(item.category);
     const note = h('input', { value: item.note || '', maxlength: 200, 'aria-label': 'Note', placeholder: 'e.g. 16 oz jar' });
+    const counted = h('input', { type: 'checkbox', checked: item.count !== null ? true : null });
     return h('form.form', {
       onsubmit: async (e) => {
         e.preventDefault();
@@ -130,11 +156,13 @@ async function editDialog(item) {
         if (!n) { name.focus(); return; }
         try {
           await pushFields(uid(), 'pantry', item.id, { name: n, category: cat.value, note: note.value.trim() || null, updatedAt: Date.now() });
+          if (counted.checked !== (item.count !== null)) setCounted(item, counted.checked);
           close(true);
         } catch { toast("Couldn't save it. Check your connection."); }
       },
     },
     h('label', 'Name', name), h('label', 'Category', cat), h('label', 'Note', note),
+    h('label.check', counted, 'Count it (cans, boxes, bottles) instead of bars'),
     h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save')));
   });
 }
