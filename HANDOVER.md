@@ -30,6 +30,17 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
+## 1.0.46 (2026-11-30): marble icon replaces the terracotta one
+
+Todd 2026-11-30 01:22Z "use this icon for the app": a marble tile in a bronze frame with the same pot, ladle, wheat,
+grapes and laurel in relief. 1.0.45 (which also carried Kroger) went out with the terracotta icon, so this is its own
+beta release: Play internal + TestFlight on merge.
+- Source and scripts: `tools/app_icon/marble/` (source-mockup.jpg, make.py, install.py). The bronze frame is left out
+  on purpose: each platform cuts the icon to its own shape, so a drawn frame would be clipped unevenly. The flat marble
+  face (about 430 px) is the icon; the marble past its edges is mirrored and softened, the 1024 is an upscale.
+- Same layering as the terracotta icon: opaque foreground, background colour #E8E1D5, white monochrome (the steam is
+  marble-white relief, so it is not in the themed layer), Dev on dark grey marble.
+
 ## 1.0.45 (2026-11-29): new app icon (terracotta tile, Greek pot)
 
 Todd 21:53Z "make this the app icon. keep the red theme when you are in the app though". Only the launcher icon
