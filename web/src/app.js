@@ -7,7 +7,7 @@ import { renderBox } from './views/box.js';
 import { renderRecipe } from './views/recipe.js';
 import { renderPlan } from './views/plan.js';
 import { renderGrocery } from './views/grocery.js';
-import { renderCookbook } from './views/cookbook.js';
+import { renderCookbook, refreshCookbook } from './views/cookbook.js';
 import { renderAccount, LEGAL } from './views/account.js';
 import { renderAdd } from './views/add.js';
 import { renderFamily } from './views/family.js';
@@ -135,7 +135,10 @@ function render(fromData = false) {
   // A dialog is open: let it be (it re-reads state when it closes).
   if (document.querySelector('dialog[open]')) return;
   const r = route();
-  if (fromData === true && location.hash === lastRoute && (r.name === 'add' || r.name === 'cookbook') && root.querySelector('#main')) return;
+  if (fromData === true && location.hash === lastRoute && (r.name === 'add' || r.name === 'cookbook') && root.querySelector('#main')) {
+    if (r.name === 'cookbook') refreshCookbook(); // redraw the cover and pages (family name, plan) and leave the form be
+    return;
+  }
   const main = h('main.page', { id: 'main' });
   const views = {
     box: () => renderBox(main),

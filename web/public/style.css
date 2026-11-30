@@ -248,15 +248,17 @@ label.btn { justify-self: start; margin-top: 6px; }
 
 /* the cover */
 .book .page.cv { padding: 0; aspect-ratio: 8.5 / 11; max-width: 680px; overflow: hidden; }
-.cv { position: relative; background: var(--cv-bg); color: var(--cv-ink); display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
-.cv-photo { overflow: hidden; }
-.cv-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cv-text { position: relative; z-index: 1; padding: 8cqw 9cqw; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1.6cqw; }
+/* min-height: 0 matters. The cover is also a .page, whose min-height of 70vh would pass through the 8.5/11 aspect
+   ratio into a minimum WIDTH, so on a tall window the cover grew wider than its frame and its middle moved right. */
+.cv { position: relative; background: var(--cv-bg); color: var(--cv-ink); display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; min-height: 0; min-width: 0; width: 100%; box-sizing: border-box; }
+.cv-text { position: relative; z-index: 1; min-width: 0; box-sizing: border-box; padding: 8cqw 9cqw; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1.6cqw; }
 .cv-ornament { width: 10cqw; height: 10cqw; color: var(--cv-accent); }
 .cv-ornament svg { width: 100%; height: 100%; display: block; }
-.cv-title { font-size: 11cqw; line-height: .98; margin: 0; color: inherit; text-transform: uppercase; letter-spacing: .02em; overflow-wrap: anywhere; }
-.cv-font-elegant .cv-title { font-family: Georgia, 'Times New Roman', serif; font-style: italic; text-transform: none; font-weight: 400; letter-spacing: 0; font-size: 10.5cqw; }
-.cv-font-friendly .cv-title { font-family: 'Nunito Sans', system-ui, sans-serif; font-weight: 800; text-transform: none; letter-spacing: -.01em; font-size: 10cqw; }
+/* --cv-title-scale (set from the title's length) shrinks a long title so it wraps between words, not off the cover. */
+.cv-title { font-size: calc(11cqw * var(--cv-title-scale, 1)); line-height: .98; margin: 0; color: inherit; text-transform: uppercase; letter-spacing: .02em; overflow-wrap: break-word; max-width: 100%; }
+.cv-font-elegant .cv-title { font-family: Georgia, 'Times New Roman', serif; font-style: italic; text-transform: none; font-weight: 400; letter-spacing: 0; font-size: calc(10.5cqw * var(--cv-title-scale, 1)); }
+.cv-font-friendly .cv-title { font-family: 'Nunito Sans', system-ui, sans-serif; font-weight: 800; text-transform: none; letter-spacing: -.01em; font-size: calc(10cqw * var(--cv-title-scale, 1)); }
+.cv-text > * { max-width: 100%; overflow-wrap: break-word; }
 .cv-subtitle { font-size: 4.2cqw; margin: 0; font-weight: 700; opacity: .95; }
 .cv-range { font-size: 3cqw; margin: 0; opacity: .85; text-transform: uppercase; letter-spacing: .12em; font-weight: 700; }
 .cv-rule { width: 14cqw; height: .7cqw; background: var(--cv-accent); border-radius: 1cqw; margin: 1cqw 0; }
@@ -265,20 +267,9 @@ label.btn { justify-self: start; margin-top: 6px; }
 .cv-brand { position: absolute; bottom: 3.5cqw; left: 0; right: 0; text-align: center; font-size: 2.2cqw; letter-spacing: .2em; text-transform: uppercase; opacity: .6; z-index: 1; }
 /* layouts */
 .cv-centered .cv-text { flex: 1; justify-content: center; }
-.cv-centered .cv-photo { position: absolute; inset: 0; opacity: .22; }
-.cv-photo-top .cv-photo { height: 55%; flex: none; }
-.cv-photo-top .cv-text { flex: 1; justify-content: center; padding-top: 5cqw; }
-.cv-photo-top.cv-nophoto .cv-text { padding-top: 30cqw; }
-.cv-full-photo .cv-photo { position: absolute; inset: 0; }
-.cv-full-photo:not(.cv-nophoto)::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.05) 30%, rgba(0,0,0,.72)); }
-.cv-full-photo:not(.cv-nophoto) { color: #fff; }
-.cv-full-photo .cv-text { margin-top: auto; padding-bottom: 12cqw; }
-.cv-full-photo.cv-nophoto .cv-text { margin: auto 0; }
 .cv-framed .cv-text { flex: 1; justify-content: center; margin: 6cqw; border: .6cqw solid var(--cv-accent); outline: .3cqw solid var(--cv-accent); outline-offset: 1.4cqw; background: var(--cv-bg); }
-.cv-framed .cv-photo { position: absolute; inset: 0; opacity: .3; }
 .cv-band { flex-direction: row; }
 .cv-band::before { content: ''; flex: 0 0 9cqw; background: var(--cv-accent); }
-.cv-band .cv-photo { position: absolute; right: 0; top: 0; width: 45%; height: 45%; border-bottom-left-radius: 20cqw; }
 .cv-band .cv-text { align-items: flex-start; text-align: left; justify-content: flex-end; padding-bottom: 14cqw; flex: 1; }
 /* patterns */
 .cv-pat-dots { background-image: radial-gradient(color-mix(in srgb, var(--cv-accent) 55%, transparent) 1.1cqw, transparent 1.2cqw); background-size: 7cqw 7cqw; }
