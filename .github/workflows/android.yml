@@ -3,11 +3,11 @@
 # to Google Play's INTERNAL track only (pre-approved by Todd, so no environment gate). Never closed/open/production.
 # Google access: Workload Identity Federation (no JSON key), impersonating coquina-play-upload, which is bound to
 # subject repo:Merpenduous/coquina:ref:refs/heads/main, so this job must run on main and WITHOUT an environment.
+# RETIRED 2026-11-30: the React Native app replaced the Flutter app on the same Play listing. The push trigger was
+# removed and the workflow is disabled in GitHub, so no Flutter build reaches Play by itself.
 name: android
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:

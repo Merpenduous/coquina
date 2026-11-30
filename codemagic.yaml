@@ -6,24 +6,16 @@
 #     environment variable group `coquina_ios`, decoded into ios/Runner/GoogleService-Info.plist at build time
 #     (git-ignored; the Runner target lists it, so a build without it fails, like an Android release without
 #     google-services.json).
-# ios-testflight starts on every push to main (CI/auto-deploy, 2026-11-28; TestFlight only, never the App Store) and
-# by hand; android-tests starts by hand only. GitHub Actions builds Android (docs/CI.md).
+# RETIRED 2026-11-30: the React Native app (Merpenduous/coquina-app) replaced the Flutter app, so nothing here
+# starts by itself any more. The push trigger on main was removed; both workflows start by hand only (and should not
+# be started). To bring the automatic TestFlight build back, restore the `triggering:` block from git history.
 
 workflows:
   ios-testflight:
     name: iOS to TestFlight
     max_build_duration: 90
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: main
-          include: true
-          source: true
-      cancel_previous_builds: true
-    # Only a push that changes pubspec.yaml (a release bump) builds, like .github/workflows/android.yml: an iPhone
-    # build costs ~50 of the 500 free Mac minutes a month, and CI-only pushes need no TestFlight build. A build started
-    # by hand (tools\codemagic.ps1 -Start) is not a push.
+    # No `triggering:` block: hand starts only (Flutter retired 2026-11-30). The changeset rule below is kept so a
+    # restored push trigger would again build only on a pubspec.yaml bump.
     when:
       changeset:
         includes:
