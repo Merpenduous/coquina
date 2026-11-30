@@ -117,7 +117,24 @@ function errorInfo(e) {
  * Todd's change (app 1.0.10): a scan payload is {"mode", "text", "images": [{"mediaType", "data" (base64)}]}. The
  * images go to the model as image blocks; the rest stays in the <payload> text. Anything else is sent as it is.
  */
+/**
+ * Todd's report (2026-11-30, "it runs, then shuts off"): the step-count check refused three Simplify answers in a row
+ * for one recipe, because the prompt's "never more steps than the original" gives the model no number to keep to.
+ * The simplify payload now carries the allowed range in plain words after it.
+ */
+function stepRangeNote(payload) {
+  let p;
+  try { p = JSON.parse(payload || '{}'); } catch (e) { return ''; }
+  const n = p && Array.isArray(p.steps) ? p.steps.length : 0;
+  if (n === 0) return '';
+  const least = n >= 4 ? 2 : 1;
+  const word = (k) => (k === 1 ? 'step' : 'steps');
+  return `\nThe payload has ${n} ${word(n)}. Answer with at least ${least} and at most ${n} ${word(n)}: `
+    + 'when a step is long, shorten its wording rather than splitting it into more steps.';
+}
+
 function userContent(kind, payload) {
+  if (kind === 'simplify') return `<payload>\n${payload || '{}'}\n</payload>${stepRangeNote(payload)}`;
   if (kind !== 'scan') return `<payload>\n${payload || '{}'}\n</payload>`;
   let p;
   try { p = JSON.parse(payload || '{}'); } catch (e) { p = {}; }
@@ -144,14 +161,15 @@ function scanPayloadProblem(payload, maxImages) {
 }
 
 /** The request body for one kind. No thinking field (adaptive is the default), no temperature/top_p, no prefill. */
-function buildRequest(kind, payload) {
+function buildRequest(kind, payload, retryNote = '') {
   const k = KINDS[kind];
+  const content = userContent(kind, payload);
   const req = {
     model: ANTHROPIC.model,
     max_tokens: k.maxTokens,
     system: systemPrompt(kind),
     output_config: { effort: k.effort, format: { type: 'json_schema', schema: k.schema } },
-    messages: [{ role: 'user', content: userContent(kind, payload) }],
+    messages: [{ role: 'user', content: retryNote && typeof content === 'string' ? `${content}\n${retryNote}` : content }],
   };
   if (ANTHROPIC.serverSideFallback) {
     req.betas = [ANTHROPIC.fallbackBeta];
@@ -179,6 +197,8 @@ function unchangedFurtherPass(payload, parsed) {
   const got = parsed.steps.map((st) => norm(st && typeof st === 'object' ? st.text : st)).join('|');
   return sent === got;
 }
+
+const STEP_COUNT_REFUSED = 'simplify returned an unusable number of steps';
 
 function sensibleStepCount(payload, parsed) {
   let input;
@@ -250,10 +270,21 @@ function createModel(opts = {}) {
     if (badPayload) throw new ModelAnswerError(badPayload, 'payload');
 
     if (!client) client = clientFactory(); // lazily, once per instance
+    try {
+      return await askOnce(kind, payload, onUsage, '');
+    } catch (e) {
+      // Todd's report (2026-11-30): a Simplify answer with the wrong number of steps is asked for once more, with the
+      // count repeated. Still one use for the person; both calls go on the month's spend through onUsage.
+      if (kind !== 'simplify' || !(e instanceof ModelAnswerError) || e.message !== STEP_COUNT_REFUSED) throw e;
+      return askOnce(kind, payload, onUsage, 'Your last answer had the wrong number of steps. Keep to the range above.');
+    }
+  }
+
+  async function askOnce(kind, payload, onUsage, retryNote) {
     const started = Date.now();
     let response;
     try {
-      response = await client.beta.messages.create(buildRequest(kind, payload));
+      response = await client.beta.messages.create(buildRequest(kind, payload, retryNote));
     } catch (e) {
       logUsage({ kind, model: ANTHROPIC.model, ok: false, ...errorInfo(e), latencyMs: Date.now() - started });
       throw e;
@@ -301,7 +332,7 @@ function createModel(opts = {}) {
     if (kind === 'simplify' && !sensibleStepCount(payload, parsed)) {
       // Todd wants fewer steps, but still separate ones: more steps than the original, or everything crammed into
       // one step when the original had 4+, is refused (the use is given back).
-      throw new ModelAnswerError('simplify returned an unusable number of steps', response.stop_reason);
+      throw new ModelAnswerError(STEP_COUNT_REFUSED, response.stop_reason);
     }
     // Todd's change (1.0.25): repair what can be repaired (a bad line keeps its original text, junk or diet tags are
     // dropped) before the checks, so one line no longer refuses the whole answer.
