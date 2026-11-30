@@ -157,11 +157,11 @@ function firstOfEachTitle(rs, seen) {
   });
 }
 
-/** The week's days from today on with nothing in that slot. */
-export function openDays(weekStart, today, entries, slot) {
+/** The days from..to (inclusive, from today on) with nothing in that slot. to defaults to a week from from. */
+export function openDays(from, today, entries, slot, to = from + 6) {
   const taken = new Set(entries.filter((e) => slotOfEntry(e) === slot).map((e) => e.epochDay));
   const out = [];
-  for (let d = weekStart; d <= weekStart + 6; d++) if (d >= today && !taken.has(d)) out.push(d);
+  for (let d = from; d <= to; d++) if (d >= today && !taken.has(d)) out.push(d);
   return out;
 }
 
@@ -175,7 +175,7 @@ export function split(n, percent) {
 /** "3 favorites, 4 new" / "All 7 favorites" / "All 7 new". */
 export function mixLabel(n, percent) {
   const [fav, fresh] = split(n, percent);
-  if (n <= 0) return 'No empty nights';
+  if (n <= 0) return 'Nothing open on those dates';
   if (fresh === 0) return n === 1 ? '1 favorite' : `All ${n} favorites`;
   if (fav === 0) return n === 1 ? '1 new' : `All ${n} new`;
   return `${fav} favorite${fav === 1 ? '' : 's'}, ${fresh} new`;
@@ -247,15 +247,19 @@ export function draftMix(percent, days, recipes, entries, lastCooked, now, { slo
   return { picks, spare: [...favQ, ...newQ], openNights: days.length, short: days.length - picks.length };
 }
 
-/** Several slots: draftMix per slot in the app's slot order, never one recipe twice in the week. */
-export function draftWeek(percent, slots, weekStart, today, recipes, entries, lastCooked, now, { mixed = false, random = Math.random } = {}) {
+/**
+ * Several slots: draftMix per slot in the app's slot order, never one recipe twice in the range.
+ * Plan my meals (Todd, 2026-11-30): the range is the dates picked (to defaults to a week); entries are the plan
+ * entries inside it. A range longer than a week still never repeats a recipe, so a small box runs short sooner.
+ */
+export function draftWeek(percent, slots, weekStart, today, recipes, entries, lastCooked, now, { mixed = false, random = Math.random, to = weekStart + 6 } = {}) {
   const picks = [];
   const spare = [];
   const taken = [...entries];
   let open = 0;
   for (const [slot] of FILL_SLOTS) {
     if (!slots.includes(slot)) continue;
-    const days = openDays(weekStart, today, entries, slot);
+    const days = openDays(weekStart, today, entries, slot, to);
     if (!days.length) continue;
     open += days.length;
     const d = draftMix(percent, days, recipes, taken, lastCooked, now, { slot, mixed, random });
@@ -285,7 +289,7 @@ export function removePick(d, key) {
 }
 export { pickKey };
 
-/** Only the picks whose day and slot are still empty, and whose recipe is not already in the week (addWhereFree). */
+/** Only the picks whose day and slot are still empty, and whose recipe is not already in the range (addWhereFree). */
 export function whereFree(picks, entriesNow) {
   const takenSlots = new Set(entriesNow.map((e) => `${e.epochDay}|${slotOfEntry(e)}`));
   const takenRecipes = new Set(entriesNow.filter((e) => e.recipeId).map((e) => e.recipeId));

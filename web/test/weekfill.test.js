@@ -27,7 +27,7 @@ test('the favorites / new split and its label', () => {
   assert.deepEqual(split(7, 50), [4, 3]);
   assert.equal(mixLabel(7, 50), '4 favorites, 3 new');
   assert.equal(mixLabel(7, 100), 'All 7 favorites');
-  assert.equal(mixLabel(0, 50), 'No empty nights');
+  assert.equal(mixLabel(0, 50), 'Nothing open on those dates');
 });
 
 test('draft: no recipe twice, favorites and new by the slider, already planned recipes left out', () => {
@@ -69,4 +69,14 @@ test('swap, remove and saving only where still free', () => {
 test('Mixed reads main protein and cuisine', () => {
   assert.equal(mainProtein(R('x', { title: 'Soup', ingredients: [ing('chicken broth'), ing('lentils')] })), 'beans');
   assert.equal(cuisine(R('y', { tags: ['Tex-Mex'] })), 'mexican');
+});
+
+test('Plan my meals: a range longer than a week, still no recipe twice, only from today on', () => {
+  const recipes = Array.from({ length: 20 }, (_, i) => R(`r${i}`, { courses: ['DINNER'] }));
+  const d = draftWeek(50, ['DINNER'], 100, 102, recipes, [{ epochDay: 105, course: null, recipeId: 'r3', title: 'Meal r3' }], new Map(), 0, { random, to: 113 });
+  assert.equal(d.openNights, 11);
+  assert.equal(d.picks.length, 11);
+  assert.ok(d.picks.every((p) => p.epochDay >= 102 && p.epochDay <= 113 && p.epochDay !== 105));
+  assert.equal(new Set(d.picks.map((p) => p.recipe.id)).size, 11);
+  assert.ok(!d.picks.some((p) => p.recipe.id === 'r3'));
 });
