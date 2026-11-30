@@ -11,6 +11,7 @@ import { matches, sortRecipes } from './box.js';
 import { addPlanToGrocery } from './grocery.js';
 import { familyToggle } from './family_toggle.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
+import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 import {
   FILL_SLOTS, FILL_STEPS, draftWeek, mixLabel, swapPick, removePick, pickKey, whereFree,
 } from '../weekfill.js';
@@ -428,12 +429,12 @@ export function renderPlan(main) {
   const all = recipeList();
   const drawSide = () => {
     const rs = finderResults(finder, all);
-    list.replaceChildren(...rs.map((r) => h('div.side-item', {
+    list.replaceChildren(...rs.map((r) => withRecipeMenu(h('div.side-item', {
       draggable: 'true', title: 'Drag onto a day',
       ondragstart: (ev) => { ev.dataTransfer.setData('application/x-coquina-recipe', r.id); ev.dataTransfer.effectAllowed = 'copy'; },
-    }, h('span.grip', '⋮⋮'), h('span', r.title), h('button.icon.small', {
+    }, h('span.grip', '⋮⋮'), h('span', r.title), h('span.side-btns', h('button.icon.small', {
       'aria-label': `Plan ${r.title}`, onclick: () => planRecipeDialog(r),
-    }, '+'))));
+    }, '+'), recipeMoreButton(r))), r)));
     if (!rs.length) list.append(h('p.muted', all.length ? 'No recipes match. Try another word or filter.' : 'No recipes yet.'));
   };
   const controls = finderControls(finder, all, drawSide);

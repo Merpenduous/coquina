@@ -1,0 +1,146 @@
+// Right-click menu on a recipe in a list (Todd, 2026-11-30): Add to day, Add to grocery list, Sounds good (family only)
+// and Add to / Remove from favorites, the same four the app's + menu on a recipe page offers, each doing what the
+// website's own recipe page buttons do. Also opens from the keyboard (the menu key or Shift+F10 on a focused recipe)
+// and from a small ⋯ button, because touch screens have no right-click. Shift+right-click, or right-clicking selected
+// text, still gives the browser's own menu so copy works.
+import { h, toast } from '../dom.js';
+import { state, uid, space, inFamilySpace, familySpaceId } from '../store.js';
+import { photoUrlOf, pushFields, createDoc, shareRecipe } from '../firebase.js';
+import { recipeSnapshot, newWishFields } from '../model.js';
+import { planRecipeDialog } from './plan.js';
+import { addRecipeToGrocery } from './grocery.js';
+
+/** Family: wish for this recipe (it shows in everyone's Meal wishes, with a snapshot so anyone can plan it). */
+export async function soundsGood(r) {
+  const already = [...state.wishes.values()].some((w) => w.recipeId === r.id && w.wishedBy === uid() && w.plannedFor == null);
+  if (already) { toast("Already on the family's meal wishes."); return; }
+  try {
+    const snapshot = recipeSnapshot(r, await photoUrlOf(r).catch(() => null));
+    const me = state.family?.members?.[uid()]?.name || state.user?.displayName?.split(' ')[0] || 'Someone';
+    await shareRecipe(familySpaceId(), r.id, snapshot, uid());
+    await createDoc(space(), 'mealWishes', newWishFields({ recipeId: r.id, title: r.title, uid: uid(), name: me, now: Date.now() }));
+    toast(`Added ${r.title} to the family's meal wishes`);
+  } catch {
+    toast("Couldn't add the wish. Check your connection.");
+  }
+}
+
+/** The heart, with the app's own message. */
+export function toggleFavorite(r) {
+  const on = !r.favorite;
+  return pushFields(uid(), 'recipes', r.id, { favorite: on, updatedAt: Date.now() })
+    .then(() => toast(on ? 'Added to favorites.' : 'Removed from favorites.'))
+    .catch(() => toast("Couldn't save. Check your connection and try again."));
+}
+
+/** The menu's choices for a recipe, read fresh so the favorite label is current. */
+export function recipeActions(r0) {
+  const r = state.recipes.get(r0.id) || r0;
+  return [
+    ['Add to day', '📅', () => planRecipeDialog(r)],
+    ['Add to grocery list', '🛒', () => addRecipeToGrocery(r)],
+    inFamilySpace() ? ['Sounds good', '👍', () => soundsGood(r)] : null,
+    [r.favorite ? 'Remove from favorites' : 'Add to favorites', r.favorite ? '♥' : '♡', () => toggleFavorite(r)],
+  ].filter(Boolean);
+}
+
+let openMenu = null;
+
+function closeMenu(refocus = true) {
+  if (!openMenu) return;
+  const { el, from, cleanup } = openMenu;
+  openMenu = null;
+  cleanup();
+  el.remove();
+  if (refocus && from?.isConnected) from.focus({ preventScroll: true });
+}
+
+/** Opens the menu for [r] at (x, y) in the window; [from] gets the focus back when it closes. */
+export function showRecipeMenu(r, x, y, from = null) {
+  closeMenu(false);
+  const items = recipeActions(r).map(([label, icon, run]) => h('button.ctx-item', {
+    type: 'button', role: 'menuitem', tabindex: '-1',
+    onclick: () => { closeMenu(); run(); },
+  }, h('span.ctx-icon', { 'aria-hidden': 'true' }, icon), label));
+  const el = h('div.ctx-menu', { role: 'menu', 'aria-label': r.title || 'Recipe' }, items);
+  document.body.append(el);
+  // Keep it on screen.
+  const { width, height } = el.getBoundingClientRect();
+  el.style.left = `${Math.max(8, Math.min(x, innerWidth - width - 8))}px`;
+  el.style.top = `${Math.max(8, Math.min(y, innerHeight - height - 8))}px`;
+
+  const move = (d) => {
+    const i = items.indexOf(document.activeElement);
+    items[(i + d + items.length) % items.length].focus();
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); closeMenu(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+    else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+    else if (e.key === 'Tab') { e.preventDefault(); closeMenu(); }
+  };
+  const onDown = (e) => { if (!el.contains(e.target)) closeMenu(false); };
+  const onAway = () => closeMenu(false);
+  el.addEventListener('keydown', onKey);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  // The press that opened it is already over, so outside presses count at once; the rest wait a tick.
+  addEventListener('pointerdown', onDown, true);
+  const t = setTimeout(() => {
+    addEventListener('scroll', onAway, true);
+    addEventListener('resize', onAway);
+    addEventListener('hashchange', onAway);
+    addEventListener('blur', onAway);
+  });
+  openMenu = {
+    el, from,
+    cleanup: () => {
+      clearTimeout(t);
+      removeEventListener('pointerdown', onDown, true);
+      removeEventListener('scroll', onAway, true);
+      removeEventListener('resize', onAway);
+      removeEventListener('hashchange', onAway);
+      removeEventListener('blur', onAway);
+    },
+  };
+  items[0].focus({ preventScroll: true });
+}
+
+function selectionInside(el) {
+  const s = getSelection();
+  return !!s && !s.isCollapsed && s.toString().trim() !== '' && s.containsNode(el, true);
+}
+
+/** Right-click, the menu key and Shift+F10 on [el] (or anything focused inside it) open the recipe menu. */
+export function withRecipeMenu(el, r) {
+  const home = () => el.querySelector('a, button') || el; // where the focus goes back to
+  el.addEventListener('contextmenu', (e) => {
+    if (e.shiftKey || selectionInside(el)) return; // the browser's own menu
+    e.preventDefault();
+    if (e.clientX || e.clientY) showRecipeMenu(r, e.clientX, e.clientY, home());
+    else { const b = el.getBoundingClientRect(); showRecipeMenu(r, b.left + 12, b.top + 12, home()); } // from the keyboard
+  });
+  el.addEventListener('keydown', (e) => {
+    if (!(e.key === 'F10' && e.shiftKey) && e.key !== 'ContextMenu') return;
+    e.preventDefault();
+    const b = (document.activeElement && el.contains(document.activeElement) ? document.activeElement : el).getBoundingClientRect();
+    showRecipeMenu(r, b.left + 12, b.bottom, el.contains(document.activeElement) ? document.activeElement : home());
+  });
+  return el;
+}
+
+/** The visible ⋯ that opens the same menu: for touch screens and anyone who doesn't right-click. */
+export function recipeMoreButton(r, extraClass = '') {
+  const b = h('button.icon.small.more', {
+    type: 'button', class: extraClass, 'aria-label': `More for ${r.title || 'this recipe'}`, 'aria-haspopup': 'menu',
+    title: 'More',
+    onclick: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const box = b.getBoundingClientRect();
+      showRecipeMenu(r, box.right - 220, box.bottom + 4, b);
+    },
+  }, '⋯');
+  return b;
+}
