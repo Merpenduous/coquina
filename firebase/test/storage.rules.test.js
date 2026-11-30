@@ -99,6 +99,51 @@ describe('storage.rules', { skip }, () => {
     await assert.rejects(getBytes(ref(as('ann'), `users/ann/recipes/none/${H}.jpg`)), (e) => e.code === 'storage/object-not-found');
   });
 
+  describe('feedback screenshots (2026-11-30)', () => {
+    const FID = 'AbCdEfGhIjKlMnOpQrSt';
+    const shot = `feedbackImages/ann/${FID}/1.jpg`;
+    const todd = () => env.authenticatedContext('todd-uid', { email: 'todd@bluegrass.digital', email_verified: true }).storage();
+    const toddUnverified = () => env.authenticatedContext('todd-uid', { email: 'todd@bluegrass.digital', email_verified: false }).storage();
+
+    it('the sender creates up to three, once; JPEG up to 512 KB', async () => {
+      for (const n of [1, 2, 3]) await assertSucceeds(uploadBytes(ref(as('ann'), `feedbackImages/ann/${FID}/${n}.jpg`), bytes(1000), jpg));
+      await assertFails(uploadBytes(ref(as('ann'), `feedbackImages/ann/${FID}/4.jpg`), bytes(10), jpg));
+      await assertFails(uploadBytes(ref(as('ann'), shot), bytes(20), jpg)); // never overwritten
+      await assertFails(uploadBytes(ref(as('ann'), `feedbackImages/ann/${FID}/0.jpg`), bytes(10), jpg));
+      const other = 'ZZZZZZZZZZZZZZZZZZZZ';
+      await assertFails(uploadBytes(ref(as('ann'), `feedbackImages/ann/${other}/1.jpg`), bytes(512 * 1024 + 1), jpg));
+      await assertFails(uploadBytes(ref(as('ann'), `feedbackImages/ann/${other}/1.jpg`), bytes(0), jpg));
+      await assertFails(uploadBytes(ref(as('ann'), `feedbackImages/ann/${other}/1.jpg`), bytes(10), { contentType: 'image/png' }));
+      await assertSucceeds(uploadBytes(ref(as('ann'), `feedbackImages/ann/${other}/1.jpg`), bytes(512 * 1024), jpg));
+    });
+
+    it('only into their own folder, signed in, exact path', async () => {
+      await assertFails(uploadBytes(ref(as('bob'), shot), bytes(10), jpg));
+      await assertFails(uploadBytes(ref(anon(), shot), bytes(10), jpg));
+      for (const p of [`feedbackImages/ann/short/1.jpg`, `feedbackImages/ann/${FID}/1.png`, `feedbackImages/ann/${FID}/x/1.jpg`,
+        `feedbackImages/ann/1.jpg`, `feedbackImages/ann/${FID}A/1.jpg`]) await assertFails(uploadBytes(ref(as('ann'), p), bytes(10), jpg));
+    });
+
+    it('only Todd (verified) reads one; not the sender, not anyone else', async () => {
+      await seed(shot);
+      assert.equal((await assertSucceeds(getBytes(ref(todd(), shot)))).byteLength, 10);
+      for (const s of [as('ann'), as('bob'), anon(), toddUnverified(),
+        env.authenticatedContext('x', { email: 'someone@example.com', email_verified: true }).storage()]) {
+        await assertFails(getBytes(ref(s, shot)));
+        await assertFails(getDownloadURL(ref(s, shot)));
+      }
+    });
+
+    it('nobody lists, changes or deletes them, Todd included', async () => {
+      await seed(shot);
+      for (const s of [todd(), as('ann'), as('bob')]) {
+        for (const p of ['feedbackImages', 'feedbackImages/ann', `feedbackImages/ann/${FID}`]) await assertFails(listAll(ref(s, p)));
+        await assertFails(deleteObject(ref(s, shot)));
+        await assertFails(updateMetadata(ref(s, shot), { customMetadata: { a: 'b' } }));
+      }
+    });
+  });
+
   it('everything else in the bucket is closed', async () => {
     await seed('elsewhere/a.jpg');
     await seed(`users/ann/other/r1/${H}.jpg`);
