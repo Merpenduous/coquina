@@ -514,6 +514,10 @@ a.group-card:hover { border-color: var(--accent); }
 .select-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin: 0 0 10px; border-radius: 10px; background: var(--accent-soft); color: var(--on-accent-soft); }
 .select-hint { margin: 0 0 8px; }
 @media print { .select-bar, .select-hint { display: none !important; } }
+
+/* "At home" on the grocery list (the phone's pantry check, 2026-11-30). */
+.athome-toggle { display: block; margin: 4px 0 8px; padding-left: 0; color: var(--muted); font-weight: 600; }
+.athome-item { grid-template-columns: 1fr auto auto; color: var(--muted); }
 /* Shopping a store's list: Kroger cart and step-through on meijer.com / walmart.com (2026-11-30). */
 .shopbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; max-width: 760px; }
 .searchat { text-decoration: none; font-size: 18px; line-height: 1; }
