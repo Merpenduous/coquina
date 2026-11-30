@@ -1,5 +1,5 @@
-// Pantry: the phone's Pantry tab on the website. What's at home, by category, with the app's 3-bar gauge (Full, Half,
-// Low, Out); the herb and spice starter for an empty pantry; "You can make" from the recipe box. The logic is the app's
+// Pantry: the phone's Pantry tab on the website. What's at home, by category, with the app's 5-bar gauge (bars from
+// the amount left; a bar sets that many fifths, Out sets none); the herb and spice starter for an empty pantry; "You can make" from the recipe box. The logic is the app's
 // own (pantry_core.js, a chunk loaded on first visit). Documents: users/{uid}/pantry, always the person's own (as on
 // the phone), in the app's sync format through pushFields, so a person without a pack saves them in this browser.
 import { h, add, toast, dialog } from '../dom.js';
@@ -42,24 +42,25 @@ export function renderPantry(main) {
 
 const rerender = () => dispatchEvent(new HashChangeEvent('hashchange'));
 const label = (pairs, k) => pairs.find(([x]) => x === k)?.[1] ?? k;
-const LEVELS = ['OUT', 'LOW', 'HALF', 'FULL'];
-
-function setLevel(item, level) {
-  if (item.level === level) return;
-  pushFields(uid(), 'pantry', item.id, { level, fraction: core.topFraction(level), updatedAt: Date.now() })
-    .catch(() => toast("Couldn't change it. Check your connection."));
+/** Sets that many bars, as the app's hold menu does: fifths, the level following; back to full is a restock. */
+function setBars(item, bars) {
+  if (core.pantryBars(item) === bars) return;
+  const fraction = core.barsFraction(bars);
+  const fields = { level: core.levelOfFraction(fraction), fraction, updatedAt: Date.now() };
+  if (bars === core.PANTRY_BARS) fields.usesSinceRestock = 0;
+  pushFields(uid(), 'pantry', item.id, fields).catch(() => toast("Couldn't change it. Check your connection."));
 }
 
-/** The 3-bar gauge: a bar sets Low, Half or Full; the button beside it sets Out. */
+/** The 5-bar gauge: bar i sets i bars; the button beside it sets Out. */
 function gauge(item) {
-  const n = { FULL: 3, HALF: 2, LOW: 1, OUT: 0 }[item.level] ?? 3;
-  return h('span.gauge', { role: 'group', 'aria-label': `${item.name}: ${label(core.PANTRY_LEVEL_LABELS, item.level)}` },
-    [1, 2, 3].map((i) => h('button.bar', {
-      type: 'button', class: i <= n ? `on l${n}` : '', title: label(core.PANTRY_LEVEL_LABELS, LEVELS[i]),
-      'aria-label': `Set to ${label(core.PANTRY_LEVEL_LABELS, LEVELS[i])}`, 'aria-pressed': i === n ? 'true' : 'false',
-      onclick: () => setLevel(item, LEVELS[i]),
+  const n = core.pantryBars(item);
+  return h('span.gauge', { role: 'group', 'aria-label': `${item.name}: ${core.pantryAmountLabel(n)}, ${n} of ${core.PANTRY_BARS} bars` },
+    [1, 2, 3, 4, 5].map((i) => h('button.bar', {
+      type: 'button', class: i <= n ? `on l${n}` : '', title: core.pantryAmountLabel(i),
+      'aria-label': `Set to ${i} of ${core.PANTRY_BARS} bars (${core.pantryAmountLabel(i)})`, 'aria-pressed': i === n ? 'true' : 'false',
+      onclick: () => setBars(item, i),
     })),
-    h('button.chip.small', { type: 'button', class: n === 0 ? 'on' : '', onclick: () => setLevel(item, 'OUT') }, 'Out'));
+    h('button.chip.small', { type: 'button', class: n === 0 ? 'on' : '', onclick: () => setBars(item, 0) }, 'Out'));
 }
 
 function row(item) {
@@ -97,11 +98,11 @@ async function addDialog() {
     const name = h('input', { placeholder: 'e.g. Cumin', maxlength: 100, 'aria-label': 'Name' });
     const cat = h('select', { 'aria-label': 'Category' }, h('option', { value: '' }, 'Pick for me'),
       core.PANTRY_CATEGORY_LABELS.map(([c, l]) => h('option', { value: c }, l)));
-    const level = h('select', { 'aria-label': 'How much' }, core.PANTRY_LEVEL_LABELS.map(([l, t]) => h('option', { value: l }, t)));
+    const level = h('select', { 'aria-label': 'How much' }, core.PANTRY_AMOUNTS.map(([b, t]) => h('option', { value: String(b) }, t)));
     return h('form.form', {
       onsubmit: async (e) => {
         e.preventDefault();
-        const item = core.makePantryItem(newId(), name.value, cat.value || null, level.value, Date.now());
+        const item = core.makePantryItem(newId(), name.value, cat.value || null, Number(level.value), Date.now());
         if (!item) { name.focus(); return; }
         const dup = [...state.pantry.values()].find((d) => String(d.name).trim().toLowerCase() === item.name.toLowerCase());
         if (dup) { toast(`${dup.name} is already in your pantry.`); return; }

@@ -556,15 +556,16 @@ a.group-card:hover { border-color: var(--accent); }
 .import-list .import-row { display: flex; flex-direction: row; width: 100%; gap: 8px; align-items: center; padding: 4px 0; margin: 0; }
 .import-list .import-row input { width: auto; margin: 0; }
 
-/* Pantry: the app's 3-bar gauge, the starter, You can make */
+/* Pantry: the app's 5-bar gauge, the starter, You can make */
 .pantry-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; align-items: start; }
 .pantry-list { list-style: none; margin: 0; padding: 0; }
 .pantry-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--rule); }
 .pantry-row:first-child { border-top: 0; }
 .pantry-row .row { margin: 0; gap: 4px; }
 .gauge { display: inline-flex; align-items: flex-end; gap: 3px; }
-.gauge .bar { width: 10px; padding: 0; border: 1px solid var(--rule); border-radius: 3px; background: var(--paper-2); cursor: pointer; }
-.gauge .bar:nth-child(1) { height: 10px; } .gauge .bar:nth-child(2) { height: 15px; } .gauge .bar:nth-child(3) { height: 20px; }
+.gauge .bar { width: 8px; padding: 0; border: 1px solid var(--rule); border-radius: 3px; background: var(--paper-2); cursor: pointer; }
+.gauge .bar:nth-child(1) { height: 8px; } .gauge .bar:nth-child(2) { height: 11px; } .gauge .bar:nth-child(3) { height: 14px; }
+.gauge .bar:nth-child(4) { height: 17px; } .gauge .bar:nth-child(5) { height: 20px; }
 .gauge .bar.on { background: var(--brand); border-color: var(--brand); }
 .gauge .bar.on.l1 { background: #E8A33D; border-color: #E8A33D; }
 .gauge .chip { margin-left: 6px; padding: 2px 8px; font-size: 12px; }
