@@ -248,6 +248,17 @@ export function minutesText(m) {
   return h ? (r ? `${h} hr ${r} min` : `${h} hr`) : `${r} min`;
 }
 
+/**
+ * The person's average time to make it, in whole minutes (at least 1), from the cooks the app timed (makeSecondsTotal
+ * over makeTimedCount, written by the app's Cook mode), or null before the first timed cook. The app's MakeTime.
+ */
+export function averageMakeMinutes(r) {
+  const total = Number(r.makeSecondsTotal) || 0;
+  const count = Number(r.makeTimedCount) || 0;
+  if (count <= 0 || total <= 0) return null;
+  return Math.max(1, Math.round(total / count / 60));
+}
+
 export function totalMinutes(r) {
   if (r.totalMinutes != null) return r.totalMinutes;
   if (r.prepMinutes == null && r.cookMinutes == null) return null;
