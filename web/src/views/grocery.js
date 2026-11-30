@@ -7,8 +7,11 @@ import { entryRecipe } from './plan.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, groceryKey, listOf, newGroceryFields, parseQuantity, displayName } from '../model.js';
 import { familyToggle } from './family_toggle.js';
+import { splitAtHome, atHomeLeftovers } from '../pantry.js';
 
-const ui = { list: '', sel: new Set() };
+const ui = { list: '', sel: new Set(), showAtHome: false };
+
+const pantryList = () => [...(state.pantry?.values() || [])];
 
 export function storesOf(items) {
   return [...new Set(items.map(listOf).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -39,7 +42,9 @@ function itemRow(g, stores) {
           .catch(() => toast("Couldn't save. Check your connection.")),
       }),
       h('span.gname', g.name, amt ? h('span.gamt', ` ${amt}`) : null)),
-    (g.fromRecipes || []).length ? h('span.gfrom', g.fromRecipes.join(', ')) : g.pantryNote ? h('span.gfrom', `Pantry: ${g.pantryNote}`) : null,
+    // As the phone: the pantry's note first ("From your pantry: out"), else the recipes it came from.
+    g.pantryNote ? h('span.gfrom', /^From your pantry/.test(g.pantryNote) ? g.pantryNote : `Pantry: ${g.pantryNote}`)
+      : (g.fromRecipes || []).length ? h('span.gfrom', g.fromRecipes.join(', ')) : null,
     stores.length ? move : null,
     h('button.icon.small', { 'aria-label': `Edit ${g.name}`, title: 'Edit', onclick: () => editItem(g) }, '✎'),
     h('button.icon.small', {
@@ -54,7 +59,10 @@ export function renderGrocery(main) {
   const items = [...state.grocery.values()];
   const stores = storesOf(items);
   if (ui.list && !stores.includes(ui.list)) ui.list = '';
-  const here = items.filter((g) => listOf(g) === ui.list);
+  // "At home" (the phone's pantry check): what the pantry covers is shown apart, under its own heading, not to buy.
+  const [shownHere, atHome] = splitAtHome(items.filter((g) => listOf(g) === ui.list), pantryList());
+  const atHomeIds = new Set(atHome.map((g) => g.id));
+  const here = shownHere;
   // A selection only ever covers what this list shows.
   for (const id of [...ui.sel]) if (!here.some((g) => g.id === id)) ui.sel.delete(id);
   const picked = here.filter((g) => ui.sel.has(g.id));
@@ -86,17 +94,22 @@ export function renderGrocery(main) {
       h('button.chip', {
         class: ui.list === v ? 'on' : '',
         onclick: () => { ui.list = v; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); },
-      }, label, h('span.count', String(items.filter((g) => listOf(g) === v && !g.checked).length))))),
+      }, label, h('span.count', String(items.filter((g) => listOf(g) === v && !g.checked && !atHomeIds.has(g.id)).length))))),
     h('form.addbar', { onsubmit: submitAdd }, input, h('button.btn', { type: 'submit' }, 'Add')),
     here.length ? selectionBar(here, picked, stores) : null,
     !state.loaded.grocery ? h('div.empty', 'Loading your list…') : null,
-    state.loaded.grocery && !here.length ? h('div.empty', ui.list
+    atHome.length ? h('button.link.small.athome-toggle', {
+      'aria-expanded': ui.showAtHome ? 'true' : 'false',
+      onclick: () => { ui.showAtHome = !ui.showAtHome; main.replaceChildren(); renderGrocery(main); },
+    }, `⌂ Skipped ${atHome.length} thing${atHome.length === 1 ? '' : 's'} you have at home · ${ui.showAtHome ? 'Hide' : 'Show'}`) : null,
+    state.loaded.grocery && !here.length && !atHome.length ? h('div.empty', ui.list
       ? `Nothing for ${ui.list} right now.` : 'Your list is empty. Add something above, or add a recipe from its page.') : null,
     [...groups].map(([k, gs]) => h('section.aisle', h('h3', AISLE_LABEL[k] || 'Other'), h('ul.glist', gs.map((g) => itemRow(g, stores))))),
     done.length ? h('section.aisle.bought',
       h('div.row.between', h('h3', `Bought (${done.length})`),
         h('button.btn.ghost.small', { onclick: () => clearBought(done) }, 'Clear bought')),
       h('ul.glist', done.map((g) => itemRow(g, stores)))) : null,
+    ui.showAtHome && atHome.length ? h('section.aisle.athome', h('h3', 'At home'), h('ul.glist', atHome.map(atHomeRow))) : null,
     stores.length ? null : h('p.muted.small',
       'Stores you shop at are set up in the app. Items you push to a store there get their own list here too.'));
 }
@@ -135,7 +148,7 @@ function selectionBar(here, picked, stores) {
         onclick: async () => {
           const n = picked.length;
           if (!(await confirmDialog(`Remove ${n} item${n === 1 ? '' : 's'}?`, 'They leave this list on every device.', 'Remove', true))) return;
-          const ids = picked.map((g) => g.id);
+          const ids = withAtHomeLeftovers(picked).map((g) => g.id);
           await Promise.all(ids.map((id) => deleteDoc(space(), 'grocery', id))).catch(() => toast("Couldn't remove them all."));
           ui.sel.clear();
           toast(`Removed ${n}`, { action: 'Undo', onAction: () => ids.forEach((id) => pushFields(space(), 'grocery', id, { isDeleted: false })) });
@@ -143,10 +156,28 @@ function selectionBar(here, picked, stores) {
       }, 'Remove')) : null);
 }
 
+/** A row the pantry covers: what it is, "You have this at home · <recipe>", and Add anyway (it stays on the list). */
+function atHomeRow(g) {
+  const amt = amountText(g.amount, g.unit, g.unitText);
+  return h('li.gitem.athome-item',
+    h('span.gname', g.name, amt ? h('span.gamt', ` ${amt}`) : null),
+    h('span.gfrom', (g.fromRecipes || []).length ? `You have this at home · ${g.fromRecipes.join(', ')}` : 'You have this at home'),
+    h('button.link.small', {
+      onclick: () => pushFields(space(), 'grocery', g.id, { manual: true }).catch(() => toast("Couldn't save. Check your connection.")),
+    }, 'Add anyway'));
+}
+
+/** Items leaving the list, plus (coquina-app PR #28) the at-home rows of a recipe whose shopping that finished. */
+export function withAtHomeLeftovers(gone) {
+  const extra = atHomeLeftovers([...state.grocery.values()], pantryList(), gone);
+  return [...gone, ...extra.filter((g) => !gone.some((x) => x.id === g.id))];
+}
+
 async function clearBought(done) {
   const ok = await confirmDialog('Clear bought items?', `${done.length} ticked item${done.length > 1 ? 's' : ''} leave this list on every device.`, 'Clear');
   if (!ok) return;
-  await Promise.all(done.map((g) => deleteDoc(space(), 'grocery', g.id))).catch(() => toast("Couldn't clear them all."));
+  const all = withAtHomeLeftovers(done);
+  await Promise.all(all.map((g) => deleteDoc(space(), 'grocery', g.id))).catch(() => toast("Couldn't clear them all."));
 }
 
 async function editItem(g) {

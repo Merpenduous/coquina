@@ -10,6 +10,7 @@ export const state = {
   recipes: new Map(),
   plan: new Map(),
   grocery: new Map(),
+  pantry: new Map(), // users/{uid}/pantry (always the person's own, as on the phone): the grocery list's "At home"
   wishes: new Map(),
   groups: new Map(), // groups/{g} the person is in (cooking classes)
   familyRecipes: new Map(), // families/{fid}/recipes: snapshots shared by members, by their box id
@@ -130,6 +131,7 @@ export function setUser(user) {
   familyDocUnsub = null;
   state.user = user;
   state.recipes = new Map();
+  state.pantry = new Map();
   state.loaded = { recipes: false, plan: false, grocery: false, family: !familyEnabled, groups: false };
   state.groups = new Map();
   state.error = null;
@@ -147,6 +149,10 @@ export function setUser(user) {
       state.loaded.recipes = true;
       changed();
     }, (e) => { state.error = errorText(e); changed(); }));
+    unsubs.push(watchCollection(user.uid, 'pantry', (docs) => {
+      state.pantry = docs;
+      changed();
+    }, () => {}));
     unsubs.push(watchEntitlement(user.uid, (d) => {
       state.entitled = !!d && ((d.bought || 0) > 0 || (d.used || 0) > 0 || (d.balance || 0) > 0);
       if (state.entitled) state.syncBlocked = false; // bought a pack: saving works again
