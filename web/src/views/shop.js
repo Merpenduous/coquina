@@ -72,11 +72,15 @@ export async function krogerCart(items) {
 
     const guess = async (l) => {
       const term = KrogerMatch.searchTerm(l.item.name) || searchQuery(l.item);
+      l.failed = null;
       try {
         const r = await kroger('search', { term, locationId: status.store?.locationId || '' });
+        // A refusal is not "no good match": say what Kroger said (2026-11-30, every row read "No good match").
+        if (r.ok === false) throw new Error(r.message || "Couldn't reach Kroger.");
         l.product = KrogerMatch.best(term, (r.data || []).map(productFromJson).filter(Boolean));
-      } catch {
+      } catch (e) {
         l.product = null;
+        l.failed = e?.message || "Couldn't reach Kroger.";
       }
       l.searching = false;
       draw();
@@ -148,7 +152,7 @@ export async function krogerCart(items) {
         h('ul.glist.kroger-lines', lines.map((l) => h('li.gitem.kroger-line', { class: l.removed ? 'done' : '' },
           h('button.link.kroger-pick', { onclick: () => swap(l), disabled: l.searching || null, title: 'Pick something else' },
             h('span.gname', l.item.name),
-            h('span.gfrom', l.searching ? 'Looking at Kroger…' : l.product ? productLine(l.product) : 'No good match. Click to search.')),
+            h('span.gfrom', l.searching ? 'Looking at Kroger…' : l.product ? productLine(l.product) : l.failed ? `${l.failed} Click to try a search.` : 'No good match. Click to search.')),
           h('button.icon.small', {
             'aria-label': l.removed ? `Put ${l.item.name} back` : `Take ${l.item.name} out`,
             onclick: () => { l.removed = !l.removed; draw(); },
