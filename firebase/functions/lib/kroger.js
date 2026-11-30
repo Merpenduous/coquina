@@ -11,6 +11,8 @@
 //  - customer:   a fresh customer access token from the stored refresh token (cart.basic:write);
 //  - setStore:   remembers the person's Kroger store (prices and aisles are per store), on every device;
 //  - disconnect: forgets the tokens.
+//  - search, locations, addToCart (web, 2026-11-30): the same Kroger calls the phone makes, run here because
+//                api.kroger.com refuses browsers (no CORS). Only ever for the signed-in caller's own account.
 // Kroger's cart API can only ADD (PUT /v1/cart/add); nothing here can remove from a cart or check out.
 'use strict';
 
@@ -120,6 +122,52 @@ function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError, c
   };
   const answer = (t) => ({ ok: true, accessToken: t.accessToken, expiresAt: now() + t.expiresIn * 1000 });
 
+  async function appToken() {
+    if (appCache && appCache.expiresAt - now() > KROGER.marginMs) return appCache;
+    const t = await tokenRequest(fetchFn, credsOrFail(), { grant_type: 'client_credentials', scope: KROGER.appScope });
+    appCache = { accessToken: t.accessToken, expiresAt: now() + t.expiresIn * 1000 };
+    return appCache;
+  }
+
+  /** A fresh customer token from the stored refresh token, or a KrogerFailure that asks to connect (again). */
+  async function customerToken(ref) {
+    const snap = await ref.get();
+    const rt = snap.exists ? snap.get('refreshToken') : null;
+    if (typeof rt !== 'string' || !rt) throw new KrogerFailure('Connect your Kroger account first.', { needsSignIn: true });
+    let t;
+    try {
+      t = await tokenRequest(fetchFn, credsOrFail(), { grant_type: 'refresh_token', refresh_token: rt });
+    } catch (e) {
+      // A refresh token Kroger no longer accepts is useless: forget it so the app shows Connect.
+      if (e instanceof KrogerFailure && e.needsSignIn) await ref.set({ refreshToken: null, updatedAt: now() }, { merge: true });
+      throw e;
+    }
+    if (t.refreshToken && t.refreshToken !== rt) await ref.set({ refreshToken: t.refreshToken, updatedAt: now() }, { merge: true });
+    return t;
+  }
+
+  // Web (2026-11-30): api.kroger.com sends no CORS headers, so the website can't call it from the browser. These run
+  // the same requests the phone makes, here, for the signed-in caller only. Product searches are cached briefly per
+  // instance (Kroger limits lookups per day for the whole app).
+  const searchCache = new Map(); // key -> { at, data }
+  async function krogerGet(path, query) {
+    const go = async (token) => fetchFn(`${API}${path}?${new URLSearchParams(query).toString()}`, {
+      headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' }, signal: AbortSignal.timeout(15000),
+    });
+    let res;
+    try {
+      res = await go((await appToken()).accessToken);
+      if (res.status === 401) { appCache = null; res = await go((await appToken()).accessToken); }
+    } catch (e) {
+      if (e instanceof KrogerFailure || (e && e.code)) throw e;
+      throw new KrogerFailure("Couldn't reach Kroger. Try again in a minute.");
+    }
+    if (res.status !== 200) throw new KrogerFailure(`Kroger didn't answer (${res.status}).`);
+    let j = {};
+    try { j = await res.json(); } catch (_) { j = {}; }
+    return Array.isArray(j.data) ? j.data : [];
+  }
+
   return async function kroger(request) {
     const auth = request.auth;
     if (!auth || !auth.uid) throw new HttpsError('unauthenticated', 'Sign in to use Kroger.');
@@ -147,11 +195,57 @@ function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError, c
 
     try {
       switch (action) {
-        case 'app': {
-          if (appCache && appCache.expiresAt - now() > KROGER.marginMs) return { ok: true, ...appCache };
-          const t = await tokenRequest(fetchFn, credsOrFail(), { grant_type: 'client_credentials', scope: KROGER.appScope });
-          appCache = { accessToken: t.accessToken, expiresAt: now() + t.expiresIn * 1000 };
-          return { ok: true, ...appCache };
+        case 'app':
+          return { ok: true, ...(await appToken()) };
+        case 'search': {
+          const term = cleanStr(data.term, 100);
+          if (!term) return { ok: true, data: [] };
+          const locationId = cleanStr(data.locationId, 16);
+          if (locationId && !/^[0-9A-Za-z]{1,16}$/.test(locationId)) throw new HttpsError('invalid-argument', 'Which store?');
+          const limit = Math.min(Math.max(Number.isInteger(data.limit) ? data.limit : 10, 1), 20);
+          const key = `${term.toLowerCase()}|${locationId}|${limit}`;
+          const hit = searchCache.get(key);
+          if (hit && now() - hit.at < 10 * 60 * 1000) return { ok: true, data: hit.data };
+          const q = { 'filter.term': term, 'filter.limit': String(limit) };
+          if (locationId) q['filter.locationId'] = locationId;
+          const rows = await krogerGet('/products', q);
+          if (searchCache.size > 500) searchCache.clear();
+          searchCache.set(key, { at: now(), data: rows });
+          return { ok: true, data: rows };
+        }
+        case 'locations': {
+          const zip = cleanStr(data.zip, 10);
+          if (!/^\d{5}$/.test(zip)) throw new HttpsError('invalid-argument', 'Type a 5-digit ZIP code.');
+          const rows = await krogerGet('/locations', { 'filter.zipCode.near': zip, 'filter.limit': '10', 'filter.chain': 'KROGER' });
+          return { ok: true, data: rows.filter((d) => d && typeof d.locationId === 'string').map((d) => ({
+            locationId: d.locationId,
+            name: typeof d.name === 'string' ? d.name : 'Kroger',
+            address: d.address && typeof d.address === 'object'
+              ? [d.address.addressLine1, d.address.city].filter((s) => typeof s === 'string' && s.trim()).join(', ') : '',
+          })) };
+        }
+        case 'addToCart': {
+          const items = Array.isArray(data.items) ? data.items : [];
+          const clean = items.slice(0, 100).map((it) => ({
+            upc: cleanStr(it && it.upc, 20),
+            quantity: Math.min(Math.max(Number.isInteger(it && it.quantity) ? it.quantity : 1, 1), 50),
+          })).filter((it) => /^[0-9]{6,20}$/.test(it.upc));
+          if (!clean.length) throw new HttpsError('invalid-argument', 'Nothing to send.');
+          const t = await customerToken(ref);
+          let res;
+          try {
+            res = await fetchFn(`${API}/cart/add`, {
+              method: 'PUT',
+              headers: { 'Authorization': `Bearer ${t.accessToken}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ items: clean.map((it) => ({ ...it, modality: 'PICKUP' })) }),
+              signal: AbortSignal.timeout(20000),
+            });
+          } catch (_) {
+            throw new KrogerFailure("Couldn't reach Kroger. Try again in a minute.");
+          }
+          if (res.status === 401) throw new KrogerFailure('Kroger asked you to connect again.', { needsSignIn: true });
+          if (res.status !== 200 && res.status !== 204) throw new KrogerFailure(`Kroger didn't take the cart (${res.status}).`);
+          return { ok: true, sent: clean.length };
         }
         case 'exchange': {
           const code = cleanStr(data.code, 2048);
@@ -163,21 +257,8 @@ function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError, c
           await ref.set({ refreshToken: t.refreshToken, connectedAt: now(), updatedAt: now() }, { merge: true });
           return answer(t);
         }
-        case 'customer': {
-          const snap = await ref.get();
-          const rt = snap.exists ? snap.get('refreshToken') : null;
-          if (typeof rt !== 'string' || !rt) return { ok: false, needsSignIn: true, message: 'Connect your Kroger account first.' };
-          let t;
-          try {
-            t = await tokenRequest(fetchFn, credsOrFail(), { grant_type: 'refresh_token', refresh_token: rt });
-          } catch (e) {
-            // A refresh token Kroger no longer accepts is useless: forget it so the app shows Connect.
-            if (e instanceof KrogerFailure && e.needsSignIn) await ref.set({ refreshToken: null, updatedAt: now() }, { merge: true });
-            throw e;
-          }
-          if (t.refreshToken && t.refreshToken !== rt) await ref.set({ refreshToken: t.refreshToken, updatedAt: now() }, { merge: true });
-          return answer(t);
-        }
+        case 'customer':
+          return answer(await customerToken(ref));
         case 'setStore': {
           const store = storeOf(data);
           if (!store) throw new HttpsError('invalid-argument', 'Which store?');

@@ -7,6 +7,8 @@ import { entryRecipe } from './plan.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, groceryKey, listOf, newGroceryFields, parseQuantity, displayName } from '../model.js';
 import { familyToggle } from './family_toggle.js';
+import { chainOf, SITES } from '../shopping.js';
+import { krogerStatus, krogerCart, stepShop, searchLink } from './shop.js';
 
 const ui = { list: '', sel: new Set() };
 
@@ -20,7 +22,7 @@ function nextOrder() {
   return max + 1;
 }
 
-function itemRow(g, stores) {
+function itemRow(g, stores, chain = 'other') {
   const amt = amountText(g.amount, g.unit, g.unitText);
   const move = h('select.small', {
     'aria-label': `Move ${g.name} to a store`,
@@ -41,6 +43,8 @@ function itemRow(g, stores) {
       h('span.gname', g.name, amt ? h('span.gamt', ` ${amt}`) : null)),
     (g.fromRecipes || []).length ? h('span.gfrom', g.fromRecipes.join(', ')) : g.pantryNote ? h('span.gfrom', `Pantry: ${g.pantryNote}`) : null,
     stores.length ? move : null,
+    // 2026-11-30: on a Kroger, Meijer or Walmart list, the retailer's own search for this item, in a new tab.
+    chain !== 'other' && !g.checked ? searchLink(chain, g) : null,
     h('button.icon.small', { 'aria-label': `Edit ${g.name}`, title: 'Edit', onclick: () => editItem(g) }, '✎'),
     h('button.icon.small', {
       'aria-label': `Remove ${g.name}`,
@@ -89,16 +93,37 @@ export function renderGrocery(main) {
       }, label, h('span.count', String(items.filter((g) => listOf(g) === v && !g.checked).length))))),
     h('form.addbar', { onsubmit: submitAdd }, input, h('button.btn', { type: 'submit' }, 'Add')),
     here.length ? selectionBar(here, picked, stores) : null,
+    shopBar(main, open),
     !state.loaded.grocery ? h('div.empty', 'Loading your list…') : null,
     state.loaded.grocery && !here.length ? h('div.empty', ui.list
       ? `Nothing for ${ui.list} right now.` : 'Your list is empty. Add something above, or add a recipe from its page.') : null,
-    [...groups].map(([k, gs]) => h('section.aisle', h('h3', AISLE_LABEL[k] || 'Other'), h('ul.glist', gs.map((g) => itemRow(g, stores))))),
+    [...groups].map(([k, gs]) => h('section.aisle', h('h3', AISLE_LABEL[k] || 'Other'), h('ul.glist', gs.map((g) => itemRow(g, stores, chainOf(ui.list)))))),
     done.length ? h('section.aisle.bought',
       h('div.row.between', h('h3', `Bought (${done.length})`),
         h('button.btn.ghost.small', { onclick: () => clearBought(done) }, 'Clear bought')),
       h('ul.glist', done.map((g) => itemRow(g, stores)))) : null,
     stores.length ? null : h('p.muted.small',
       'Stores you shop at are set up in the app. Items you push to a store there get their own list here too.'));
+}
+
+/**
+ * 2026-11-30 (web parity): a Kroger list can be sent to the person's Kroger cart (when Kroger is on for them), and a
+ * Meijer or Walmart list can be walked through on the retailer's own site. What they say they added gets checked off.
+ */
+function shopBar(main, open) {
+  const chain = ui.list ? chainOf(ui.list) : 'other';
+  if (chain === 'other' || !open.length) return null;
+  const markBought = (sent) => {
+    if (!sent?.length) return;
+    Promise.all(sent.map((g) => pushFields(space(), 'grocery', g.id, { checked: true })))
+      .catch(() => toast("Couldn't check them all off. Check your connection."));
+  };
+  if (chain === 'kroger') {
+    const s = krogerStatus(() => { main.replaceChildren(); renderGrocery(main); });
+    if (!s?.enabled) return null;
+    return h('div.shopbar', h('button.btn', { onclick: async () => markBought(await krogerCart(open)) }, 'Send to Kroger cart'));
+  }
+  return h('div.shopbar', h('button.btn', { onclick: async () => markBought(await stepShop(chain, open)) }, `Shop on ${SITES[chain].site}`));
 }
 
 /** Select all / clear, and what to do with the selection: mark bought or not, move to a store or All, remove. */
