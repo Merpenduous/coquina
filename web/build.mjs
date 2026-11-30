@@ -48,13 +48,9 @@ if (emulator) {
 mkdirSync(out, { recursive: true });
 for (const name of readdirSync(out)) rmSync(join(out, name), { recursive: true, force: true });
 cpSync(join(here, 'public'), out, { recursive: true });
-// The Flutter app's assets: beside this folder on the PC (Recipe\Claude\coquina_flutter), or the repo root in the
-// coquina repo (web/ sits inside the Flutter project there).
-const flutterRoot = existsSync(join(here, '..', 'coquina_flutter', 'assets')) ? join(here, '..', 'coquina_flutter') : join(here, '..');
-const fonts = join(flutterRoot, 'assets', 'fonts');
-const licenses = join(flutterRoot, 'assets', 'licenses');
-cpSync(fonts, join(out, 'fonts'), { recursive: true });
-if (existsSync(licenses)) cpSync(licenses, join(out, 'fonts', 'licenses'), { recursive: true });
+// The fonts, with their OFL licences in fonts\licenses\, live in web\fonts\ since the Flutter app (whose assets\ they
+// came from, byte for byte) was removed on 2026-11-30.
+cpSync(join(here, 'fonts'), join(out, 'fonts'), { recursive: true });
 writeFileSync(join(out, 'build.txt'), `${emulator ? 'emulator' : 'production'} ${new Date().toISOString()}\n`);
 
 const opts = {
