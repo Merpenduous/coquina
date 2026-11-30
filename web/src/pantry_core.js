@@ -31,14 +31,38 @@ export const barsFraction = (bars) => clamp3(Math.min(PANTRY_BARS, Math.max(0, M
 export const PANTRY_AMOUNTS = [[5, 'Full'], [4, 'Mostly full'], [3, 'Half'], [2, 'Under half'], [1, 'Low'], [0, 'Out']];
 export const pantryAmountLabel = (bars) => PANTRY_AMOUNTS.find(([b]) => b === bars)?.[1] ?? `${bars} of ${PANTRY_BARS}`;
 
-/** A synced pantry doc as the app's PantryItem (missing fields take the app's defaults). */
+// Counted items (cans, boxes, bottles), the same as the app's (coquina-app models.ts withCount / levelOfCount and
+// draw.ts reconciled): an optional `count`; level and fraction follow it (0 Out, 1 Low, 2 or more Full); when an older
+// phone changed the level without the count, the level wins (Out 0, Low or Half 1, Full at least 2).
+export const MAX_COUNT = 999;
+export const levelOfCount = (n) => (n <= 0 ? 'OUT' : n === 1 ? 'LOW' : 'FULL');
+const clampCount = (n) => (Number.isFinite(n) ? Math.min(MAX_COUNT, Math.max(0, Math.round(n))) : 0);
+
+/** The fields that set a counted item to n (count, level, fraction). */
+export function countFields(n) {
+  const count = clampCount(n);
+  const level = levelOfCount(count);
+  return { count, level, fraction: topFraction(level) };
+}
+
+function reconcileCount(count, level) {
+  let n = clampCount(count);
+  if (levelOfCount(n) !== level) n = level === 'OUT' ? 0 : level === 'FULL' ? Math.max(2, n) : 1;
+  return n;
+}
+
+/** A synced pantry doc as the app's PantryItem (missing fields take the app's defaults), with its count (null = bars). */
 export function asPantryItem(d) {
-  return pantryItem(d.id, String(d.name || ''), {
+  const p = pantryItem(d.id, String(d.name || ''), {
     category: d.category || 'OTHER', level: d.level || 'FULL', note: d.note ?? null,
     usesSinceRestock: Number.isInteger(d.usesSinceRestock) ? d.usesSinceRestock : 0,
     updatedAt: Number(d.updatedAt) || 0,
     fraction: typeof d.fraction === 'number' ? d.fraction : undefined,
   });
+  if (typeof d.count !== 'number') return { ...p, count: null };
+  const count = reconcileCount(d.count, p.level);
+  const level = levelOfCount(count);
+  return { ...p, count, level, fraction: topFraction(level) };
 }
 
 /** Every field of a new pantry doc: the app's sync form (PantryItem.toJson(encodeDefaults: true)) minus id, plus
