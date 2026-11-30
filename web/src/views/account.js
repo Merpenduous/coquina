@@ -3,6 +3,7 @@ import { h, add, toast, dialog } from '../dom.js';
 import { state } from '../store.js';
 import { signOutNow, deleteAccountNow, providerOf } from '../firebase.js';
 import { browserSavingPanel } from './browser_saving.js';
+import { exportPanel } from './export_panel.js';
 import { LOCAL_SEGMENTS, clearLocal } from '../localstore.js';
 
 export const LEGAL = {
@@ -23,6 +24,7 @@ export function renderAccount(main) {
         + 'This is the same account as the Coquina app: changes here show up on your phone, and the other way round.'),
       h('button.btn.ghost', { onclick: () => signOutNow() }, 'Sign out')),
     browserSavingPanel(),
+    exportPanel(),
     h('section.panel',
       h('h2', 'Advanced features'),
       h('p', 'Advanced features (cleaning up recipes, reading a photo of a recipe card, simplifying steps) run in the '
