@@ -13,12 +13,46 @@ const SORTS = [['recent', 'Recently added'], ['az', 'A to Z'], ['rated', 'Top ra
 
 const ui = { q: '', filter: 'all', sort: 'recent' };
 
+/** Each recipe's searchable text, made once per recipe object (a changed recipe arrives as a new object), not again
+ * for every recipe on every letter typed. */
+const haystacks = new WeakMap();
+function haystackOf(r) {
+  let hay = haystacks.get(r);
+  if (hay === undefined) {
+    hay = [r.title, r.description, ...(r.tags || []), ...(r.ingredients || []).map((i) => i.name || i.raw)]
+      .join(' ').toLowerCase();
+    haystacks.set(r, hay);
+  }
+  return hay;
+}
+
 export function matches(r, q) {
   if (!q) return true;
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hay = [r.title, r.description, ...(r.tags || []), ...(r.ingredients || []).map((i) => i.name || i.raw)]
-    .join(' ').toLowerCase();
+  const hay = haystackOf(r);
   return words.every((w) => hay.includes(w));
+}
+
+/**
+ * Runs [load] when [box] comes near the screen (at once where the browser cannot tell). A backed-up photo's address
+ * is a request to Firebase Storage for each recipe: asked for every card as the recipe box was drawn, a box of 951
+ * recipes sent hundreds of requests on every visit, and again for cards nobody scrolled to.
+ */
+const waiting = new WeakMap();
+let nearScreen = null;
+function whenNearScreen(box, load) {
+  if (typeof IntersectionObserver !== 'function') { load(); return; }
+  nearScreen ??= new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      nearScreen.unobserve(e.target);
+      const go = waiting.get(e.target);
+      waiting.delete(e.target);
+      go?.();
+    }
+  }, { rootMargin: '800px 0px' });
+  waiting.set(box, load);
+  nearScreen.observe(box);
 }
 
 export function sortRecipes(list, sort) {
@@ -39,13 +73,15 @@ export function sortRecipes(list, sort) {
 export function photoInto(box, r, { lazy = true } = {}) {
   box.classList.add('photo-box');
   box.append(letterTile(r.title));
-  photoUrlOf(r).then((url) => {
+  const load = () => photoUrlOf(r).then((url) => {
     if (!url) return;
     const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, referrerpolicy: 'no-referrer' });
     i.onload = () => i.classList.add('loaded');
     i.onerror = () => i.remove();
     box.append(i);
   });
+  if (lazy) whenNearScreen(box, load);
+  else load();
   return box;
 }
 
