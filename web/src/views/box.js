@@ -3,6 +3,7 @@ import { h, add, letterTile } from '../dom.js';
 import { state, recipeList } from '../store.js';
 import { photoUrlOf } from '../firebase.js';
 import { minutesText, totalMinutes } from '../model.js';
+import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 
 const FILTERS = [
   ['all', 'All'], ['fav', 'Favorites'], ['BREAKFAST', 'Breakfast'], ['LUNCH', 'Lunch'], ['DINNER', 'Dinner'],
@@ -66,7 +67,8 @@ export function recipeCard(r, { draggable = false, compact = false } = {}) {
       r.favorite ? h('span.fav', { title: 'Favorite' }, '♥') : null,
       r.rating ? h('span.stars', '★'.repeat(r.rating)) : null,
       mins ? h('span', mins) : null)));
-  return a;
+  // Right-click (or the menu key) on the card, or its ⋯, for Add to day, grocery list, Sounds good and favorites.
+  return withRecipeMenu(h('div.card-wrap', a, recipeMoreButton(r, 'card-more')), r);
 }
 
 export function renderBox(main) {

@@ -1,13 +1,14 @@
 // One recipe: read it, mark favourite, rate, edit notes and title, plan it, put it on the grocery list, delete it.
 import { h, add, letterTile, toast, dialog, confirmDialog } from '../dom.js';
-import { state, uid, inFamilySpace, space, familySpaceId } from '../store.js';
-import { photoUrlOf, pushFields, deleteDoc, createDoc, shareRecipe } from '../firebase.js';
+import { state, uid, inFamilySpace } from '../store.js';
+import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
 import {
   amountText, minutesText, totalMinutes, scaleAmount, mergeIngredients, mergeSteps, ingredientsToText, stepsToText,
-  recipeSnapshot, newWishFields, webLink,
+  webLink,
 } from '../model.js';
 import { planRecipeDialog } from './plan.js';
 import { addRecipeToGrocery } from './grocery.js';
+import { soundsGood } from './recipe_menu.js';
 
 export function ingredientLine(i, factor = 1) {
   const amt = amountText(scaleAmount(i.amount, factor), i.unit, i.unitText);
@@ -213,21 +214,6 @@ async function cookMode(r, factor) {
   addEventListener('keydown', keys);
   go(0);
 }
-/** Family: wish for this recipe (it shows in everyone's Meal wishes, with a snapshot so anyone can plan it). */
-async function soundsGood(r) {
-  const already = [...state.wishes.values()].some((w) => w.recipeId === r.id && w.wishedBy === uid() && w.plannedFor == null);
-  if (already) { toast("Already on the family's meal wishes."); return; }
-  try {
-    const snapshot = recipeSnapshot(r, await photoUrlOf(r).catch(() => null));
-    const me = state.family?.members?.[uid()]?.name || state.user?.displayName?.split(' ')[0] || 'Someone';
-    await shareRecipe(familySpaceId(), r.id, snapshot, uid());
-    await createDoc(space(), 'mealWishes', newWishFields({ recipeId: r.id, title: r.title, uid: uid(), name: me, now: Date.now() }));
-    toast(`Added ${r.title} to the family's meal wishes`);
-  } catch {
-    toast("Couldn't add the wish. Check your connection.");
-  }
-}
-
 async function remove(r) {
   const ok = await confirmDialog('Delete this recipe?', `"${r.title}" goes from your recipe box on every device.`,
     'Delete', true);

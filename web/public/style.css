@@ -202,6 +202,20 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .side-item { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; align-items: center; padding: 6px 6px; border-radius: 8px; cursor: grab; font-size: 14px; background: var(--paper-2); }
 .side-item:hover { background: var(--accent-soft); }
 .grip { color: var(--muted); font-size: 12px; letter-spacing: -2px; }
+.side-btns { display: flex; align-items: center; }
+
+/* recipe right-click menu, and the ⋯ that opens it on touch screens */
+.card-wrap { position: relative; }
+.card-more { position: absolute; top: 8px; right: 8px; background: color-mix(in srgb, var(--paper) 88%, transparent); color: var(--ink); font-size: 18px; padding: 4px 9px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.card-more:hover { background: var(--paper); }
+@media (hover: hover) and (pointer: fine) {
+  .card-more { opacity: 0; transition: opacity .12s; }
+  .card-wrap:hover .card-more, .card-wrap:focus-within .card-more { opacity: 1; }
+}
+.ctx-menu { position: fixed; z-index: 60; min-width: 220px; display: grid; padding: 6px; background: var(--paper); border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+.ctx-item { display: flex; align-items: center; gap: 10px; background: none; border: 0; border-radius: 8px; padding: 9px 12px; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.ctx-item:hover, .ctx-item:focus { background: var(--accent-soft); color: var(--on-accent-soft); outline: none; }
+.ctx-icon { width: 20px; text-align: center; }
 
 /* grocery */
 .addbar { display: flex; gap: 8px; max-width: 760px; margin: 0 0 16px; }
