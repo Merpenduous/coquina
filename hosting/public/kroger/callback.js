@@ -15,6 +15,20 @@
   var appLink = 'coquina://kroger/callback?' + out.toString();
   // The code is in this page's address: take it out of the history once read (a back press must not replay it).
   try { history.replaceState(null, '', location.pathname); } catch (e) { /* old browser */ }
+  // The website (2026-11-30) signs in from coquina.classical.coffee itself: its states start with "web-". Hand the answer
+  // to the website's tab on this same origin (BroadcastChannel; nothing leaves the browser) instead of the phone app.
+  if (state.indexOf('web-') === 0) {
+    var msg = ok ? { kroger: 'callback', code: code, state: state } : { kroger: 'callback', error: error || 'missing', state: state };
+    try { var ch = new BroadcastChannel('coquina-kroger'); ch.postMessage(msg); ch.close(); } catch (e) { /* very old browser */ }
+    var web = document.getElementById('web');
+    if (web) {
+      web.hidden = false;
+      web.querySelector('p').textContent = ok ? 'Kroger said yes. You can close this tab: Coquina finishes connecting in your other tab.'
+        : "Kroger didn't connect. Close this tab and try again from your grocery list.";
+    }
+    setTimeout(function () { try { window.close(); } catch (e) { /* not ours to close */ } }, 600);
+    return;
+  }
   document.getElementById(ok ? 'ok' : 'bad').hidden = false;
   var a = document.getElementById(ok ? 'open' : 'back');
   a.setAttribute('href', appLink);

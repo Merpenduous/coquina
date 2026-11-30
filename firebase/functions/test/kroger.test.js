@@ -177,3 +177,74 @@ test('setStore keeps a tidy store; nonsense ids are refused; disconnect forgets 
   assert.equal(d.store.locationId, '01400943', 'the store choice survives a disconnect');
   assert.equal((await handler({ auth: todd, data: { action: 'status' } })).store.locationId, '01400943');
 });
+
+/** A fetch that answers the token endpoint and the API paths the web proxy uses. */
+function apiFetch({ cart = 204 } = {}) {
+  const calls = [];
+  const fn = async (url, init = {}) => {
+    calls.push({ url, init });
+    const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+    if (url.endsWith('/connect/oauth2/token')) {
+      const form = Object.fromEntries(new URLSearchParams(init.body));
+      return json(200, { access_token: form.grant_type === 'client_credentials' ? 'APP' : 'CUST', expires_in: 1800, refresh_token: 'RT1' });
+    }
+    if (url.includes('/products?')) return json(200, { data: [{ productId: '1', upc: '0001111041700', description: 'Whole Milk' }] });
+    if (url.includes('/locations?')) {
+      return json(200, { data: [{ locationId: '01400943', name: 'Kroger Main', address: { addressLine1: '1 Main St', city: 'Lexington' } }] });
+    }
+    if (url.endsWith('/cart/add')) return json(cart, {});
+    return json(404, {});
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+function webSetup(opts) {
+  const db = fakeDb();
+  const fetchFn = apiFetch(opts);
+  const handler = k.makeHandler({ db, fetchFn, HttpsError: FakeHttpsError, creds: () => ({ id: 'cid', secret: 'shh' }) });
+  return { db, fetchFn, handler };
+}
+
+test('web search: runs on the server with the app token, at the store, and is cached', async () => {
+  const { handler, fetchFn } = webSetup();
+  const r = await handler({ auth: other, data: { action: 'search', term: 'milk', locationId: '01400943' } });
+  assert.equal(r.ok, true);
+  assert.equal(r.data[0].description, 'Whole Milk');
+  const call = fetchFn.calls.find((c) => c.url.includes('/products?'));
+  const u = new URL(call.url);
+  assert.equal(u.searchParams.get('filter.term'), 'milk');
+  assert.equal(u.searchParams.get('filter.locationId'), '01400943');
+  assert.equal(call.init.headers.Authorization, 'Bearer APP');
+  await handler({ auth: other, data: { action: 'search', term: 'MILK', locationId: '01400943' } });
+  assert.equal(fetchFn.calls.filter((c) => c.url.includes('/products?')).length, 1, 'cached');
+  await assert.rejects(handler({ auth: other, data: { action: 'search', term: 'milk', locationId: '../x' } }),
+    (e) => e.code === 'invalid-argument');
+});
+
+test('web locations: ZIP only, tidy rows', async () => {
+  const { handler } = webSetup();
+  await assert.rejects(handler({ auth: other, data: { action: 'locations', zip: 'abc' } }), (e) => e.code === 'invalid-argument');
+  const r = await handler({ auth: other, data: { action: 'locations', zip: '40502' } });
+  assert.deepEqual(r.data, [{ locationId: '01400943', name: 'Kroger Main', address: '1 Main St, Lexington' }]);
+});
+
+test('web addToCart: needs a connected account, uses the caller\'s own token, sends only clean UPCs', async () => {
+  const { handler, fetchFn } = webSetup();
+  const before = await handler({ auth: other, data: { action: 'addToCart', items: [{ upc: '0001111041700', quantity: 1 }] } });
+  assert.deepEqual([before.ok, before.needsSignIn], [false, true]);
+  await handler({ auth: other, data: { action: 'exchange', code: 'C', redirectUri: 'https://coquina.classical.coffee/kroger/callback' } });
+  const r = await handler({ auth: other, data: { action: 'addToCart', items: [{ upc: '0001111041700', quantity: 2 }, { upc: 'bad', quantity: 1 }] } });
+  assert.deepEqual(r, { ok: true, sent: 1 });
+  const put = fetchFn.calls.find((c) => c.url.endsWith('/cart/add'));
+  assert.equal(put.init.headers.Authorization, 'Bearer CUST');
+  assert.deepEqual(JSON.parse(put.init.body), { items: [{ upc: '0001111041700', quantity: 2, modality: 'PICKUP' }] });
+  await assert.rejects(handler({ auth: other, data: { action: 'addToCart', items: [{ upc: 'x' }] } }), (e) => e.code === 'invalid-argument');
+});
+
+test('web addToCart: Kroger says 401 -> connect again', async () => {
+  const { handler } = webSetup({ cart: 401 });
+  await handler({ auth: other, data: { action: 'exchange', code: 'C', redirectUri: 'https://coquina.classical.coffee/kroger/callback' } });
+  const r = await handler({ auth: other, data: { action: 'addToCart', items: [{ upc: '0001111041700' }] } });
+  assert.deepEqual([r.ok, r.needsSignIn], [false, true]);
+});

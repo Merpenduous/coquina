@@ -1,16 +1,16 @@
 // Cookbook: the recipes planned between two dates (or one recipe), with a designed cover, an optional dedication
-// page, a contents page and one recipe to a page. "Save as PDF" is the browser's own print dialog, so the PDF keeps
-// real, selectable text and the page's fonts.
+// page, a contents page and one recipe to a page. "Save as PDF" makes a real PDF file in the browser
+// (cookbook_pdf.js, loaded on demand): selectable text, the site's fonts, and a contents page that links to each recipe.
 //
 // The cover design is kept in this browser only (localStorage, per account): it is a print layout, not recipe data,
 // so nothing new goes to Firestore and the app is unaffected.
 import { h, add, letterTile, toast } from '../dom.js';
 import { state, uid } from '../store.js';
-import { photoUrlOf } from '../firebase.js';
+import { photoUrlOf, auth } from '../firebase.js';
 import {
   SLOTS, cookbookRecipes, isoOfEpochDay, epochDayOfIso, todayEpochDay, weekdayOf, dateOfEpochDay, epochDayOf,
 } from '../model.js';
-import { recipeBody, metaLine } from './recipe.js';
+import { recipeBody, metaLine, ingredientLine } from './recipe.js';
 import { dayLabel, entryRecipe } from './plan.js';
 
 /** The person's recipes plus, for family plan entries of recipes not in their box, the snapshot the entry carries. */
@@ -184,8 +184,8 @@ export function renderCookbook(main, params) {
       !singleRecipe && d.dedication.trim() ? h('section.page.dedication', h('p', d.dedication.trim())) : null,
       !singleRecipe && d.inside.contents ? contentsPage(book, d) : null,
       ...book.map((b, i) => recipePage(b, i + 1, !!singleRecipe, d)),
-    ].filter(Boolean) : [h('div.empty', 'No recipes to print yet.')]));
-    printBtn.disabled = !book.length;
+    ].filter(Boolean) : [h('div.empty', 'No recipes to save yet.')]));
+    if (!busy) pdfBtn.disabled = !book.length;
   };
   const change = (fn) => { fn(); saveDesign(d); draw(); };
 
@@ -240,11 +240,52 @@ export function renderCookbook(main, params) {
       return b;
     }));
 
-  const printBtn = h('button.btn', { onclick: () => window.print() }, 'Save as PDF / Print');
+  let busy = false;
+  const pdfBtn = h('button.btn', { type: 'button' }, 'Save as PDF');
+  pdfBtn.addEventListener('click', async () => {
+    const book = bookNow();
+    if (!book.length || busy) return;
+    busy = true;
+    pdfBtn.disabled = true;
+    const say = (t) => { pdfBtn.textContent = t; };
+    try {
+      say('Getting ready…');
+      const { makeCookbookPdf } = await import('../cookbook_pdf.js');
+      const title = (d.title || '').trim() || defaultTitle();
+      const name = (singleRecipe ? singleRecipe.title : title) || 'Cookbook';
+      await makeCookbookPdf({
+        cover: singleRecipe ? null : {
+          theme: THEMES[d.theme] || THEMES.coral, layout: d.layout, pattern: d.pattern, font: d.font,
+          title, titleScale: titleScale(title, d.layout), subtitle: d.subtitle.trim(), byline: d.byline.trim(),
+          range: d.showRange ? rangeText() : '', count: `${book.length} recipe${book.length === 1 ? '' : 's'}`,
+          ornamentSvg: ORNAMENT_SVG[d.ornament] || null,
+        },
+        dedication: singleRecipe ? '' : d.dedication.trim(),
+        contents: !singleRecipe && d.inside.contents,
+        pageSize: d.inside.pageSize,
+        inside: d.inside,
+        book: book.map((b) => ({
+          recipe: b.recipe, meta: metaLine(b.recipe), ingredientLine: (i) => ingredientLine(i),
+          daysLong: b.days.map((x) => dayLabel(x.epochDay)).join(', '),
+          daysShort: b.days.map((x) => `${dayLabel(x.epochDay)} ${SLOT_LABEL[x.slot].toLowerCase()}`).join(' · '),
+        })),
+        photo: pdfPhoto,
+        progress: say,
+        fileName: `${name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Cookbook'}.pdf`,
+      });
+    } catch (e) {
+      console.error(e);
+      toast("Couldn't make the PDF. Check your connection and try again.");
+    } finally {
+      busy = false;
+      say('Save as PDF');
+      pdfBtn.disabled = !bookNow().length;
+    }
+  });
   const redraw = () => { main.replaceChildren(); renderCookbook(main, params); };
 
   const controls = singleRecipe ? h('div.cb-controls',
-    h('p', 'Printing one recipe: ', h('strong', singleRecipe.title)),
+    h('p', 'Saving one recipe: ', h('strong', singleRecipe.title)),
     toggle('Photo', 'photos'), toggle('Notes', 'notes'), toggle('Source link', 'sources'),
     h('label', 'Paper', pageSizeSelect()),
     h('p', h('a', { href: '#/cookbook' }, 'Make a whole cookbook from your meal plan instead')))
@@ -289,10 +330,10 @@ export function renderCookbook(main, params) {
 
   add(main,
     h('div.page-head.no-print',
-      h('h1', singleRecipe ? 'Print a recipe' : 'Cookbook'),
-      h('div.tools', printBtn)),
-    h('p.muted.no-print', singleRecipe ? 'Check the page below, then choose "Save as PDF" in the print dialog.'
-      : 'Design the cover on the left; the whole book is below. In the print dialog choose "Save as PDF", and switch on "Background graphics" so the cover colors print.'),
+      h('h1', singleRecipe ? 'Save a recipe' : 'Cookbook'),
+      h('div.tools', pdfBtn)),
+    h('p.muted.no-print', singleRecipe ? 'Check the page below, then press "Save as PDF".'
+      : 'Design the cover on the left; the whole book is below. "Save as PDF" downloads it as one file, with a contents page that links to every recipe.'),
     h('div.cb-layout.no-print', controls, singleRecipe ? null : preview),
     h('h2.no-print.cb-pages-head', 'Pages'),
     pages);
@@ -309,6 +350,30 @@ export function renderCookbook(main, params) {
     showDefaultTitle();
     draw();
   };
+}
+
+/** A recipe's photo as a JPEG data URL for the PDF, or null. Photos live on other sites (or in Firebase Storage), which a
+ *  page may not read, so they come through this site's own /api/photo (signed-in only), then a canvas re-encodes them:
+ *  pdfmake takes only JPEG and PNG. */
+async function pdfPhoto(recipe) {
+  const url = await photoUrlOf(recipe);
+  if (!url) return null;
+  const token = await auth.currentUser?.getIdToken();
+  const res = await fetch(`/api/photo?url=${encodeURIComponent(url)}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) return null;
+  const bmp = await createImageBitmap(await res.blob());
+  const scale = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * scale));
+  c.height = Math.max(1, Math.round(bmp.height * scale));
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  return c.toDataURL('image/jpeg', 0.85);
 }
 
 /** @page size cannot read a CSS variable, so the chosen paper goes in its own small style element. */
