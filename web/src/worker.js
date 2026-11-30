@@ -33,18 +33,50 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
 });
 
-/** /api/import?url=...: a signed-in person's recipe link -> the recipe from its schema.org data (never the page). */
-async function importRecipe(request, url, env) {
-  if (env.LOCAL_DEV !== '1') {
-    const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-    if (!(await verifyIdToken(token, PROJECT))) return json({ error: 'signin' }, 401);
-  }
+const signedIn = async (request, env) => env.LOCAL_DEV === '1'
+  || verifyIdToken((request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''), PROJECT);
+
+/** The ?url= of a request if it is a public http(s) address, else null. */
+function publicUrl(url) {
   let target;
-  try { target = new URL(url.searchParams.get('url') || ''); } catch { return json({ error: 'url' }, 400); }
+  try { target = new URL(url.searchParams.get('url') || ''); } catch { return null; }
   if (!/^https?:$/.test(target.protocol) || target.username || target.password || (target.port && !['80', '443'].includes(target.port))
     || /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|\[)/i.test(target.hostname) || !target.hostname.includes('.')) {
-    return json({ error: 'url' }, 400);
+    return null;
   }
+  return target;
+}
+
+/** /api/photo?url=...: a recipe photo for a signed-in person's cookbook PDF. The page itself may not read pictures from
+ *  other sites (CORS), so this fetches one image (at most 10 MB) and hands it back. Images only, never pages. */
+async function recipePhoto(request, url, env) {
+  if (!(await signedIn(request, env))) return json({ error: 'signin' }, 401);
+  const target = publicUrl(url);
+  if (!target) return json({ error: 'url' }, 400);
+  let res;
+  try {
+    res = await fetch(target.toString(), {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CoquinaCookbook/1.0)', Accept: 'image/jpeg,image/png,image/webp;q=0.9,image/*;q=0.8' },
+      redirect: 'follow', signal: AbortSignal.timeout(15000),
+    });
+  } catch { return json({ error: 'fetch' }, 502); }
+  const type = res.headers.get('Content-Type') || '';
+  if (!res.ok) return json({ error: 'fetch', status: res.status }, 502);
+  if (!/^image\/(jpeg|png|webp|gif|avif)/i.test(type)) return json({ error: 'notimage' }, 422);
+  if (Number(res.headers.get('Content-Length') || 0) > 10 * 1024 * 1024) return json({ error: 'toobig' }, 413);
+  const body = await res.arrayBuffer();
+  if (body.byteLength > 10 * 1024 * 1024) return json({ error: 'toobig' }, 413);
+  return new Response(body, { headers: {
+    'Content-Type': type.split(';')[0], 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'",
+  } });
+}
+
+/** /api/import?url=...: a signed-in person's recipe link -> the recipe from its schema.org data (never the page). */
+async function importRecipe(request, url, env) {
+  if (!(await signedIn(request, env))) return json({ error: 'signin' }, 401);
+  const target = publicUrl(url);
+  if (!target) return json({ error: 'url' }, 400);
   let res;
   try {
     res = await fetch(target.toString(), {
@@ -77,6 +109,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/api/import' && request.method === 'GET') return importRecipe(request, url, env);
+    if (url.pathname === '/api/photo' && request.method === 'GET') return recipePhoto(request, url, env);
     if (url.pathname.startsWith('/__/auth/') || url.pathname.startsWith('/__/firebase/')) {
       const target = new URL(url.pathname + url.search, `https://${FIREBASE_HOST}`);
       return fetch(new Request(target, request));
