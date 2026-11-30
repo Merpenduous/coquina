@@ -9,8 +9,12 @@ const AI_LIMITS = Object.freeze({
   /** All free (not Plus) helps together per calendar month (UTC), app-wide: what free people can cost in total
    *  (~1.4-3.5c each on Opus 5.5, so about $5-10 a month at most). Plus / family never count against it. */
   freeGlobalPerMonth: 300,
-  /** AI helps per person per calendar month (UTC) with Coquina Plus (Play subscription or family allowlist). */
+  /** AI helps per person per calendar month (UTC) with a Play Plus subscription. */
   plusPerMonth: 300,
+  /** Todd's change (2026-11-30, "remove the monthly limit for family"): family allowlist accounts have NO per-person
+   *  monthly cap (null = none). Their daily cap (plusPerDay), the app-wide count (globalPerMonth) and the
+   *  monthlySpendDollars ceiling still apply, so the bill stays bounded. */
+  familyPerMonth: null,
   /** Soft daily cap without Plus (UTC day): stops one person burning the month in an afternoon. */
   freePerDay: 15,
   /** Soft daily cap with Plus (UTC day). */
@@ -19,8 +23,9 @@ const AI_LIMITS = Object.freeze({
   globalPerMonth: 2000,
   /** Real-dollar ceiling for ALL AI (free + Plus/family) per calendar month (UTC), from each call's token usage x
    *  MODEL_PRICES (Todd, 2026-11-25: "make it so they add up to $50 a month"). Calls already running when it is
-   *  reached can pass it by a few cents. */
-  monthlySpendDollars: 50,
+   *  reached can pass it by a few cents. Todd's change (2026-11-30): "cap coquina at 175 spend limit across the app",
+   *  raised from 50 the same day the family monthly cap went. Pack sales still add packSpendPerActionDollars each. */
+  monthlySpendDollars: 175,
   /** Longest payload (characters of JSON) accepted from the app. A recipe is a few KB. */
   maxPayloadChars: 20000,
   /** Todd's change (app 1.0.10): a "scan" payload carries up to [scanMaxImages] downscaled JPEG photos (base64). */

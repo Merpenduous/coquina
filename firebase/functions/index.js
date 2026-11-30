@@ -84,7 +84,7 @@ function countsFrom(snap, now) {
  * the same way. Answers {refused} (the ok:false answer to send) or {giveBack, extra, refunded}: giveBack() returns the
  * request, extra = what an ok answer adds (remaining, balance), refunded = the same numbers once given back.
  */
-async function takeUses(auth, kind, payload, now, plus) {
+async function takeUses(auth, kind, payload, now, plus, source) {
   const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
   const resetsOn = quota.isoDate(quota.resetDate(now));
   let charge; // how to give the request back if the model call fails
@@ -109,12 +109,14 @@ async function takeUses(auth, kind, payload, now, plus) {
       const globalCount = Number(g.count) || 0;
       const spentMicros = Number(g.spentMicros) || 0;
       const c = ledger.caps(g);
+      // App-wide uses left this month: what a family account (no monthly cap of its own) is told it has left.
+      const room = Math.max(0, c.count - globalCount);
       // Needs room for every use it counts as: judged as if the uses before the last one were already spent.
-      const decision = quota.decide({ userCount: userCount + uses - 1, globalCount: 0, plus,
+      const decision = quota.decide({ userCount: userCount + uses - 1, globalCount: 0, plus, source,
         dayCount: dayCount + uses - 1, spentMicros: 0 });
-      if (!decision.allowed) return { ...decision, userCount };
+      if (!decision.allowed) return { ...decision, userCount, room };
       if (globalCount + uses > c.count || spentMicros >= c.spendMicros) {
-        return { allowed: false, reason: 'global', limit: decision.limit, userCount };
+        return { allowed: false, reason: 'global', limit: decision.limit, userCount, room };
       }
       const counter = { count: userCount + uses, day: today, dayCount: dayCount + uses, month: quota.monthKey(now),
         updatedAt: FieldValue.serverTimestamp() };
@@ -123,14 +125,15 @@ async function takeUses(auth, kind, payload, now, plus) {
       if (identityRef) tx.set(identityRef, counter, { merge: true });
       tx.set(globalRef, { count: globalCount + uses, month: quota.monthKey(now),
         updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      return { ...decision, userCount: userCount + uses };
+      return { ...decision, userCount: userCount + uses, room: room - uses };
     });
+    // Uses left this month (+ [back] given back): to the person's cap, or with none (family) to the app-wide count.
+    const left = (back = 0) => Math.max(0, (outcome.limit == null ? outcome.room : outcome.limit - outcome.userCount) + back);
     if (!outcome.allowed) {
       const message = outcome.reason === 'global' ? quota.globalMessage(now)
         : outcome.reason === 'daily' ? quota.dailyMessage(outcome.dailyLimit)
           : quota.limitMessage(outcome.limit, now);
-      return { refused: { ok: false, reason: outcome.reason, message,
-        remaining: Math.max(0, outcome.limit - outcome.userCount), resetsOn } };
+      return { refused: { ok: false, reason: outcome.reason, message, remaining: left(), resetsOn } };
     }
     // giveBack(n) returns n of the uses (a batch Clean up gives back the recipes it left unchanged); default all.
     charge = (n = uses) => {
@@ -142,8 +145,8 @@ async function takeUses(auth, kind, payload, now, plus) {
         globalRef.update({ count: FieldValue.increment(-k) }),
       ]);
     };
-    answerExtra = { remaining: Math.max(0, outcome.limit - outcome.userCount), resetsOn };
-    refunded = { remaining: Math.max(0, outcome.limit - outcome.userCount + uses), resetsOn };
+    answerExtra = { remaining: left(), resetsOn };
+    refunded = { remaining: left(uses), resetsOn };
   } else {
     const cost = ledger.actionCost(kind, payload);
     const actionsRef = db.doc(PATHS.actions(auth.uid));
@@ -216,8 +219,8 @@ async function adaptSave(auth, payload) {
   const reopen = () => pendingRef.update({ state: 'open', updatedAt: FieldValue.serverTimestamp() }).catch(() => {});
   let taken;
   try {
-    const { plus } = await resolvePlus(db, auth);
-    taken = await takeUses(auth, 'adapt', '', now, plus);
+    const { plus, source } = await resolvePlus(db, auth);
+    taken = await takeUses(auth, 'adapt', '', now, plus, source);
   } catch (e) {
     await reopen();
     throw e;
@@ -252,9 +255,9 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
   if (kind === 'adapt' && !(await db.doc(PATHS.consent(auth.uid, ADAPT_DISCLAIMER.docId)).get()).exists) {
     return { ok: false, reason: 'consent', message: adaptLib.CONSENT_MESSAGE, counted: false };
   }
-  const { plus } = await resolvePlus(db, auth);
+  const { plus, source } = await resolvePlus(db, auth);
   const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
-  const taken = await takeUses(auth, kind, payload, now, plus);
+  const taken = await takeUses(auth, kind, payload, now, plus, source);
   if (taken.refused) return taken.refused;
   const charge = taken.giveBack;
   const answerExtra = taken.extra;
@@ -372,13 +375,20 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
   if (!plus) {
     return { used: 0, limit: balance, remaining: balance, plus: false, source: null, resetsOn, ledger: true, balance };
   }
-  const { userRef, identityRef } = usageRefs(auth, now);
-  const [userSnap, identitySnap] = await Promise.all([userRef.get(), identityRef ? identityRef.get() : null]);
+  const { userRef, identityRef, globalRef } = usageRefs(auth, now);
+  const [userSnap, identitySnap, globalSnap] = await Promise.all([userRef.get(),
+    identityRef ? identityRef.get() : null, globalRef.get()]);
   const u = countsFrom(userSnap, now);
   const id = countsFrom(identitySnap, now);
   const used = Math.max(u.month, id.month);
-  const limit = quota.limitFor(plus);
   const dailyLimit = quota.dailyLimitFor(plus);
+  // Todd's change (2026-11-30): a family account has no monthly cap of its own (limitFor = null). The app needs a
+  // number, so it gets the app-wide uses left this month as its room: limit = used + room, remaining = room.
+  let limit = quota.limitFor(plus, source);
+  if (limit == null) {
+    const g = globalSnap && globalSnap.exists ? globalSnap.data() : {};
+    limit = used + Math.max(0, ledger.caps(g).count - (Number(g.count) || 0));
+  }
   return { used, limit, remaining: Math.max(0, limit - used), plus,
     // "family" | "play" | null: the app's PlusEntitlementService maps this to AiQuota.plusSource.
     source: String(source).toLowerCase(),
@@ -672,8 +682,8 @@ const speak = onCall({ ...aiCallableOptions(), timeoutSeconds: 60 }, async (requ
   // The first natural read of this recipe costs one use; the rest of it is free.
   let charged = null;
   if (!(await readRef.get()).exists) {
-    const { plus } = await resolvePlus(db, auth);
-    const taken = await takeUses(auth, 'voice', '', now, plus);
+    const { plus, source } = await resolvePlus(db, auth);
+    const taken = await takeUses(auth, 'voice', '', now, plus, source);
     if (taken.refused) return { ...taken.refused, counted: false };
     charged = taken;
   }
