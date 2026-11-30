@@ -2,13 +2,14 @@
 // Meal Train; one "Join with a code" box takes a family invite or a group invite (family first, as the app does).
 // Family = the families/{fid} model (callables). Cooking Class = the long-standing groups/{g} docs (client batches under
 // the existing rules; joining one uses the joinGroup callable). Meal Train arrives with app 1.0.33.
-import { h, add, toast, dialog, confirmDialog, letterTile } from '../dom.js';
+import { h, add, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid } from '../store.js';
 import {
   call, createGroup, rotateGroupInvite, leaveGroup, deleteGroup, renameGroup, watchGroupRecipes, createDoc, familyEnabled,
 } from '../firebase.js';
 import { normalizeInviteCode, newRecipeFields } from '../model.js';
 import { offerMerge } from './family.js';
+import { photoInto } from './box.js';
 import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, unsub: null };
@@ -177,7 +178,7 @@ function renderGroup(main, gid) {
       }, 'Make a new code') : null),
     h('section.panel', h('h2', `Shared recipes (${shared.length})`),
       shared.length ? h('ul.shared-recipes', shared.map((r) => h('li',
-        h('span.sr-tile', letterTile(r.title)),
+        photoInto(h('span.sr-tile'), r),
         h('span', h('strong', r.title || 'Untitled'), h('span.muted.small', r.ownerName ? ` shared by ${r.ownerName}` : '')),
         r.ownerUid === uid() ? h('span.muted.small', 'yours') : h('button.btn.ghost.small', { onclick: () => saveToBox(r) }, 'Save to my box'))))
         : h('p.muted', 'Nothing shared yet. Recipes are shared to a group from the app.')),

@@ -135,6 +135,9 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.08); }
 .card-photo { aspect-ratio: 4/3; background: var(--paper-3); overflow: hidden; }
 .card-photo img, .hero-photo img, .p-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-box { position: relative; }
+.photo-box img.photo { position: absolute; inset: 0; opacity: 0; transition: opacity .2s; }
+.photo-box img.photo.loaded { opacity: 1; }
 .tile { width: 100%; height: 100%; display: grid; place-items: center; font-family: var(--head); font-size: 56px; color: var(--accent); background: var(--accent-soft); }
 .card-text { padding: 10px 14px 14px; }
 .card-title { font-weight: 800; line-height: 1.25; }
