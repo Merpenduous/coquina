@@ -25,7 +25,9 @@ const SLOT_BY = Object.fromEntries(SLOTS.map((s) => [s.wire, s]));
 const t = dateOfEpochDay(todayEpochDay());
 // The side list's search, filters and sort: the phone's Recipes screen ones (Todd, 2026-11-30).
 const finder = finderState('coquina.planSort');
-const ui = { y: t.y, m: t.m,weekStart: Number(localStorage.getItem('coquina.weekStart') || 0), view: null, weekAnchor: null };
+// The "Week starts on" picker was dropped (Todd, 2026-11-30); a choice already saved in this
+// browser is still honoured, otherwise weeks start Sunday.
+const ui = { y: t.y, m: t.m, weekStart: Number(localStorage.getItem('coquina.weekStart') || 0), view: null, weekAnchor: null };
 
 export function dayLabel(day, long = false) {
   const { y, m, d } = dateOfEpochDay(day);
@@ -544,13 +546,7 @@ export function renderPlan(main) {
         disabled: upcoming.length ? null : true,
         title: 'Puts the ingredients of the meals still to come in this view on your grocery list',
         onclick: () => addPlanToGrocery(upcoming),
-      }, `Add ${ui.view === 'week' ? "this week's" : "this month's"} meals to the grocery list`),
-      h('a.btn.ghost.small', { href: '#/cookbook' }, 'Make a cookbook'),
-      h('select.small', {
-        'aria-label': 'Week starts on',
-        onchange: (e) => { ui.weekStart = Number(e.target.value); localStorage.setItem('coquina.weekStart', e.target.value); rerender(main); },
-      }, h('option', { value: 0, selected: ui.weekStart === 0 ? true : null }, 'Weeks start Sunday'),
-      h('option', { value: 1, selected: ui.weekStart === 1 ? true : null }, 'Weeks start Monday'))),
+      }, `Add ${ui.view === 'week' ? "this week's" : "this month's"} meals to the grocery list`)),
     selectionBar(main),
     h('div.plan-layout', grid, side));
 }
