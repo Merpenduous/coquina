@@ -475,6 +475,8 @@ a.group-card:hover { border-color: var(--accent); }
 @media print { .selbar, .gsel { display: none !important; } }
 
 .banner.pack { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--breakfast); color: var(--ink); }
+.banner.pack > span:first-child { flex: 1 1 480px; }
+.banner.pack .row { margin: 0; }
 
 
 /* Todd's change (1.0.43): the Me | Family toggle above the plan and the grocery list. */
