@@ -174,9 +174,9 @@ async function addToDay(day) {
     .catch(() => toast("Couldn't add it. Check your connection."));
 }
 
-/** The plan entries of the 7 days from weekStart, as the store has them now. */
-function weekEntries(weekStart) {
-  return [...state.plan.values()].filter((e) => Number.isInteger(e.epochDay) && e.epochDay >= weekStart && e.epochDay <= weekStart + 6);
+/** The plan entries of the days from..to, as the store has them now. */
+function rangeEntries(from, to) {
+  return [...state.plan.values()].filter((e) => Number.isInteger(e.epochDay) && e.epochDay >= from && e.epochDay <= to);
 }
 
 const fillPrefs = () => ({
@@ -187,24 +187,54 @@ const fillPrefs = () => ({
 });
 
 /**
- * Fill my week (Todd, 2026-11-30: "like the app"): the phone's own rule, no AI. The favorites/new mix, the meals it
- * fills and Mixed are remembered; a preview with Swap and Remove each; Add saves only into slots still empty, and Undo
- * takes them back.
+ * Plan my meals (was Fill my week; Todd, 2026-11-30: "like the app", then "make fill my week 'Plan my meals' and then
+ * in the pop up give dates you want it to fill"): the phone's own rule, no AI. The dates to fill (default today to
+ * the end of the week in view, quick picks This week / Next week / 2 weeks), the favorites/new mix, the meals it
+ * fills and Mixed; a preview with Swap and Remove each; Add saves only into slots still empty, and Undo takes them back.
+ * Over a range longer than a week a recipe is still never used twice.
  */
-async function fillWeek(weekStart) {
+const MAX_RANGE_DAYS = 31;
+async function planMeals(weekEnd) {
   const today = todayEpochDay();
+  const weekOf = (d) => d - ((weekdayOf(d) - ui.weekStart + 7) % 7);
+  const range = { from: today, to: Math.max(today, weekEnd) };
   const prefs = fillPrefs();
   if (!prefs.slots.length) prefs.slots = ['DINNER'];
   const recipes = recipeList();
   let draft = null;
-  const fresh = () => { draft = draftWeek(prefs.percent, prefs.slots, weekStart, today, recipes, weekEntries(weekStart), new Map(), Date.now(), { mixed: prefs.mixed }); };
+  const fresh = () => {
+    draft = draftWeek(prefs.percent, prefs.slots, range.from, today, recipes, rangeEntries(range.from, range.to), new Map(), Date.now(),
+      { mixed: prefs.mixed, to: range.to });
+  };
   fresh();
-  const res = await dialog('Fill my week', (close) => {
+  const res = await dialog('Plan my meals', (close) => {
     const body = h('div.form.fill');
     const draw = () => {
       const chip = (label, on, onclick) => h('button.chip', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', onclick }, label);
+      const setRange = (from, to) => {
+        range.from = Math.max(today, from);
+        range.to = Math.min(Math.max(range.from, to), range.from + MAX_RANGE_DAYS - 1);
+        fresh(); draw();
+      };
+      const thisWeek = [today, weekOf(today) + 6];
+      const nextWeek = [weekOf(today) + 7, weekOf(today) + 13];
+      const twoWeeks = [today, weekOf(today) + 13];
+      const isRange = ([a, b]) => range.from === a && range.to === b;
       clear(body,
-        h('p.muted', mixLabel(draft.openNights, prefs.percent)),
+        h('div.row.wrap.fill-dates',
+          h('label', 'From', h('input', {
+            type: 'date', value: isoOfEpochDay(range.from), min: isoOfEpochDay(today), 'aria-label': 'From',
+            onchange: (e) => { const d = epochDayOfIso(e.target.value); if (d != null) setRange(d, Math.max(d, range.to)); },
+          })),
+          h('label', 'To', h('input', {
+            type: 'date', value: isoOfEpochDay(range.to), min: isoOfEpochDay(range.from), 'aria-label': 'To',
+            onchange: (e) => { const d = epochDayOfIso(e.target.value); if (d != null) setRange(range.from, d); },
+          }))),
+        h('div.chips.small',
+          chip('This week', isRange(thisWeek), () => setRange(...thisWeek)),
+          chip('Next week', isRange(nextWeek), () => setRange(...nextWeek)),
+          chip('2 weeks', isRange(twoWeeks), () => setRange(...twoWeeks))),
+        h('p.muted', `${dayLabel(range.from)} to ${dayLabel(range.to)}: ${mixLabel(draft.openNights, prefs.percent)}`),
         h('div.chips.small', FILL_STEPS.map((p) => chip(p === 0 ? 'All new' : p === 100 ? 'All favorites' : `${p}%`, prefs.percent === p, () => {
           prefs.percent = p; localStorage.setItem('coquina.fillPercent', String(p)); fresh(); draw();
         }))),
@@ -223,17 +253,17 @@ async function fillWeek(weekStart) {
             h('div', h('div.muted.small', `${dayLabel(p.epochDay)} · ${FILL_SLOTS.find(([w]) => w === p.slot)[1]}`), h('div', p.recipe.title)),
             draft.spare.length ? h('button.link.small', { type: 'button', onclick: () => { draft = swapPick(draft, pickKey(p)); draw(); } }, 'Swap') : null,
             h('button.link.small.muted', { type: 'button', onclick: () => { draft = removePick(draft, pickKey(p)); draw(); } }, 'Remove'))))
-          : h('p.muted', draft.openNights === 0 ? 'Every meal this week is planned already.' : 'No recipes fit those meals yet.'),
+          : h('p.muted', draft.openNights === 0 ? 'Every meal on those dates is planned already.' : 'No recipes fit those meals yet.'),
         draft.short > 0 && draft.picks.length ? h('p.muted.small', `Not enough recipes for ${draft.short} more.`) : null,
         h('div.row.end',
           h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'),
-          draft.picks.length ? h('button.btn', { type: 'button', onclick: () => close(draft.picks) }, `Add ${draft.picks.length}`) : null));
+          draft.picks.length ? h('button.btn', { type: 'button', onclick: () => close({ picks: draft.picks, from: range.from, to: range.to }) }, `Add ${draft.picks.length}`) : null));
     };
     draw();
     return body;
   });
   if (!res) return;
-  const free = whereFree(res, weekEntries(weekStart));
+  const free = whereFree(res.picks, rangeEntries(res.from, res.to));
   const ids = [];
   for (const p of free) {
     const f = await planFields({ epochDay: p.epochDay, kind: 'RECIPE', title: p.recipe.title || 'Untitled', recipeId: p.recipe.id, course: p.slot }, p.recipe);
@@ -500,7 +530,7 @@ export function renderPlan(main) {
     grid.append(cell);
   }
   const upcoming = shown.filter((e) => e.epochDay >= today);
-  // Fill my week fills the week in view, or in the month view the week holding today.
+  // Plan my meals offers today to the end of the week in view (in the month view, the week holding today).
   const fillStart = ui.view === 'week' ? start : today - ((weekdayOf(today) - ui.weekStart + 7) % 7);
 
   const side = h('aside.side');
@@ -536,10 +566,10 @@ export function renderPlan(main) {
     h('div.row.wrap.plan-actions',
       h('div.legend', SLOTS.map((s) => h('span', { class: `meal slot-${s.wire.toLowerCase()}` }, h('span.slot', s.short), s.label))),
       h('span.spacer'),
-      fillStart + 6 >= today ? h('button.btn.small', {
-        title: ui.view === 'week' ? 'Fills the open meals of this week from today on' : 'Fills the open meals of the current week from today on',
-        onclick: () => fillWeek(fillStart),
-      }, 'Fill my week') : null,
+      h('button.btn.small', {
+        title: 'Fills open meals on the dates you pick',
+        onclick: () => planMeals(fillStart + 6),
+      }, 'Plan my meals'),
       h('button.btn.ghost.small', {
         disabled: upcoming.length ? null : true,
         title: 'Puts the ingredients of the meals still to come in this view on your grocery list',
