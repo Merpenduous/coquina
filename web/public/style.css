@@ -133,17 +133,20 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .chip.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .chip .count { font-size: 12px; opacity: .8; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; }
-.card { display: block; text-decoration: none; color: inherit; border-radius: var(--radius); overflow: hidden; background: var(--paper-2); border: 1px solid var(--rule); transition: transform .12s, box-shadow .12s; }
-.card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.08); }
+.card { display: flex; flex-direction: column; width: 100%; text-decoration: none; color: inherit; border-radius: var(--radius); overflow: hidden; background: var(--paper-2); border: 1px solid var(--rule); transition: transform .12s, box-shadow .12s; }
+.card:hover, .menu-open .card { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.08); }
 .card-photo { aspect-ratio: 4/3; background: var(--paper-3); overflow: hidden; }
 .card-photo img, .hero-photo img, .p-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .photo-box { position: relative; }
 .photo-box img.photo { position: absolute; inset: 0; opacity: 0; transition: opacity .2s; }
 .photo-box img.photo.loaded { opacity: 1; }
 .tile { width: 100%; height: 100%; display: grid; place-items: center; font-family: var(--head); font-size: 56px; color: var(--accent); background: var(--accent-soft); }
-.card-text { padding: 10px 14px 14px; }
-.card-title { font-weight: 800; line-height: 1.25; }
-.card-meta { display: flex; gap: 10px; color: var(--muted); font-size: 14px; margin-top: 4px; }
+.card-text { flex: 1; padding: 10px 14px 14px; }
+/* Every tile the same size (Todd, 2026-11-30): the photo is a fixed 4:3, the title always takes two lines (a longer
+   one ends in "…", the whole title is in the card's tooltip) and the meta lines (stars, time, your average) keep two lines' height even when empty. */
+.card-title { font-weight: 800; line-height: 1.25; height: 2.5em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.card-meta .avg { font-weight: 700; color: var(--ink); }
+.card-meta { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 10px; color: var(--muted); font-size: 14px; line-height: 1.55; margin-top: 4px; height: 3.1em; white-space: nowrap; overflow: hidden; }
 .fav, .stars { color: var(--accent); }
 
 /* recipe page */
@@ -207,12 +210,13 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .side-btns { display: flex; align-items: center; }
 
 /* recipe right-click menu, and the ⋯ that opens it on touch screens */
-.card-wrap { position: relative; }
+.card-wrap { position: relative; display: flex; }
+.side-item.menu-open { background: var(--accent-soft); }
 .card-more { position: absolute; top: 8px; right: 8px; background: color-mix(in srgb, var(--paper) 88%, transparent); color: var(--ink); font-size: 18px; padding: 4px 9px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
 .card-more:hover { background: var(--paper); }
 @media (hover: hover) and (pointer: fine) {
   .card-more { opacity: 0; transition: opacity .12s; }
-  .card-wrap:hover .card-more, .card-wrap:focus-within .card-more { opacity: 1; }
+  .card-wrap:hover .card-more, .card-wrap:focus-within .card-more, .card-wrap.menu-open .card-more { opacity: 1; }
 }
 .ctx-menu { position: fixed; z-index: 60; min-width: 220px; display: grid; padding: 6px; background: var(--paper); border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
 .ctx-item { display: flex; align-items: center; gap: 10px; background: none; border: 0; border-radius: 8px; padding: 9px 12px; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
