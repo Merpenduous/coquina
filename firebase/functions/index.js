@@ -720,7 +720,10 @@ const speak = onCall({ ...aiCallableOptions(), timeoutSeconds: 60 }, async (requ
 const krogerLib = require('./lib/kroger');
 const krogerClientId = defineSecret('KROGER_CLIENT_ID');
 const krogerClientSecret = defineSecret('KROGER_CLIENT_SECRET');
-const krogerToken = onCall({ ...aiCallableOptions(), timeoutSeconds: 30, secrets: [krogerClientId, krogerClientSecret] },
+// Web (2026-11-30): the website's origins may call it too (CORS); every action reads or acts only on the caller's own
+// account (krogerTokens/{uid}), as from the phone.
+const krogerToken = onCall({ ...aiCallableOptions(), timeoutSeconds: 30, cors: require('./config').WEB_ORIGINS,
+  secrets: [krogerClientId, krogerClientSecret] },
   krogerLib.makeHandler({
     db,
     fetchFn: (...a) => fetch(...a),

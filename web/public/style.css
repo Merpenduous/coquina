@@ -514,3 +514,15 @@ a.group-card:hover { border-color: var(--accent); }
 .select-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin: 0 0 10px; border-radius: 10px; background: var(--accent-soft); color: var(--on-accent-soft); }
 .select-hint { margin: 0 0 8px; }
 @media print { .select-bar, .select-hint { display: none !important; } }
+/* Shopping a store's list: Kroger cart and step-through on meijer.com / walmart.com (2026-11-30). */
+.shopbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; max-width: 760px; }
+.searchat { text-decoration: none; font-size: 18px; line-height: 1; }
+.kroger { display: grid; gap: 10px; }
+.kroger-store { gap: 10px; align-items: center; }
+.kroger-lines .kroger-line { display: flex; gap: 8px; align-items: center; }
+.kroger-pick { flex: 1; display: grid; text-align: left; color: inherit; padding: 6px 4px; min-width: 0; }
+.kroger-pick .gfrom { text-align: left; max-width: none; white-space: normal; }
+.kroger-line.done .gname { text-decoration: line-through; color: var(--muted); }
+.note.warn { background: var(--accent-soft); border-radius: 10px; padding: 8px 12px; margin: 0; }
+.stepshop { display: grid; gap: 10px; }
+.stepshop-item { margin: 0; font-size: 22px; }
