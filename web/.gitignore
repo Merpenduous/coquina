@@ -6,3 +6,4 @@ config/*
 *.log
 emulator/*.rules
 emulator/*.log
+.core/

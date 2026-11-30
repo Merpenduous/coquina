@@ -532,3 +532,8 @@ a.group-card:hover { border-color: var(--accent); }
 .note.warn { background: var(--accent-soft); border-radius: 10px; padding: 8px 12px; margin: 0; }
 .stepshop { display: grid; gap: 10px; }
 .stepshop-item { margin: 0; font-size: 22px; }
+
+/* Add page: recipes found in a file */
+.import-list { max-height: 360px; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); padding: 6px 12px; margin: 8px 0; }
+.import-list .import-row { display: flex; flex-direction: row; width: 100%; gap: 8px; align-items: center; padding: 4px 0; margin: 0; }
+.import-list .import-row input { width: auto; margin: 0; }
