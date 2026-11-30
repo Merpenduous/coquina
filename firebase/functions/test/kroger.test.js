@@ -44,23 +44,38 @@ function fakeFetch(reply) {
 
 const todd = { uid: 'u1', token: { email: 'todd@bluegrass.digital', email_verified: true } };
 const other = { uid: 'u2', token: { email: 'someone@example.com', email_verified: true } };
+const listOnly = { ...k.KROGER, everyone: false };
 
 function setup(reply = () => ({ body: { access_token: 'AT', expires_in: 1800, refresh_token: 'RT1' } })) {
   const db = fakeDb();
   const fetchFn = fakeFetch(reply);
   let t = 1000000;
-  const handler = k.makeHandler({ db, fetchFn, HttpsError: FakeHttpsError, now: () => t,
+  // These tests pin the email-list mode (everyone off) so "only Todd" stays tested; the live setting is tested below.
+  const handler = k.makeHandler({ db, fetchFn, HttpsError: FakeHttpsError, now: () => t, conf: listOnly,
     creds: () => ({ id: 'cid', secret: 'shh' }) });
   return { db, fetchFn, handler, tick: (ms) => { t += ms; } };
 }
 
-test('only Todd (verified) is let in while everyone is false', () => {
-  assert.equal(k.KROGER.everyone, false, 'Todd has not said "turn it on for everyone"');
+test('live setting: on for every signed-in account (Todd, 2026-11-30: "turn on for everyone")', async () => {
+  assert.equal(k.KROGER.everyone, true);
+  assert.equal(k.allowed(other), true);
   assert.equal(k.allowed(todd), true);
-  assert.equal(k.allowed({ uid: 'x', token: { email: 'TODD@bluegrass.digital', email_verified: true } }), true);
-  assert.equal(k.allowed({ uid: 'x', token: { email: 'todd@bluegrass.digital', email_verified: false } }), false);
-  assert.equal(k.allowed(other), false);
-  assert.equal(k.allowed(undefined), false);
+  assert.equal(k.allowed(undefined), false, 'still sign-in only');
+  const handler = k.makeHandler({ db: fakeDb(), HttpsError: FakeHttpsError, creds: () => ({ id: 'cid', secret: 'shh' }),
+    fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ access_token: 'APP', expires_in: 1800 }) }) });
+  const s = await handler({ auth: other, data: { action: 'status' } });
+  assert.equal(s.enabled, true);
+  assert.ok(!JSON.stringify(s).includes('shh'));
+  assert.equal((await handler({ auth: other, data: { action: 'app' } })).accessToken, 'APP');
+  await assert.rejects(handler({ data: { action: 'status' } }), (e) => e.code === 'unauthenticated');
+});
+
+test('email-list mode (everyone off): only Todd, verified', () => {
+  assert.equal(k.allowed(todd, listOnly), true);
+  assert.equal(k.allowed({ uid: 'x', token: { email: 'TODD@bluegrass.digital', email_verified: true } }, listOnly), true);
+  assert.equal(k.allowed({ uid: 'x', token: { email: 'todd@bluegrass.digital', email_verified: false } }, listOnly), false);
+  assert.equal(k.allowed(other, listOnly), false);
+  assert.equal(k.allowed(undefined, listOnly), false);
 });
 
 test('the redirect addresses are exactly the three registered with Kroger', () => {

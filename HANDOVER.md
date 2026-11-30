@@ -613,8 +613,8 @@ Later on 2026-11-26: `saveImportFormat` redeployed with App Check off (aiCallabl
   secret). Re-set: `[Net.NetworkCredential]::new('', (Get-Content -Raw "$env:USERPROFILE\.claude\secrets\kroger-client-secret.dpapi" | ConvertTo-SecureString)).Password | firebase functions:secrets:set KROGER_CLIENT_SECRET --project recipe-14bb2 --data-file -`
 - Server: `firebase/functions/lib/kroger.js` = callable `krogerToken` (actions status, app, exchange, customer,
   setStore, disconnect). Refresh tokens + chosen store in `krogerTokens/{uid}` (no rules match, so no app can read it;
-  deleteAccount removes it). **Who sees Kroger = `KROGER` in that file** (`everyone: false`, emails
-  todd@bluegrass.digital). Turning it on for everyone is `everyone: true` + a functions deploy, no app release.
+  deleteAccount removes it). **Who sees Kroger = `KROGER` in that file** (`everyone: true` since
+  2026-11-30, Todd: "turn on for everyone"; every signed-in account). Back to Todd only: `everyone: false` + a functions deploy.
 - Pages: `web/public/kroger/callback.html` (+ `.js`, no inline script for the CSP) and the same in `hosting/public/kroger/`;
   they bounce `?code&state` to `coquina://kroger/callback`. App: `lib/services/kroger/` (HttpKrogerApi,
   FunctionsKrogerServer, KrogerCallbacks fed by main.dart's link intake first), review screen

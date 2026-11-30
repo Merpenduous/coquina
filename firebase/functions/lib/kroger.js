@@ -20,10 +20,12 @@ const COLLECTION = 'krogerTokens';
 
 /**
  * Who sees Kroger. Todd, 2026-11-29: on for him only until he says "turn it on for everyone"; then set everyone: true
+ * Todd, 2026-11-30 14:47Z: "turn on for everyone" (done). Back to the email list only = everyone: false + a functions
+ * deploy. Sign-in is still required either way.
  * and redeploy (both apps read this through `status`, so no app release is needed).
  */
 const KROGER = Object.freeze({
-  everyone: false,
+  everyone: true,
   emails: Object.freeze(['todd@bluegrass.digital']),
   /** Exactly the addresses registered for the app on developer.kroger.com (Kroger compares them character for character). */
   redirectUris: Object.freeze([
@@ -46,10 +48,10 @@ class KrogerFailure extends Error {
 }
 
 /** Kroger is on for this signed-in person (verified email on the list, or everyone). */
-function allowed(auth) {
-  if (KROGER.everyone) return true;
+function allowed(auth, conf = KROGER) {
+  if (conf.everyone) return Boolean(auth && auth.uid);
   const t = (auth && auth.token) || {};
-  return t.email_verified === true && typeof t.email === 'string' && KROGER.emails.includes(t.email.toLowerCase());
+  return t.email_verified === true && typeof t.email === 'string' && conf.emails.includes(t.email.toLowerCase());
 }
 
 function basicAuth(id, secret) {
@@ -104,7 +106,7 @@ function storeOf(data) {
  *   now(): epoch millis
  *   HttpsError: firebase-functions' class
  */
-function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError }) {
+function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError, conf = KROGER }) {
   let appCache = null; // { accessToken, expiresAt } shared by everyone: it only reads products and stores.
 
   const credsOrFail = () => {
@@ -124,7 +126,7 @@ function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError })
     const data = request.data || {};
     const action = typeof data.action === 'string' ? data.action : '';
     const ref = db.collection(COLLECTION).doc(auth.uid);
-    const on = allowed(auth);
+    const on = allowed(auth, conf);
 
     if (action === 'status') {
       if (!on) return { ok: true, enabled: false };
