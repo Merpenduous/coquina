@@ -30,13 +30,26 @@ export function sortRecipes(list, sort) {
   return [...list].sort(by);
 }
 
-export function recipeCard(r, { draggable = false, compact = false } = {}) {
-  const img = h('div.card-photo', letterTile(r.title));
+/**
+ * The recipe's photo over its letter tile, in [box]. The <img> goes into the page straight away and fades in once
+ * loaded: a lazy image that is not in the page never loads, which kept every photo off the recipe box until
+ * 2026-11-30. [lazy] for long lists, so only the photos scrolled to are downloaded.
+ */
+export function photoInto(box, r, { lazy = true } = {}) {
+  box.classList.add('photo-box');
+  box.append(letterTile(r.title));
   photoUrlOf(r).then((url) => {
     if (!url) return;
-    const i = h('img', { src: url, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
-    i.onload = () => img.replaceChildren(i);
+    const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, referrerpolicy: 'no-referrer' });
+    i.onload = () => i.classList.add('loaded');
+    i.onerror = () => i.remove();
+    box.append(i);
   });
+  return box;
+}
+
+export function recipeCard(r, { draggable = false, compact = false } = {}) {
+  const img = photoInto(h('div.card-photo'), r);
   const mins = minutesText(totalMinutes(r));
   const a = h(compact ? 'a.card.compact' : 'a.card', {
     href: `#/recipe/${encodeURIComponent(r.id)}`,

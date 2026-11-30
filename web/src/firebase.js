@@ -264,12 +264,17 @@ export async function renameFamily(fid, name) {
 }
 const photoUrls = new Map();
 
-/** A recipe's photo to show: an http(s) URL as is, else its backed-up copy (photoRef, owner-only), else null. */
+/**
+ * A recipe's photo to show: an http(s) URL as is, else its backed-up copy (photoRef), else null. Storage lets only
+ * the owner read a backed-up photo, so a ref under someone else's folder (a group's shared copy) is not asked for.
+ */
 export async function photoUrlOf(recipe) {
   const p = recipe.photo;
   if (typeof p === 'string' && /^https?:\/\//i.test(p)) return p;
   const r = recipe.photoRef;
   if (typeof r !== 'string' || !r) return null;
+  const me = auth.currentUser?.uid;
+  if (!me || !r.startsWith(`users/${me}/`)) return null;
   if (photoUrls.has(r)) return photoUrls.get(r);
   const promise = getDownloadURL(storageRef(storage, r)).catch(() => null);
   photoUrls.set(r, promise);
