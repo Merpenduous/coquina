@@ -12,6 +12,7 @@ import { renderAccount, LEGAL } from './views/account.js';
 import { renderAdd } from './views/add.js';
 import { renderFamily } from './views/family.js';
 import { renderGroups } from './views/groups.js';
+import { openFeedback } from './views/feedback.js';
 
 const root = document.getElementById('app');
 let authKnown = false;
@@ -60,7 +61,7 @@ function signInScreen() {
     h('div.signin-card',
       h('div.brand-big', 'Coquina'),
       h('p.lede', 'Your recipe box, meal plan and grocery list, on the big screen.'),
-      h('p.muted', 'Sign in with the same account you use in the Coquina app.'),
+      h('p.muted', 'New to Coquina? Signing in makes your account. Already use the app? Sign in the same way you do there.'),
       h('div.stack',
         h('button.btn.provider.google', { onclick: go(signInGoogle) }, h('span.g', 'G'), 'Sign in with Google'),
         appleEnabled ? h('button.btn.provider.apple', { onclick: go(signInApple) }, h('span.a', ''), 'Sign in with Apple') : null),
@@ -76,7 +77,9 @@ function shell(content, current) {
   return [
     h('header.top.no-print',
       h('a.brand', { href: '#/box' }, 'Coquina'),
-      h('nav', NAV.map(([href, label]) => h('a', { href, class: href === `#/${current}` ? 'on' : '', 'aria-current': href === `#/${current}` ? 'page' : null }, label)))),
+      h('nav', NAV.map(([href, label]) => h('a', { href, class: href === `#/${current}` ? 'on' : '', 'aria-current': href === `#/${current}` ? 'page' : null }, label))),
+      // The app's "Feedback" pill at the far right of the top bar.
+      h('button.feedback-pill', { type: 'button', onclick: () => openFeedback(route().name) }, 'Feedback')),
     state.error ? h('div.banner.no-print', { role: 'alert' }, state.error) : null,
     state.syncBlocked ? h('div.banner.pack.no-print', { role: 'status' },
       h('span', 'View only: saving changes to your recipes, meal plan and grocery list needs a Coquina feature pack. Everything already in your account stays here.'),
