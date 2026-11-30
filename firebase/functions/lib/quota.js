@@ -104,7 +104,12 @@ function freeGlobalUsageId(now = new Date()) {
   return `_global_free_${monthKey(now)}`;
 }
 
-function limitFor(plus) {
+/**
+ * The person's monthly cap, or null for none. [source] is resolvePlus's 'FAMILY' | 'PLAY' | 'NONE': a family allowlist
+ * account takes AI_LIMITS.familyPerMonth (null = no monthly cap, since 2026-11-30); Play Plus takes plusPerMonth.
+ */
+function limitFor(plus, source) {
+  if (plus && source === 'FAMILY') return AI_LIMITS.familyPerMonth == null ? null : AI_LIMITS.familyPerMonth;
   return plus ? AI_LIMITS.plusPerMonth : AI_LIMITS.freePerMonth;
 }
 
@@ -125,13 +130,14 @@ function globalMessage(now = new Date()) {
  * The whole limit decision, given the counts read inside the transaction.
  * [userCount]/[dayCount] are the larger of the uid's and the identity's counters.
  * [freeGlobalCount] is the app-wide free pool's count (ignored with Plus); [spentMicros] is this month's real AI spend.
+ * [source] picks the monthly cap (limitFor): a family account has none, so its `limit` comes back null.
  * Returns {allowed:true} or {allowed:false, reason:'limit'|'daily'|'global'}; monthly first, then daily, then the free
  * pool (reported as 'global': the same "taking a rest" message), then the global count and the monthly spend cap.
  */
-function decide({ userCount, globalCount, plus, dayCount = 0, freeGlobalCount = 0, spentMicros = 0 }) {
-  const limit = limitFor(plus);
+function decide({ userCount, globalCount, plus, source, dayCount = 0, freeGlobalCount = 0, spentMicros = 0 }) {
+  const limit = limitFor(plus, source);
   const dailyLimit = dailyLimitFor(plus);
-  if (userCount >= limit) return { allowed: false, reason: 'limit', limit, dailyLimit };
+  if (limit != null && userCount >= limit) return { allowed: false, reason: 'limit', limit, dailyLimit };
   if (dayCount >= dailyLimit) return { allowed: false, reason: 'daily', limit, dailyLimit };
   if (!plus && freeGlobalCount >= AI_LIMITS.freeGlobalPerMonth) return { allowed: false, reason: 'global', limit, dailyLimit };
   if (globalCount >= AI_LIMITS.globalPerMonth || spentMicros >= spendCapMicros()) return { allowed: false, reason: 'global', limit, dailyLimit };

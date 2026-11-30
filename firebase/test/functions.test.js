@@ -184,11 +184,16 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     const q = (await callCallable('getQuota', null, u)).body.result;
     assert.equal(q.plus, true);
     assert.equal(q.source, 'family');
-    assert.equal(q.limit, AI_LIMITS.plusPerMonth);
+    // Todd's change (2026-11-30): no monthly cap for family, so the app is told the app-wide room left this month.
+    const g0 = (await read(`usage/${quota.globalUsageId()}`)) || {};
+    const room0 = ledger.caps(g0).count - (g0.count || 0);
+    assert.equal(q.used, 15);
+    assert.equal(q.limit, 15 + room0);
+    assert.equal(q.remaining, room0);
     assert.equal(q.ledger, true);
     const r = (await callCallable('aiRequest', { kind: 'remix', payload: '{}' }, u)).body.result;
     assert.equal(r.ok, true);
-    assert.equal(r.remaining, AI_LIMITS.plusPerMonth - 15 - 1);
+    assert.equal(r.remaining, room0 - 1);
     assert.equal(await read(`users/${u.uid}/entitlements/actions`), null, 'family never touches a ledger');
     // same email but unverified: not family, so no actions = refused
     const unverified = newUser({ email: u.email, emailVerified: false });
@@ -196,26 +201,32 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, unverified)).body.result.reason, 'balance');
   });
 
-  it('plus limit: allowlisted uid stops at 300', async () => {
+  it('family: no monthly cap (an allowlisted uid goes past 300), but 60 a day still stops it', async () => {
     const u = newUser();
     await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [u.uid] }));
-    await seed((f) => setDoc(doc(f, `usage/${u.uid}_${month()}`), { count: AI_LIMITS.plusPerMonth }));
+    const userPath = `usage/${u.uid}_${month()}`;
+    await seed((f) => setDoc(doc(f, userPath), { count: 1000 }));
     const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, u)).body.result;
-    assert.equal(r.ok, false);
-    assert.equal(r.reason, 'limit');
-    assert.equal(r.message, quota.limitMessage(300, new Date()));
+    assert.equal(r.ok, true);
+    assert.equal((await read(userPath)).count, 1001);
+    await seed((f) => setDoc(doc(f, userPath), { count: 1001, day: quota.dayKey(new Date()), dayCount: AI_LIMITS.plusPerDay }));
+    const d = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, u)).body.result;
+    assert.equal(d.ok, false);
+    assert.equal(d.reason, 'daily');
+    assert.equal(d.message, quota.dailyMessage(60));
+    assert.equal(typeof d.remaining, 'number');
   });
 
-  it('family: a new uid for the same verified email keeps the month used', async () => {
+  it('family: a new uid for the same verified email keeps the day used', async () => {
     const email = `same${Date.now().toString(36)}@example.com`;
     await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [email], uids: [] }));
     const key = quota.identityKey({ email, email_verified: true });
     const idPath = `usage/${quota.identityUsageId(key, new Date())}`;
-    await seed((f) => setDoc(doc(f, idPath), { count: AI_LIMITS.plusPerMonth }));
+    await seed((f) => setDoc(doc(f, idPath), { count: 500, day: quota.dayKey(new Date()), dayCount: AI_LIMITS.plusPerDay }));
     const b = newUser({ email: ` ${email.toUpperCase()} ` });
     const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, b)).body.result;
     assert.equal(r.ok, false);
-    assert.equal(r.reason, 'limit');
+    assert.equal(r.reason, 'daily');
     assert.equal(await read(`usage/${b.uid}_${month()}`), null, 'refusal is not counted');
     const idDoc = await read(idPath);
     assert.equal(idDoc.uid, undefined);
@@ -224,7 +235,7 @@ describe('callables aiRequest / getQuota', { skip }, () => {
 
   // Todd's change (1.0.25 server): "50 dollar cap is for paid?" -> "Yes": the $50 stops free / family use only; a pack
   // buyer goes on, up to the paid backstops ($200 a month for all paid use, $5 a day per account).
-  it('$50 of real spend this month stops family use; pack buyers go on until the paid backstops', async () => {
+  it('the month spend cap ($175 since 2026-11-30) stops family use; pack buyers go on until the paid backstops', async () => {
     const globalPath = `usage/${quota.globalUsageId()}`;
     const before = await read(globalPath);
     const buyer = newUser();
