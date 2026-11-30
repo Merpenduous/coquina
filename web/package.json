@@ -11,7 +11,8 @@
     "deploy": "node build.mjs && wrangler deploy"
   },
   "dependencies": {
-    "firebase": "^12.0.0"
+    "firebase": "^12.0.0",
+    "pdfmake": "^0.2.23"
   },
   "devDependencies": {
     "esbuild": "^0.25.0"
