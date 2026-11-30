@@ -33,29 +33,59 @@ export const THEMES = {
   berry: { label: 'Berry', bg: '#6B2142', ink: '#FCE9F0', accent: '#F4A7C0' },
   paper: { label: 'Plain white', bg: '#FFFFFF', ink: '#1E1E1E', accent: '#D7382D' },
 };
-const LAYOUTS = [
-  ['centered', 'Centered'], ['photo-top', 'Photo on top'], ['full-photo', 'Full-page photo'], ['framed', 'Framed'],
-  ['band', 'Side band'],
-];
+const LAYOUTS = [['centered', 'Centered'], ['framed', 'Framed'], ['band', 'Side band']];
 const PATTERNS = [['none', 'None'], ['dots', 'Dots'], ['stripes', 'Stripes'], ['gingham', 'Gingham'], ['scallop', 'Scallops']];
 const FONTS = [['bold', 'Bold (Anton)'], ['elegant', 'Elegant (serif)'], ['friendly', 'Friendly (rounded)']];
 const ORNAMENTS = [['none', 'None'], ['spoon', 'Spoon & fork'], ['leaf', 'Sprig'], ['heart', 'Heart'], ['star', 'Star']];
 
 export const DEFAULT_DESIGN = {
-  title: 'Our cookbook', subtitle: '', byline: '', dedication: '', showRange: true,
+  title: '', // '' = defaultTitle(), which follows the person's family
+  subtitle: '', byline: '', dedication: '', showRange: true,
   theme: 'coral', layout: 'centered', pattern: 'none', font: 'bold', ornament: 'spoon',
-  photo: { kind: 'none' }, // {kind:'recipe', recipeId} | {kind:'upload', dataUrl} | {kind:'none'}
   inside: { contents: true, photos: true, notes: true, sources: true, days: true, pageSize: 'letter' },
 };
 
 const key = () => `coquina.cookbook.${uid() || 'anon'}`;
 
+/** "The Clarks" -> "Clark", "The Joneses" -> "Jones", "Smith Family" -> "Smith"; a name without "The" is kept as is. */
+export function familySurname(name) {
+  let n = String(name || '').trim().replace(/\s+/g, ' ').replace(/\s+family$/i, '').trim();
+  const plural = /^the\s/i.test(n);
+  n = n.replace(/^the\s+/i, '').trim();
+  if (plural) {
+    if (/(s|x|z|ch|sh)es$/i.test(n)) n = n.slice(0, -2);
+    else if (/s'$/i.test(n)) n = n.slice(0, -2);
+    else if (/[^s]s$/i.test(n)) n = n.slice(0, -1);
+  }
+  return n;
+}
+
+/** The cover title when none is typed: "Clark Family Cookbook" for someone in a family, "Our cookbook" otherwise. */
+export function defaultTitle(familyName = state.familyId
+  ? (state.family?.name || state.familyNames.get(state.familyId) || '') : null) {
+  if (familyName == null) return 'Our cookbook';
+  const surname = familySurname(familyName);
+  return (surname ? `${surname} Family Cookbook` : 'Our Family Cookbook').slice(0, 60);
+}
+
+/** Shrinks the title so its longest word fits across the cover, and so a long title takes fewer lines. */
+export function titleScale(title, layout) {
+  const longest = Math.max(1, ...String(title).split(/\s+/).map((w) => w.length));
+  let s = Math.min(1, (layout === 'centered' ? 12 : 10.5) / longest);
+  if (title.length > 44) s = Math.min(s, 0.62);
+  else if (title.length > 26) s = Math.min(s, 0.78);
+  return Math.max(0.4, Math.round(s * 100) / 100);
+}
+
 export function loadDesign() {
   try {
     const saved = JSON.parse(localStorage.getItem(key()) || 'null');
     if (saved && typeof saved === 'object') {
-      return { ...DEFAULT_DESIGN, ...saved, inside: { ...DEFAULT_DESIGN.inside, ...(saved.inside || {}) },
-        photo: saved.photo || { kind: 'none' } };
+      const d = { ...DEFAULT_DESIGN, ...saved, inside: { ...DEFAULT_DESIGN.inside, ...(saved.inside || {}) } };
+      delete d.photo; // the cover photo was dropped (2026-11-30); the next save frees the space an upload took
+      if (!LAYOUTS.some(([v]) => v === d.layout)) d.layout = 'centered'; // the two photo layouts went with it
+      if (typeof d.title !== 'string' || d.title === 'Our cookbook') d.title = ''; // the old default follows the family now
+      return d;
     }
   } catch { /* a broken save starts over */ }
   return structuredClone(DEFAULT_DESIGN);
@@ -65,7 +95,7 @@ function saveDesign(d) {
   try {
     localStorage.setItem(key(), JSON.stringify(d));
   } catch {
-    toast('This browser could not keep the cover photo. Try a smaller picture.');
+    toast('This browser could not keep the cover design.');
   }
 }
 
@@ -86,27 +116,10 @@ function rangePresets() {
   ];
 }
 
-const ui = { from: null, to: null, design: null, designFor: null };
+const ui = { from: null, to: null, design: null, designFor: null, refresh: null };
 
-/** Shrinks an uploaded picture to at most 1600 px and returns a JPEG data URL (kept only in this browser). */
-function readPhoto(file) {
-  return new Promise((resolve, reject) => {
-    if (!file || !/^image\//.test(file.type)) { reject(new Error('not an image')); return; }
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.width * scale);
-      c.height = Math.round(img.height * scale);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', 0.82));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('unreadable')); };
-    img.src = url;
-  });
-}
+/** A Firestore change while the designer is open: the page is not rebuilt (that would drop typing), only redrawn. */
+export function refreshCookbook() { ui.refresh?.(); }
 
 const ORNAMENT_SVG = {
   spoon: '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M22 6c-5 0-8 7-8 13 0 5 3 8 6 9v30a2 2 0 0 0 4 0V28c3-1 6-4 6-9 0-6-3-13-8-13zM40 6v14c0 3 2 5 4 6v32a2 2 0 0 0 4 0V26c2-1 4-3 4-6V6h-3v13h-2V6h-2v13h-2V6z" fill="currentColor"/></svg>',
@@ -129,28 +142,16 @@ export function coverPage(d, rangeText, book) {
     class: `cv-${d.layout} cv-pat-${d.pattern} cv-font-${d.font}`,
     style: { '--cv-bg': t.bg, '--cv-ink': t.ink, '--cv-accent': t.accent },
   });
-  const photo = h('div.cv-photo');
-  let hasPhoto = false;
-  if (d.photo?.kind === 'upload' && d.photo.dataUrl) {
-    photo.append(h('img', { src: d.photo.dataUrl, alt: '' }));
-    hasPhoto = true;
-  } else if (d.photo?.kind === 'recipe' && state.recipes.has(d.photo.recipeId)) {
-    hasPhoto = true;
-    photoUrlOf(state.recipes.get(d.photo.recipeId)).then((url) => {
-      if (url) photo.replaceChildren(h('img', { src: url, alt: '', referrerpolicy: 'no-referrer' }));
-      else photo.remove();
-    });
-  }
-  if (!hasPhoto) cover.classList.add('cv-nophoto');
+  const title = (d.title || '').trim() || defaultTitle();
   const text = h('div.cv-text',
     d.ornament !== 'none' ? ornament(d.ornament) : null,
-    h('h1.cv-title', d.title || 'Our cookbook'),
+    h('h1.cv-title', { style: { '--cv-title-scale': String(titleScale(title, d.layout)) } }, title),
     d.subtitle ? h('p.cv-subtitle', d.subtitle) : null,
     d.showRange && rangeText ? h('p.cv-range', rangeText) : null,
     h('div.cv-rule'),
     d.byline ? h('p.cv-byline', d.byline) : null,
     book ? h('p.cv-count', `${book.length} recipe${book.length === 1 ? '' : 's'}`) : null);
-  add(cover, hasPhoto ? photo : null, text, h('div.cv-brand', 'Made with Coquina'));
+  add(cover, text, h('div.cv-brand', 'Made with Coquina'));
   return cover;
 }
 
@@ -205,12 +206,14 @@ export function renderCookbook(main, params) {
   from.addEventListener('change', onDate);
   to.addEventListener('change', onDate);
 
+  let titleInput = null;
   const text = (label, field, opts = {}) => {
     const el = h(opts.area ? 'textarea' : 'input', {
       value: d[field] || '', maxlength: opts.max || 80, placeholder: opts.placeholder || '', rows: opts.area ? 3 : null,
       'data-keep': `cb-${field}`,
     });
     el.addEventListener('input', () => change(() => { d[field] = el.value; }));
+    if (field === 'title') titleInput = el;
     return h('label', label, el);
   };
   const choice = (label, field, options) => {
@@ -237,29 +240,6 @@ export function renderCookbook(main, params) {
       return b;
     }));
 
-  const withPhotos = [...state.recipes.values()].filter((r) => (r.photo && /^https?:/i.test(r.photo)) || r.photoRef)
-    .sort((a, b) => (a.title || '').localeCompare(b.title || ''));
-  const photoSel = h('select', { 'aria-label': 'Cover photo' },
-    h('option', { value: 'none' }, 'No photo'),
-    d.photo?.kind === 'upload' ? h('option', { value: 'upload', selected: true }, 'My uploaded picture') : null,
-    withPhotos.length ? h('optgroup', { label: 'From a recipe' }, withPhotos.map((r) =>
-      h('option', { value: `r:${r.id}`, selected: d.photo?.kind === 'recipe' && d.photo.recipeId === r.id ? true : null }, r.title))) : null);
-  photoSel.addEventListener('change', () => change(() => {
-    const v = photoSel.value;
-    if (v === 'none') d.photo = { kind: 'none' };
-    else if (v.startsWith('r:')) d.photo = { kind: 'recipe', recipeId: v.slice(2) };
-  }));
-  const upload = h('input', { type: 'file', accept: 'image/*', class: 'visually-hidden', id: 'cb-upload' });
-  upload.addEventListener('change', async () => {
-    try {
-      const dataUrl = await readPhoto(upload.files[0]);
-      change(() => { d.photo = { kind: 'upload', dataUrl }; });
-      redraw();
-    } catch {
-      toast("That file isn't a picture this browser can read.");
-    }
-  });
-
   const printBtn = h('button.btn', { onclick: () => window.print() }, 'Save as PDF / Print');
   const redraw = () => { main.replaceChildren(); renderCookbook(main, params); };
 
@@ -275,7 +255,7 @@ export function renderCookbook(main, params) {
         h('div.row', h('label', 'From', from), h('label', 'To', to)),
         summary),
       h('details.cb-group', { open: true }, h('summary', 'Cover words'),
-        text('Title', 'title', { placeholder: 'Our cookbook', max: 60 }),
+        text('Title', 'title', { placeholder: defaultTitle(), max: 60 }),
         text('Subtitle', 'subtitle', { placeholder: 'e.g. Thanksgiving week', max: 80 }),
         text('Byline', 'byline', { placeholder: 'e.g. From the kitchen of the Clarks', max: 80 }),
         (() => {
@@ -289,10 +269,7 @@ export function renderCookbook(main, params) {
         choice('Layout', 'layout', LAYOUTS),
         choice('Title lettering', 'font', FONTS),
         choice('Pattern', 'pattern', PATTERNS),
-        choice('Little picture', 'ornament', ORNAMENTS),
-        h('div.field', h('span.field-label', 'Cover photo'), photoSel,
-          h('label.btn.ghost.small', { for: 'cb-upload' }, 'Upload a picture…'), upload,
-          h('p.muted.small', 'An uploaded picture stays in this browser; it is not sent anywhere.'))),
+        choice('Little picture', 'ornament', ORNAMENTS)),
       h('details.cb-group', h('summary', 'Inside pages'),
         toggle('Contents page', 'contents'), toggle('Recipe photos', 'photos'), toggle('Your notes', 'notes'),
         toggle('Source links', 'sources'), toggle('Which days each recipe is planned', 'days'),
@@ -320,6 +297,18 @@ export function renderCookbook(main, params) {
     h('h2.no-print.cb-pages-head', 'Pages'),
     pages);
   draw();
+  // The title box shows the default title until the person types their own (then d.title holds it).
+  const showDefaultTitle = () => {
+    if (!titleInput) return;
+    titleInput.placeholder = defaultTitle();
+    if (!d.title && document.activeElement !== titleInput) titleInput.value = defaultTitle();
+  };
+  showDefaultTitle();
+  ui.refresh = () => {
+    if (!main.isConnected) { ui.refresh = null; return; }
+    showDefaultTitle();
+    draw();
+  };
 }
 
 /** @page size cannot read a CSS variable, so the chosen paper goes in its own small style element. */
