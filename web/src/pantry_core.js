@@ -4,9 +4,32 @@
 import { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, missingLine } from '@coquina/core-src/pantry/pantryScreen';
 import { SpiceStarter, rackExtras } from '@coquina/core-src/pantry/logic';
 import { WhatCanIMake } from '@coquina/core-src/pantry/whatCanIMake';
-import { pantryItem, topFraction } from '@coquina/core-src/model/models';
+import { pantryItem, topFraction, levelOfFraction } from '@coquina/core-src/model/models';
 
-export { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, missingLine, SpiceStarter, rackExtras, WhatCanIMake, topFraction };
+export { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, missingLine, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
+
+// The five-bar gauge, the same as the app's (coquina-app models.ts pantryBars / barsFraction and pantryScreen.ts
+// PANTRY_AMOUNTS). Written out here because coquina-core.ref predates them; use the core's once the ref moves past.
+// Bars come from the amount left (fraction); level stays FULL / HALF / LOW / OUT for older phones. Old values read
+// proportionally: Full 1.0 = 5, Half 0.66 = 3, Low 0.33 = 2, Out = 0. Setting bars stores fifths (5-4 Full, 3-2 Half,
+// 1 Low, 0 Out).
+export const PANTRY_BARS = 5;
+const clamp3 = (v) => (Number.isFinite(v) ? Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000 : 1);
+
+/** Bars lit: 0 only when out, otherwise at least 1. A fraction outside its level's bucket loses to the level. */
+export function pantryBars(p) {
+  if (p.level === 'OUT') return 0;
+  const f = clamp3(p.fraction);
+  const amount = levelOfFraction(f) === p.level ? f : topFraction(p.level);
+  return Math.min(PANTRY_BARS, Math.max(1, Math.round(amount * PANTRY_BARS)));
+}
+
+/** The amount a number of bars stands for: 5 = 1.0, 4 = 0.8 ... 0 = 0.0. */
+export const barsFraction = (bars) => clamp3(Math.min(PANTRY_BARS, Math.max(0, Math.round(bars))) / PANTRY_BARS);
+
+/** The amounts the Add form offers, fullest first (bars, label). */
+export const PANTRY_AMOUNTS = [[5, 'Full'], [4, 'Mostly full'], [3, 'Half'], [2, 'Under half'], [1, 'Low'], [0, 'Out']];
+export const pantryAmountLabel = (bars) => PANTRY_AMOUNTS.find(([b]) => b === bars)?.[1] ?? `${bars} of ${PANTRY_BARS}`;
 
 /** A synced pantry doc as the app's PantryItem (missing fields take the app's defaults). */
 export function asPantryItem(d) {
@@ -28,9 +51,10 @@ export function newPantryFields(p) {
   };
 }
 
-/** A new pantry item from the Add form (category guessed the app's way when none is picked). */
-export function makePantryItem(id, name, category, level, now) {
+/** A new pantry item from the Add form (category guessed the app's way when none is picked), with that many bars. */
+export function makePantryItem(id, name, category, bars, now) {
   const clean = String(name || '').trim();
   if (!clean) return null;
-  return pantryItem(id, clean, { category: category || SpiceStarter.categoryOf(clean), level, updatedAt: now });
+  const fraction = barsFraction(bars);
+  return pantryItem(id, clean, { category: category || SpiceStarter.categoryOf(clean), level: levelOfFraction(fraction), fraction, updatedAt: now });
 }
