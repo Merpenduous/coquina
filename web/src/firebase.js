@@ -8,7 +8,7 @@ import {
 } from 'firebase/auth';
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
-  collection, doc, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, writeBatch, query, where, serverTimestamp, Timestamp,
+  collection, doc, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
   deleteField, arrayRemove,
 } from 'firebase/firestore';
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL } from 'firebase/storage';
@@ -271,6 +271,11 @@ export async function createDoc(owner, segment, fields) {
 /** A soft delete, exactly the phone's tombstone. */
 export function deleteDoc(owner, segment, id) {
   return pushFields(owner, segment, id, { isDeleted: true });
+}
+
+/** One feedback/{autoId} doc ([payload] from feedback.js feedbackPayload), stamped with the server's time. */
+export function sendFeedback(payload) {
+  return addDoc(collection(db, 'feedback'), { ...payload, createdAt: serverTimestamp() });
 }
 
 /** Calls one of the app's callable functions (us-central1) and returns its data. */
