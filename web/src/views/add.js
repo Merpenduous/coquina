@@ -4,6 +4,7 @@ import { h, add, toast } from '../dom.js';
 import { state, uid } from '../store.js';
 import { auth, createDoc } from '../firebase.js';
 import { newRecipeFields, ingredientsFromText, stepsFromText, ingredientsToText, stepsToText } from '../model.js';
+import { filePanel } from './add_file.js';
 
 const ui = { draft: null, busy: false, url: '' };
 
@@ -116,6 +117,7 @@ export function renderAdd(main) {
         },
       }, link, go),
       status),
+    filePanel(),
     h('section.panel.wide',
       h('h2', ui.draft ? 'Check and save' : 'Or type it in'),
       holder));

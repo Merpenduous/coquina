@@ -75,6 +75,13 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # Import a file uses the phone app's importer (Merpenduous/coquina-app, public) at the commit in coquina-core.ref.
+      - name: Fetch the app's importer
+        run: |
+          git clone --quiet --filter=blob:none https://github.com/Merpenduous/coquina-app.git .core
+          git -C .core checkout --quiet "$(tr -d '[:space:]' < coquina-core.ref)"
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          COQUINA_CORE_REQUIRED: '1'
