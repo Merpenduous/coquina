@@ -51,6 +51,8 @@ cpSync(join(here, 'public'), out, { recursive: true });
 // The fonts, with their OFL licences in fonts\licenses\, live in web\fonts\ since the Flutter app (whose assets\ they
 // came from, byte for byte) was removed on 2026-11-30.
 cpSync(join(here, 'fonts'), join(out, 'fonts'), { recursive: true });
+// Metrics of the PDF standard font Times-Italic, for the cookbook PDF's "Elegant" lettering (cookbook_pdf.js).
+cpSync(join(here, 'node_modules', '@foliojs-fork', 'pdfkit', 'js', 'data', 'Times-Italic.afm'), join(out, 'fonts', 'Times-Italic.afm'));
 writeFileSync(join(out, 'build.txt'), `${emulator ? 'emulator' : 'production'} ${new Date().toISOString()}\n`);
 
 const opts = {
@@ -60,7 +62,10 @@ const opts = {
   target: ['es2022'],
   minify: !emulator,
   sourcemap: emulator ? 'inline' : false,
-  outfile: join(out, 'app.js'),
+  // Split, so pdfmake (cookbook_pdf.js, about 1.4 MB) loads only when someone saves a cookbook as a PDF.
+  outdir: out,
+  splitting: true,
+  chunkNames: 'chunks/[name]-[hash]',
   define: { __COQUINA_CONFIG__: JSON.stringify(config) },
   legalComments: 'linked',
   logLevel: 'info',

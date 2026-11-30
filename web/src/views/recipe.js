@@ -111,7 +111,7 @@ export function renderRecipe(main, id) {
             h('button.btn', { onclick: () => planRecipeDialog(r) }, 'Add to meal plan'),
             h('button.btn.ghost', { onclick: () => addRecipeToGrocery(r) }, 'Add to grocery list'),
             h('button.btn.ghost', { onclick: () => { location.hash = `#/cookbook?recipe=${encodeURIComponent(r.id)}`; } },
-              'Print'),
+              'Save as PDF'),
             h('button.btn.ghost', { onclick: () => editDialog(r) }, 'Edit'),
             h('button.btn.ghost.danger-text', { onclick: () => remove(r) }, 'Delete')))),
       recipeBody(r, factor, servingsControl),
