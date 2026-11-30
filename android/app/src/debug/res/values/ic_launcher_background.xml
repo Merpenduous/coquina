@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Coquina Dev (debug, .dev): its mipmaps are the same icon on a charcoal tile, so it is easy to tell apart
-         from the release app. This colour sits behind the opaque foreground. -->
+    <!-- Coquina Dev (debug, .dev): charcoal icon so it is easy to tell apart from the release app. -->
     <color name="ic_launcher_background">#2B2B2B</color>
 </resources>
