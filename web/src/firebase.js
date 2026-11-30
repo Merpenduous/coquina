@@ -8,12 +8,13 @@ import {
 } from 'firebase/auth';
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
-  collection, doc, onSnapshot, runTransaction, updateDoc, setDoc, writeBatch, query, where, serverTimestamp, Timestamp,
+  collection, doc, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
   deleteField, arrayRemove,
 } from 'firebase/firestore';
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { stampedWrite, newId, isLive } from './model.js';
+import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
 
 /* global __COQUINA_CONFIG__ */
 const CONFIG = __COQUINA_CONFIG__;
@@ -104,17 +105,104 @@ function basePath(owner) {
 
 /**
  * Live documents of {base}/{segment}: calls [onChange] with a Map id -> data (deleted ones left out) on every change,
- * and [onError] if the listener dies. Returns the unsubscribe function.
+ * and [onError] if the listener dies. Returns the unsubscribe function. The person's own recipes / plan / pantry /
+ * grocery also show what is saved in this browser ("Saved in this browser", localstore.js), laid over the cloud copy.
  */
 export function watchCollection(owner, segment, onChange, onError) {
-  return onSnapshot(collection(db, `${basePath(owner)}/${segment}`), { includeMetadataChanges: false }, (snap) => {
+  const path = `${basePath(owner)}/${segment}`;
+  const personal = personalGated(path);
+  let cloud = new Map();
+  let meta;
+  const emit = () => onChange(personal ? mergeViews(cloud, readLocal(personal.uid, segment)) : cloud, meta);
+  const unsubCloud = onSnapshot(collection(db, path), { includeMetadataChanges: false }, (snap) => {
     const out = new Map();
+    const raw = new Map();
     for (const d of snap.docs) {
       const data = d.data();
+      raw.set(d.id, data);
       if (isLive(data)) out.set(d.id, { ...data, id: d.id });
     }
-    onChange(out, snap.metadata);
+    cloud = out;
+    meta = snap.metadata;
+    if (personal) cloudCopies.set(path, raw);
+    emit();
   }, onError);
+  if (!personal) return unsubCloud;
+  const unsubLocal = onLocalChange((u, seg) => { if (u === personal.uid && seg === segment) emit(); });
+  return () => { unsubCloud(); unsubLocal(); };
+}
+
+/** users/{uid}/{recipes|plan|pantry|grocery} -> {uid}; anything else (families, groups...) -> null. */
+function personalGated(path) {
+  const m = /^users\/([^/]+)\/([a-z]+)$/.exec(path);
+  return m && SYNC_GATED.includes(m[2]) ? { uid: m[1], segment: m[2] } : null;
+}
+
+/** The last cloud snapshot of each personal gated collection, deleted docs included (the base for a local edit). */
+const cloudCopies = new Map();
+
+/** The uid whose recipes / plan / pantry / grocery save in this browser, or null (they save to the cloud). */
+let localUid = null;
+const localModeListeners = new Set();
+export function setLocalMode(uid) {
+  if (localUid === uid) return;
+  localUid = uid;
+  for (const fn of localModeListeners) fn(uid);
+}
+export function localModeUid() { return localUid; }
+/** [fn](uid|null) when saving switches between this browser and the cloud. */
+export function onLocalMode(fn) { localModeListeners.add(fn); }
+
+/** Saves one document of the person's own gated collections in this browser (localstore.js applyLocal). */
+function pushLocal(uid, segment, id, fields) {
+  const docs = readLocal(uid, segment);
+  const current = docs[id] || cloudCopies.get(`users/${uid}/${segment}`)?.get(id) || null;
+  const next = applyLocal(current, fields, Date.now());
+  if (!next) return null;
+  writeLocal(uid, segment, { ...docs, [id]: next });
+  return next;
+}
+
+/**
+ * The person got a pack (or turns out to be on the family allowlist): every document saved in this browser goes up to
+ * their account, through the same pushFields as any edit, and leaves this browser once the server has it. Returns the
+ * number moved; throws (keeping what wasn't moved) if the server refuses or the connection drops.
+ */
+export async function moveLocalToCloud(uid) {
+  if (localUid === uid) setLocalMode(null);
+  let moved = 0;
+  for (const seg of LOCAL_SEGMENTS) {
+    const docs = readLocal(uid, seg);
+    const done = [];
+    for (const [id, d] of Object.entries(docs)) {
+      // A recipe made and deleted here, never in the cloud: nothing to send.
+      if (isLive(d) || cloudCopies.get(`users/${uid}/${seg}`)?.has(id)) {
+        await pushFields(uid, seg, id, fieldsForUpload(d));
+        if (isLive(d)) moved += 1;
+      }
+      done.push(id);
+    }
+    const left = readLocal(uid, seg);
+    for (const id of done) if (JSON.stringify(left[id]) === JSON.stringify(docs[id])) delete left[id];
+    writeLocal(uid, seg, left);
+  }
+  return moved;
+}
+
+/**
+ * Can this account save its own recipes etc. to the cloud? Deleting a document that does not exist is a write the sync
+ * gate checks, and it changes nothing either way. true / false, or null when the answer didn't come (offline).
+ */
+export async function probeCloudSync(uid) {
+  try {
+    await Promise.race([
+      deleteDocHard(doc(db, `users/${uid}/grocery/_coquinaSyncProbe`)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000)),
+    ]);
+    return true;
+  } catch (e) {
+    return e?.code === 'permission-denied' ? false : null;
+  }
 }
 
 /** One document, live; [onChange] gets its data or null. */
@@ -127,6 +215,8 @@ export function watchDoc(path, onChange, onError) {
  * each changed field in `_ts`, and sets only those with merge (FirestoreFieldSync.push).
  */
 export async function pushFields(owner, segment, id, fields) {
+  const personal = personalGated(`${basePath(owner)}/${segment}`);
+  if (personal && personal.uid === localUid) return pushLocal(personal.uid, segment, id, fields);
   const ref = doc(db, `${basePath(owner)}/${segment}/${id}`);
   try {
     return await runTransaction(db, async (tx) => {
@@ -140,8 +230,13 @@ export async function pushFields(owner, segment, id, fields) {
   } catch (e) {
     // "Cloud sync needs a pack" (firestore.rules sync gate): the server refuses saves to the person's own recipes,
     // plan, pantry and grocery when no pack is on the account. Say so once, plainly, instead of a connection error.
-    if (e?.code === 'permission-denied' && basePath(owner).startsWith('users/') && SYNC_GATED.includes(segment)) {
+    // With "Saved in this browser" the save is kept here instead, and saving switches to this browser from now on.
+    if (e?.code === 'permission-denied' && personal) {
       syncRefused();
+      if (personal.uid === auth.currentUser?.uid) {
+        setLocalMode(personal.uid);
+        return pushLocal(personal.uid, segment, id, fields);
+      }
       e.handled = true;
     }
     throw e;
@@ -186,6 +281,11 @@ export async function createDoc(owner, segment, fields) {
 /** A soft delete, exactly the phone's tombstone. */
 export function deleteDoc(owner, segment, id) {
   return pushFields(owner, segment, id, { isDeleted: true });
+}
+
+/** One feedback/{autoId} doc ([payload] from feedback.js feedbackPayload), stamped with the server's time. */
+export function sendFeedback(payload) {
+  return addDoc(collection(db, 'feedback'), { ...payload, createdAt: serverTimestamp() });
 }
 
 /** Calls one of the app's callable functions (us-central1) and returns its data. */

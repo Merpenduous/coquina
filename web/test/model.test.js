@@ -151,3 +151,11 @@ test('webLink: only http(s) sources become links; junk never throws', async () =
     assert.equal(webLink(bad), null, String(bad));
   }
 });
+
+test('averageMakeMinutes matches the app MakeTime average', async () => {
+  const { averageMakeMinutes } = await import('../src/model.js');
+  assert.equal(averageMakeMinutes({}), null);
+  assert.equal(averageMakeMinutes({ makeSecondsTotal: 0, makeTimedCount: 2 }), null);
+  assert.equal(averageMakeMinutes({ makeSecondsTotal: 5400, makeTimedCount: 2 }), 45);
+  assert.equal(averageMakeMinutes({ makeSecondsTotal: 20, makeTimedCount: 1 }), 1);
+});

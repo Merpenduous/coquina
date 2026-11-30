@@ -55,8 +55,38 @@ cpSync(join(here, 'fonts'), join(out, 'fonts'), { recursive: true });
 cpSync(join(here, 'node_modules', '@foliojs-fork', 'pdfkit', 'js', 'data', 'Times-Italic.afm'), join(out, 'fonts', 'Times-Italic.afm'));
 writeFileSync(join(out, 'build.txt'), `${emulator ? 'emulator' : 'production'} ${new Date().toISOString()}\n`);
 
+// Import a file reuses the phone app's importer (Merpenduous/coquina-app, public, packages/core, TypeScript), at the
+// commit in coquina-core.ref. Where it is found: COQUINA_CORE_DIR, else web\.core (CI clones it there), else the app's
+// checkout beside this repo on Todd's PC (Recipe\Claude\coquina-app). Without it the build still works and the Add
+// page says file import isn't in this build; CI and deploy set COQUINA_CORE_REQUIRED=1 so production never ships
+// without it.
+const coreCandidates = [
+  process.env.COQUINA_CORE_DIR,
+  join(here, '.core', 'packages', 'core'),
+  join(here, '..', '..', 'coquina-app', 'packages', 'core'),
+].filter(Boolean);
+const coreDir = coreCandidates.find((d) => existsSync(join(d, 'src', 'importer', 'file', 'recipeFileImporter.ts')));
+if (!coreDir) {
+  if (process.env.COQUINA_CORE_REQUIRED === '1') {
+    console.error("The app's importer (coquina-app packages/core) was not found; see coquina-core.ref.");
+    process.exit(1);
+  }
+  console.warn('! coquina-app packages/core not found: building without Import a file (the Add page says so).');
+}
+const corePlugin = {
+  name: 'coquina-core',
+  setup(b) {
+    b.onResolve({ filter: /^@coquina\/core-src\// }, (a) => (coreDir
+      ? { path: join(coreDir, 'src', `${a.path.slice('@coquina/core-src/'.length)}.ts`) }
+      : { path: join(here, 'src', 'core_missing.js') }));
+  },
+};
+
 const opts = {
   entryPoints: [join(here, 'src', 'app.js')],
+  plugins: [corePlugin],
+  // The app's core imports parse5 (an npm package): resolve it from web\node_modules.
+  nodePaths: [join(here, 'node_modules')],
   bundle: true,
   format: 'esm',
   target: ['es2022'],

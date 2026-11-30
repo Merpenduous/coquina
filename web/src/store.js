@@ -3,13 +3,19 @@
 // Family (app 1.0.29+): familyMembers/{uid} names the person's family. While they are in one AND it is entitled
 // (families/{fid}.entitled), the plan, grocery list and meal wishes are the family's (families/{fid}/...); otherwise
 // the personal users/{uid}/plan|grocery. The recipe box is always personal.
-import { watchCollection, watchDoc, familyEnabled, call, watchGroups, onSyncRefused, watchEntitlement, watchAdvanced } from './firebase.js';
+import {
+  watchCollection, watchDoc, familyEnabled, call, watchGroups, onSyncRefused, watchEntitlement, setLocalMode, onLocalMode,
+  probeCloudSync, moveLocalToCloud, localModeUid, watchAdvanced,
+} from './firebase.js';
+import { hasLocal } from './localstore.js';
+import { toast } from './dom.js';
 
 export const state = {
   user: null,
   recipes: new Map(),
   plan: new Map(),
   grocery: new Map(),
+  pantry: new Map(), // users/{uid}/pantry (always the person's own, as on the phone): the grocery list's "At home"
   wishes: new Map(),
   groups: new Map(), // groups/{g} the person is in (cooking classes)
   familyRecipes: new Map(), // families/{fid}/recipes: snapshots shared by members, by their box id
@@ -20,6 +26,9 @@ export const state = {
   syncBlocked: false,
   entitled: null, // from users/{uid}/entitlements/actions; null = unknown (family-allowlist accounts read as false here)
   advanced: null, // users/{uid}/settings/advanced (the account's Advanced features switches); null = not set (all on)
+  // "Saved in this browser" (Todd, 2026-11-30): true while the person's own recipes, plan and grocery list save in this
+  // browser because the server's sync gate refuses them (no pack). Moves up to the account once a pack arrives.
+  browserSaving: false,
   familyId: null,
   familyIds: [], // app 1.0.41+: every family the person is in (familyMembers/{uid}.familyIds); familyId is the current one
   familyNames: new Map(), // family id -> name, for the Me | Family toggle
@@ -131,12 +140,16 @@ export function setUser(user) {
   familyDocUnsub = null;
   state.user = user;
   state.recipes = new Map();
+  state.pantry = new Map();
   state.loaded = { recipes: false, plan: false, grocery: false, family: !familyEnabled, groups: false };
   state.groups = new Map();
   state.error = null;
   state.syncBlocked = false;
   state.entitled = null;
   state.advanced = null;
+  state.browserSaving = false;
+  setLocalMode(null);
+  savingCheckedFor = null;
   state.familyId = null;
   state.familyIds = [];
   state.familyNames = new Map();
@@ -149,9 +162,14 @@ export function setUser(user) {
       state.loaded.recipes = true;
       changed();
     }, (e) => { state.error = errorText(e); changed(); }));
+    unsubs.push(watchCollection(user.uid, 'pantry', (docs) => {
+      state.pantry = docs;
+      changed();
+    }, () => {}));
     unsubs.push(watchEntitlement(user.uid, (d) => {
       state.entitled = !!d && ((d.bought || 0) > 0 || (d.used || 0) > 0 || (d.balance || 0) > 0);
       if (state.entitled) state.syncBlocked = false; // bought a pack: saving works again
+      chooseSaving(user.uid);
       changed();
     }));
     unsubs.push(watchAdvanced(user.uid, (d) => { state.advanced = d; changed(); }));
@@ -177,15 +195,53 @@ export function setUser(user) {
   changed();
 }
 
+let savingCheckedFor = null;
+
+/**
+ * Where this person's own recipes, plan and grocery list save: the cloud with a pack (moving anything saved in this
+ * browser up first), else this browser. A pack-less account on the family allowlist can still save to the cloud, and
+ * the website can't read the allowlist, so it asks the server once (probeCloudSync).
+ */
+async function chooseSaving(uid) {
+  if (state.entitled) {
+    savingCheckedFor = uid;
+    return moveUp(uid);
+  }
+  if (savingCheckedFor === uid) return;
+  savingCheckedFor = uid;
+  const cloudOk = await probeCloudSync(uid);
+  if (state.user?.uid !== uid) return;
+  if (cloudOk === true) return moveUp(uid);
+  // Refused, or no answer (offline): keep saving here if this browser already holds their things.
+  if (cloudOk === false || hasLocal(uid)) setLocalMode(uid);
+}
+
+async function moveUp(uid) {
+  setLocalMode(null);
+  if (!hasLocal(uid)) return;
+  try {
+    const n = await moveLocalToCloud(uid);
+    if (n) toast(`Moved ${n} thing${n === 1 ? '' : 's'} saved in this browser to your account. They sync everywhere now.`, { ms: 8000 });
+  } catch {
+    toast("Couldn't move everything saved in this browser to your account yet. It's still here; Coquina will try again next time.", { ms: 8000 });
+  }
+}
+
+onLocalMode((uid) => {
+  state.browserSaving = !!uid && uid === state.user?.uid;
+  if (state.browserSaving) state.syncBlocked = false;
+  changed();
+});
+
 onSyncRefused(() => {
-  if (state.syncBlocked) return;
+  if (state.syncBlocked || localModeUid()) return;
   state.syncBlocked = true;
   changed();
 });
 
 /** Saving to the person's own recipes / plan / pantry / grocery is refused by the server (no pack). */
 export function viewOnly() {
-  return state.syncBlocked && !(state.space || '').startsWith('families/');
+  return !state.browserSaving && state.syncBlocked && !(state.space || '').startsWith('families/');
 }
 
 export function uid() {

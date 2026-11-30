@@ -162,10 +162,18 @@ function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError, c
       if (e instanceof KrogerFailure || (e && e.code)) throw e;
       throw new KrogerFailure("Couldn't reach Kroger. Try again in a minute.");
     }
-    if (res.status !== 200) throw new KrogerFailure(`Kroger didn't answer (${res.status}).`);
+    if (res.status !== 200) {
+      // The status and Kroger's own short error text only (never the token or the query's account data).
+      let why = '';
+      try { why = (await res.text()).slice(0, 300); } catch (_) { why = ''; }
+      console.warn('kroger api refused', path, res.status, why);
+      throw new KrogerFailure(`Kroger didn't answer (${res.status}).`);
+    }
     let j = {};
     try { j = await res.json(); } catch (_) { j = {}; }
-    return Array.isArray(j.data) ? j.data : [];
+    const rows = Array.isArray(j.data) ? j.data : [];
+    if (!rows.length) console.info('kroger api empty', path, Object.keys(j).join(','));
+    return rows;
   }
 
   return async function kroger(request) {

@@ -2,7 +2,7 @@
 import { h, add, letterTile } from '../dom.js';
 import { state, recipeList } from '../store.js';
 import { photoUrlOf } from '../firebase.js';
-import { minutesText, totalMinutes } from '../model.js';
+import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 
 const FILTERS = [
@@ -52,6 +52,7 @@ export function photoInto(box, r, { lazy = true } = {}) {
 export function recipeCard(r, { draggable = false, compact = false } = {}) {
   const img = photoInto(h('div.card-photo'), r);
   const mins = minutesText(totalMinutes(r));
+  const avg = averageMakeMinutes(r);
   const a = h(compact ? 'a.card.compact' : 'a.card', {
     href: `#/recipe/${encodeURIComponent(r.id)}`,
     draggable: draggable ? 'true' : null,
@@ -62,11 +63,14 @@ export function recipeCard(r, { draggable = false, compact = false } = {}) {
   },
   img,
   h('div.card-text',
-    h('div.card-title', r.title || 'Untitled'),
+    h('div.card-title', { title: r.title || null }, r.title || 'Untitled'),
     h('div.card-meta',
       r.favorite ? h('span.fav', { title: 'Favorite' }, '♥') : null,
       r.rating ? h('span.stars', '★'.repeat(r.rating)) : null,
-      mins ? h('span', mins) : null)));
+      mins ? h('span', mins) : null,
+      // Todd (2026-11-30): the average time to make it, when the app has timed a cook ("Your Avg" in the app).
+      avg ? h('span.avg', { title: `Your average time to make it: ${minutesText(avg)} (${r.makeTimedCount === 1 ? 'once' : `${r.makeTimedCount} times`})` },
+        `Avg ${minutesText(avg)}`) : null)));
   // Right-click (or the menu key) on the card, or its ⋯, for Add to day, grocery list, Sounds good and favorites.
   return withRecipeMenu(h('div.card-wrap', a, recipeMoreButton(r, 'card-more')), r);
 }

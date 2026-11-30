@@ -83,6 +83,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .top nav a { color: #fff; text-decoration: none; font-weight: 700; padding: 8px 14px; border-radius: 999px; }
 .top nav a:hover { background: rgba(255,255,255,.16); }
 .top nav a.on { background: #fff; color: #B42A20; }
+.feedback-pill { margin-left: auto; background: transparent; color: #fff; border: 1.5px solid rgba(255,255,255,.7); border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 700; cursor: pointer; }
+.feedback-pill:hover { background: rgba(255,255,255,.16); }
 .banner { background: var(--accent-soft); color: var(--on-accent-soft); padding: 10px 24px; font-weight: 600; }
 .page { max-width: 1280px; margin: 0 auto; padding: 24px; min-height: 70vh; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -131,17 +133,20 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .chip.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .chip .count { font-size: 12px; opacity: .8; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; }
-.card { display: block; text-decoration: none; color: inherit; border-radius: var(--radius); overflow: hidden; background: var(--paper-2); border: 1px solid var(--rule); transition: transform .12s, box-shadow .12s; }
-.card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.08); }
+.card { display: flex; flex-direction: column; width: 100%; text-decoration: none; color: inherit; border-radius: var(--radius); overflow: hidden; background: var(--paper-2); border: 1px solid var(--rule); transition: transform .12s, box-shadow .12s; }
+.card:hover, .menu-open .card { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.08); }
 .card-photo { aspect-ratio: 4/3; background: var(--paper-3); overflow: hidden; }
 .card-photo img, .hero-photo img, .p-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .photo-box { position: relative; }
 .photo-box img.photo { position: absolute; inset: 0; opacity: 0; transition: opacity .2s; }
 .photo-box img.photo.loaded { opacity: 1; }
 .tile { width: 100%; height: 100%; display: grid; place-items: center; font-family: var(--head); font-size: 56px; color: var(--accent); background: var(--accent-soft); }
-.card-text { padding: 10px 14px 14px; }
-.card-title { font-weight: 800; line-height: 1.25; }
-.card-meta { display: flex; gap: 10px; color: var(--muted); font-size: 14px; margin-top: 4px; }
+.card-text { flex: 1; padding: 10px 14px 14px; }
+/* Every tile the same size (Todd, 2026-11-30): the photo is a fixed 4:3, the title always takes two lines (a longer
+   one ends in "…", the whole title is in the card's tooltip) and the meta lines (stars, time, your average) keep two lines' height even when empty. */
+.card-title { font-weight: 800; line-height: 1.25; height: 2.5em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.card-meta .avg { font-weight: 700; color: var(--ink); }
+.card-meta { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 10px; color: var(--muted); font-size: 14px; line-height: 1.55; margin-top: 4px; height: 3.1em; white-space: nowrap; overflow: hidden; }
 .fav, .stars { color: var(--accent); }
 
 /* recipe page */
@@ -205,12 +210,13 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .side-btns { display: flex; align-items: center; }
 
 /* recipe right-click menu, and the ⋯ that opens it on touch screens */
-.card-wrap { position: relative; }
+.card-wrap { position: relative; display: flex; }
+.side-item.menu-open { background: var(--accent-soft); }
 .card-more { position: absolute; top: 8px; right: 8px; background: color-mix(in srgb, var(--paper) 88%, transparent); color: var(--ink); font-size: 18px; padding: 4px 9px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
 .card-more:hover { background: var(--paper); }
 @media (hover: hover) and (pointer: fine) {
   .card-more { opacity: 0; transition: opacity .12s; }
-  .card-wrap:hover .card-more, .card-wrap:focus-within .card-more { opacity: 1; }
+  .card-wrap:hover .card-more, .card-wrap:focus-within .card-more, .card-wrap.menu-open .card-more { opacity: 1; }
 }
 .ctx-menu { position: fixed; z-index: 60; min-width: 220px; display: grid; padding: 6px; background: var(--paper); border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
 .ctx-item { display: flex; align-items: center; gap: 10px; background: none; border: 0; border-radius: 8px; padding: 9px 12px; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
@@ -475,6 +481,8 @@ a.group-card:hover { border-color: var(--accent); }
 @media print { .selbar, .gsel { display: none !important; } }
 
 .banner.pack { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--breakfast); color: var(--ink); }
+.banner.pack > span:first-child { flex: 1 1 480px; }
+.banner.pack .row { margin: 0; }
 
 
 /* Todd's change (1.0.43): the Me | Family toggle above the plan and the grocery list. */
@@ -523,6 +531,13 @@ a.group-card:hover { border-color: var(--accent); }
 .switch-row input[type=checkbox], .member-switch input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--accent, #D7382D); }
 .member-switch { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; cursor: pointer; }
 .members .member-name { flex: 1; }
+.fill-dates { gap: 12px; }
+.fill-dates label { flex: 1; min-width: 140px; }
+.fill-dates input { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* "At home" on the grocery list (the phone's pantry check, 2026-11-30). */
+.athome-toggle { display: block; margin: 4px 0 8px; padding-left: 0; color: var(--muted); font-weight: 600; }
+.athome-item { grid-template-columns: 1fr auto auto; color: var(--muted); }
 /* Shopping a store's list: Kroger cart and step-through on meijer.com / walmart.com (2026-11-30). */
 .shopbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; max-width: 760px; }
 .searchat { text-decoration: none; font-size: 18px; line-height: 1; }
@@ -535,3 +550,26 @@ a.group-card:hover { border-color: var(--accent); }
 .note.warn { background: var(--accent-soft); border-radius: 10px; padding: 8px 12px; margin: 0; }
 .stepshop { display: grid; gap: 10px; }
 .stepshop-item { margin: 0; font-size: 22px; }
+
+/* Add page: recipes found in a file */
+.import-list { max-height: 360px; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); padding: 6px 12px; margin: 8px 0; }
+.import-list .import-row { display: flex; flex-direction: row; width: 100%; gap: 8px; align-items: center; padding: 4px 0; margin: 0; }
+.import-list .import-row input { width: auto; margin: 0; }
+
+/* Pantry: the app's 3-bar gauge, the starter, You can make */
+.pantry-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; align-items: start; }
+.pantry-list { list-style: none; margin: 0; padding: 0; }
+.pantry-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--rule); }
+.pantry-row:first-child { border-top: 0; }
+.pantry-row .row { margin: 0; gap: 4px; }
+.gauge { display: inline-flex; align-items: flex-end; gap: 3px; }
+.gauge .bar { width: 10px; padding: 0; border: 1px solid var(--rule); border-radius: 3px; background: var(--paper-2); cursor: pointer; }
+.gauge .bar:nth-child(1) { height: 10px; } .gauge .bar:nth-child(2) { height: 15px; } .gauge .bar:nth-child(3) { height: 20px; }
+.gauge .bar.on { background: var(--brand); border-color: var(--brand); }
+.gauge .bar.on.l1 { background: #E8A33D; border-color: #E8A33D; }
+.gauge .chip { margin-left: 6px; padding: 2px 8px; font-size: 12px; }
+.starter-section h3 { margin: 12px 0 4px; }
+.starter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 2px 12px; }
+.starter-grid .starter-item { display: flex; flex-direction: row; gap: 6px; align-items: center; margin: 0; }
+.starter-grid .starter-item input { width: auto; margin: 0; }
+.can-make { columns: 2 260px; margin: 4px 0 12px; }

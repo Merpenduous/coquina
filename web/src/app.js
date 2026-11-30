@@ -2,6 +2,7 @@
 import { h, clear, toast } from './dom.js';
 import { state, setUser, onStateChange, inFamilySpace } from './store.js';
 import { dialog } from './dom.js';
+import { browserBanner, maybeFirstNotice } from './views/browser_saving.js';
 import { watchUser, signInGoogle, signInApple, appleEnabled, isEmulator, familyEnabled } from './firebase.js';
 import { renderBox } from './views/box.js';
 import { renderRecipe } from './views/recipe.js';
@@ -10,8 +11,10 @@ import { renderGrocery } from './views/grocery.js';
 import { renderCookbook, refreshCookbook } from './views/cookbook.js';
 import { renderAccount, LEGAL } from './views/account.js';
 import { renderAdd } from './views/add.js';
+import { renderPantry } from './views/pantry.js';
 import { renderFamily } from './views/family.js';
 import { renderGroups } from './views/groups.js';
+import { openFeedback } from './views/feedback.js';
 
 const root = document.getElementById('app');
 let authKnown = false;
@@ -19,6 +22,7 @@ let authKnown = false;
 const NAV = [
   ['#/box', 'Recipes'],
   ['#/plan', 'Meal plan'],
+  ['#/pantry', 'Pantry'],
   ['#/grocery', 'Grocery'],
   ['#/cookbook', 'Cookbook'],
   ['#/groups', 'Groups'],
@@ -60,7 +64,7 @@ function signInScreen() {
     h('div.signin-card',
       h('div.brand-big', 'Coquina'),
       h('p.lede', 'Your recipe box, meal plan and grocery list, on the big screen.'),
-      h('p.muted', 'Sign in with the same account you use in the Coquina app.'),
+      h('p.muted', 'New to Coquina? Signing in makes your account. Already use the app? Sign in the same way you do there.'),
       h('div.stack',
         h('button.btn.provider.google', { onclick: go(signInGoogle) }, h('span.g', 'G'), 'Sign in with Google'),
         appleEnabled ? h('button.btn.provider.apple', { onclick: go(signInApple) }, h('span.a', ''), 'Sign in with Apple') : null),
@@ -76,9 +80,12 @@ function shell(content, current) {
   return [
     h('header.top.no-print',
       h('a.brand', { href: '#/box' }, 'Coquina'),
-      h('nav', NAV.map(([href, label]) => h('a', { href, class: href === `#/${current}` ? 'on' : '', 'aria-current': href === `#/${current}` ? 'page' : null }, label)))),
+      h('nav', NAV.map(([href, label]) => h('a', { href, class: href === `#/${current}` ? 'on' : '', 'aria-current': href === `#/${current}` ? 'page' : null }, label))),
+      // The app's "Feedback" pill at the far right of the top bar.
+      h('button.feedback-pill', { type: 'button', onclick: () => openFeedback(route().name) }, 'Feedback')),
     state.error ? h('div.banner.no-print', { role: 'alert' }, state.error) : null,
-    state.syncBlocked ? h('div.banner.pack.no-print', { role: 'status' },
+    state.browserSaving ? browserBanner() : null,
+    state.syncBlocked && !state.browserSaving ? h('div.banner.pack.no-print', { role: 'status' },
       h('span', 'View only: saving changes to your recipes, meal plan and grocery list needs a Coquina feature pack. Everything already in your account stays here.'),
       h('button.btn.small', { onclick: packInfo }, 'Get a pack')) : null,
     inFamilySpace() && (current === 'plan' || current === 'grocery') ? h('div.banner.soft.no-print', `Shared with ${state.family?.name || 'your family'}`) : null,
@@ -145,6 +152,7 @@ function render(fromData = false) {
     recipe: () => renderRecipe(main, r.arg),
     plan: () => renderPlan(main),
     grocery: () => renderGrocery(main),
+    pantry: () => renderPantry(main),
     cookbook: () => renderCookbook(main, r.params),
     account: () => renderAccount(main),
     add: () => renderAdd(main),
@@ -155,6 +163,7 @@ function render(fromData = false) {
   const here = location.hash;
   const tab = r.name === 'recipe' || r.name === 'add' ? 'box' : r.name === 'family' ? 'groups' : r.name;
   keepFocus(() => clear(root, shell(main, tab)));
+  if (state.browserSaving) maybeFirstNotice();
   if (here !== lastRoute) {
     lastRoute = here;
     scrollTo(0, 0);
