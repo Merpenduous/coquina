@@ -1,4 +1,5 @@
-# Coquina CI: on every push and pull request. Nothing here deploys or uploads anything.
+# Coquina server CI: on every push and pull request. Nothing here deploys or uploads anything.
+# The Flutter app's job was removed 2026-11-30 (app retired; last version is tag flutter-final-1.0.47).
 # Runner: the repo variable RUNNER (default ubuntu-latest). Set it to "self-hosted" to use the PC (docs/CI.md).
 name: ci
 
@@ -8,8 +9,8 @@ on:
   workflow_call:
 
 concurrency:
-  # Per calling workflow: android.yml and deploy.yml run this file through workflow_call, where github.workflow is
-  # THEIR name, so their CI no longer lands in the push run's group and cancels it (main showed a 2 s "cancelled" ci
+  # Per calling workflow: deploy.yml runs this file through workflow_call, where github.workflow is
+  # ITS name, so its CI no longer lands in the push run's group and cancels it (main showed a 2 s "cancelled" ci
   # on the PR #1 merge). Two pushes to the same ref still cancel the older run of the same workflow.
   group: ci-${{ github.workflow }}-${{ github.ref }}
   # Never on main: a cancelled CI there would skip that push's deploy, and the next push's path filter would not see
@@ -20,32 +21,6 @@ permissions:
   contents: read
 
 jobs:
-  flutter:
-    name: Flutter analyze + tests
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.47.7
-          channel: stable
-          cache: true
-      - run: flutter pub get
-      - run: flutter analyze
-      # Golden images are made and compared on Windows only (fonts rasterise differently elsewhere), so off Windows
-      # the files that compare goldens are left out, exactly as on Codemagic. The PC (RUNNER=self-hosted) runs all.
-      - name: flutter test
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "${RUNNER_OS}" = "Windows" ]; then
-            flutter test
-          else
-            TESTS=$(grep -rLE "matchesGoldenFile|shot\(tester" --include='*_test.dart' test | sort)
-            flutter test $TESTS
-          fi
-
   functions:
     name: Functions unit tests
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}

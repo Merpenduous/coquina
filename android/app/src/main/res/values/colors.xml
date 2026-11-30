@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Window colour before Flutter's first frame, as in the Kotlin app (no white flash in dark mode). -->
-    <color name="paper">#FFFFFF</color>
-</resources>
