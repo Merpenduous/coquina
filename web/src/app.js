@@ -11,6 +11,7 @@ import { renderGrocery } from './views/grocery.js';
 import { renderCookbook, refreshCookbook } from './views/cookbook.js';
 import { renderAccount, LEGAL } from './views/account.js';
 import { renderAdd } from './views/add.js';
+import { renderPantry } from './views/pantry.js';
 import { renderFamily } from './views/family.js';
 import { renderGroups } from './views/groups.js';
 import { openFeedback } from './views/feedback.js';
@@ -21,6 +22,7 @@ let authKnown = false;
 const NAV = [
   ['#/box', 'Recipes'],
   ['#/plan', 'Meal plan'],
+  ['#/pantry', 'Pantry'],
   ['#/grocery', 'Grocery'],
   ['#/cookbook', 'Cookbook'],
   ['#/groups', 'Groups'],
@@ -150,6 +152,7 @@ function render(fromData = false) {
     recipe: () => renderRecipe(main, r.arg),
     plan: () => renderPlan(main),
     grocery: () => renderGrocery(main),
+    pantry: () => renderPantry(main),
     cookbook: () => renderCookbook(main, r.params),
     account: () => renderAccount(main),
     add: () => renderAdd(main),
