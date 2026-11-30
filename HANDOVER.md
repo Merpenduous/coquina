@@ -30,7 +30,7 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
-## Next release (no bump yet): marble icon replaces the terracotta one
+## 1.0.46 (2026-11-30): marble icon replaces the terracotta one
 
 Todd 2026-11-30 01:22Z "use this icon for the app": a marble tile in a bronze frame with the same pot, ladle, wheat,
 grapes and laurel in relief. Lands on main WITHOUT a version bump, so it ships with the next release (bundling rule);
