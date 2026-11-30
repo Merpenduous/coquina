@@ -758,7 +758,17 @@ const krogerToken = onCall({ ...aiCallableOptions(), timeoutSeconds: 30, cors: r
     },
   }));
 
+// ------------------------------------------------------------- Feedback screenshots (Todd, 2026-11-30)
+// Every night: delete feedback images older than 90 days (lib/feedbackImages.js). Admin SDK, so the storage rules'
+// "nobody deletes" does not apply; it touches only objects under feedbackImages/.
+const feedbackImages = require('./lib/feedbackImages');
+const cleanFeedbackImages = onSchedule({ schedule: '30 3 * * *', timeZone: 'America/Chicago', region: REGION,
+  timeoutSeconds: 300 }, async () => {
+  const counts = await feedbackImages.deleteOldFeedbackImages(photoBucket(), new Date());
+  console.log('feedback images cleanup', JSON.stringify(counts));
+});
+
 module.exports = { krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, createFamily, familyInvite, joinFamily, leaveFamily,
-  familyStatus, switchFamily, setMemberAdvanced, saveImportFormat, onIdeaCreated, moderateIdeas,
+  familyStatus, switchFamily, setMemberAdvanced, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
   stopBilling, onFamilyGroceryAdded, speak };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;
