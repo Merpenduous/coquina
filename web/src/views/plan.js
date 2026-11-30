@@ -1,6 +1,6 @@
 // Meal plan: a month calendar. Drag a meal to another day to move it, drag a recipe from the side list onto a day
 // to plan it, or use a day's + and a meal's menu (which also work by touch and keyboard).
-import { h, add, toast, dialog, confirmDialog } from '../dom.js';
+import { h, add, clear, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid, recipeList, space, inFamilySpace, familySpaceId } from '../store.js';
 import { pushFields, createDoc, deleteDoc, photoUrlOf, shareRecipe } from '../firebase.js';
 import {
@@ -11,6 +11,9 @@ import { matches, sortRecipes } from './box.js';
 import { addPlanToGrocery } from './grocery.js';
 import { familyToggle } from './family_toggle.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
+import {
+  FILL_SLOTS, FILL_STEPS, draftWeek, mixLabel, swapPick, removePick, pickKey, whereFree,
+} from '../weekfill.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
   'November', 'December'];
@@ -168,6 +171,83 @@ async function addToDay(day) {
   if (res.kind === 'RECIPE') return planRecipe(res.recipe, day, res.slot);
   createDoc(space(), 'plan', await planFields({ epochDay: day, kind: res.kind, title: res.title, course: res.slot }, null))
     .catch(() => toast("Couldn't add it. Check your connection."));
+}
+
+/** The plan entries of the 7 days from weekStart, as the store has them now. */
+function weekEntries(weekStart) {
+  return [...state.plan.values()].filter((e) => Number.isInteger(e.epochDay) && e.epochDay >= weekStart && e.epochDay <= weekStart + 6);
+}
+
+const fillPrefs = () => ({
+  percent: FILL_STEPS.includes(Number(localStorage.getItem('coquina.fillPercent'))) && localStorage.getItem('coquina.fillPercent') !== null
+    ? Number(localStorage.getItem('coquina.fillPercent')) : 50,
+  slots: (localStorage.getItem('coquina.fillSlots') || 'DINNER').split(',').filter((s) => FILL_SLOTS.some(([w]) => w === s)),
+  mixed: localStorage.getItem('coquina.fillMixed') === '1',
+});
+
+/**
+ * Fill my week (Todd, 2026-11-30: "like the app"): the phone's own rule, no AI. The favorites/new mix, the meals it
+ * fills and Mixed are remembered; a preview with Swap and Remove each; Add saves only into slots still empty, and Undo
+ * takes them back.
+ */
+async function fillWeek(weekStart) {
+  const today = todayEpochDay();
+  const prefs = fillPrefs();
+  if (!prefs.slots.length) prefs.slots = ['DINNER'];
+  const recipes = recipeList();
+  let draft = null;
+  const fresh = () => { draft = draftWeek(prefs.percent, prefs.slots, weekStart, today, recipes, weekEntries(weekStart), new Map(), Date.now(), { mixed: prefs.mixed }); };
+  fresh();
+  const res = await dialog('Fill my week', (close) => {
+    const body = h('div.form.fill');
+    const draw = () => {
+      const chip = (label, on, onclick) => h('button.chip', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', onclick }, label);
+      clear(body,
+        h('p.muted', mixLabel(draft.openNights, prefs.percent)),
+        h('div.chips.small', FILL_STEPS.map((p) => chip(p === 0 ? 'All new' : p === 100 ? 'All favorites' : `${p}%`, prefs.percent === p, () => {
+          prefs.percent = p; localStorage.setItem('coquina.fillPercent', String(p)); fresh(); draw();
+        }))),
+        h('div.chips.small', FILL_SLOTS.map(([s, label]) => chip(label, prefs.slots.includes(s), () => {
+          const next = prefs.slots.includes(s) ? prefs.slots.filter((x) => x !== s) : [...prefs.slots, s];
+          prefs.slots = next.length ? next : ['DINNER'];
+          localStorage.setItem('coquina.fillSlots', prefs.slots.join(','));
+          fresh(); draw();
+        }))),
+        h('label.check.fill-mixed', h('input', {
+          type: 'checkbox', checked: prefs.mixed,
+          onchange: (e) => { prefs.mixed = e.target.checked; localStorage.setItem('coquina.fillMixed', prefs.mixed ? '1' : '0'); fresh(); draw(); },
+        }), 'Mixed (spread cuisines and proteins)'),
+        draft.picks.length
+          ? h('div.fill-picks', draft.picks.map((p) => h('div.fill-pick',
+            h('div', h('div.muted.small', `${dayLabel(p.epochDay)} · ${FILL_SLOTS.find(([w]) => w === p.slot)[1]}`), h('div', p.recipe.title)),
+            draft.spare.length ? h('button.link.small', { type: 'button', onclick: () => { draft = swapPick(draft, pickKey(p)); draw(); } }, 'Swap') : null,
+            h('button.link.small.muted', { type: 'button', onclick: () => { draft = removePick(draft, pickKey(p)); draw(); } }, 'Remove'))))
+          : h('p.muted', draft.openNights === 0 ? 'Every meal this week is planned already.' : 'No recipes fit those meals yet.'),
+        draft.short > 0 && draft.picks.length ? h('p.muted.small', `Not enough recipes for ${draft.short} more.`) : null,
+        h('div.row.end',
+          h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'),
+          draft.picks.length ? h('button.btn', { type: 'button', onclick: () => close(draft.picks) }, `Add ${draft.picks.length}`) : null));
+    };
+    draw();
+    return body;
+  });
+  if (!res) return;
+  const free = whereFree(res, weekEntries(weekStart));
+  const ids = [];
+  for (const p of free) {
+    const f = await planFields({ epochDay: p.epochDay, kind: 'RECIPE', title: p.recipe.title || 'Untitled', recipeId: p.recipe.id, course: p.slot }, p.recipe);
+    const id = await createDoc(space(), 'plan', f).catch(() => null);
+    if (id) ids.push({ id, epochDay: p.epochDay, course: p.slot });
+  }
+  if (!ids.length) { toast(free.length ? "Couldn't add them. Check your connection." : 'Those meals were planned in the meantime.'); return; }
+  toast(`Added ${ids.length} meal${ids.length === 1 ? '' : 's'}`, {
+    action: 'Undo',
+    // Like the app's removeIfUnchanged: leave any that were moved since.
+    onAction: () => Promise.all(ids.filter(({ id, epochDay, course }) => {
+      const e = state.plan.get(id);
+      return e && e.epochDay === epochDay && (e.course || 'DINNER') === course;
+    }).map(({ id }) => deleteDoc(space(), 'plan', id))).catch(() => toast("Couldn't undo it.")),
+  });
 }
 
 /**
@@ -340,6 +420,8 @@ export function renderPlan(main) {
     grid.append(cell);
   }
   const upcoming = shown.filter((e) => e.epochDay >= today);
+  // Fill my week fills the week in view, or in the month view the week holding today.
+  const fillStart = ui.view === 'week' ? start : today - ((weekdayOf(today) - ui.weekStart + 7) % 7);
 
   const side = h('aside.side');
   const list = h('div.side-list');
@@ -374,6 +456,10 @@ export function renderPlan(main) {
     h('div.row.wrap.plan-actions',
       h('div.legend', SLOTS.map((s) => h('span', { class: `meal slot-${s.wire.toLowerCase()}` }, h('span.slot', s.short), s.label))),
       h('span.spacer'),
+      fillStart + 6 >= today ? h('button.btn.small', {
+        title: ui.view === 'week' ? 'Fills the open meals of this week from today on' : 'Fills the open meals of the current week from today on',
+        onclick: () => fillWeek(fillStart),
+      }, 'Fill my week') : null,
       h('button.btn.ghost.small', {
         disabled: upcoming.length ? null : true,
         title: 'Puts the ingredients of the meals still to come in this view on your grocery list',
