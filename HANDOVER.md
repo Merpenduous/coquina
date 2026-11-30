@@ -30,6 +30,15 @@ Coquina has real users now, so every session follows these:
    Config or a Firestore config doc) without a new store review. Turn compile-time flags like `kFamilyEnabled` into
    remote ones going forward.
 
+## 1.0.47 (2026-11-30): back to the chef hat on red
+
+Todd 04:11Z "go back to the older icon with the red" and picked "Original chef hat on red": the icon from before
+1.0.45. Android `res/` (main and debug) is restored byte-for-byte from c715158, so the release is the chef hat on
+#EC4A3E and the .dev build the same on charcoal, with the foreground doubling as the themed icon again. The iPhone
+AppIcon set never had the chef hat (it was Flutter's default logo until 1.0.45), so it is now made from that same
+432 px foreground on red, cropped to the central 312 px: flat art, so the 1024 upscale stays clean. The terracotta and
+marble scripts (`tools/app_icon/`) are removed; they remain in git history at be696de.
+
 ## 1.0.46 (2026-11-30): marble icon replaces the terracotta one
 
 Todd 2026-11-30 01:22Z "use this icon for the app": a marble tile in a bronze frame with the same pot, ladle, wheat,
