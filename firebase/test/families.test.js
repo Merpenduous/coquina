@@ -169,7 +169,7 @@ describe('family: rules and callables', { skip }, () => {
     });
 
     it('all of them need sign-in', async () => {
-      for (const name of ['createFamily', 'familyInvite', 'joinFamily', 'leaveFamily', 'familyStatus', 'switchFamily']) {
+      for (const name of ['createFamily', 'familyInvite', 'joinFamily', 'leaveFamily', 'familyStatus', 'switchFamily', 'setMemberAdvanced']) {
         const r = await callCallable(name, {}, null);
         assert.equal(r.body.error?.status, 'UNAUTHENTICATED', name);
       }
@@ -236,6 +236,28 @@ describe('family: rules and callables', { skip }, () => {
       const busy = await callCallable('joinFamily', { code: 'FAMK2345' }, { uid: 'dan' });
       assert.equal(busy.body.error?.status, 'FAILED_PRECONDITION');
       assert.match(busy.body.error?.message, /already in a family/);
+    });
+
+    it("owner's per-member Advanced switch: owner only, clients can't write it, aiRequest refuses, owner can't be removed", async () => {
+      await seedFamily();
+      // Bob is not the owner (Ann created the family): refused. Nobody writes the list from a client.
+      assert.equal((await callCallable('setMemberAdvanced', { uid: 'ann', on: false }, { uid: 'bob' })).body.error?.status, 'PERMISSION_DENIED');
+      await assertFails(updateDoc(doc(db('bob'), F), { advancedOffUids: [] }));
+      await assertFails(updateDoc(doc(db('ann'), F), { advancedOffUids: ['bob'] }));
+      // Ann can't switch herself off here; she switches Bob off.
+      assert.equal((await callCallable('setMemberAdvanced', { uid: 'ann', on: false }, { uid: 'ann' })).body.error?.status, 'INVALID_ARGUMENT');
+      const off = await callCallable('setMemberAdvanced', { uid: 'bob', on: false }, { uid: 'ann' });
+      assert.deepEqual(off.body.result, { uid: 'bob', on: false });
+      assert.deepEqual((await read(F)).advancedOffUids, ['bob']);
+      // Bob's AI requests are refused with nothing taken; his own users/{uid}/settings doc is his to write.
+      const ask = await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, { uid: 'bob' });
+      assert.equal(ask.body.result?.reason, 'familyOff', JSON.stringify(ask.body));
+      assert.equal(ask.body.result?.counted, false);
+      await assertSucceeds(setDoc(doc(db('bob'), 'users/bob/settings/advanced'), { enabled: true, off: '' }));
+      // Bob can't remove the owner; Ann switches him back on.
+      assert.equal((await callCallable('leaveFamily', { uid: 'ann' }, { uid: 'bob' })).body.error?.status, 'PERMISSION_DENIED');
+      await callCallable('setMemberAdvanced', { uid: 'bob', on: true }, { uid: 'ann' });
+      assert.deepEqual((await read(F)).advancedOffUids, []);
     });
 
     it('leaveFamily: you leave; any member removes another; the last one out deletes the family and its data', async () => {
