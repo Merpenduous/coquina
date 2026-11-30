@@ -33,8 +33,8 @@ Coquina has real users now, so every session follows these:
 ## 1.0.46 (2026-11-30): marble icon replaces the terracotta one
 
 Todd 2026-11-30 01:22Z "use this icon for the app": a marble tile in a bronze frame with the same pot, ladle, wheat,
-grapes and laurel in relief. Lands on main WITHOUT a version bump, so it ships with the next release (bundling rule);
-1.0.45 itself went out with the terracotta icon.
+grapes and laurel in relief. 1.0.45 (which also carried Kroger) went out with the terracotta icon, so this is its own
+beta release: Play internal + TestFlight on merge.
 - Source and scripts: `tools/app_icon/marble/` (source-mockup.jpg, make.py, install.py). The bronze frame is left out
   on purpose: each platform cuts the icon to its own shape, so a drawn frame would be clipped unevenly. The flat marble
   face (about 430 px) is the icon; the marble past its edges is mirrored and softened, the 1024 is an upscale.
