@@ -1,4 +1,4 @@
-// Kroger (app 1.0.46): the server half of "send the whole list to my Kroger cart" (Todd's feedback, 1.0.9).
+// Kroger (app 1.0.45): the server half of "send the whole list to my Kroger cart" (Todd's feedback, 1.0.9).
 //
 // The Kroger client secret lives ONLY in Secret Manager (KROGER_CLIENT_SECRET, set by Todd from the PC's DPAPI store;
 // never in a file, a repo or a chat). The apps never see it. This callable gives them:

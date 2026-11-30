@@ -74,7 +74,7 @@ Future<void> main() async {
     unawaited(AppIntake(
       platform: ChannelIntakePlatform(),
       share: share,
-      // Family (2026-11-27): a family invite link first, then a group one. App 1.0.46: Kroger's sign-in answer before both.
+      // Family (2026-11-27): a family invite link first, then a group one. App 1.0.45: Kroger's sign-in answer before both.
       offerJoinLink: (String? l) =>
           KrogerCallbacks.offer(l) || (cloud.family?.offerLink(l) ?? false) || cloud.groups.offerJoinLink(l),
       cacheDir: paths.cacheDir,
@@ -99,7 +99,7 @@ Future<void> main() async {
     cloud.auth.signedInUser.stream.listen((u) => unawaited(packs.identify(u?.uid)));
   }
 
-  // App 1.0.46: Kroger through the krogerToken function. The server decides who sees it (Todd only for now), so the
+  // App 1.0.45: Kroger through the krogerToken function. The server decides who sees it (Todd only for now), so the
   // status is asked again on every sign-in change and forgotten on sign-out.
   HttpKrogerApi? kroger;
   if (kKrogerEnabled && (cloud.firebase?.isAvailable ?? false)) {

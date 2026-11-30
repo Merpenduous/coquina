@@ -1,4 +1,4 @@
-// Kroger (app 1.0.46): lib/kroger.js without Kroger or Firestore (fake fetch, fake db).
+// Kroger (app 1.0.45): lib/kroger.js without Kroger or Firestore (fake fetch, fake db).
 'use strict';
 
 const { test } = require('node:test');

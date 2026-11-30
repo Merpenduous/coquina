@@ -2,7 +2,7 @@
 // the search individually". The Kroger public API (https://developer.kroger.com): product search, store locations,
 // and adding to the signed-in customer's cart.
 //
-// App 1.0.46: switched on (kKrogerEnabled) and wired to the krogerToken Cloud Function. Who actually sees it is the
+// App 1.0.45: switched on (kKrogerEnabled) and wired to the krogerToken Cloud Function. Who actually sees it is the
 // SERVER's call (firebase/functions/lib/kroger.js KROGER: Todd only until he says "turn it on for everyone"), read
 // through [KrogerApi.state], so widening it needs no app release.
 //  * Product search and locations use a client-credentials token (scope product.compact) that the function fetches;

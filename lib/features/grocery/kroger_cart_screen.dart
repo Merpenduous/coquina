@@ -1,7 +1,7 @@
 // Todd's feedback (1.0.9): "send the whole list to Kroger cart with best guess, let you remove what you don't want and
 // the search individually". Opened from a Kroger store's list (behind kKrogerEnabled, off until credentials exist):
 // every item gets a best-guess product; take any out, or tap it to search Kroger yourself and pick another; then send.
-// App 1.0.46: live. "Connect Kroger" signs the person in (browser, then back here), and the store row picks the Kroger
+// App 1.0.45: live. "Connect Kroger" signs the person in (browser, then back here), and the store row picks the Kroger
 // whose prices and aisles the guesses show (saved on the server, so every device has it).
 import 'dart:async';
 
@@ -398,7 +398,7 @@ class _SearchSheetState extends State<_SearchSheet> {
   }
 }
 
-/// Pick a Kroger by ZIP code (App 1.0.46).
+/// Pick a Kroger by ZIP code (App 1.0.45).
 class _StoreSheet extends StatefulWidget {
   const _StoreSheet({required this.api});
 

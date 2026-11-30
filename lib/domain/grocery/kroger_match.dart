@@ -31,7 +31,7 @@ final class KrogerProduct {
   final String? imageUrl;
   final bool inStock;
 
-  /// App 1.0.46: where it sits in the chosen store ("Aisle 12"), when the search had a location and Kroger says.
+  /// App 1.0.45: where it sits in the chosen store ("Aisle 12"), when the search had a location and Kroger says.
   final String? aisle;
 
   /// From one `data[]` entry of GET /v1/products (fields Kroger documents; anything missing is left out).

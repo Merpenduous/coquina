@@ -714,7 +714,7 @@ const speak = onCall({ ...aiCallableOptions(), timeoutSeconds: 60 }, async (requ
   return { ok: true, audio: audio.toString('base64'), cached, counted: charged != null, ...(charged ? charged.extra : {}) };
 });
 
-// Kroger (app 1.0.46): tokens for product search and the customer's cart; the client secret never leaves Secret
+// Kroger (app 1.0.45): tokens for product search and the customer's cart; the client secret never leaves Secret
 // Manager. See lib/kroger.js. App Check is off here like aiRequest (Todd's GrapheneOS phone never passes it): sign-in
 // plus the KROGER allowlist are the gate.
 const krogerLib = require('./lib/kroger');

@@ -8,7 +8,7 @@
 const bool kMealTrainsEnabled = true;
 
 /// Todd's feedback (1.0.9): a store named Kroger can fill the customer's Kroger cart (best guesses, review, send).
-/// ON since 1.0.46 (credentials and the krogerToken function exist). Who sees it is the server's call: krogerToken's
+/// ON since 1.0.45 (credentials and the krogerToken function exist). Who sees it is the server's call: krogerToken's
 /// `status` (firebase/functions/lib/kroger.js KROGER; Todd only until he says "turn it on for everyone").
 const bool kKrogerEnabled = true;
 

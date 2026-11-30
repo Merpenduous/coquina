@@ -66,7 +66,7 @@ class _GroceryScreenState extends ConsumerState<GroceryScreen> {
   late final PlatformActions _platform = ref.read(platformActionsProvider);
   final GlobalKey<ScaffoldMessengerState> _messenger = GlobalKey<ScaffoldMessengerState>();
 
-  /// App 1.0.46: whether this account sees Kroger is the server's call; ask again whenever the list opens.
+  /// App 1.0.45: whether this account sees Kroger is the server's call; ask again whenever the list opens.
   late final KrogerApi? _kroger = ref.read(krogerApiProvider);
 
   @override

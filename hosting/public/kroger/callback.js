@@ -1,4 +1,4 @@
-// Kroger sign-in callback (app 1.0.46). Kroger sends the person here after they approve Coquina:
+// Kroger sign-in callback (app 1.0.45). Kroger sends the person here after they approve Coquina:
 //   /kroger/callback?code=...&state=...      (or ?error=access_denied when they said no)
 // This page does nothing with the code itself: it hands it straight back to the app as coquina://kroger/callback with
 // the same query, and the app swaps it for tokens through the krogerToken function (the secret stays on the server).

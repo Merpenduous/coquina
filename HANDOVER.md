@@ -579,7 +579,7 @@ iPhone: ONE Codemagic ios-testflight build from the final commit 220501d (build 
 
 Later on 2026-11-26: `saveImportFormat` redeployed with App Check off (aiCallableOptions, like aiRequest): GrapheneOS phones never pass Play Integrity, so sharing a learned format failed there. Emulator 149/149 first.
 
-### Kroger: LIVE for Todd only since 1.0.46 (2026-11-29)
+### Kroger: LIVE for Todd only since 1.0.45 (2026-11-29)
 - developer.kroger.com app "Coquina", Production, products Cart, Products, Profile, Locations. Registered redirect URIs
   (exact match): `https://coquina.classical.coffee/kroger/callback` (the one the app uses),
   `https://recipe-14bb2.web.app/kroger/callback`, `coquina://kroger/callback`.

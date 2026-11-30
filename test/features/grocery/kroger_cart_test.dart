@@ -49,13 +49,13 @@ Future<void> _show(WidgetTester tester, FakeKrogerApi api, {List<GroceryItem>? s
 }
 
 void main() {
-  test('Kroger is built in (1.0.46); the server decides who sees it', () => expect(kKrogerEnabled, isTrue));
+  test('Kroger is built in (1.0.45); the server decides who sees it', () => expect(kKrogerEnabled, isTrue));
 
   test('the authorize URL and the callback check', () {
     final Uri u = KrogerAuth.authorizeUrl(clientId: 'abc', state: 's1');
     expect(u.host, 'api.kroger.com');
     expect(u.queryParameters['scope'], contains('cart.basic:write'));
-    // Exactly the address registered on developer.kroger.com (it was the unset coquina.bluegrass.digital before 1.0.46).
+    // Exactly the address registered on developer.kroger.com (it was the unset coquina.bluegrass.digital before 1.0.45).
     expect(u.queryParameters['redirect_uri'], 'https://coquina.classical.coffee/kroger/callback');
     expect(KrogerAuth.codeFrom(Uri.parse('coquina://kroger/callback?code=xyz&state=s1'), 's1'), 'xyz');
     expect(KrogerCallbacks.offer('coquina://kroger/callback?code=xyz&state=s1'), isTrue);

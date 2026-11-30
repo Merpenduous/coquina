@@ -1,4 +1,4 @@
-// App 1.0.46: the krogerToken callable (firebase/functions/lib/kroger.js) on the real Firebase.
+// App 1.0.45: the krogerToken callable (firebase/functions/lib/kroger.js) on the real Firebase.
 import 'dart:async';
 import 'dart:io';
 
