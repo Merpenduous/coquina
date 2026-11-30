@@ -522,6 +522,15 @@ a.group-card:hover { border-color: var(--accent); }
 .select-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin: 0 0 10px; border-radius: 10px; background: var(--accent-soft); color: var(--on-accent-soft); }
 .select-hint { margin: 0 0 8px; }
 @media print { .select-bar, .select-hint { display: none !important; } }
+/* Todd (2026-11-30): Account > Advanced features (actions left, switches) and the owner's per-member switch. */
+.actions-left { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; }
+.actions-count { font-size: 1.6rem; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--rule); cursor: pointer; }
+.switch-text { display: flex; flex-direction: column; gap: 2px; }
+.switch-list { margin-left: 18px; }
+.switch-row input[type=checkbox], .member-switch input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--accent, #D7382D); }
+.member-switch { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; cursor: pointer; }
+.members .member-name { flex: 1; }
 .fill-dates { gap: 12px; }
 .fill-dates label { flex: 1; min-width: 140px; }
 .fill-dates input { width: 100%; min-width: 0; box-sizing: border-box; }

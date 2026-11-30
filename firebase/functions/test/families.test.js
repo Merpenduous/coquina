@@ -39,8 +39,11 @@ test('decideFamilyJoin: valid, already a member, expired, unknown, in another fa
   assert.equal(F.decideFamilyJoin({ invite, family: full, uid: 'b', now }).code, 'resource-exhausted');
 });
 
-test('decideLeave: no roles, any member removes any member; the last one out', () => {
-  assert.deepEqual(F.decideLeave({ family: fam('a', 'b'), uid: 'b', target: 'a' }), { ok: true, lastOne: false });
+test('decideLeave: any member removes any member but the owner; the last one out', () => {
+  assert.deepEqual(F.decideLeave({ family: fam('a', 'b', 'c'), uid: 'b', target: 'c' }), { ok: true, lastOne: false });
+  assert.deepEqual(F.decideLeave({ family: fam('a', 'b'), uid: 'a', target: 'b' }), { ok: true, lastOne: false });
+  assert.equal(F.decideLeave({ family: fam('a', 'b'), uid: 'b', target: 'a' }).code, 'permission-denied');
+  assert.deepEqual(F.decideLeave({ family: fam('a', 'b'), uid: 'a', target: 'a' }), { ok: true, lastOne: false });
   assert.deepEqual(F.decideLeave({ family: fam('a'), uid: 'a', target: 'a' }), { ok: true, lastOne: true });
   assert.equal(F.decideLeave({ family: fam('a'), uid: 'z', target: 'a' }).code, 'not-found');
   assert.equal(F.decideLeave({ family: fam('a'), uid: 'a', target: 'z' }).code, 'not-found');
@@ -101,4 +104,45 @@ test('switching: only to one of your families you are still in, or to just me; p
   assert.equal(f.pickFamily(m, 'zz'), null);
   assert.equal(f.pickFamily(m, undefined), 'a');
   assert.equal(f.pickFamily({ familyIds: ['a'] }, undefined), null, 'just me');
+});
+
+const ts = (ms) => ({ toMillis: () => ms });
+const owned = (createdBy, joined, extra = {}) => ({
+  createdBy,
+  members: Object.fromEntries(Object.entries(joined).map(([u, ms]) => [u, { name: u, joinedAt: ts(ms) }])),
+  memberUids: Object.keys(joined),
+  ...extra,
+});
+
+test('familyOwner: ownerUid, else the creator, else the member who joined first', () => {
+  assert.equal(F.familyOwner(owned('a', { a: 1, b: 2 })), 'a');
+  assert.equal(F.familyOwner(owned('a', { a: 1, b: 2 }, { ownerUid: 'b' })), 'b');
+  assert.equal(F.familyOwner(owned('x', { c: 5, b: 2, d: 9 })), 'b'); // creator left
+  assert.equal(F.familyOwner(owned('x', { c: 5, b: 2 }, { ownerUid: 'gone' })), 'b');
+  assert.equal(F.familyOwner(fam('b', 'a')), 'a'); // no times: uid order
+  assert.equal(F.familyOwner({ members: {} }), null);
+  assert.equal(F.familyOwner(null), null);
+});
+
+test('decideMemberAdvanced: only the owner, only for another member, on is a boolean', () => {
+  const f = owned('a', { a: 1, b: 2 });
+  assert.deepEqual(F.decideMemberAdvanced({ family: f, uid: 'a', target: 'b', on: false }), { ok: true });
+  assert.deepEqual(F.decideMemberAdvanced({ family: f, uid: 'a', target: 'b', on: true }), { ok: true });
+  assert.equal(F.decideMemberAdvanced({ family: f, uid: 'b', target: 'a', on: false }).code, 'permission-denied');
+  assert.equal(F.decideMemberAdvanced({ family: f, uid: 'a', target: 'a', on: false }).code, 'invalid-argument');
+  assert.equal(F.decideMemberAdvanced({ family: f, uid: 'a', target: 'z', on: false }).code, 'not-found');
+  assert.equal(F.decideMemberAdvanced({ family: f, uid: 'z', target: 'b', on: false }).code, 'not-found');
+  assert.equal(F.decideMemberAdvanced({ family: f, uid: 'a', target: 'b', on: 'no' }).code, 'invalid-argument');
+  assert.equal(F.decideMemberAdvanced({ family: null, uid: 'a', target: 'b', on: false }).code, 'not-found');
+});
+
+test('ownerSwitchedOff: listed in any of their families, still a member, never the owner', () => {
+  const f = owned('a', { a: 1, b: 2 }, { advancedOffUids: ['b'] });
+  assert.equal(F.ownerSwitchedOff('b', [f]), true);
+  assert.equal(F.ownerSwitchedOff('b', [null, owned('a', { a: 1, b: 2 }), f]), true);
+  assert.equal(F.ownerSwitchedOff('b', [owned('a', { a: 1, b: 2 })]), false);
+  assert.equal(F.ownerSwitchedOff('a', [owned('a', { a: 1 }, { advancedOffUids: ['a'] })]), false);
+  assert.equal(F.ownerSwitchedOff('b', [owned('a', { a: 1 }, { advancedOffUids: ['b'] })]), false); // left
+  assert.equal(F.ownerSwitchedOff('b', []), false);
+  assert.deepEqual(F.advancedOffUids({ advancedOffUids: ['b', 3, ''] }), ['b']);
 });

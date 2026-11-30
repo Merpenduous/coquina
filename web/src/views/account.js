@@ -1,9 +1,54 @@
-// Account: who is signed in, sign out, privacy and terms, and deleting the account.
+// Account: who is signed in, sign out, advanced features (actions left and the switches), privacy and terms, and
+// deleting the account.
 import { h, add, toast, dialog } from '../dom.js';
-import { state } from '../store.js';
-import { signOutNow, deleteAccountNow, providerOf } from '../firebase.js';
+import { state, changed } from '../store.js';
+import { signOutNow, deleteAccountNow, providerOf, call, saveAdvanced } from '../firebase.js';
 import { browserSavingPanel } from './browser_saving.js';
 import { LOCAL_SEGMENTS, clearLocal } from '../localstore.js';
+
+// getQuota's answer for the signed-in person (Todd, 2026-11-30: the same count as the app's Settings > Your actions).
+const quota = { uid: null, value: null, failed: false, at: 0, busy: false };
+const QUOTA_FRESH_MS = 60 * 1000;
+
+function refreshQuota(uid) {
+  if (quota.busy) return;
+  if (quota.uid === uid && Date.now() - quota.at < QUOTA_FRESH_MS) return;
+  if (quota.uid !== uid) Object.assign(quota, { uid, value: null, failed: false });
+  quota.busy = true;
+  call('getQuota', {})
+    .then((q) => { if (quota.uid === uid) Object.assign(quota, { value: q, failed: false }); })
+    .catch(() => { if (quota.uid === uid) quota.failed = quota.value == null; })
+    .finally(() => { quota.busy = false; quota.at = Date.now(); changed(); });
+}
+
+function switchRow(label, note, on, onToggle, disabled = false) {
+  const input = h('input', { type: 'checkbox', role: 'switch', checked: on, disabled, onchange: (e) => onToggle(e.currentTarget.checked) });
+  return h('label.switch-row', h('span.switch-text', h('strong', label), note ? h('span.muted.small', note) : null), input);
+}
+
+function advancedPanel(u) {
+  refreshQuota(u.uid);
+  const s = advancedSettings(state.advanced);
+  const save = (next) => saveAdvanced(u.uid, { enabled: next.enabled, off: encodeAdvancedOff(next.off) })
+    .catch(() => toast("Couldn't save that. Check your connection and try again."));
+  const blocked = ownerTurnedOff(state.family, u.uid);
+  const on = blocked ? false : s.enabled;
+  return h('section.panel',
+    h('h2', 'Advanced features'),
+    h('div.actions-left', { 'aria-live': 'polite' },
+      h('span.muted.small', 'Your actions'),
+      h('strong.actions-count', actionsLine(quota.value, quota.failed))),
+    h('p.muted.small', 'Actions never expire and follow your account to every phone. Feature packs are bought in the '
+      + 'Coquina app on your phone (Settings > Your actions), where advanced features run.'),
+    blocked ? h('div.banner.soft', { role: 'note' }, "Your family's owner has turned advanced features off for you.") : null,
+    switchRow('Advanced features', 'Off: no AI help is offered and nothing is sent for it. This follows your account to every phone.',
+      on, (v) => save({ ...s, enabled: v }), blocked),
+    on ? h('div.switch-list', ADVANCED_FEATURES.map((f) => switchRow(f.label, f.note, !s.off.has(f.name), (v) => {
+      const off = new Set(s.off);
+      if (v) off.delete(f.name); else off.add(f.name);
+      save({ ...s, off });
+    }))) : null);
+}
 
 export const LEGAL = {
   privacy: 'https://recipe-14bb2.web.app/privacy',
@@ -23,10 +68,7 @@ export function renderAccount(main) {
         + 'This is the same account as the Coquina app: changes here show up on your phone, and the other way round.'),
       h('button.btn.ghost', { onclick: () => signOutNow() }, 'Sign out')),
     browserSavingPanel(),
-    h('section.panel',
-      h('h2', 'Advanced features'),
-      h('p', 'Advanced features (cleaning up recipes, reading a photo of a recipe card, simplifying steps) run in the '
-        + 'Coquina app on your phone, where you can buy feature packs. The website shows and edits what is already in your box.')),
+    advancedPanel(u),
     h('section.panel',
       h('h2', 'Privacy'),
       h('p', h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy policy'), ' · ',

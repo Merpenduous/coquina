@@ -1,6 +1,10 @@
 // Family (Todd, 2026-11-27 15:45Z "Invite to family"): people keep their own accounts and recipe boxes and share one
 // meal plan, one grocery list and a meal wishes list under families/{fid}/. Flat on purpose (Todd: "everyone can do it
 // all"): no roles and no owner-only actions; any member invites, renames, removes a member; anyone leaves.
+// One exception (Todd, 2026-11-30 "family owner can turn advanced features on or off by person"): the family's OWNER
+// (familyOwner below: the creator, or after they leave the longest-standing member) may switch advanced features off
+// for any other member (families/{fid}.advancedOffUids, written only here by setMemberAdvanced; aiRequest refuses a
+// member listed there). So the owner can't be removed by anyone but themselves.
 //
 // Every MEMBERSHIP change happens here, with the Admin SDK, so the rules stay simple and a person is in at most one
 // family (familyMembers/{uid} is the single record of which):
@@ -10,6 +14,7 @@
 //   leaveFamily({uid?})    -> {left, familyDeleted}             no uid = yourself; a uid = remove that member
 //   familyStatus({})       -> {familyId, entitled}              recomputes families/{fid}.entitled
 //   switchFamily({familyId}) -> {familyId}                       app 1.0.41: which family is CURRENT (null = just me)
+//   setMemberAdvanced({familyId?, uid, on}) -> {uid, on}          owner only: advanced features on/off for one member
 //
 // Family switcher (Todd OK'd 2026-11-28 12:58Z): a person may be in several families (at most MAX_FAMILIES_PER_PERSON).
 // familyMembers/{uid} = {familyId: the CURRENT one (absent = "Just me"), familyIds: [every family], joinedAt}. The
@@ -120,7 +125,71 @@ function decideLeave({ family, uid, target }) {
   if (!Object.prototype.hasOwnProperty.call(members, target)) {
     return { ok: false, code: 'not-found', message: "That person isn't in the family." };
   }
+  if (target !== uid && target === familyOwner(family)) {
+    return { ok: false, code: 'permission-denied', message: "The family's owner can't be removed. They can leave themselves." };
+  }
   return { ok: true, lastOne: Object.keys(members).length <= 1 };
+}
+
+/**
+ * Pure (Todd, 2026-11-30): the family's owner uid, or null when it has no members. `ownerUid` when set and still a
+ * member, else the creator (`createdBy`) while they are a member, else the member who joined first (ties: uid order).
+ */
+function familyOwner(family) {
+  const members = (family && family.members) || {};
+  const uids = Object.keys(members);
+  if (uids.length === 0) return null;
+  for (const k of ['ownerUid', 'createdBy']) {
+    const v = family[k];
+    if (typeof v === 'string' && uids.includes(v)) return v;
+  }
+  const joined = (u) => {
+    const ms = toMillis(members[u] && members[u].joinedAt);
+    return ms == null ? Number.MAX_SAFE_INTEGER : ms;
+  };
+  return uids.sort((a, b) => joined(a) - joined(b) || (a < b ? -1 : a > b ? 1 : 0))[0];
+}
+
+/** Pure: the members the owner switched advanced features off for (families/{fid}.advancedOffUids). */
+function advancedOffUids(family) {
+  const v = family && family.advancedOffUids;
+  return Array.isArray(v) ? v.filter((u) => typeof u === 'string' && u) : [];
+}
+
+/** Pure: may [uid] switch advanced features [on]/off for [target] in [family]? {ok:true} or {ok:false, code, message}. */
+function decideMemberAdvanced({ family, uid, target, on }) {
+  const members = (family && family.members) || {};
+  if (!family || !Object.prototype.hasOwnProperty.call(members, uid)) {
+    return { ok: false, code: 'not-found', message: "You're not in that family." };
+  }
+  if (typeof on !== 'boolean' || typeof target !== 'string' || !target) {
+    return { ok: false, code: 'invalid-argument', message: 'Say who, and on or off.' };
+  }
+  if (!Object.prototype.hasOwnProperty.call(members, target)) {
+    return { ok: false, code: 'not-found', message: "That person isn't in the family." };
+  }
+  if (familyOwner(family) !== uid) {
+    return { ok: false, code: 'permission-denied', message: "Only the family's owner can do that." };
+  }
+  if (target === uid) {
+    return { ok: false, code: 'invalid-argument', message: 'Use your own Advanced features switch for yourself.' };
+  }
+  return { ok: true };
+}
+
+/** Pure: is [uid] switched off by the owner of any of [families] (family docs, nulls allowed)? */
+function ownerSwitchedOff(uid, families) {
+  return families.some((f) => f && Object.prototype.hasOwnProperty.call(f.members || {}, uid)
+    && advancedOffUids(f).includes(uid) && familyOwner(f) !== uid);
+}
+
+/** aiRequest's check: has a family owner switched advanced features off for [uid]? */
+async function advancedOffByOwner(uid) {
+  const mine = await memberRef(uid).get();
+  const ids = familiesOf(mine.exists ? mine.data() : null);
+  if (ids.length === 0) return false;
+  const snaps = await Promise.all(ids.map((id) => familyRef(id).get()));
+  return ownerSwitchedOff(uid, snaps.map((s) => (s.exists ? s.data() : null)));
 }
 
 /** Pure: one member's entitlement from their ledger and the allowlist (same test as the app's CloudSyncGate). */
@@ -291,7 +360,8 @@ const leaveFamily = onCall(callOpts, async (request) => {
     if (decision.lastOne) {
       tx.delete(familyRef(fid));
     } else {
-      tx.update(familyRef(fid), { [`members.${target}`]: FieldValue.delete(), memberUids: FieldValue.arrayRemove(target) });
+      tx.update(familyRef(fid), { [`members.${target}`]: FieldValue.delete(), memberUids: FieldValue.arrayRemove(target),
+        advancedOffUids: FieldValue.arrayRemove(target) });
     }
     // app 1.0.41: the target keeps their other families; their current one moves on if it was this one.
     const next = afterLeaving(targetSnap.exists ? targetSnap.data() : null, fid);
@@ -339,6 +409,26 @@ const familyStatus = onCall(callOpts, async (request) => {
   return { familyId: fid, entitled };
 });
 
+// Todd (2026-11-30): the owner switches advanced features off (on = false) or back on for one other member.
+const setMemberAdvanced = onCall(callOpts, async (request) => {
+  const uid = requireUid(request);
+  const data = request.data || {};
+  const mine = await memberRef(uid).get();
+  const fid = pickFamily(mine.exists ? mine.data() : null, data.familyId);
+  if (!fid) throw new HttpsError('not-found', "You're not in a family.");
+  const target = data.uid;
+  const on = data.on;
+  const result = await db().runTransaction(async (tx) => {
+    const famSnap = await tx.get(familyRef(fid));
+    const decision = decideMemberAdvanced({ family: famSnap.exists ? famSnap.data() : null, uid, target, on });
+    if (!decision.ok) return decision;
+    tx.update(familyRef(fid), { advancedOffUids: on ? FieldValue.arrayRemove(target) : FieldValue.arrayUnion(target) });
+    return decision;
+  });
+  if (!result.ok) throw new HttpsError(result.code, result.message);
+  return { uid: target, on };
+});
+
 /** The family a call is about: [asked] when it is one of the person's, else their current one (null: none). */
 function pickFamily(membership, asked) {
   const mine = familiesOf(membership);
@@ -380,7 +470,8 @@ const switchFamily = onCall(callOpts, async (request) => {
 });
 
 module.exports = {
-  createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily,
+  createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced, advancedOffByOwner,
+  familyOwner, advancedOffUids, decideMemberAdvanced, ownerSwitchedOff,
   cleanName, makeCode, decideFamilyJoin, decideLeave, memberEntitled, familyEntitled,
   familiesOf, afterLeaving, pickFamily, decideSwitch,
   MAX_FAMILY, MAX_FAMILIES_PER_PERSON, INVITE_DAYS, FAMILY_SYNC_POLICY, LINK_BASE, NEEDS_PACK_TO_START,

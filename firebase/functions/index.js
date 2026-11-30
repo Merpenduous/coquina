@@ -238,6 +238,10 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
   // Todd's change (1.0.22): Save of a "partly" Adapt answer pays here, without a model call.
   if (kind === 'adaptsave') return adaptSave(auth, data.payload == null ? '' : String(data.payload).slice(0, 200));
   if (!AI_KINDS.includes(kind)) throw new HttpsError('invalid-argument', 'Unknown AI request.');
+  // Todd (2026-11-30): a family owner may switch advanced features off for a member. Nothing is taken.
+  if (await require('./families').advancedOffByOwner(auth.uid)) {
+    return { ok: false, reason: 'familyOff', message: "Your family's owner has turned advanced features off for you.", counted: false };
+  }
   const payload = data.payload == null ? '' : String(data.payload);
   const maxChars = kind === 'scan' ? AI_LIMITS.scanMaxPayloadChars
     : kind === 'learnformat' ? AI_LIMITS.learnFormatMaxPayloadChars : AI_LIMITS.maxPayloadChars;
@@ -354,7 +358,9 @@ function unchangedAnswer(text) {
   try { return JSON.parse(text).unchanged === true; } catch (e) { return false; }
 }
 
-const getQuota = onCall(aiCallableOptions(), async (request) => {
+// Todd (2026-11-30): the website's Account page shows the same count, so its origins may call this (CORS). It only
+// reads the caller's own numbers; aiRequest stays cors: false.
+const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_ORIGINS }, async (request) => {
   const auth = requireUser(request);
   const now = new Date();
   const { plus, source } = await resolvePlus(db, auth);
@@ -412,7 +418,7 @@ const deleteAccount = onCall({ ...aiCallableOptions(), timeoutSeconds: 300, cors
 const { joinGroup, inviteToGroup } = require('./groups');
 
 // Family (Todd, 2026-11-27): shared plan / grocery / meal wishes; membership only through these callables.
-const { createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily } = require('./families');
+const { createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced } = require('./families');
 
 // Todd's change (app 1.0.11): saveImportFormat({mapping}) keeps a learned import format for everyone. Only this
 // function writes importFormats/*; the app checked the mapping against the file first (lib/importFormats.js checks
@@ -651,6 +657,10 @@ const speak = onCall({ ...aiCallableOptions(), timeoutSeconds: 60 }, async (requ
   if (!text) return { ok: false, reason: 'tooLong', message: speakLib.MESSAGES.tooLong, counted: false };
   if (!voice) return { ok: false, reason: 'voice', message: speakLib.MESSAGES.badVoice, counted: false };
   if (!recipeKey) throw new HttpsError('invalid-argument', 'Which recipe is this?');
+  // Todd (2026-11-30): the natural voice is an advanced feature, so a family owner's off switch covers it too.
+  if (await require('./families').advancedOffByOwner(auth.uid)) {
+    return { ok: false, reason: 'familyOff', message: "Your family's owner has turned advanced features off for you.", counted: false };
+  }
   const switchSnap = await db.doc('config/speak').get();
   if (switchSnap.exists && switchSnap.get('off') === true) {
     return { ok: false, reason: 'off', message: speakLib.MESSAGES.down, counted: false };
@@ -739,6 +749,6 @@ const krogerToken = onCall({ ...aiCallableOptions(), timeoutSeconds: 30, cors: r
   }));
 
 module.exports = { krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, createFamily, familyInvite, joinFamily, leaveFamily,
-  familyStatus, switchFamily, saveImportFormat, onIdeaCreated, moderateIdeas,
+  familyStatus, switchFamily, setMemberAdvanced, saveImportFormat, onIdeaCreated, moderateIdeas,
   stopBilling, onFamilyGroceryAdded, speak };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

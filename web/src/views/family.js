@@ -1,19 +1,22 @@
 // Family: one shared meal plan, grocery list and meal wishes; everyone keeps their own account and recipe box.
-// Flat by design (Todd): no roles; anyone invites, edits, removes a member; anyone leaves. Membership changes go
+// Flat by design (Todd): no roles; anyone invites, edits, removes a member; anyone leaves. One exception (Todd,
+// 2026-11-30): the owner (the creator, or after they leave whoever joined first; server familyOwner) can switch
+// advanced features off or on for each other member (setMemberAdvanced), and only the owner can remove the owner.
+// Membership changes go
 // through the app's callables (createFamily, familyInvite, joinFamily, leaveFamily, familyStatus); the web never
 // writes membership itself. See coquina_flutter\.claude\handover.md "Family data model for web".
 import { h, add, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
 import { renderGroups } from './groups.js';
 import { call, renameFamily, createDoc, shareRecipe, photoUrlOf } from '../firebase.js';
-import { normalizeInviteCode, todayEpochDay, newPlanFields, newGroceryFields, recipeSnapshot } from '../model.js';
+import { normalizeInviteCode, todayEpochDay, newPlanFields, newGroceryFields, recipeSnapshot, familyOwner } from '../model.js';
 
 const ui = { invite: null, busy: false };
 
 function errText(e, fallback) {
   const m = String(e?.message || '');
   // The callables send plain-English messages for the cases a person can act on.
-  if (/expired|already in a family|20 members|not found|invite/i.test(m)) return m.replace(/^.*?:\s*/, '');
+  if (/expired|already in a family|20 members|not found|invite|owner/i.test(m)) return m.replace(/^.*?:\s*/, '');
   if (e?.code === 'functions/unauthenticated') return 'Please sign out and in again, then try once more.';
   if (e?.code === 'functions/not-found' || e?.code === 'functions/internal' && /not found/i.test(m)) return fallback;
   return fallback;
@@ -71,6 +74,9 @@ export function renderFamily(main, codeFromLink) {
   // ---------------------------------------------------------------- in a family
   const members = Object.entries(f.members || {}).map(([id, m]) => ({ id, ...m }))
     .sort((a, b) => (a.joinedAt?.seconds ?? a.joinedAt ?? 0) - (b.joinedAt?.seconds ?? b.joinedAt ?? 0));
+  const owner = familyOwner(f);
+  const iOwn = owner === uid();
+  const offUids = Array.isArray(f.advancedOffUids) ? f.advancedOffUids : [];
   const inviteBox = h('div.invite');
   const drawInvite = () => {
     const i = ui.invite;
@@ -111,8 +117,18 @@ export function renderFamily(main, codeFromLink) {
       h('h2', `Members (${members.length})`),
       h('ul.members', members.map((m) => h('li',
         h('span.avatar', (m.name || '?')[0].toUpperCase()),
-        h('span', m.name || 'Member', m.id === uid() ? h('span.muted', ' (you)') : null),
-        m.id === uid() ? null : h('button.btn.ghost.small', { onclick: () => removeMember(m) }, 'Remove'))))),
+        h('span.member-name', m.name || 'Member', m.id === uid() ? h('span.muted', ' (you)') : null,
+          m.id === owner ? h('span.muted', ' · owner') : null,
+          !iOwn && offUids.includes(m.id) && m.id !== owner ? h('span.muted', ' · advanced features off') : null),
+        iOwn && m.id !== uid() ? h('label.member-switch', { title: 'Advanced features for this person' },
+          h('span.muted.small', 'Advanced'),
+          h('input', { type: 'checkbox', role: 'switch', checked: !offUids.includes(m.id),
+            'aria-label': `Advanced features for ${m.name || 'this member'}`,
+            onchange: (e) => setAdvanced(m, e.currentTarget) })) : null,
+        m.id === uid() || (m.id === owner && !iOwn) ? null
+          : h('button.btn.ghost.small', { onclick: () => removeMember(m) }, 'Remove')))),
+      iOwn && members.length > 1 ? h('p.muted.small', "As the family's owner, you can turn advanced features off for "
+        + "anyone here. They can't turn them back on themselves.") : null),
     h('section.panel',
       h('h2', 'Leave the family'),
       h('p.muted', 'Your own meal plan and grocery list come back as they were. The family keeps its plan and list.'),
@@ -130,6 +146,19 @@ async function rename(fid, current) {
       i, h('div.row.end', h('button.btn', { type: 'submit' }, 'Save')));
   });
   if (name && name !== current) renameFamily(fid, name).catch(() => toast("Couldn't rename it."));
+}
+
+async function setAdvanced(m, input) {
+  const on = input.checked;
+  input.disabled = true;
+  try {
+    await call('setMemberAdvanced', { familyId: state.familyId, uid: m.id, on });
+    toast(on ? `Advanced features are on for ${m.name || 'them'}.` : `Advanced features are off for ${m.name || 'them'}.`);
+  } catch (e) {
+    input.checked = !on;
+    toast(errText(e, "Couldn't change that. Try again."));
+  }
+  input.disabled = false;
 }
 
 async function removeMember(m) {
