@@ -299,11 +299,52 @@ function coursePopover(e, anchor) {
     document.addEventListener('keydown', onKey, true);
   });
 }
+/**
+ * Ctrl-click (Cmd on a Mac) selection (Todd, 2026-11-30): Ctrl-click a day to select all its meals, more days to add
+ * them; Ctrl-click a meal to select just it, or to take it out when its day is selected. Then "Add to grocery list".
+ * A plain click does what it always did. Esc or Clear empties the selection.
+ */
+const sel = { days: new Set(), meals: new Set(), off: new Set() };
+let selMain = null;
+const multiKey = (ev) => ev.ctrlKey || ev.metaKey;
+const isSelected = (e) => !sel.off.has(e.id) && (sel.meals.has(e.id) || sel.days.has(e.epochDay));
+export function selectedEntries() {
+  return [...state.plan.values()].filter((e) => Number.isInteger(e.epochDay) && isSelected(e))
+    .sort((a, b) => a.epochDay - b.epochDay || SLOT_ORDER[slotOf(a, entryRecipe(a))] - SLOT_ORDER[slotOf(b, entryRecipe(b))]);
+}
+function clearSelection() {
+  sel.days.clear(); sel.meals.clear(); sel.off.clear();
+  if (selMain && document.contains(selMain)) rerender(selMain);
+}
+function toggleDay(day) {
+  if (sel.days.has(day)) {
+    sel.days.delete(day);
+    for (const e of state.plan.values()) if (e.epochDay === day) { sel.meals.delete(e.id); sel.off.delete(e.id); }
+  } else {
+    sel.days.add(day);
+    for (const e of state.plan.values()) if (e.epochDay === day) sel.off.delete(e.id);
+  }
+}
+function toggleMeal(e) {
+  if (isSelected(e)) {
+    sel.meals.delete(e.id);
+    if (sel.days.has(e.epochDay)) sel.off.add(e.id);
+  } else {
+    sel.off.delete(e.id);
+    if (!sel.days.has(e.epochDay)) sel.meals.add(e.id);
+  }
+}
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape' || document.querySelector('dialog[open]') || openPop) return;
+  if (sel.days.size || sel.meals.size) clearSelection();
+}, true); // capture, ahead of the meal menu's own Esc, so one Esc closes only that menu
+
 function chip(e) {
   const r = entryRecipe(e);
   const s = SLOT_BY[slotOf(e, r)];
   return h('button.meal', {
-    class: `slot-${s.wire.toLowerCase()} kind-${(e.kind || 'RECIPE').toLowerCase()}`,
+    class: `slot-${s.wire.toLowerCase()} kind-${(e.kind || 'RECIPE').toLowerCase()}${isSelected(e) ? ' selected' : ''}`,
+    'aria-pressed': isSelected(e) ? 'true' : null,
     draggable: 'true', title: `${s.label}: ${e.title}`,
     ondragstart: (ev) => {
       ev.dataTransfer.setData('application/x-coquina-plan', e.id);
@@ -311,7 +352,16 @@ function chip(e) {
       ev.currentTarget.classList.add('dragging');
     },
     ondragend: (ev) => ev.currentTarget.classList.remove('dragging'),
-    onclick: (ev) => coursePopover(e, ev.currentTarget),
+    onclick: (ev) => {
+      if (multiKey(ev)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        toggleMeal(e);
+        if (selMain) rerender(selMain);
+        return;
+      }
+      coursePopover(e, ev.currentTarget);
+    },
   }, h('span.slot', s.short), h('span.meal-title', e.title || 'Untitled'));
 }
 
@@ -345,7 +395,28 @@ function dropTarget(cell, day) {
   });
 }
 
+/** With a Ctrl-click selection: how many meals and days, Add to grocery list, Clear. Without one: a one-line hint. */
+function selectionBar(main) {
+  const picked = selectedEntries();
+  if (!sel.days.size && !sel.meals.size) {
+    return h('p.muted.small.select-hint', 'Tip: Ctrl-click days or meals (Cmd-click on a Mac) to pick several, then add them to the grocery list.');
+  }
+  const recipes = picked.filter((e) => (e.kind || 'RECIPE') === 'RECIPE' && entryRecipe(e));
+  const days = new Set(picked.map((e) => e.epochDay)).size;
+  const words = `${recipes.length} meal${recipes.length === 1 ? '' : 's'} selected`
+    + (days ? ` on ${days} day${days === 1 ? '' : 's'}` : '');
+  return h('div.select-bar', { role: 'status' },
+    h('strong', words),
+    h('span.spacer'),
+    h('button.btn.small', {
+      disabled: recipes.length ? null : true,
+      onclick: async () => { await addPlanToGrocery(recipes); clearSelection(); },
+    }, 'Add to grocery list'),
+    h('button.btn.ghost.small', { onclick: () => clearSelection(), title: 'Esc' }, 'Clear'));
+}
+
 export function renderPlan(main) {
+  selMain = main;
   const by = entriesByDay();
   const today = todayEpochDay();
   if (ui.view == null) ui.view = localStorage.getItem('coquina.planView') || (innerWidth < 700 ? 'week' : 'month');
@@ -410,8 +481,16 @@ export function renderPlan(main) {
     shown.push(...list);
     const cell = h('div.day', {
       role: 'gridcell',
-      class: [ui.view === 'month' && m !== ui.m ? 'other' : '', day === today ? 'today' : '', day < today ? 'past' : ''].join(' '),
+      class: [ui.view === 'month' && m !== ui.m ? 'other' : '', day === today ? 'today' : '', day < today ? 'past' : '',
+        sel.days.has(day) ? 'selected' : ''].join(' '),
       'aria-label': dayLabel(day, true),
+      'aria-selected': sel.days.has(day) ? 'true' : null,
+      onclick: (ev) => {
+        if (!multiKey(ev) || ev.target.closest('button')) return;
+        ev.preventDefault();
+        toggleDay(day);
+        rerender(main);
+      },
     },
     h('div.day-head', h('span.num', ui.view === 'week' ? `${DAYS[weekdayOf(day)]} ${d}` : String(d)),
       h('button.add', { 'aria-label': `Add to ${dayLabel(day, true)}`, onclick: () => addToDay(day) }, '+')),
@@ -471,6 +550,7 @@ export function renderPlan(main) {
         onchange: (e) => { ui.weekStart = Number(e.target.value); localStorage.setItem('coquina.weekStart', e.target.value); rerender(main); },
       }, h('option', { value: 0, selected: ui.weekStart === 0 ? true : null }, 'Weeks start Sunday'),
       h('option', { value: 1, selected: ui.weekStart === 1 ? true : null }, 'Weeks start Monday'))),
+    selectionBar(main),
     h('div.plan-layout', grid, side));
 }
 function rerender(main) {
