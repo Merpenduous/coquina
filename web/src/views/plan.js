@@ -430,7 +430,7 @@ function dropTarget(cell, day) {
 function selectionBar(main) {
   const picked = selectedEntries();
   if (!sel.days.size && !sel.meals.size) {
-    return h('p.muted.small.select-hint', 'Tip: Ctrl-click days or meals (Cmd-click on a Mac) to pick several, then add them to the grocery list.');
+    return h('p.muted.small.select-hint', 'Tip: Ctrl-click days or meals (Cmd-click on a Mac) to pick several, then add them to the grocery list or remove them from the plan.');
   }
   const recipes = picked.filter((e) => (e.kind || 'RECIPE') === 'RECIPE' && entryRecipe(e));
   const days = new Set(picked.map((e) => e.epochDay)).size;
@@ -443,7 +443,26 @@ function selectionBar(main) {
       disabled: recipes.length ? null : true,
       onclick: async () => { await addPlanToGrocery(recipes); clearSelection(); },
     }, 'Add to grocery list'),
+    h('button.btn.ghost.small.danger-text', {
+      disabled: picked.length ? null : true,
+      title: 'Takes the selected meals (and any notes or leftovers on selected days) off the plan, with Undo',
+      onclick: () => removeFromPlan(picked),
+    }, 'Remove from plan'),
     h('button.btn.ghost.small', { onclick: () => clearSelection(), title: 'Esc' }, 'Clear'));
+}
+
+/** Todd, 2026-11-30: "if I have multi-selected on the web, give me the ability to remove those from the plan". */
+async function removeFromPlan(picked) {
+  const ids = picked.map((e) => e.id);
+  clearSelection();
+  const results = await Promise.allSettled(ids.map((id) => deleteDoc(space(), 'plan', id)));
+  const gone = ids.filter((_, i) => results[i].status === 'fulfilled');
+  if (!gone.length) { toast("Couldn't remove them. Check your connection."); return; }
+  toast(`Removed ${gone.length} from the plan${gone.length < ids.length ? ` (${ids.length - gone.length} couldn't be removed)` : ''}`, {
+    action: 'Undo',
+    onAction: () => Promise.all(gone.map((id) => pushFields(space(), 'plan', id, { isDeleted: false })))
+      .catch(() => toast("Couldn't put them all back.")),
+  });
 }
 
 export function renderPlan(main) {
