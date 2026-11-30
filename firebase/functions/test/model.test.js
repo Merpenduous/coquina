@@ -370,6 +370,29 @@ test('simplify: fewer separate steps accepted; more steps or one blob refused', 
   assert.match(KINDS.simplify.prompt, /never put the whole recipe into one/);
 });
 
+// Todd's report (2026-11-30, "it runs, then shuts off"): the step range is spelled out, and a wrong count is asked once more.
+test('simplify: the step range goes with the payload; a wrong count is retried once, then refused', async () => {
+  const recipe = (n) => JSON.stringify({ title: 'Cake', ingredients: ['flour'],
+    steps: Array.from({ length: n }, (_, i) => `Step ${i + 1}.`) });
+  const answer = (m) => ({ steps: Array.from({ length: m }, (_, i) => ({ text: `Do ${i + 1}.`, detail: '' })) });
+  assert.match(buildRequest('simplify', recipe(3)).messages[0].content, /at least 1 and at most 3 steps/);
+  assert.match(buildRequest('simplify', recipe(6)).messages[0].content, /at least 2 and at most 6 steps/);
+  assert.doesNotMatch(buildRequest('ask', recipe(6)).messages[0].content, /at most/);
+
+  const answers = [answer(5), answer(3)];
+  const sent = [];
+  const seen = [];
+  const client = { beta: { messages: { create: async (req) => { sent.push(req); return okResponse(answers.shift()); } } } };
+  const { callModel } = createModel({ clientFactory: () => client, forceReal: true });
+  assert.equal(JSON.parse(await callModel('simplify', recipe(3), (u) => seen.push(u))).steps.length, 3);
+  assert.equal(sent.length, 2, 'asked once more');
+  assert.match(sent[1].messages[0].content, /wrong number of steps/);
+  assert.equal(seen.length, 2, 'both calls go on the spend');
+
+  const again = createModel({ clientFactory: () => fakeClient(() => okResponse(answer(9))), forceReal: true });
+  await assert.rejects(again.callModel('simplify', recipe(3)), /number of steps/);
+});
+
 // ---- organize and tidy: the guards in lib/aiGuards.js ----
 
 /** One fake-client model whose next answer is whatever `say` set. */
