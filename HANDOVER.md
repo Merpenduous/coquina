@@ -1,3 +1,8 @@
+> **2026-11-30: the Flutter app is RETIRED.** Todd approved removing it; the React Native app (Merpenduous/coquina-app)
+> replaced it. The app folders (lib, ios, android, test, assets, tools), pubspec, codemagic.yaml and android.yml are gone
+> from `main`; the last app version is the tag `flutter-final-1.0.47`. Everything below about building or shipping the
+> app is history. This repo now holds only the server, hosting and web app, which deploy as before (docs/CI.md).
+
 # Coquina (Flutter): handover
 
 Flutter rebuild of Coquina, so one codebase ships to Android and iPhone. It replaces the Kotlin app
