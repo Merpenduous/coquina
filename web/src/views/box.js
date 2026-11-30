@@ -71,7 +71,7 @@ export function recipeCard(r, { draggable = false, compact = false } = {}) {
       // Todd (2026-11-30): the average time to make it, when the app has timed a cook ("Your Avg" in the app).
       avg ? h('span.avg', { title: `Your average time to make it: ${minutesText(avg)} (${r.makeTimedCount === 1 ? 'once' : `${r.makeTimedCount} times`})` },
         `Avg ${minutesText(avg)}`) : null)));
-  // Right-click (or the menu key) on the card, or its ⋯, for Add to day, grocery list, Sounds good and favorites.
+  // Right-click (or the menu key) on the card, or its ⋯, for Add to day, Sounds good and favorites.
   return withRecipeMenu(h('div.card-wrap', a, recipeMoreButton(r, 'card-more')), r);
 }
 

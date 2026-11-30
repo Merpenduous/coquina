@@ -276,20 +276,6 @@ export async function addToGrocery(jobs) {
   return { changed: writes.length, added, skipped };
 }
 
-/** "Add to grocery list" from a recipe page. */
-export async function addRecipeToGrocery(r) {
-  if (!(r.ingredients || []).length) { toast('This recipe has no ingredients to add.'); return; }
-  try {
-    const res = await addToGrocery([{ recipe: r, source: `recipe:${r.id}` }]);
-    if (res.skipped) { toast(`${r.title} is already on your list.`); return; }
-    toast(`Added ${r.title} to your list (${res.changed} item${res.changed === 1 ? '' : 's'})`, {
-      action: 'Open list', onAction: () => { location.hash = '#/grocery'; },
-    });
-  } catch {
-    toast("Couldn't add everything. Check your connection.");
-  }
-}
-
 /** The plan's recipes between two days onto the list, each planned meal once. */
 export async function addPlanToGrocery(entries) {
   const jobs = entries.filter((e) => e.kind === 'RECIPE').map((e) => ({ recipe: entryRecipe(e), source: `plan:${e.id}` }))
