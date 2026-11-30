@@ -166,7 +166,7 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .month-name { min-width: 150px; text-align: center; font-size: 18px; }
 .legend { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .legend .meal { cursor: default; }
-.plan-layout { display: grid; grid-template-columns: 1fr 260px; gap: 18px; align-items: start; }
+.plan-layout { display: grid; grid-template-columns: 1fr 300px; gap: 18px; align-items: start; }
 .month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; }
 .dow { padding: 8px; text-align: center; font-weight: 800; font-size: 13px; text-transform: uppercase; color: var(--muted); background: var(--paper-2); border-bottom: 1px solid var(--rule); }
 .day { min-height: 118px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 4px; display: flex; flex-direction: column; gap: 3px; background: var(--paper); }
@@ -475,3 +475,21 @@ a.group-card:hover { border-color: var(--accent); }
 .family-toggle-row .family-toggle { margin: 0; }
 .family-toggle button { min-width: 96px; }
 .family-pick { min-height: 40px; border-radius: 999px; padding: 0 12px; border: 1px solid var(--rule); background: var(--paper); }
+
+/* Recipe finder (the phone's Recipes screen filters, 2026-11-30): search, one row of Filters / ticks / heart, panel. */
+.finder { display: flex; flex-direction: column; gap: 6px; }
+.finder-row { display: flex; align-items: center; gap: 4px; }
+.finder-row .filters-btn { padding: 4px 12px; font-size: 13px; }
+.finder-row .badge { background: var(--on-accent); color: var(--accent); border-radius: 999px; font-size: 11px; padding: 0 6px; min-width: 18px; text-align: center; }
+.finder-row .chip:not(.on) .badge { background: var(--accent); color: var(--on-accent); }
+.tick { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.tick input { margin: 0; accent-color: var(--accent); }
+.icon.heart { font-size: 20px; padding: 2px 4px; }
+.icon.heart.on { color: var(--accent); }
+.finder-count { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.finder-count select { min-width: 0; flex: 0 1 auto; }
+.fpanel { border: 1px solid var(--rule); border-radius: 10px; padding: 8px 10px; max-height: 45vh; overflow: auto; background: var(--paper); }
+.fpanel-head { display: flex; align-items: center; min-height: 34px; }
+.fsec { border-top: 1px solid var(--rule); padding: 4px 0; }
+.fsec-head { display: flex; width: 100%; align-items: center; justify-content: space-between; background: none; border: 0; cursor: pointer; padding: 6px 0; font-weight: 700; font-size: 13px; letter-spacing: .04em; color: var(--ink); }
+.fsec .find-ing { width: 100%; min-width: 0; margin: 2px 0 4px; }

@@ -10,6 +10,7 @@ import {
 import { matches, sortRecipes } from './box.js';
 import { addPlanToGrocery } from './grocery.js';
 import { familyToggle } from './family_toggle.js';
+import { finderState, finderControls, finderResults } from './recipe_filters.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
   'November', 'December'];
@@ -18,7 +19,9 @@ const SLOT_ORDER = Object.fromEntries(SLOTS.map((s, i) => [s.wire, i]));
 const SLOT_BY = Object.fromEntries(SLOTS.map((s) => [s.wire, s]));
 
 const t = dateOfEpochDay(todayEpochDay());
-const ui = { y: t.y, m: t.m, q: '', weekStart: Number(localStorage.getItem('coquina.weekStart') || 0), view: null, weekAnchor: null };
+// The side list's search, filters and sort: the phone's Recipes screen ones (Todd, 2026-11-30).
+const finder = finderState('coquina.planSort');
+const ui = { y: t.y, m: t.m,weekStart: Number(localStorage.getItem('coquina.weekStart') || 0), view: null, weekAnchor: null };
 
 export function dayLabel(day, long = false) {
   const { y, m, d } = dateOfEpochDay(day);
@@ -339,22 +342,22 @@ export function renderPlan(main) {
   const upcoming = shown.filter((e) => e.epochDay >= today);
 
   const side = h('aside.side');
-  const q = h('input.search', { type: 'search', placeholder: 'Find a recipe', value: ui.q, 'data-keep': 'plan-q' });
   const list = h('div.side-list');
+  const all = recipeList();
   const drawSide = () => {
-    const rs = sortRecipes(recipeList().filter((r) => matches(r, ui.q)), 'az');
+    const rs = finderResults(finder, all);
     list.replaceChildren(...rs.map((r) => h('div.side-item', {
       draggable: 'true', title: 'Drag onto a day',
       ondragstart: (ev) => { ev.dataTransfer.setData('application/x-coquina-recipe', r.id); ev.dataTransfer.effectAllowed = 'copy'; },
     }, h('span.grip', '⋮⋮'), h('span', r.title), h('button.icon.small', {
       'aria-label': `Plan ${r.title}`, onclick: () => planRecipeDialog(r),
     }, '+'))));
-    if (!rs.length) list.append(h('p.muted', recipeList().length ? 'No recipes match.' : 'No recipes yet.'));
+    if (!rs.length) list.append(h('p.muted', all.length ? 'No recipes match. Try another word or filter.' : 'No recipes yet.'));
   };
-  q.addEventListener('input', () => { ui.q = q.value; drawSide(); });
+  const controls = finderControls(finder, all, drawSide);
   drawSide();
   if (inFamilySpace()) side.append(wishPanel());
-  side.append(h('h2', 'Recipes'), h('p.muted.small', 'Drag one onto a day. Hold Ctrl (Option on a Mac) while dragging a meal to copy it.'), q, list);
+  side.append(h('h2', 'Recipes'), h('p.muted.small', 'Drag one onto a day. Hold Ctrl (Option on a Mac) while dragging a meal to copy it.'), controls, list);
 
   add(main,
     familyToggle(),
