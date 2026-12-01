@@ -92,7 +92,7 @@ async function createDialog() {
     } else if (kind === 'friends') {
       const res = await call('createFamily', { name, kind: 'friends' });
       toast(`${name} is ready. Invite someone, then add recipes from your box.`);
-      location.hash = `#/friends/${encodeURIComponent(res.familyId)}`;
+      location.hash = `#/friendgroup/${encodeURIComponent(res.familyId)}`;
     } else {
       const id = await createGroup(name, { uid: uid(), name: myName(), photoUrl: state.user?.photoURL || null });
       toast(`${name} is ready. Share its invite code.`);
@@ -113,7 +113,10 @@ function invitesPanel() {
     h('span.row', h('button.btn.small', { onclick: join }, 'Join'), h('button.btn.ghost.small', { onclick: no }, 'No thanks')));
   return h('section.panel', h('h2', 'Invites for you'),
     h('ul.invites', [
-      ...fi.map((i) => row(`${i.fromName || 'Someone'} invited you to their family, ${i.familyName || 'a family'}`,
+      ...fi.map((i) => i.kind === 'friends' ? row(`${i.fromName || 'Someone'} invited you to their friend group, ${i.familyName || 'a group'}`,
+        'A friend group shares one recipe box. Your meal plan and grocery list stay your own.',
+        async () => { if (await joinWithCode(i.code)) dismissInvite('familyInvitesTo', i.id).catch(() => {}); },
+        () => dismissInvite('familyInvitesTo', i.id).catch(() => toast("Couldn't clear it. Try again."))) : row(`${i.fromName || 'Someone'} invited you to their family, ${i.familyName || 'a family'}`,
         'A family shares one meal plan and one grocery list. You keep your own recipes.',
         async () => { if (await joinWithCode(i.code)) dismissInvite('familyInvitesTo', i.id).catch(() => {}); },
         () => dismissInvite('familyInvitesTo', i.id).catch(() => toast("Couldn't clear it. Try again.")))),
@@ -193,7 +196,7 @@ export function renderGroups(main, arg, rest = []) {
     groups.length || friends.length ? h('div.group-list',
       friends.map((g) => {
         const n = (g.memberUids || []).length;
-        return h('a.group-card', { href: `#/friends/${encodeURIComponent(g.id)}` },
+        return h('a.group-card', { href: `#/friendgroup/${encodeURIComponent(g.id)}` },
           h('span.gc-kind', 'Friend Group'), h('strong.gc-name', g.name || 'Friends'),
           h('span.muted', `${n} member${n === 1 ? '' : 's'} · sharing one recipe box`));
       }),

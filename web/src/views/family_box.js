@@ -417,6 +417,12 @@ export async function copyAllFamilyRecipes(onProgress, groupId = null) {
   return copied;
 }
 
+/** Starts reading a box's titles without showing it (the friend group page asks how many before Leave). */
+export function watchBoxOf(groupId = null) {
+  useBox(groupId);
+  watch(cur.fid);
+}
+
 /** How many family recipes there are now (for the leave question). */
 export function familyBoxCount(groupId = null) {
   useBox(groupId);

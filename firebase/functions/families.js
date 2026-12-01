@@ -430,6 +430,7 @@ async function deliverFamilyInvite({ fid, family, uid, auth, toUid }) {
     toUid,
     familyId: fid,
     familyName: String(family.name || 'A family').slice(0, 60),
+    ...(isFriends(family) ? { kind: FRIENDS } : {}), // 2026-12-01: the invite says friend group, not family
     fromUid: uid,
     fromName: memberEntry(auth).name,
     code,
