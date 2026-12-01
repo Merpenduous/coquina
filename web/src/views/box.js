@@ -1,7 +1,7 @@
 // Recipe box: search, course and favourite filters, cards.
 import { boxPills } from './box_pills.js';
-import { h, add, clear, letterTile, toast, confirmDialog } from '../dom.js';
-import { state, recipeList, uid } from '../store.js';
+import { h, add, clear, letterTile, toast, confirmDialog, dialog } from '../dom.js';
+import { state, recipeList, uid, friendGroupList } from '../store.js';
 import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
 import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
@@ -191,18 +191,31 @@ function drawBar(bar, all, list, draw) {
       }, list.length === all.length ? `Select all ${list.length}` : `Select the ${list.length} shown`) : null,
       picked.length ? h('button.btn.ghost.small', { onclick: () => sel.clear() }, 'Clear') : null,
       // Todd (2026-12-01): the picked recipes into the family's own box (the owner approves a member's).
-      picked.length && state.familyId ? h('button.btn.small', { onclick: () => sendToFamily(picked) },
-        `Add ${picked.length} to family`) : null,
+      // Friend Groups (2026-12-01) take recipes the same way; with more than one place to send, a dialog asks which.
+      picked.length && sendTargets().length ? h('button.btn.small', { onclick: () => sendToFamily(picked) },
+        sendTargets().length === 1 ? `Add ${picked.length} to ${sendTargets()[0].short}` : `Add ${picked.length} to…`) : null,
       picked.length ? h('button.btn.small.danger', { onclick: () => massDelete(picked) },
         `Delete ${picked.length} recipe${picked.length === 1 ? '' : 's'}`) : null));
 }
 
-/** Add to family recipes (a copy: the website has no Move, because a recipe's photo may be only on a phone). */
+/** Where picked recipes can go: the current family's box, then each friend group's. */
+function sendTargets() {
+  const out = state.familyId ? [{ id: null, short: 'family', label: state.family?.name || 'Family', kind: 'Family' }] : [];
+  for (const g of friendGroupList()) out.push({ id: g.id, short: g.name || 'friend group', label: g.name || 'Friend group', kind: 'Friend Group' });
+  return out;
+}
+
+/** Add to family recipes, or to a friend group's box (a copy: the website has no Move, because a recipe's photo may be
+ *  only on a phone). */
 async function sendToFamily(list) {
+  const targets = sendTargets();
+  const target = targets.length === 1 ? targets[0] : await dialog(`Add ${list.length} recipe${list.length === 1 ? '' : 's'} to…`,
+    (close) => h('div.kinds', targets.map((t) => h('button.kind', { onclick: () => close(t) }, h('strong', t.label), h('span', t.kind)))));
+  if (!target) return;
   deleting = { done: 0, total: list.length, label: 'Sending' };
   redrawBox();
   try {
-    const said = await addToFamily(list, (d) => { if (deleting) deleting.done = d; redrawBox(); });
+    const said = await addToFamily(list, (d) => { if (deleting) deleting.done = d; redrawBox(); }, target.id);
     ui.sel.clear();
     toast(said, { ms: 10000 });
   } catch (e) {

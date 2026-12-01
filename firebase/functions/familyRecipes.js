@@ -31,6 +31,8 @@
 // not the owner sends to families/{fid}/familyBoxPending/{id} (server only, same id) and gets 'pending' back. The owner
 // lists, approves or declines them (familyBoxPending, decideFamilyBoxPending: some or all, FAMILY_DECIDE_MAX a call);
 // a member lists only their own. Approval checks duplicates again. The owner's own adds go straight in.
+// A Friend Group (families.js, kind 'friends') has no approval: nobody limits anyone there, so every member's adds and
+// edits go straight in, as the owner's do in a family.
 //
 // De-duplication: a recipe's id in the family box is a hash of what it IS (fingerprintOf: the title plus the
 // ingredient names, or the title plus the source web address when it has one). The same recipe added by two members,
@@ -242,8 +244,8 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
       console.warn('family box photo skipped', e && e.code);
     }
   }));
-  const { familyOwner } = require('./families');
-  const isOwner = familyOwner(family) === uid;
+  const { familyOwner, isFriends } = require('./families');
+  const isOwner = familyOwner(family) === uid || isFriends(family);
   const result = await db().runTransaction(async (tx) => {
     const refs = [...wanted.keys()].map((id) => famRef.collection(BOX).doc(id));
     const snaps = refs.length ? await tx.getAll(...refs) : [];
@@ -488,9 +490,10 @@ const updateFamilyBoxRecipe = onCall(callOpts, async (request) => {
   if (typeof d.id !== 'string' || !/^[0-9a-f]{24}$/.test(d.id)) throw new HttpsError('invalid-argument', 'Say which recipe.');
   const fields = cleanFields(d.fields);
   if (!fields) throw new HttpsError('invalid-argument', 'Give it a title (and keep it under 80 KB).');
-  const { familyOwner } = require('./families');
+  const { familyOwner, isFriends } = require('./families');
   const ownerUid = familyOwner(family);
   const name = (family.members && family.members[uid] && family.members[uid].name) || 'Member';
+  const straightIn = uid === ownerUid || isFriends(family);
   return db().runTransaction(async (tx) => {
     const ref = famRef.collection(BOX).doc(d.id);
     const pRef = famRef.collection(PENDING).doc(d.id);
@@ -502,7 +505,7 @@ const updateFamilyBoxRecipe = onCall(callOpts, async (request) => {
     const kept = s.get('fields.photo');
     if (fields.photo === undefined && typeof kept === 'string' && /^https?:\/\//.test(kept)) fields.photo = kept;
     const fp = fingerprintOf(fields);
-    if (uid === ownerUid) {
+    if (straightIn) {
       const change = new Map([[d.id, entryOf(d.id, fields, s.get('addedBy') || null, !!s.get('photoPath'), s.get('addedAt'))]]);
       await rewriteIndex(tx, famRef, change);
       tx.set(ref, { fields, fp, updatedAt: Date.now(), editedBy: uid }, { merge: true });

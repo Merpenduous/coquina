@@ -23,6 +23,14 @@
 // Entitlement (Todd on the card, 15:47Z): "one pack covers the family" = the family's shared data syncs when ANY member
 // has ever bought a pack or is on the family allowlist. Advanced-feature actions stay per person (aiRequest, untouched).
 // The switch is FAMILY_SYNC_POLICY below (and FamilySync.policy in the app).
+//
+// Friend Group (Todd, 2026-12-01: "functionally a family group, but no one can limit or use each other's advanced
+// features"; then "Friend Group doesn't share meal plan or grocery list (only recipe box)"): a families/{fid} doc with
+// kind 'friends' (no kind = a family). It shares the family recipe box (each member's list + the group's own box) and
+// nothing else: no plan, grocery list or meal wishes, so it is never anyone's CURRENT family. It is kept in its own
+// list, familyMembers/{uid}.friendGroupIds (at most MAX_FRIEND_GROUPS), so familyIds, familyId and the app's family
+// switcher only ever name real families, and joining one never asks you to leave your family. Nobody limits anyone:
+// setMemberAdvanced is refused there, and its advancedOffUids / advancedOff never turn anyone off.
 'use strict';
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
@@ -41,6 +49,19 @@ const DATA_COLLECTIONS = ['plan', 'grocery', 'mealWishes', 'recipes', 'boxes', '
 
 /** 'anyMemberEntitled' (Todd's choice) or 'always' (every family syncs). One switch, mirrored in the app. */
 const FAMILY_SYNC_POLICY = 'anyMemberEntitled';
+
+/** families/{fid}.kind for a Friend Group; anything else (or none) is a family. */
+const FRIENDS = 'friends';
+const MAX_FRIEND_GROUPS = 5;
+const isFriends = (family) => !!family && family.kind === FRIENDS;
+/** The kind a createFamily call asked for: 'friends' or null (a family). */
+const askedKind = (data) => (data && data.kind === FRIENDS ? FRIENDS : null);
+
+/** Every friend group a membership record names (familyMembers/{uid}.friendGroupIds). */
+function friendGroupsOf(membership) {
+  const ids = membership && Array.isArray(membership.friendGroupIds) ? membership.friendGroupIds : [];
+  return ids.filter((id, i) => typeof id === 'string' && id && ids.indexOf(id) === i);
+}
 
 const inEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
 // Todd (17:40Z): the web app calls these too, so its two origins are allowed (CORS); nothing else is.
@@ -67,10 +88,11 @@ function familiesOf(membership) {
 /** Pure: the membership record after [fid] is left: the current family moves to another one (or the record goes). */
 function afterLeaving(membership, fid) {
   const rest = familiesOf(membership).filter((id) => id !== fid);
-  if (rest.length === 0) return null;
+  const friends = friendGroupsOf(membership).filter((id) => id !== fid);
+  if (rest.length === 0 && friends.length === 0) return null;
   const cur = membership && membership.familyId;
-  const justMe = !(typeof cur === 'string' && cur);
-  return { familyIds: rest, familyId: justMe ? null : (cur === fid ? rest[0] : cur) };
+  const justMe = !(typeof cur === 'string' && cur) || rest.length === 0;
+  return { familyIds: rest, familyId: justMe ? null : (cur === fid ? rest[0] : cur), friendGroupIds: friends };
 }
 
 /** "  Our kitchen " -> "Our kitchen"; null when empty or too long. */
@@ -104,6 +126,16 @@ function decideFamilyJoin({ invite, family, membership, uid, now, keep = false }
   if (!family) return { ok: false, code: 'not-found', message: "That invite code isn't valid." };
   const members = family.members || {};
   if (Object.prototype.hasOwnProperty.call(members, uid)) return { ok: true, alreadyMember: true };
+  if (isFriends(family)) {
+    // A friend group sits beside your family and any other friend groups: nothing to leave first.
+    if (friendGroupsOf(membership).filter((id) => id !== invite.familyId).length >= MAX_FRIEND_GROUPS) {
+      return { ok: false, code: 'resource-exhausted', message: `You can be in up to ${MAX_FRIEND_GROUPS} friend groups.` };
+    }
+    if (Object.keys(members).length >= MAX_FAMILY) {
+      return { ok: false, code: 'resource-exhausted', message: 'That friend group is full.' };
+    }
+    return { ok: true, alreadyMember: false };
+  }
   const mine = familiesOf(membership).filter((id) => id !== invite.familyId);
   if (mine.length > 0 && !keep) {
     return { ok: false, code: 'failed-precondition', message: "You're already in a family. Leave it first." };
@@ -187,6 +219,9 @@ function decideMemberAdvanced({ family, uid, target, on }) {
   if (!Object.prototype.hasOwnProperty.call(members, target)) {
     return { ok: false, code: 'not-found', message: "That person isn't in the family." };
   }
+  if (isFriends(family)) {
+    return { ok: false, code: 'failed-precondition', message: 'In a friend group, everyone keeps their own advanced features.' };
+  }
   if (familyOwner(family) !== uid) {
     return { ok: false, code: 'permission-denied', message: "Only the family's owner can do that." };
   }
@@ -198,7 +233,7 @@ function decideMemberAdvanced({ family, uid, target, on }) {
 
 /** Pure: is [uid] switched off by the owner of any of [families] (family docs, nulls allowed)? */
 function ownerSwitchedOff(uid, families) {
-  return families.some((f) => f && Object.prototype.hasOwnProperty.call(f.members || {}, uid)
+  return families.some((f) => f && !isFriends(f) && Object.prototype.hasOwnProperty.call(f.members || {}, uid)
     && advancedOffUids(f).includes(uid) && familyOwner(f) !== uid);
 }
 
@@ -271,11 +306,29 @@ async function callerEntitled(request) {
 const createFamily = onCall(callOpts, async (request) => {
   const uid = requireUid(request);
   if (FAMILY_SYNC_POLICY !== 'always' && !(await callerEntitled(request))) {
-    throw new HttpsError('failed-precondition', NEEDS_PACK_TO_START);
+    throw new HttpsError('failed-precondition', askedKind(request.data)
+      ? 'Starting a friend group comes with any Advanced features pack.' : NEEDS_PACK_TO_START);
   }
-  const name = cleanName((request.data || {}).name) || 'Our family';
+  const kind = askedKind(request.data);
+  const name = cleanName((request.data || {}).name) || (kind ? 'Our friends' : 'Our family');
   const keep = (request.data || {}).keep === true;
   const ref = db().collection('families').doc();
+  if (kind === FRIENDS) {
+    await db().runTransaction(async (tx) => {
+      const mine = await tx.get(memberRef(uid));
+      const friends = friendGroupsOf(mine.exists ? mine.data() : null);
+      if (friends.length >= MAX_FRIEND_GROUPS) {
+        throw new HttpsError('resource-exhausted', `You can be in up to ${MAX_FRIEND_GROUPS} friend groups.`);
+      }
+      tx.set(ref, {
+        name, kind: FRIENDS, createdBy: uid, createdAt: FieldValue.serverTimestamp(),
+        members: { [uid]: memberEntry(request.auth) }, memberUids: [uid], ownerUid: uid,
+      });
+      // Only the friend list changes: the person's family and current family stay as they are.
+      tx.set(memberRef(uid), { friendGroupIds: [...friends, ref.id] }, { merge: true });
+    });
+    return { familyId: ref.id, kind: FRIENDS };
+  }
   await db().runTransaction(async (tx) => {
     const mine = await tx.get(memberRef(uid));
     const already = familiesOf(mine.exists ? mine.data() : null);
@@ -294,9 +347,10 @@ const createFamily = onCall(callOpts, async (request) => {
       ownerUid: uid,
       entitled: false,
     });
-    tx.set(memberRef(uid), { familyId: ref.id, familyIds: [...already, ref.id], joinedAt: FieldValue.serverTimestamp() });
+    tx.set(memberRef(uid), { familyId: ref.id, familyIds: [...already, ref.id], joinedAt: FieldValue.serverTimestamp() },
+      { merge: true });
   });
-  return { familyId: ref.id };
+  return { familyId: ref.id, kind: 'family' };
 });
 
 const familyInvite = onCall(callOpts, async (request) => {
@@ -342,15 +396,24 @@ const joinFamily = onCall(callOpts, async (request) => {
       membership: mineSnap.exists ? mineSnap.data() : null, uid, now: Date.now(), keep,
     });
     if (!decision.ok) return decision;
+    const friends = isFriends(famSnap.data());
     if (!decision.alreadyMember) {
       tx.update(ref, { [`members.${uid}`]: memberEntry(request.auth), memberUids: FieldValue.arrayUnion(uid) });
-      const others = familiesOf(mineSnap.exists ? mineSnap.data() : null).filter((id) => id !== ref.id);
-      tx.set(memberRef(uid), { familyId: ref.id, familyIds: [...others, ref.id], joinedAt: FieldValue.serverTimestamp() });
+      const membership = mineSnap.exists ? mineSnap.data() : null;
+      if (friends) {
+        // Only the friend list changes: the person's family and current family stay as they are.
+        const others = friendGroupsOf(membership).filter((id) => id !== ref.id);
+        tx.set(memberRef(uid), { friendGroupIds: [...others, ref.id] }, { merge: true });
+      } else {
+        const others = familiesOf(membership).filter((id) => id !== ref.id);
+        tx.set(memberRef(uid), { familyId: ref.id, familyIds: [...others, ref.id], joinedAt: FieldValue.serverTimestamp() },
+          { merge: true });
+      }
     }
-    return { ...decision, familyId: ref.id, name: famSnap.data().name };
+    return { ...decision, familyId: ref.id, name: famSnap.data().name, kind: friends ? FRIENDS : 'family' };
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
-  return { familyId: result.familyId, name: result.name, alreadyMember: result.alreadyMember };
+  return { familyId: result.familyId, name: result.name, alreadyMember: result.alreadyMember, kind: result.kind };
 });
 
 /** Deletes the shared data of a family nobody is in any more (best effort; nobody can read it anyway). */
@@ -388,7 +451,7 @@ const leaveFamily = onCall(callOpts, async (request) => {
     if (!next) {
       tx.delete(memberRef(target));
     } else {
-      tx.set(memberRef(target), { familyIds: next.familyIds,
+      tx.set(memberRef(target), { familyIds: next.familyIds, friendGroupIds: next.friendGroupIds,
         familyId: next.familyId == null ? FieldValue.delete() : next.familyId }, { merge: true });
     }
     return decision;
@@ -408,6 +471,8 @@ const familyStatus = onCall(callOpts, async (request) => {
   if (!fid) return { familyId: null, entitled: false };
   const famSnap = await familyRef(fid).get();
   if (!famSnap.exists) return { familyId: null, entitled: false };
+  // A friend group shares no plan and no pack, so there is nothing to recompute.
+  if (isFriends(famSnap.data())) return { familyId: fid, entitled: false, kind: FRIENDS };
   const uids = Array.isArray(famSnap.data().memberUids) ? famSnap.data().memberUids : [];
   const allowSnap = await db().doc(PATHS.familyAllowlist).get();
   const allowlist = allowSnap.exists ? allowSnap.data() : null;
@@ -452,9 +517,10 @@ const setMemberAdvanced = onCall(callOpts, async (request) => {
   return { uid: target, on };
 });
 
-/** The family a call is about: [asked] when it is one of the person's, else their current one (null: none). */
+/** The family a call is about: [asked] when it is one of the person's (a friend group counts), else their current
+ *  family (null: none). A friend group is never current, so it is used only when named. */
 function pickFamily(membership, asked) {
-  const mine = familiesOf(membership);
+  const mine = [...familiesOf(membership), ...friendGroupsOf(membership)];
   if (typeof asked === 'string' && asked) return mine.includes(asked) ? asked : null;
   const cur = membership && membership.familyId;
   return typeof cur === 'string' && cur ? cur : null;
@@ -464,7 +530,8 @@ function pickFamily(membership, asked) {
 function decideSwitch(membership, family, uid, asked) {
   if (asked === null) return { ok: true };
   if (typeof asked !== 'string' || !familiesOf(membership).includes(asked)) {
-    return { ok: false, code: 'not-found', message: "You're not in that family." };
+    return { ok: false, code: 'not-found', message: friendGroupsOf(membership).includes(asked)
+      ? "A friend group shares recipes only, so it can't be your current family." : "You're not in that family." };
   }
   const uids = family && Array.isArray(family.memberUids) ? family.memberUids : [];
   if (!uids.includes(uid)) return { ok: false, code: 'not-found', message: "You're not in that family any more." };
@@ -485,7 +552,7 @@ const switchFamily = onCall(callOpts, async (request) => {
     if (!decision.ok) return decision;
     if (!membership) return { ok: true }; // just me, and in no family: nothing to write
     tx.set(memberRef(uid), { familyIds: familiesOf(membership),
-      familyId: asked === null ? FieldValue.delete() : asked }, { merge: true });
+      familyId: asked === null ? FieldValue.delete() : asked }, { merge: true }); // friendGroupIds untouched
     return { ok: true };
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
@@ -496,6 +563,6 @@ module.exports = {
   createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced, advancedOffByOwner,
   familyOwner, ownerAfterLeaving, advancedOffUids, decideMemberAdvanced, ownerSwitchedOff,
   cleanName, makeCode, decideFamilyJoin, decideLeave, memberEntitled, familyEntitled,
-  familiesOf, afterLeaving, pickFamily, decideSwitch,
-  MAX_FAMILY, MAX_FAMILIES_PER_PERSON, INVITE_DAYS, FAMILY_SYNC_POLICY, LINK_BASE, NEEDS_PACK_TO_START,
+  familiesOf, afterLeaving, pickFamily, decideSwitch, isFriends, askedKind, friendGroupsOf,
+  FRIENDS, MAX_FRIEND_GROUPS, MAX_FAMILY, MAX_FAMILIES_PER_PERSON, INVITE_DAYS, FAMILY_SYNC_POLICY, LINK_BASE, NEEDS_PACK_TO_START,
 };
