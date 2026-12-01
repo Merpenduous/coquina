@@ -80,8 +80,15 @@ function identityUsageId(key, now = new Date()) {
   return `id_${key}_${monthKey(now)}`;
 }
 
+/** The daily cap, or null for none (Plus since 2026-12-01). */
 function dailyLimitFor(plus) {
-  return plus ? AI_LIMITS.plusPerDay : AI_LIMITS.freePerDay;
+  const d = plus ? AI_LIMITS.plusPerDay : AI_LIMITS.freePerDay;
+  return d == null ? null : d;
+}
+
+/** Uses the month's spend ceiling still allows at the estimated cost of a use (for "uses left" with no count cap). */
+function usesLeftBySpend(spentMicros, capMicros) {
+  return Math.max(0, Math.floor((capMicros - (Number(spentMicros) || 0)) / Math.round(AI_LIMITS.useEstimateDollars * 1e6)));
 }
 
 /** Today's count stored on a usage doc ({day, dayCount}); 0 when the doc's day is not today. */
@@ -138,9 +145,10 @@ function decide({ userCount, globalCount, plus, source, dayCount = 0, freeGlobal
   const limit = limitFor(plus, source);
   const dailyLimit = dailyLimitFor(plus);
   if (limit != null && userCount >= limit) return { allowed: false, reason: 'limit', limit, dailyLimit };
-  if (dayCount >= dailyLimit) return { allowed: false, reason: 'daily', limit, dailyLimit };
+  if (dailyLimit != null && dayCount >= dailyLimit) return { allowed: false, reason: 'daily', limit, dailyLimit };
   if (!plus && freeGlobalCount >= AI_LIMITS.freeGlobalPerMonth) return { allowed: false, reason: 'global', limit, dailyLimit };
-  if (globalCount >= AI_LIMITS.globalPerMonth || spentMicros >= spendCapMicros()) return { allowed: false, reason: 'global', limit, dailyLimit };
+  const countFull = AI_LIMITS.globalPerMonth != null && globalCount >= AI_LIMITS.globalPerMonth;
+  if (countFull || spentMicros >= spendCapMicros()) return { allowed: false, reason: 'global', limit, dailyLimit };
   return { allowed: true, limit, dailyLimit };
 }
 
@@ -154,11 +162,11 @@ function isBulk(data, kind, plus, source) {
 
 /** Uses a bulk run can still expect this month: what is left under the spend ceiling at the estimated cost a use. */
 function bulkUsesLeft(spentMicros, capMicros) {
-  return Math.max(0, Math.floor((capMicros - (Number(spentMicros) || 0)) / Math.round(AI_LIMITS.bulkUseEstimateDollars * 1e6)));
+  return Math.max(0, Math.floor((capMicros - (Number(spentMicros) || 0)) / Math.round(AI_LIMITS.useEstimateDollars * 1e6)));
 }
 
 module.exports = {
   isBulk, bulkUsesLeft,
   monthKey, resetDate, isoDate, userUsageId, globalUsageId, freeGlobalUsageId, costMicros, spendCapMicros, limitFor, limitMessage, globalMessage, decide, MONTHS,
-  dayKey, identityKey, identityUsageId, dailyLimitFor, dayCountOf, dailyMessage,
+  dayKey, identityKey, identityUsageId, dailyLimitFor, dayCountOf, dailyMessage, usesLeftBySpend,
 };

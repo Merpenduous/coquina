@@ -18,16 +18,16 @@ test('limits are the agreed numbers', () => {
   assert.equal(AI_LIMITS.freePerMonth, 15);
   assert.equal(AI_LIMITS.freeGlobalPerMonth, 300);
   assert.equal(AI_LIMITS.plusPerMonth, 300);
-  assert.equal(AI_LIMITS.globalPerMonth, 2325);
+  assert.equal(AI_LIMITS.globalPerMonth, null, 'no app-wide count since 2026-12-01');
   assert.equal(AI_LIMITS.freePerDay, 15);
-  assert.equal(AI_LIMITS.plusPerDay, 75);
+  assert.equal(AI_LIMITS.plusPerDay, null, 'no Plus/family daily cap since 2026-12-01');
 });
 
 test('decide: daily soft cap comes after the monthly limit and before the global cap', () => {
   assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: false, dayCount: 15 }).reason, 'daily');
   assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: false, dayCount: 14 }).allowed, true);
   assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: true, dayCount: 15 }).allowed, true);
-  assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: true, dayCount: 75 }).reason, 'daily');
+  assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: true, source: 'FAMILY', dayCount: 5000 }).allowed, true);
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false, dayCount: 15 }).reason, 'limit');
   assert.equal(quota.decide({ userCount: 3, globalCount: 2325, plus: false, dayCount: 15 }).reason, 'daily');
   assert.equal(quota.dayKey(NOV), '2026-11-22');
@@ -78,7 +78,7 @@ test('decide: free, plus and global cap', () => {
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false }).reason, 'limit');
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: true }).allowed, true);
   assert.equal(quota.decide({ userCount: 300, globalCount: 0, plus: true }).reason, 'limit');
-  assert.equal(quota.decide({ userCount: 0, globalCount: 2325, plus: true }).reason, 'global');
+  assert.equal(quota.decide({ userCount: 0, globalCount: 100000, plus: true, source: 'FAMILY' }).allowed, true, 'no count cap');
   // a person already at their own limit hears about their limit, not the global one
   assert.equal(quota.decide({ userCount: 15, globalCount: 2325, plus: false }).reason, 'limit');
 });
@@ -110,10 +110,10 @@ test('decide: family has no monthly cap; its daily cap and the app-wide caps sti
   assert.equal(quota.limitFor(true), 300);
   assert.equal(quota.limitFor(false, 'NONE'), 15);
   assert.deepEqual(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY' }),
-    { allowed: true, limit: null, dailyLimit: 75 });
+    { allowed: true, limit: null, dailyLimit: null });
   assert.equal(quota.decide({ userCount: 300, globalCount: 0, plus: true, source: 'PLAY' }).reason, 'limit');
-  assert.equal(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY', dayCount: 75 }).reason, 'daily');
-  assert.equal(quota.decide({ userCount: 5000, globalCount: 2325, plus: true, source: 'FAMILY' }).reason, 'global');
+  assert.equal(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY', dayCount: 60 }).allowed, true);
+  assert.equal(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY', spentMicros: 175000000 }).reason, 'global');
   // a FAMILY source without Plus means nothing
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false, source: 'FAMILY' }).reason, 'limit');
 });
@@ -222,6 +222,20 @@ test('hosting has a delete-account page (in-app path, email route, 30 days) and 
   assert.match(page, /Google account/);
   const privacy = fs.readFileSync(path.join(pub, 'privacy', 'index.html'), 'utf8');
   assert.match(privacy, /href="\/delete-account"/);
+});
+
+// Todd's change (2026-12-01): "Lift limits on daily and monthly advanced features".
+test('no daily or app-wide count cap: only the spend ceiling stops family use; uses left come from it', () => {
+  const ledger = require('../functions/lib/ledger');
+  assert.equal(quota.dailyLimitFor(true), null);
+  assert.equal(quota.dailyLimitFor(false), 15);
+  assert.equal(ledger.caps({ packActions: 75 }).count, null);
+  assert.equal(ledger.caps({ bonusMicros: 1575000 }).spendMicros, 176575000);
+  assert.deepEqual(ledger.decideLedger({ balance: 5, cost: 1, globalCount: 999999, spentMicros: 0 }), { allowed: true });
+  assert.equal(ledger.decideLedger({ balance: 5, cost: 1, globalCount: 0, spentMicros: 175000000 }).reason, 'global');
+  assert.equal(quota.usesLeftBySpend(0, 175000000), 5833);
+  assert.equal(quota.usesLeftBySpend(174990000, 175000000), 0);
+  assert.equal(quota.usesLeftBySpend(200000000, 175000000), 0);
 });
 
 // Todd's change (2026-12-01): "if someone is trying to run a tidy everything, let them".
