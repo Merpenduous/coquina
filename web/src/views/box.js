@@ -202,6 +202,7 @@ function drawBar(bar, all, list, draw) {
 
 /** Where picked recipes can go: the current family's box, then each friend group's. */
 function sendTargets() {
+  if (hiddenFeatures().has('groups')) return []; // Experience hides Groups
   const out = state.familyId ? [{ id: null, short: 'family', label: state.family?.name || 'Family', kind: 'Family' }] : [];
   for (const g of friendGroupList()) out.push({ id: g.id, short: g.name || 'friend group', label: g.name || 'Friend group', kind: 'Friend Group' });
   return out;

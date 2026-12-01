@@ -5,7 +5,7 @@
 // and from a small ⋯ button, because touch screens have no right-click. Shift+right-click, or right-clicking selected
 // text, still gives the browser's own menu so copy works.
 import { h, toast } from '../dom.js';
-import { state, uid, space, inFamilySpace, familySpaceId } from '../store.js';
+import { state, uid, space, inFamilySpace, familySpaceId, hiddenFeatures } from '../store.js';
 import { photoUrlOf, pushFields, createDoc, shareRecipe } from '../firebase.js';
 import { recipeSnapshot, newWishFields } from '../model.js';
 import { planRecipeDialog } from './plan.js';
@@ -37,7 +37,7 @@ export function toggleFavorite(r) {
 export function recipeActions(r0) {
   const r = state.recipes.get(r0.id) || r0;
   return [
-    ['Add to day', '📅', () => planRecipeDialog(r)],
+    hiddenFeatures().has('plan') ? null : ['Add to day', '📅', () => planRecipeDialog(r)],
     inFamilySpace() ? ['Sounds good', '👍', () => soundsGood(r)] : null,
     [r.favorite ? 'Remove from favorites' : 'Add to favorites', r.favorite ? '♥' : '♡', () => toggleFavorite(r)],
   ].filter(Boolean);

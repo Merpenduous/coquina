@@ -2,7 +2,7 @@
 // store shows only under that store (app 1.0.8). Ticking an item marks it bought (`checked: true`), as on the phone.
 // The phone keeps the stores list and aisle orders to itself; here the stores are the distinct `store` names.
 import { h, add, toast, confirmDialog, dialog } from '../dom.js';
-import { state, uid, space } from '../store.js';
+import { state, uid, space, hiddenFeatures } from '../store.js';
 import { entryRecipe } from './plan.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, groceryKey, listOf, newGroceryFields, parseQuantity, displayName } from '../model.js';
@@ -154,6 +154,7 @@ function shopBar(main, open) {
       .catch(() => toast("Couldn't check them all off. Check your connection."));
   };
   if (chain === 'kroger') {
+    if (hiddenFeatures().has('kroger')) return null; // Experience hides Kroger cart
     const s = krogerStatus(() => { main.replaceChildren(); renderGrocery(main); });
     if (!s?.enabled) return null;
     return h('div.shopbar', h('button.btn', { onclick: async () => markBought(await krogerCart(open)) }, 'Send to Kroger cart'));
@@ -303,7 +304,8 @@ export async function addPlanToGrocery(entries) {
     const res = await addToGrocery(jobs);
     const meals = jobs.length - res.skipped;
     toast(meals ? `Added ${meals} meal${meals === 1 ? '' : 's'} to your list${res.skipped ? ` (${res.skipped} already there)` : ''}`
-      : 'Those meals are already on your list.', { action: 'Open list', onAction: () => { location.hash = '#/grocery'; } });
+      : 'Those meals are already on your list.',
+    hiddenFeatures().has('list') ? {} : { action: 'Open list', onAction: () => { location.hash = '#/grocery'; } });
   } catch {
     toast("Couldn't add everything. Check your connection.");
   }

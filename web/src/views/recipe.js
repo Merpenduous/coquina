@@ -1,7 +1,7 @@
 // One recipe: read it, mark favourite, rate, edit notes and title, plan it, delete it. No "Add to grocery list" here
 // (Todd, 2026-11-30): the list comes from the meal plan.
 import { h, add, letterTile, toast, dialog, confirmDialog } from '../dom.js';
-import { state, uid, inFamilySpace } from '../store.js';
+import { state, uid, inFamilySpace, hiddenFeatures } from '../store.js';
 import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
 import {
   amountText, minutesText, totalMinutes, scaleAmount, mergeIngredients, mergeSteps, ingredientsToText, stepsToText,
@@ -132,7 +132,8 @@ export function recipePage(main, r, host) {
   const inFamily = inFamilySpace();
   const mayChange = !host || host.canChange;
   const mayRemove = !host || (host.canRemove ?? host.canChange);
-  const mayPlan = !host || (host.canPlan ?? inFamily);
+  // Experience hiding Plan: no way onto a plan you can't see.
+  const mayPlan = !hiddenFeatures().has('plan') && (!host || (host.canPlan ?? inFamily));
 
   add(main,
     h('p.crumb', h('a', { href: back[0] }, back[1])),
