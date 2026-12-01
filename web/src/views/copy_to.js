@@ -1,0 +1,69 @@
+// Copy to… (Todd, 2026-12-01; twin of coquina-app CopyTo.tsx): "Pull into my box" and "Save to my box" became one
+// button that asks where: My box, the family box and each of your groups, leaving out the box you're looking at.
+// Always a copy, never a move. A box that already has the recipe (the family box's rule: same title and source
+// address, else same title and ingredient names) is skipped, and says so. The family box goes through the same
+// addToFamilyBox call as Add, so the owner still approves what a member sends. A group gets a copy shared by you,
+// with only a web photo (as the app shares one).
+import { h, dialog } from '../dom.js';
+import { state, uid } from '../store.js';
+import { pushFields, watchGroupRecipes } from '../firebase.js';
+import { newId, newRecipeFields } from '../model.js';
+import { fingerprint, pulledSource } from '../family_box.js';
+
+/** Where a copy can go, leaving out [here] ('mine' | 'family' | {group: id}). */
+export function copyDestinations(here) {
+  const out = [];
+  if (here !== 'mine') out.push({ key: 'mine', label: 'My box' });
+  if (state.familyId && state.family && here !== 'family') out.push({ key: 'family', label: 'Family box' });
+  const groups = [...(state.groups?.values() || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  for (const g of groups) if (typeof here === 'string' || here.group !== g.id) out.push({ key: `group:${g.id}`, label: g.name || 'Group' });
+  return out;
+}
+
+/** Asks where; resolves to a destination key, or null when closed. */
+export function pickDestination(here) {
+  const list = copyDestinations(here);
+  return dialog('Copy to', (close) => h('div.copy-to',
+    list.length ? h('div.pick-list', list.map((d) => h('button.pick', { type: 'button', onclick: () => close(d.key) }, d.label)))
+      : h('p.muted', 'There is nowhere else to copy it. Join a family or a group first.')));
+}
+
+/** The person's own boxes already have it? */
+export function inMyBox(fields) {
+  const fp = fingerprint(fields);
+  return [...state.recipes.values()].some((x) => fingerprint(x) === fp);
+}
+
+function groupRecipesOnce(gid) {
+  return new Promise((resolve) => {
+    let unsub = null;
+    let done = false;
+    const finish = (m) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      unsub?.();
+      resolve(m);
+    };
+    const timer = setTimeout(() => finish(new Map()), 6000);
+    unsub = watchGroupRecipes(gid, (docs) => finish(docs), () => finish(new Map()));
+    if (done) unsub?.();
+  });
+}
+
+function myName() {
+  return state.user?.displayName?.split(' ')[0] || state.user?.email?.split('@')[0] || 'Me';
+}
+
+/** A copy of [fields] (a recipe's fields from anywhere) shared to group [gid]. Returns what to tell the person. */
+export async function copyToGroup(gid, fields) {
+  const name = state.groups?.get(gid)?.name || 'the group';
+  const fp = fingerprint(fields);
+  const there = await groupRecipesOnce(gid);
+  if ([...there.values()].some((x) => fingerprint(x) === fp)) return `${name} already has this recipe, so it was skipped.`;
+  const now = Date.now();
+  const f = newRecipeFields(pulledSource(fields), now);
+  delete f.photoRef; // a group never carries a backed-up photo (members couldn't read it), as in the app's GroupDocs
+  await pushFields(`groups/${gid}`, 'recipes', newId(), { ...f, ownerUid: uid(), ownerName: myName(), sharedAt: now });
+  return `Copied to ${name}.`;
+}
