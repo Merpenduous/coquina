@@ -18,18 +18,18 @@ test('limits are the agreed numbers', () => {
   assert.equal(AI_LIMITS.freePerMonth, 15);
   assert.equal(AI_LIMITS.freeGlobalPerMonth, 300);
   assert.equal(AI_LIMITS.plusPerMonth, 300);
-  assert.equal(AI_LIMITS.globalPerMonth, 2000);
+  assert.equal(AI_LIMITS.globalPerMonth, 2325);
   assert.equal(AI_LIMITS.freePerDay, 15);
-  assert.equal(AI_LIMITS.plusPerDay, 60);
+  assert.equal(AI_LIMITS.plusPerDay, 75);
 });
 
 test('decide: daily soft cap comes after the monthly limit and before the global cap', () => {
   assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: false, dayCount: 15 }).reason, 'daily');
   assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: false, dayCount: 14 }).allowed, true);
   assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: true, dayCount: 15 }).allowed, true);
-  assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: true, dayCount: 60 }).reason, 'daily');
+  assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: true, dayCount: 75 }).reason, 'daily');
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false, dayCount: 15 }).reason, 'limit');
-  assert.equal(quota.decide({ userCount: 3, globalCount: 2000, plus: false, dayCount: 15 }).reason, 'daily');
+  assert.equal(quota.decide({ userCount: 3, globalCount: 2325, plus: false, dayCount: 15 }).reason, 'daily');
   assert.equal(quota.dayKey(NOV), '2026-11-22');
   assert.equal(quota.dayCountOf({ day: '2026-11-22', dayCount: 4 }, NOV), 4);
   assert.equal(quota.dayCountOf({ day: '2026-11-21', dayCount: 4 }, NOV), 0);
@@ -78,9 +78,9 @@ test('decide: free, plus and global cap', () => {
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false }).reason, 'limit');
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: true }).allowed, true);
   assert.equal(quota.decide({ userCount: 300, globalCount: 0, plus: true }).reason, 'limit');
-  assert.equal(quota.decide({ userCount: 0, globalCount: 2000, plus: true }).reason, 'global');
+  assert.equal(quota.decide({ userCount: 0, globalCount: 2325, plus: true }).reason, 'global');
   // a person already at their own limit hears about their limit, not the global one
-  assert.equal(quota.decide({ userCount: 15, globalCount: 2000, plus: false }).reason, 'limit');
+  assert.equal(quota.decide({ userCount: 15, globalCount: 2325, plus: false }).reason, 'limit');
 });
 
 test('spend: real dollars per call, and $175 a month stops everyone (Plus too)', () => {
@@ -110,10 +110,10 @@ test('decide: family has no monthly cap; its daily cap and the app-wide caps sti
   assert.equal(quota.limitFor(true), 300);
   assert.equal(quota.limitFor(false, 'NONE'), 15);
   assert.deepEqual(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY' }),
-    { allowed: true, limit: null, dailyLimit: 60 });
+    { allowed: true, limit: null, dailyLimit: 75 });
   assert.equal(quota.decide({ userCount: 300, globalCount: 0, plus: true, source: 'PLAY' }).reason, 'limit');
-  assert.equal(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY', dayCount: 60 }).reason, 'daily');
-  assert.equal(quota.decide({ userCount: 5000, globalCount: 2000, plus: true, source: 'FAMILY' }).reason, 'global');
+  assert.equal(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY', dayCount: 75 }).reason, 'daily');
+  assert.equal(quota.decide({ userCount: 5000, globalCount: 2325, plus: true, source: 'FAMILY' }).reason, 'global');
   // a FAMILY source without Plus means nothing
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false, source: 'FAMILY' }).reason, 'limit');
 });
@@ -222,4 +222,22 @@ test('hosting has a delete-account page (in-app path, email route, 30 days) and 
   assert.match(page, /Google account/);
   const privacy = fs.readFileSync(path.join(pub, 'privacy', 'index.html'), 'utf8');
   assert.match(privacy, /href="\/delete-account"/);
+});
+
+// Todd's change (2026-12-01): "if someone is trying to run a tidy everything, let them".
+test('isBulk: only a family account, only marked everything, only a Tidy kind', () => {
+  const e = { bulk: 'everything' };
+  for (const k of ['tidy', 'tidybatch', 'organize', 'simplify']) assert.equal(quota.isBulk(e, k, true, 'FAMILY'), true, k);
+  assert.equal(quota.isBulk(e, 'ask', true, 'FAMILY'), false);
+  assert.equal(quota.isBulk(e, 'scan', true, 'FAMILY'), false);
+  assert.equal(quota.isBulk(e, 'tidy', true, 'PLAY'), false);
+  assert.equal(quota.isBulk(e, 'tidy', false, 'NONE'), false);
+  assert.equal(quota.isBulk({ bulk: true }, 'tidy', true, 'FAMILY'), false);
+  assert.equal(quota.isBulk({}, 'tidy', true, 'FAMILY'), false);
+  assert.equal(quota.isBulk(null, 'tidy', true, 'FAMILY'), false);
+  // uses left under the spend ceiling at 3c a use
+  assert.equal(quota.bulkUsesLeft(0, 175000000), 5833);
+  assert.equal(quota.bulkUsesLeft(174990000, 175000000), 0);
+  assert.equal(quota.bulkUsesLeft(180000000, 175000000), 0);
+  assert.equal(quota.bulkUsesLeft(undefined, 30000), 1);
 });
