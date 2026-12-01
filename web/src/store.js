@@ -225,7 +225,7 @@ export function setUser(user) {
           watchFamily(fid);
         }
         changed();
-      }, () => { state.familyId = null; watchFamily(null); }));
+      }, () => { state.familyId = null; watchFamily(null); changed(); }));
     } else {
       pickSpace();
     }
