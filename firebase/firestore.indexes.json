@@ -27,6 +27,13 @@
         { "order": "DESCENDING", "queryScope": "COLLECTION" },
         { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
       ]
-    }
+    },
+    { "collectionGroup": "recipes", "fieldPath": "ingredients", "indexes": [] },
+    { "collectionGroup": "recipes", "fieldPath": "steps", "indexes": [] },
+    { "collectionGroup": "recipes", "fieldPath": "simplifiedSteps", "indexes": [] },
+    { "collectionGroup": "recipes", "fieldPath": "_ts", "indexes": [] },
+    { "collectionGroup": "recipes", "fieldPath": "notes", "indexes": [] },
+    { "collectionGroup": "recipes", "fieldPath": "description", "indexes": [] },
+    { "collectionGroup": "recipes", "fieldPath": "sourceUrl", "indexes": [] }
   ]
 }
