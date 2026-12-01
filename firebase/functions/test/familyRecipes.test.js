@@ -1,0 +1,50 @@
+// Standalone family box (2026-12-01): the pure decisions in familyRecipes.js.
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const R = require('../familyRecipes');
+
+test('fingerprint: same recipe from two people matches; same name with other ingredients does not', () => {
+  const a = { title: 'Mac and Cheese', ingredients: [{ raw: '8 oz macaroni', name: 'macaroni' }, { raw: '2 cups cheddar', name: 'Cheddar' }] };
+  const b = { title: '  mac and  cheese ', ingredients: [{ raw: '2 cups cheddar', name: 'cheddar' }, { raw: '8 oz macaroni', name: 'macaroni' }] };
+  const c = { title: 'Mac and Cheese', ingredients: [{ raw: 'shells', name: 'shells' }, { raw: 'gruyere', name: 'gruyere' }] };
+  assert.equal(R.idOf(R.fingerprintOf(a)), R.idOf(R.fingerprintOf(b)));
+  assert.notEqual(R.idOf(R.fingerprintOf(a)), R.idOf(R.fingerprintOf(c)));
+  assert.match(R.idOf('x'), /^[0-9a-f]{24}$/);
+});
+
+test('fingerprint: a source web address wins over ingredients (an edited copy of the same page still matches)', () => {
+  const a = { title: 'Soup', sourceUrl: 'https://www.example.com/soup/?utm=1', ingredients: [{ name: 'onion' }] };
+  const b = { title: 'soup', sourceUrl: 'http://example.com/soup', ingredients: [{ name: 'leek' }] };
+  assert.equal(R.fingerprintOf(a), R.fingerprintOf(b));
+});
+
+test("cleanFields drops the adder's own marks and phone-only photos; refuses untitled or huge", () => {
+  const f = R.cleanFields({ id: 'x', title: ' Soup ', favorite: true, rating: 5, notes: 'mine', photoRef: 'p', photo: '/phone/a.jpg', steps: [] });
+  assert.deepEqual(f, { title: 'Soup', steps: [] });
+  assert.equal(R.cleanFields({ title: ' ' }), null);
+  assert.equal(R.cleanFields({ title: 'x', big: 'y'.repeat(90 * 1024) }), null);
+  assert.equal(R.cleanFields(null), null);
+});
+
+test('entryOf and chunk', () => {
+  assert.deepEqual(R.entryOf('a', { title: 'Soup', prepMinutes: 5, cookMinutes: 10, servings: 2, tags: ['easy'] }, 'u', true),
+    { i: 'a', t: 'Soup', by: 'u', tg: ['easy'], m: 15, s: 2, ph: true });
+  const many = Array.from({ length: R.INDEX_PART + 1 }, (_, k) => ({ i: String(k).padStart(5, '0') }));
+  assert.deepEqual(R.chunk(many).map((p) => p.length), [R.INDEX_PART, 1]);
+});
+
+test('decideRemove: the adder or the owner', () => {
+  const family = { memberUids: ['a', 'b', 'c'] };
+  assert.deepEqual(R.decideRemove({ family, uid: 'b', addedBy: 'b', ownerUid: 'a' }), { ok: true });
+  assert.deepEqual(R.decideRemove({ family, uid: 'a', addedBy: 'b', ownerUid: 'a' }), { ok: true });
+  assert.equal(R.decideRemove({ family, uid: 'c', addedBy: 'b', ownerUid: 'a' }).code, 'permission-denied');
+  assert.equal(R.decideRemove({ family, uid: 'z', addedBy: 'z', ownerUid: 'a' }).code, 'permission-denied');
+});
+
+test('visiblePending: the owner sees all, a member only their own', () => {
+  const rows = [{ id: '1', submittedBy: 'a' }, { id: '2', submittedBy: 'b' }];
+  assert.deepEqual(R.visiblePending(rows, 'b', false).map((r) => r.id), ['2']);
+  assert.deepEqual(R.visiblePending(rows, 'z', true).map((r) => r.id), ['1', '2']);
+});

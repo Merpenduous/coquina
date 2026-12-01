@@ -1,0 +1,402 @@
+// Standalone family box (Todd, 2026-12-01: "the family box should be a standalone box, and members can add to it from
+// their personal box", "select all" / "add to family recipes", and "de-duplicate family box if family members all try
+// to move something into it"). It replaces the live view over every member's own box (familyBox.js lists).
+//
+//   families/{fid}/familyBox/{id}        one family recipe: {fields, fp, addedBy, addedByName, addedAt, updatedAt,
+//                                        photoPath?}. Server only: no client reads or writes it.
+//   families/{fid}/familyBoxIndex/{n}    the titles, ≤ INDEX_PART entries a doc: {part, entries: [{i, t, tg?, m?, s?,
+//                                        ph?, by}], at}. Members read it (firestore.rules); only the server writes it.
+//   families/{fid}/familyBox/{id}/{hash}.jpg in Storage: the recipe's photo, copied here from the adder's own backed-up
+//                                        photo (server side, nothing uploads from the phone). Nobody reads it directly.
+//
+//   addToFamilyBox({familyId?, recipes: [{fields, photoRef?}]})   any member, ≤ MAX_ADD a call
+//        -> {added, updated, duplicates: [title], invalid, results: [{outcome, id}] in the order sent}
+//           outcome 'added' | 'updated' (the family copy is now this one) | 'duplicate' (another member's copy of the
+//           same recipe is there; nothing changed) | 'invalid'. "Move to family recipes" removes the person's own
+//           copy only for added / updated.
+//   familyBoxExport({familyId?, after?})                           any member: up to EXPORT_PAGE recipes (no photos)
+//        -> {recipes: [{id, fields}], next}    for "copy all the family's recipes" when leaving
+//   removeFromFamilyBox({familyId?, ids})                          the member who added it, or the family's owner
+//   familyBoxRecipe({familyId?, id, photo?})                       any member -> {recipe, addedBy, addedByName, photo?}
+//
+// Owner approval (Todd, 2026-12-01: "the family owner needs to approve everything that moves in"): a member who is
+// not the owner sends to families/{fid}/familyBoxPending/{id} (server only, same id) and gets 'pending' back. The owner
+// lists, approves or declines them (familyBoxPending, decideFamilyBoxPending: some or all, FAMILY_DECIDE_MAX a call);
+// a member lists only their own. Approval checks duplicates again. The owner's own adds go straight in.
+//
+// De-duplication: a recipe's id in the family box is a hash of what it IS (fingerprintOf: the title plus the
+// ingredient names, or the title plus the source web address when it has one). The same recipe added by two members,
+// or pulled into two boxes and added back by both, lands on the same id: the first add wins and later adds by others
+// are reported as duplicates. The adder adding it again updates the family copy. Recipes that only share a name have
+// different ingredients, so they stay apart.
+'use strict';
+
+const crypto = require('node:crypto');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { getFirestore } = require('firebase-admin/firestore');
+const { REGION, AI_ENFORCE_APP_CHECK, WEB_ORIGINS } = require('./config');
+
+const BOX = 'familyBox';
+const INDEX = 'familyBoxIndex';
+const PENDING = 'familyBoxPending';
+const DECIDE_MAX = 150;
+const MAX_ADD = 40;
+const MAX_FIELDS_BYTES = 80 * 1024;
+const INDEX_PART = 800;
+const PHOTO_REF = /^users\/([A-Za-z0-9_-]{1,128})\/recipes\/([A-Za-z0-9_-]{1,128})\/([0-9a-f]{32})\.jpg$/;
+const MAX_PHOTO_BYTES = 512 * 1024;
+// The adder's own marks never go to the family (same list as familyBox.js).
+const PRIVATE_FIELDS = ['id', '_ts', '_m', 'isDeleted', 'photoRef', 'favorite', 'rating', 'easeRating', 'cookedCount',
+  'makeSecondsTotal', 'makeTimedCount', 'boxId', 'notes'];
+
+const inEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
+const callOpts = { region: REGION, enforceAppCheck: AI_ENFORCE_APP_CHECK && !inEmulator, cors: WEB_ORIGINS, timeoutSeconds: 120 };
+
+const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Pure: the ingredient's name for matching ("2 cups grated cheddar" and {name: "cheddar"} both count). */
+function ingredientName(i) {
+  if (typeof i === 'string') return norm(i).replace(/\b\d+\b/g, '').replace(/\s+/g, ' ').trim();
+  if (!i || typeof i !== 'object') return '';
+  if (typeof i.name === 'string' && i.name.trim()) return norm(i.name);
+  return ingredientName(i.raw);
+}
+
+/** Pure: a web address without its scheme, "www.", query or trailing slash. */
+function cleanUrl(u) {
+  if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) return '';
+  try {
+    const x = new URL(u);
+    return `${x.hostname.replace(/^www\./, '')}${x.pathname.replace(/\/+$/, '')}`.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+/** Pure: what makes two recipes the same one. */
+function fingerprintOf(fields) {
+  const title = norm(fields && fields.title);
+  const url = cleanUrl(fields && fields.sourceUrl);
+  if (url) return `u|${title}|${url}`;
+  const names = [...new Set((Array.isArray(fields && fields.ingredients) ? fields.ingredients : []).map(ingredientName).filter(Boolean))].sort();
+  return `i|${title}|${names.join(',')}`;
+}
+
+/** Pure: the family box id for a fingerprint (24 hex characters). */
+const idOf = (fp) => crypto.createHash('sha256').update(fp).digest('hex').slice(0, 24);
+
+/** Pure: the fields a member may put in the family box, or null when it isn't a recipe. */
+function cleanFields(fields) {
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return null;
+  if (typeof fields.title !== 'string' || !fields.title.trim()) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(fields)) if (!PRIVATE_FIELDS.includes(k) && v !== undefined) out[k] = v;
+  if (typeof out.photo === 'string' && !/^https?:\/\//.test(out.photo)) delete out.photo;
+  out.title = out.title.trim().slice(0, 200);
+  if (Buffer.byteLength(JSON.stringify(out)) > MAX_FIELDS_BYTES) return null;
+  return out;
+}
+
+/** Pure: one index entry. */
+function entryOf(id, fields, by, hasPhoto) {
+  const n = (v) => (Number.isFinite(v) && v > 0 ? Math.trunc(v) : null);
+  const m = n(fields.totalMinutes) ?? (n(fields.prepMinutes) || n(fields.cookMinutes) ? (n(fields.prepMinutes) || 0) + (n(fields.cookMinutes) || 0) : null);
+  const e = { i: id, t: String(fields.title).slice(0, 140), by };
+  const tg = (Array.isArray(fields.tags) ? fields.tags : []).filter((x) => typeof x === 'string').slice(0, 8).map((x) => x.slice(0, 40));
+  if (tg.length) e.tg = tg;
+  if (m) e.m = m;
+  if (n(fields.servings)) e.s = n(fields.servings);
+  if (hasPhoto || (typeof fields.photo === 'string' && /^https?:\/\//.test(fields.photo))) e.ph = true;
+  return e;
+}
+
+/** Pure: entries -> index parts, in id order. */
+function chunk(entries) {
+  const sorted = [...entries].sort((a, b) => (a.i < b.i ? -1 : a.i > b.i ? 1 : 0));
+  const parts = [];
+  for (let k = 0; k < sorted.length; k += INDEX_PART) parts.push(sorted.slice(k, k + INDEX_PART));
+  return parts;
+}
+
+/** Pure: may [uid] remove a family recipe added by [addedBy] from [family]? */
+function decideRemove({ family, uid, addedBy, ownerUid }) {
+  const members = family && Array.isArray(family.memberUids) ? family.memberUids : [];
+  if (!members.includes(uid)) return { ok: false, code: 'permission-denied', message: "You're not in that family any more." };
+  if (uid !== addedBy && uid !== ownerUid) {
+    return { ok: false, code: 'permission-denied', message: "Only the person who added it, or the family's owner, can remove it." };
+  }
+  return { ok: true };
+}
+
+const db = () => getFirestore();
+
+/** The caller's family (the named one if they are in it, else their current one) and its data. */
+async function familyOf(request) {
+  if (!request.auth || !request.auth.uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const uid = request.auth.uid;
+  const { pickFamily } = require('./families');
+  const mine = await db().collection('familyMembers').doc(uid).get();
+  const fid = pickFamily(mine.exists ? mine.data() : null, (request.data || {}).familyId);
+  if (!fid) throw new HttpsError('not-found', "You're not in a family.");
+  const snap = await db().collection('families').doc(fid).get();
+  const family = snap.exists ? snap.data() : null;
+  if (!family || !(family.memberUids || []).includes(uid)) throw new HttpsError('permission-denied', "You're not in that family any more.");
+  return { uid, fid, family, ref: snap.ref };
+}
+
+/** Rewrites the index in [tx] after [change] (entries map: id -> entry | null to drop). */
+async function rewriteIndex(tx, famRef, change) {
+  const snap = await tx.get(famRef.collection(INDEX));
+  const all = new Map();
+  for (const d of snap.docs) for (const e of d.get('entries') || []) if (e && e.i) all.set(e.i, e);
+  for (const [id, e] of change) {
+    if (e === null) all.delete(id);
+    else all.set(id, e);
+  }
+  const parts = chunk([...all.values()]);
+  const at = Date.now();
+  parts.forEach((entries, part) => tx.set(famRef.collection(INDEX).doc(String(part)), { part, entries, at }));
+  for (const d of snap.docs) if (Number(d.id) >= parts.length) tx.delete(d.ref);
+}
+
+const addToFamilyBox = onCall(callOpts, async (request) => {
+  const { uid, fid, family, ref: famRef } = await familyOf(request);
+  const list = (request.data || {}).recipes;
+  if (!Array.isArray(list) || list.length === 0 || list.length > MAX_ADD) {
+    throw new HttpsError('invalid-argument', `Send 1 to ${MAX_ADD} recipes at a time.`);
+  }
+  const name = (family.members && family.members[uid] && family.members[uid].name) || 'Member';
+  const wanted = new Map(); // id -> {fields, fp, photoRef}
+  const order = []; // per recipe sent: its id, or null when invalid
+  let invalid = 0;
+  for (const r of list) {
+    const fields = cleanFields(r && r.fields);
+    if (!fields) { invalid++; order.push(null); continue; }
+    const fp = fingerprintOf(fields);
+    const id = idOf(fp);
+    order.push(id);
+    if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true });
+  }
+  // Photos first (best effort): the adder's own backed-up photo, copied inside the bucket.
+  const photos = new Map();
+  const { getStorage } = require('firebase-admin/storage');
+  await Promise.all([...wanted].map(async ([id, w]) => {
+    const m = typeof w.photoRef === 'string' ? PHOTO_REF.exec(w.photoRef) : null;
+    if (!m || m[1] !== uid) return;
+    try {
+      const bucket = getStorage().bucket();
+      const dest = `families/${fid}/${BOX}/${id}/${m[3]}.jpg`;
+      const [exists] = await bucket.file(dest).exists();
+      if (!exists) {
+        const [meta] = await bucket.file(w.photoRef).getMetadata();
+        if (!(Number(meta.size) > 0 && Number(meta.size) <= MAX_PHOTO_BYTES)) return;
+        await bucket.file(w.photoRef).copy(bucket.file(dest));
+      }
+      photos.set(id, dest);
+    } catch (e) {
+      console.warn('family box photo skipped', e && e.code);
+    }
+  }));
+  const { familyOwner } = require('./families');
+  const isOwner = familyOwner(family) === uid;
+  const result = await db().runTransaction(async (tx) => {
+    const refs = [...wanted.keys()].map((id) => famRef.collection(BOX).doc(id));
+    const snaps = refs.length ? await tx.getAll(...refs) : [];
+    const pendRefs = isOwner ? [] : [...wanted.keys()].map((id) => famRef.collection(PENDING).doc(id));
+    const pendSnaps = pendRefs.length ? await tx.getAll(...pendRefs) : [];
+    const out = { added: 0, updated: 0, pending: 0, duplicates: [], invalid };
+    const outcome = new Map();
+    const change = new Map();
+    const writes = [];
+    snaps.forEach((s, k) => {
+      const id = refs[k].id;
+      const w = wanted.get(id);
+      const photoPath = photos.get(id) || (s.exists ? s.get('photoPath') : null) || null;
+      if (s.exists && s.get('addedBy') !== uid && (family.memberUids || []).includes(s.get('addedBy'))) {
+        out.duplicates.push(String(s.get('fields.title') || w.fields.title));
+        outcome.set(id, 'duplicate');
+        return;
+      }
+      if (!isOwner) {
+        const p = pendSnaps[k];
+        if (p.exists && p.get('submittedBy') !== uid) {
+          out.duplicates.push(String(p.get('fields.title') || w.fields.title));
+          outcome.set(id, 'duplicate');
+          return;
+        }
+        const pend = { fields: w.fields, fp: w.fp, submittedBy: uid, submittedByName: name, submittedAt: Date.now(), move: w.move };
+        if (photos.get(id)) pend.photoPath = photos.get(id);
+        writes.push([pendRefs[k], pend, false]);
+        out.pending++;
+        outcome.set(id, 'pending');
+        return;
+      }
+      const doc = { fields: w.fields, fp: w.fp, addedBy: uid, addedByName: name, updatedAt: Date.now() };
+      if (photoPath) doc.photoPath = photoPath;
+      if (!s.exists) { doc.addedAt = Date.now(); out.added++; } else out.updated++;
+      outcome.set(id, s.exists ? 'updated' : 'added');
+      writes.push([refs[k], doc, s.exists]);
+      change.set(id, entryOf(id, w.fields, uid, !!photoPath));
+    });
+    if (change.size > 0) await rewriteIndex(tx, famRef, change);
+    for (const [r, d, existed] of writes) tx.set(r, d, { merge: existed });
+    // A recipe sent twice in one call: the second is a duplicate of the first.
+    const seen = new Set();
+    out.results = order.map((id) => {
+      if (id === null) return { outcome: 'invalid', id: null };
+      const o = seen.has(id) ? 'duplicate' : outcome.get(id);
+      seen.add(id);
+      return { outcome: o, id };
+    });
+    return out;
+  });
+  return result;
+});
+
+const removeFromFamilyBox = onCall(callOpts, async (request) => {
+  const { uid, family, ref: famRef } = await familyOf(request);
+  const ids = (request.data || {}).ids;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200 || !ids.every((x) => typeof x === 'string' && /^[0-9a-f]{24}$/.test(x))) {
+    throw new HttpsError('invalid-argument', 'Say which recipes.');
+  }
+  const { familyOwner } = require('./families');
+  const ownerUid = familyOwner(family);
+  const removed = await db().runTransaction(async (tx) => {
+    const refs = ids.map((id) => famRef.collection(BOX).doc(id));
+    const snaps = await tx.getAll(...refs);
+    const change = new Map();
+    const gone = [];
+    for (const s of snaps) {
+      if (!s.exists) { change.set(s.id, null); continue; }
+      const d = decideRemove({ family, uid, addedBy: s.get('addedBy'), ownerUid });
+      if (!d.ok) throw new HttpsError(d.code, d.message);
+      change.set(s.id, null);
+      gone.push(s);
+    }
+    await rewriteIndex(tx, famRef, change);
+    for (const s of gone) tx.delete(s.ref);
+    return gone.map((s) => s.get('photoPath')).filter(Boolean);
+  });
+  const { getStorage } = require('firebase-admin/storage');
+  await Promise.all(removed.map((p) => getStorage().bucket().file(p).delete().catch(() => {})));
+  return { removed: ids.length };
+});
+
+const familyBoxRecipe = onCall(callOpts, async (request) => {
+  const { ref: famRef } = await familyOf(request);
+  const id = (request.data || {}).id;
+  if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id)) throw new HttpsError('invalid-argument', 'Say which recipe.');
+  const snap = await famRef.collection(BOX).doc(id).get();
+  if (!snap.exists) throw new HttpsError('not-found', "That recipe isn't in the family box any more.");
+  const out = { recipe: snap.get('fields'), addedBy: snap.get('addedBy') || null, addedByName: snap.get('addedByName') || null };
+  const path = (request.data || {}).photo === true ? snap.get('photoPath') : null;
+  if (typeof path === 'string' && path) {
+    try {
+      const { getStorage } = require('firebase-admin/storage');
+      const [bytes] = await getStorage().bucket().file(path).download();
+      if (bytes.length > 0 && bytes.length <= MAX_PHOTO_BYTES) out.photo = bytes.toString('base64');
+    } catch (e) {
+      console.warn('family box photo not sent', e && e.code);
+    }
+  }
+  return out;
+});
+
+/** Pure: the owner sees every waiting recipe, a member only their own. */
+function visiblePending(rows, uid, isOwner) {
+  return rows.filter((r) => isOwner || r.submittedBy === uid);
+}
+
+const familyBoxPending = onCall(callOpts, async (request) => {
+  const { uid, family, ref: famRef } = await familyOf(request);
+  const { familyOwner } = require('./families');
+  const isOwner = familyOwner(family) === uid;
+  const q = isOwner ? famRef.collection(PENDING) : famRef.collection(PENDING).where('submittedBy', '==', uid);
+  const snap = await q.select('fields.title', 'submittedBy', 'submittedByName', 'submittedAt', 'move', 'photoPath').get();
+  const rows = snap.docs.map((d) => ({
+    id: d.id, title: String(d.get('fields.title') || ''), submittedBy: d.get('submittedBy'), submittedByName: d.get('submittedByName') || 'Member',
+    submittedAt: d.get('submittedAt') || 0, move: d.get('move') === true, ph: !!d.get('photoPath'),
+  }));
+  return { owner: isOwner, pending: visiblePending(rows, uid, isOwner).sort((a, b) => a.submittedAt - b.submittedAt) };
+});
+
+const decideFamilyBoxPending = onCall(callOpts, async (request) => {
+  const { uid, family, ref: famRef } = await familyOf(request);
+  const { familyOwner } = require('./families');
+  if (familyOwner(family) !== uid) throw new HttpsError('permission-denied', "Only the family's owner can approve recipes.");
+  const d = request.data || {};
+  const approve = d.approve === true;
+  let ids;
+  if (d.all === true) {
+    ids = (await famRef.collection(PENDING).select().limit(DECIDE_MAX).get()).docs.map((x) => x.id);
+  } else {
+    ids = d.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > DECIDE_MAX || !ids.every((x) => typeof x === 'string' && /^[0-9a-f]{24}$/.test(x))) {
+      throw new HttpsError('invalid-argument', 'Say which recipes.');
+    }
+  }
+  if (ids.length === 0) return { approved: 0, declined: 0, duplicates: [], left: 0 };
+  const dropPhotos = [];
+  const out = await db().runTransaction(async (tx) => {
+    const pRefs = ids.map((id) => famRef.collection(PENDING).doc(id));
+    const bRefs = ids.map((id) => famRef.collection(BOX).doc(id));
+    const pSnaps = await tx.getAll(...pRefs);
+    const bSnaps = approve ? await tx.getAll(...bRefs) : [];
+    const res = { approved: 0, declined: 0, duplicates: [] };
+    const change = new Map();
+    const sets = [];
+    pSnaps.forEach((p, k) => {
+      if (!p.exists) return;
+      const by = p.get('submittedBy');
+      const b = approve ? bSnaps[k] : null;
+      const takenByOther = b && b.exists && b.get('addedBy') !== by && (family.memberUids || []).includes(b.get('addedBy'));
+      if (!approve || takenByOther || !(family.memberUids || []).includes(by)) {
+        if (takenByOther) res.duplicates.push(String(p.get('fields.title') || ''));
+        else res.declined++;
+        const ph = p.get('photoPath');
+        if (ph && !(b && b.exists && b.get('photoPath') === ph)) dropPhotos.push(ph);
+        return;
+      }
+      const fields = p.get('fields');
+      const photoPath = p.get('photoPath') || (b.exists ? b.get('photoPath') : null) || null;
+      const doc = { fields, fp: p.get('fp'), addedBy: by, addedByName: p.get('submittedByName') || 'Member', updatedAt: Date.now(), approvedBy: uid };
+      if (photoPath) doc.photoPath = photoPath;
+      if (!b.exists) doc.addedAt = Date.now();
+      sets.push([bRefs[k], doc, b.exists]);
+      change.set(ids[k], entryOf(ids[k], fields, by, !!photoPath));
+      res.approved++;
+    });
+    if (change.size > 0) await rewriteIndex(tx, famRef, change);
+    for (const [r, doc, existed] of sets) tx.set(r, doc, { merge: existed });
+    for (const r of pRefs) tx.delete(r);
+    return res;
+  });
+  const { getStorage } = require('firebase-admin/storage');
+  await Promise.all(dropPhotos.map((ph) => getStorage().bucket().file(ph).delete().catch(() => {})));
+  const left = (await famRef.collection(PENDING).count().get()).data().count;
+  return { ...out, left };
+});
+
+const EXPORT_PAGE = 200;
+const familyBoxExport = onCall(callOpts, async (request) => {
+  const { ref: famRef } = await familyOf(request);
+  const after = (request.data || {}).after;
+  let q = famRef.collection(BOX).orderBy('__name__').limit(EXPORT_PAGE);
+  if (typeof after === 'string' && /^[0-9a-f]{24}$/.test(after)) q = q.startAfter(after);
+  const snap = await q.get();
+  const recipes = snap.docs.map((d) => ({ id: d.id, fields: d.get('fields') }));
+  return { recipes, next: snap.size === EXPORT_PAGE ? snap.docs[snap.size - 1].id : null };
+});
+
+/** The last member left: the family box and its photos go with the family. */
+async function deleteFamilyBoxPhotos(fid) {
+  const { getStorage } = require('firebase-admin/storage');
+  await getStorage().bucket().deleteFiles({ prefix: `families/${fid}/${BOX}/` }).catch(() => {});
+}
+
+module.exports = {
+  addToFamilyBox, removeFromFamilyBox, familyBoxRecipe, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
+  visiblePending, PENDING, DECIDE_MAX,
+  fingerprintOf, idOf, cleanFields, entryOf, chunk, decideRemove, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
+};

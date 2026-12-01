@@ -258,11 +258,12 @@ async function deleteUserData(db, uid, { email = null } = {}) {
       return false;
     });
     if (last) {
-      for (const c of ['plan', 'grocery', 'mealWishes', 'recipes', 'boxes']) {
+      for (const c of ['plan', 'grocery', 'mealWishes', 'recipes', 'boxes', 'familyBox', 'familyBoxIndex', 'familyBoxPending']) {
         const docs = await famRef.collection(c).listDocuments();
         await commitInChunks(db, docs.map((d) => (bt) => bt.delete(d)));
       }
       counts.familyDeleted += 1;
+      await require('../familyRecipes').deleteFamilyBoxPhotos(fid);
     } else {
       counts.familyLeft += 1;
       // 2026-12-01: their family recipe box list goes with them (familyBox.js lists are keyed by owner).
