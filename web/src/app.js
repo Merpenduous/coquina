@@ -159,7 +159,7 @@ function render(fromData = false) {
     add: () => renderAdd(main),
     family: () => (familyEnabled ? renderFamily(main, r.arg) : renderGroups(main)),
     groups: () => renderGroups(main, r.arg, r.rest),
-    familybox: () => renderFamilyBox(main, r.arg, r.rest[0]),
+    familybox: () => renderFamilyBox(main, r.arg),
   };
   (views[r.name] || views.box)();
   const here = location.hash;

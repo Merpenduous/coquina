@@ -473,14 +473,9 @@ export async function photoUrlOf(recipe) {
 
 // ------------------------------------------------------------------ family recipe box (Todd, 2026-12-01)
 
-/**
- * Every member's list of their recipe box, live: families/{fid}/boxes/{uid}_{part} = {owner, part, parts, entries:
- * [{i, t, tg?, m?, s?, ph?}], at}. Titles only; one recipe comes through the familyRecipe callable.
- */
-export function watchFamilyBoxes(fid, onChange, onError) {
-  return onSnapshot(collection(db, `families/${fid}/boxes`), (snap) => {
-    onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((l) => typeof l.owner === 'string' && l.id === `${l.owner}_${l.part}`));
-  }, onError);
+/** The family box's titles, live: families/{fid}/familyBoxIndex/{n} = {part, entries: [{i, t, tg?, m?, s?, ph?, by}]}. */
+export function watchFamilyBoxIndex(fid, onChange, onError) {
+  return onSnapshot(collection(db, `families/${fid}/familyBoxIndex`), (snap) => onChange(snap.docs.map((d) => d.data())), onError);
 }
 
 /**

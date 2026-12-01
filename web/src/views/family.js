@@ -8,6 +8,7 @@
 import { h, add, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
 import { renderGroups } from './groups.js';
+import { copyAllFamilyRecipes, familyBoxCount } from './family_box.js';
 import { call, renameFamily, createDoc, shareRecipe, photoUrlOf } from '../firebase.js';
 import { normalizeInviteCode, todayEpochDay, newPlanFields, newGroceryFields, recipeSnapshot, familyOwner } from '../model.js';
 
@@ -172,6 +173,19 @@ async function leave(f, count) {
     ? "You're the last member, so the family and its shared plan and list are deleted."
     : 'You can be invited back any time.', 'Leave', true);
   if (!ok) return;
+  // Todd (2026-12-01): one chance to copy the family box into your own box before you go.
+  const n = familyBoxCount();
+  if (n > 0 && await confirmDialog('Copy the family recipes first?',
+    `The family box has ${n} recipe${n === 1 ? '' : 's'}. Copy them into your own box before you leave? Ones you already have are skipped; photos don't come along. This is your only chance.`,
+    'Copy, then leave')) {
+    try {
+      const copied = await copyAllFamilyRecipes((k) => { if (k % 25 === 0) toast(`Copying… ${k} so far`); });
+      toast(`Copied ${copied} recipe${copied === 1 ? '' : 's'} into your box.`);
+    } catch (e) {
+      toast(errText(e, "Couldn't copy them. You're still in the family; try again."));
+      return;
+    }
+  }
   try {
     await call('leaveFamily', {});
     ui.invite = null;
