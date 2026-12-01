@@ -304,6 +304,30 @@ const removeFromFamilyBox = onCall(callOpts, async (request) => {
   return { removed: ids.length };
 });
 
+// Todd (2026-12-01, "the family recipe box should function just like the personal one"): the person who added a
+// family recipe, or the family's owner, edits it in place. The id stays (so plan entries and votes still point at it);
+// the titles list follows.
+const updateFamilyBoxRecipe = onCall(callOpts, async (request) => {
+  const { uid, family, ref: famRef } = await familyOf(request);
+  const d = request.data || {};
+  if (typeof d.id !== 'string' || !/^[0-9a-f]{24}$/.test(d.id)) throw new HttpsError('invalid-argument', 'Say which recipe.');
+  const fields = cleanFields(d.fields);
+  if (!fields) throw new HttpsError('invalid-argument', 'That recipe needs a title.');
+  const { familyOwner } = require('./families');
+  const ownerUid = familyOwner(family);
+  await db().runTransaction(async (tx) => {
+    const ref = famRef.collection(BOX).doc(d.id);
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', "That recipe isn't in the family box any more.");
+    const ok = decideRemove({ family, uid, addedBy: snap.get('addedBy'), ownerUid });
+    if (!ok.ok) throw new HttpsError('permission-denied', "Only the person who added it, or the family's owner, can edit it.");
+    const photoPath = snap.get('photoPath') || null;
+    await rewriteIndex(tx, famRef, new Map([[d.id, entryOf(d.id, fields, snap.get('addedBy'), !!photoPath)]]));
+    tx.update(ref, { fields, fp: fingerprintOf(fields), updatedAt: Date.now(), editedBy: uid });
+  });
+  return { id: d.id };
+});
+
 const familyBoxRecipe = onCall(callOpts, async (request) => {
   const { ref: famRef } = await familyOf(request);
   const id = (request.data || {}).id;
@@ -464,7 +488,7 @@ async function deleteFamilyBoxPhotos(fid) {
 }
 
 module.exports = {
-  addToFamilyBox, removeFromFamilyBox, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
+  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
   visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX,
   fingerprintOf, idOf, cleanFields, jpegBytes, entryOf, chunk, decideRemove, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };

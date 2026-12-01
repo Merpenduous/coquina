@@ -400,6 +400,23 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal((await read(`${F}/familyBoxIndex/0`)).entries[0].ph, true);
     });
 
+    it('updateFamilyBoxRecipe: the adder or the owner edits in place; the id stays; others are refused', async () => {
+      await seedFamily(); // ann owns
+      await seed(async (f) => {
+        await updateDoc(doc(f, F), { memberUids: ['ann', 'bob', 'cat'], 'members.cat': member('Cat') });
+        await setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f1' });
+      });
+      const add = await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Stew' } }] }, { uid: 'ann' });
+      const id = add.body.result.results[0].id;
+      const ok = await callCallable('updateFamilyBoxRecipe', { id, fields: { title: 'Better stew', notes: 'mine', steps: [{ text: 'Simmer' }] } }, { uid: 'ann' });
+      assert.deepEqual(ok.body.result, { id });
+      const stored = await read(`${F}/familyBox/${id}`);
+      assert.deepEqual([stored.fields.title, stored.fields.notes, stored.editedBy], ['Better stew', undefined, 'ann']);
+      assert.deepEqual((await read(`${F}/familyBoxIndex/0`)).entries.map((e) => e.t), ['Better stew']);
+      assert.equal((await callCallable('updateFamilyBoxRecipe', { id, fields: { title: 'Mine now' } }, { uid: 'cat' })).body.error?.status, 'PERMISSION_DENIED');
+      assert.equal((await callCallable('updateFamilyBoxRecipe', { id, fields: { title: ' ' } }, { uid: 'ann' })).body.error?.status, 'INVALID_ARGUMENT');
+    });
+
     it('leaveFamily: you leave; any member removes another; the last one out deletes the family and its data', async () => {
       await seedFamily();
       await seed(async (f) => {
