@@ -4,12 +4,13 @@
 // when a cooked view of the time machine is opened.
 import { collection as fsCollection, getDocs } from 'firebase/firestore';
 import { CollectionStatsOf, TimeMachine } from '@coquina/core-src/library/collectionStats';
+import { Collections } from '@coquina/core-src/library/collections';
 import { recipeFromJson } from '@coquina/core-src/model/models';
 import { h, add, clear } from '../dom.js';
 import { state, recipeList } from '../store.js';
 import { db, localModeUid } from '../firebase.js';
 
-const ui = { view: 'dashboard', kind: 'added', year: null };
+const ui = { view: 'dashboard', kind: 'added', year: null, path: '', smart: null };
 let cooks = null; // [{recipeId, cookedAt}] once read; per signed-in person
 let cooksOf = null;
 let loadingCooks = false;
@@ -57,10 +58,11 @@ export function renderCollection(main) {
     clear(body,
       h('div.chips',
         h('button.chip', { class: ui.view === 'dashboard' ? 'on' : null, onclick: () => { ui.view = 'dashboard'; draw(); } }, 'Dashboard'),
-        h('button.chip', { class: ui.view === 'time' ? 'on' : null, onclick: () => { ui.view = 'time'; draw(); } }, 'Time machine')),
+        h('button.chip', { class: ui.view === 'time' ? 'on' : null, onclick: () => { ui.view = 'time'; draw(); } }, 'Time machine'),
+        h('button.chip', { class: ui.view === 'folders' ? 'on' : null, onclick: () => { ui.view = 'folders'; draw(); } }, 'Collections')),
       !state.loaded.recipes ? h('div.empty', 'Loading your recipes…')
         : list.length === 0 ? h('div.empty', 'Nothing to count yet. Recipes you add show up here.')
-          : ui.view === 'dashboard' ? dashboard(list, log) : timeMachine(list, log, draw));
+          : ui.view === 'dashboard' ? dashboard(list, log) : ui.view === 'folders' ? folders(list, draw) : timeMachine(list, log, draw));
   };
   add(main, h('h1', 'My collection'), body);
   draw();
@@ -106,4 +108,35 @@ function timeMachine(list, log, draw) {
     waiting ? h('div.empty', 'Reading your cooks…')
       : rows.length === 0 ? h('div.empty', ui.kind === 'added' ? 'No recipes were saved that year.' : ui.kind === 'notMade' ? 'Everything you have cooked was made in the last five years.' : 'Cooks you log with "I made this" in the app show up here.')
         : h('ul.tm-list', rows.map((r) => h('li', h('a', { href: `#/recipe/${encodeURIComponent(r.recipe.id)}` }, r.recipe.title), ' ', h('span.muted.small', r.note)))));
+}
+
+// Nested collections (2026-12-01), as the app's: a collection is a tag written as a path ("Italian/Pasta"). Browsing
+// here; making, renaming and filling them is in the app (My collection > Collections) or by typing such a tag.
+function folders(list, draw) {
+  const recipeLink = (r) => h('li', h('a', { href: `#/recipe/${encodeURIComponent(r.id)}` }, r.title));
+  if (ui.smart) {
+    const g = ui.smart;
+    return h('div.stack',
+      h('div.chips', h('button.chip', { onclick: () => { ui.smart = null; draw(); } }, '← Collections')),
+      h('h2', `${g.name} · ${n(g.recipes.length)}`),
+      h('ul.tm-list', g.recipes.map(recipeLink)));
+  }
+  const tree = Collections.tree(list);
+  const node = Collections.find(tree, ui.path) ?? tree;
+  const crumbs = node.path === '' ? [] : node.path.split('/');
+  const inHere = node.path === '' ? [] : Collections.recipesIn(list, node.path);
+  const smart = node.path === '' ? Collections.smart(list) : null;
+  const go = (p) => () => { ui.path = p; draw(); };
+  return h('div.stack',
+    h('div.chips',
+      h('button.chip', { class: node.path === '' ? 'on' : null, onclick: go('') }, 'All collections'),
+      crumbs.map((c, i) => h('button.chip', { class: i === crumbs.length - 1 ? 'on' : null, onclick: go(crumbs.slice(0, i + 1).join('/')) }, c))),
+    node.children.length
+      ? h('ul.tm-list', node.children.map((c) => h('li', h('a', { href: '#/collection', onclick: (e) => { e.preventDefault(); go(c.path)(); } }, `📁 ${c.name}`), ' ', h('span.muted.small', n(c.count)))))
+      : node.path === '' ? h('p.muted', 'No collections yet. Give a recipe a tag with slashes, like Italian/Pasta/Ravioli, or make one in the app (My collection > Collections).') : null,
+    node.path !== '' ? h('h2', `${Collections.label(node.path)} · ${n(inHere.length)}`) : null,
+    node.path !== '' ? h('ul.tm-list', inHere.map(recipeLink)) : null,
+    smart && (smart.sources.length || smart.websites.length) ? h('h2', 'Smart collections') : null,
+    smart ? h('ul.tm-list', [...smart.sources.slice(0, 15).map((g) => [g, 'Source']), ...smart.websites.slice(0, 15).map((g) => [g, 'Website'])].map(([g, kind]) =>
+      h('li', h('a', { href: '#/collection', onclick: (e) => { e.preventDefault(); ui.smart = g; draw(); } }, g.name), ' ', h('span.muted.small', `${kind} · ${n(g.recipes.length)}`)))) : null);
 }
