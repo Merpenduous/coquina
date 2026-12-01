@@ -83,9 +83,9 @@ test('decide: free, plus and global cap', () => {
   assert.equal(quota.decide({ userCount: 15, globalCount: 2000, plus: false }).reason, 'limit');
 });
 
-test('spend: real dollars per call, and $50 a month stops everyone (Plus too)', () => {
-  assert.equal(AI_LIMITS.monthlySpendDollars, 50);
-  assert.equal(quota.spendCapMicros(), 50000000);
+test('spend: real dollars per call, and $175 a month stops everyone (Plus too)', () => {
+  assert.equal(AI_LIMITS.monthlySpendDollars, 175);
+  assert.equal(quota.spendCapMicros(), 175000000);
   // Todd's measured tidy: 1240 in + 433 out on Opus 5.5 = 0.4960c + 0.8660c = 13620 micro-dollars.
   assert.equal(quota.costMicros({ input_tokens: 1240, output_tokens: 433 }, 'claude-opus-5-5'), 13620);
   assert.equal(quota.costMicros({ input_tokens: 1000, cache_read_input_tokens: 1000, cache_creation_input_tokens: 1000 },
@@ -95,10 +95,27 @@ test('spend: real dollars per call, and $50 a month stops everyone (Plus too)', 
   assert.equal(quota.costMicros({ input_tokens: 1000, output_tokens: 1000 }, 'claude-opus-5-5', true), 30000);
   assert.equal(quota.costMicros(null, 'claude-opus-5-5'), 0);
   assert.equal(quota.costMicros({ input_tokens: -5, output_tokens: 'x' }, 'claude-opus-5-5'), 0);
-  assert.equal(quota.decide({ userCount: 0, globalCount: 0, plus: true, spentMicros: 49999999 }).allowed, true);
-  assert.equal(quota.decide({ userCount: 0, globalCount: 0, plus: true, spentMicros: 50000000 }).reason, 'global');
-  assert.equal(quota.decide({ userCount: 0, globalCount: 0, plus: false, spentMicros: 50000000 }).reason, 'global');
-  assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false, spentMicros: 50000000 }).reason, 'limit');
+  assert.equal(quota.decide({ userCount: 0, globalCount: 0, plus: true, spentMicros: 174999999 }).allowed, true);
+  assert.equal(quota.decide({ userCount: 0, globalCount: 0, plus: true, spentMicros: 175000000 }).reason, 'global');
+  assert.equal(quota.decide({ userCount: 0, globalCount: 0, plus: true, source: 'FAMILY', spentMicros: 175000000 }).reason, 'global');
+  assert.equal(quota.decide({ userCount: 0, globalCount: 0, plus: false, spentMicros: 175000000 }).reason, 'global');
+  assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false, spentMicros: 175000000 }).reason, 'limit');
+});
+
+// Todd's change (2026-11-30): "remove the monthly limit for family".
+test('decide: family has no monthly cap; its daily cap and the app-wide caps still stop it', () => {
+  assert.equal(AI_LIMITS.familyPerMonth, null);
+  assert.equal(quota.limitFor(true, 'FAMILY'), null);
+  assert.equal(quota.limitFor(true, 'PLAY'), 300, 'Play Plus keeps its 300');
+  assert.equal(quota.limitFor(true), 300);
+  assert.equal(quota.limitFor(false, 'NONE'), 15);
+  assert.deepEqual(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY' }),
+    { allowed: true, limit: null, dailyLimit: 60 });
+  assert.equal(quota.decide({ userCount: 300, globalCount: 0, plus: true, source: 'PLAY' }).reason, 'limit');
+  assert.equal(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY', dayCount: 60 }).reason, 'daily');
+  assert.equal(quota.decide({ userCount: 5000, globalCount: 2000, plus: true, source: 'FAMILY' }).reason, 'global');
+  // a FAMILY source without Plus means nothing
+  assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false, source: 'FAMILY' }).reason, 'limit');
 });
 
 test('decide: the app-wide free pool stops free helps only, and only after their own limits', () => {

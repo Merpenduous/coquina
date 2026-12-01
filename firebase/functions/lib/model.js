@@ -32,7 +32,10 @@ const CANNED = Object.freeze({
   organize: { recipes: [] },
   tidy: { title: '', ingredients: [], steps: [], changes: [] },
   tidybatch: { recipes: [] },
-  scan: { title: '', servings: '', ingredients: [], steps: [], notes: '', unclear: [] },
+  scan: {
+    title: '', servings: '', prepTime: '', cookTime: '', totalTime: '', description: '', source: '', tags: [],
+    ingredients: [], steps: [], notes: '', unclear: [],
+  },
   learnformat: {
     formatName: '', container: 'json', extensions: [], mustContain: [], recordsPath: '', delimiter: '', recordStart: '',
     ingredientsHeading: '', stepsHeading: '',

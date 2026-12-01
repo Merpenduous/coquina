@@ -1,14 +1,17 @@
-// Pantry: the phone's Pantry tab on the website. What's at home, by category, with the app's 3-bar gauge (Full, Half,
-// Low, Out); the herb and spice starter for an empty pantry; "You can make" from the recipe box. The logic is the app's
+// Pantry: the phone's Pantry tab on the website. What's at home, by category, with the app's 5-bar gauge (bars from
+// the amount left; a bar sets that many fifths, Out sets none); the herb and spice starter for an empty pantry; "You can make" from the recipe box. The logic is the app's
 // own (pantry_core.js, a chunk loaded on first visit). Documents: users/{uid}/pantry, always the person's own (as on
 // the phone), in the app's sync format through pushFields, so a person without a pack saves them in this browser.
 import { h, add, toast, dialog } from '../dom.js';
 import { state, uid, recipeList, space } from '../store.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId, newGroceryFields } from '../model.js';
+import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 
 let core = null; // pantry_core.js once loaded
-const ui = { q: '', starterOpen: false, more: false };
+const ui = { q: '', starterOpen: false, more: false, sel: new Set() };
+// Ctrl/Shift-click to pick several items, then move them to another category (Todd, 2026-12-01; multiselect.js).
+const sel = makeSelection('pantry', ui.sel, () => rerender());
 
 export function renderPantry(main) {
   if (!core) {
@@ -19,6 +22,7 @@ export function renderPantry(main) {
   }
   const items = [...state.pantry.values()].filter((d) => d.name).map(core.asPantryItem);
   const view = core.pantryView(items, ui.q);
+  sel.setOrder(view.groups.flatMap(([, list]) => list.map((i) => i.id)));
 
   add(main,
     h('div.page-head',
@@ -33,44 +37,88 @@ export function renderPantry(main) {
     h('p.muted', 'What you have at home. The grocery list shows these apart as "At home", and "You can make" checks your recipes against them.'),
     !items.length || ui.starterOpen ? starterPanel(items) : null,
     items.length ? canMakePanel(items) : null,
+    items.length && view.groups.length ? selectionBar(items) : null,
     items.length ? h('div.pantry-groups', view.groups.length
-      ? view.groups.map(([cat, list]) => h('section.panel.pantry-group',
+      ? view.groups.map(([cat, list]) => dropTarget(h('section.panel.pantry-group',
         h('h2', label(core.PANTRY_CATEGORY_LABELS, cat)),
-        h('ul.pantry-list', list.map(row))))
+        h('ul.pantry-list', list.map(row))), sel, (ids) => moveTo(items.filter((i) => ids.includes(i.id)), cat)))
       : h('div.empty', 'Nothing in your pantry matches that.')) : null);
 }
 
 const rerender = () => dispatchEvent(new HashChangeEvent('hashchange'));
 const label = (pairs, k) => pairs.find(([x]) => x === k)?.[1] ?? k;
-const LEVELS = ['OUT', 'LOW', 'HALF', 'FULL'];
-
-function setLevel(item, level) {
-  if (item.level === level) return;
-  pushFields(uid(), 'pantry', item.id, { level, fraction: core.topFraction(level), updatedAt: Date.now() })
-    .catch(() => toast("Couldn't change it. Check your connection."));
+/** Sets that many bars, as the app's hold menu does: fifths, the level following; back to full is a restock. */
+function setBars(item, bars) {
+  if (core.pantryBars(item) === bars) return;
+  const fraction = core.barsFraction(bars);
+  const fields = { level: core.levelOfFraction(fraction), fraction, updatedAt: Date.now() };
+  if (bars === core.PANTRY_BARS) fields.usesSinceRestock = 0;
+  pushFields(uid(), 'pantry', item.id, fields).catch(() => toast("Couldn't change it. Check your connection."));
 }
 
-/** The 3-bar gauge: a bar sets Low, Half or Full; the button beside it sets Out. */
+/** Counted items: how many there are; level and fraction follow. Back up from none is a restock. */
+function setCount(item, n) {
+  const fields = { ...core.countFields(n), updatedAt: Date.now() };
+  if (fields.count > (item.count ?? 0)) fields.usesSinceRestock = 0;
+  pushFields(uid(), 'pantry', item.id, fields).catch(() => toast("Couldn't change it. Check your connection."));
+}
+
+/** Count it (one if there is any) or back to the bars (full if there were any); null clears the count. */
+function setCounted(item, counted) {
+  const fields = counted
+    ? core.countFields(item.level === 'OUT' ? 0 : 1)
+    : { count: null, level: (item.count ?? 0) > 0 ? 'FULL' : 'OUT', fraction: (item.count ?? 0) > 0 ? 1 : 0 };
+  pushFields(uid(), 'pantry', item.id, { ...fields, updatedAt: Date.now() }).catch(() => toast("Couldn't change it. Check your connection."));
+}
+
+/** A counted item: "×3" with − and +, as on the phone. */
+function counter(item) {
+  const n = item.count ?? 0;
+  return h('span.counter', { role: 'group', 'aria-label': `${item.name}: ${n} left` },
+    h('button.count-btn', { type: 'button', 'aria-label': `One less ${item.name}`, disabled: n <= 0 ? true : null, onclick: () => setCount(item, n - 1) }, '−'),
+    h('span.count-n', { class: n === 0 ? 'out' : '' }, `×${n}`),
+    h('button.count-btn', { type: 'button', 'aria-label': `One more ${item.name}`, onclick: () => setCount(item, n + 1) }, '+'));
+}
+
+/** The 5-bar gauge: bar i sets i bars; the button beside it sets Out. */
 function gauge(item) {
-  const n = { FULL: 3, HALF: 2, LOW: 1, OUT: 0 }[item.level] ?? 3;
-  return h('span.gauge', { role: 'group', 'aria-label': `${item.name}: ${label(core.PANTRY_LEVEL_LABELS, item.level)}` },
-    [1, 2, 3].map((i) => h('button.bar', {
-      type: 'button', class: i <= n ? `on l${n}` : '', title: label(core.PANTRY_LEVEL_LABELS, LEVELS[i]),
-      'aria-label': `Set to ${label(core.PANTRY_LEVEL_LABELS, LEVELS[i])}`, 'aria-pressed': i === n ? 'true' : 'false',
-      onclick: () => setLevel(item, LEVELS[i]),
+  if (item.count !== null) return counter(item);
+  const n = core.pantryBars(item);
+  return h('span.gauge', { role: 'group', 'aria-label': `${item.name}: ${core.pantryAmountLabel(n)}, ${n} of ${core.PANTRY_BARS} bars` },
+    [1, 2, 3, 4, 5].map((i) => h('button.bar', {
+      type: 'button', class: i <= n ? `on l${n}` : '', title: core.pantryAmountLabel(i),
+      'aria-label': `Set to ${i} of ${core.PANTRY_BARS} bars (${core.pantryAmountLabel(i)})`, 'aria-pressed': i === n ? 'true' : 'false',
+      onclick: () => setBars(item, i),
     })),
-    h('button.chip.small', { type: 'button', class: n === 0 ? 'on' : '', onclick: () => setLevel(item, 'OUT') }, 'Out'));
+    h('button.chip.small', { type: 'button', class: n === 0 ? 'on' : '', onclick: () => setBars(item, 0) }, 'Out'));
+}
+
+/** How many are picked, Move to and Clear; with none picked, how to pick them. */
+function selectionBar(items) {
+  const picked = items.filter((i) => ui.sel.has(i.id));
+  if (!picked.length) return h('p.muted.small.ms-hint', selectionHint('items'));
+  return h('div.selbar.ms-bar', { role: 'toolbar', 'aria-label': 'Selected pantry items' },
+    h('strong', `${picked.length} selected`),
+    h('span.selbar-actions',
+      moveMenu(core.PANTRY_CATEGORY_LABELS, (cat) => moveTo(picked, cat)),
+      h('button.btn.ghost.small', { onclick: () => sel.clear() }, 'Clear')));
+}
+
+/** A category change, saved as the Edit dialog saves one, for each item; Undo puts them back. */
+function moveTo(list, cat) {
+  moveItems(list, 'category', cat, label(core.PANTRY_CATEGORY_LABELS, cat),
+    (id, v) => pushFields(uid(), 'pantry', id, { category: v, updatedAt: Date.now() }));
 }
 
 function row(item) {
-  return h('li.pantry-row',
+  return selectable(h('li.pantry-row',
     h('span.pantry-name', item.name, item.note ? h('span.muted.small', ` · ${item.note}`) : null),
     gauge(item),
     h('span.row',
       item.level === 'LOW' || item.level === 'OUT'
         ? h('button.btn.small.ghost', { onclick: () => toGrocery(item) }, 'Add to list') : null,
       h('button.icon', { title: 'Edit', 'aria-label': `Edit ${item.name}`, onclick: () => editDialog(item) }, '✎'),
-      h('button.icon', { title: 'Remove', 'aria-label': `Remove ${item.name}`, onclick: () => remove(item) }, '×')));
+      h('button.icon', { title: 'Remove', 'aria-label': `Remove ${item.name}`, onclick: () => remove(item) }, '×'))), sel, item.id);
 }
 
 function toGrocery(item) {
@@ -97,11 +145,11 @@ async function addDialog() {
     const name = h('input', { placeholder: 'e.g. Cumin', maxlength: 100, 'aria-label': 'Name' });
     const cat = h('select', { 'aria-label': 'Category' }, h('option', { value: '' }, 'Pick for me'),
       core.PANTRY_CATEGORY_LABELS.map(([c, l]) => h('option', { value: c }, l)));
-    const level = h('select', { 'aria-label': 'How much' }, core.PANTRY_LEVEL_LABELS.map(([l, t]) => h('option', { value: l }, t)));
+    const level = h('select', { 'aria-label': 'How much' }, core.PANTRY_AMOUNTS.map(([b, t]) => h('option', { value: String(b) }, t)));
     return h('form.form', {
       onsubmit: async (e) => {
         e.preventDefault();
-        const item = core.makePantryItem(newId(), name.value, cat.value || null, level.value, Date.now());
+        const item = core.makePantryItem(newId(), name.value, cat.value || null, Number(level.value), Date.now());
         if (!item) { name.focus(); return; }
         const dup = [...state.pantry.values()].find((d) => String(d.name).trim().toLowerCase() === item.name.toLowerCase());
         if (dup) { toast(`${dup.name} is already in your pantry.`); return; }
@@ -122,6 +170,7 @@ async function editDialog(item) {
     const name = h('input', { value: item.name, maxlength: 100, 'aria-label': 'Name' });
     const cat = categorySelect(item.category);
     const note = h('input', { value: item.note || '', maxlength: 200, 'aria-label': 'Note', placeholder: 'e.g. 16 oz jar' });
+    const counted = h('input', { type: 'checkbox', checked: item.count !== null ? true : null });
     return h('form.form', {
       onsubmit: async (e) => {
         e.preventDefault();
@@ -129,11 +178,13 @@ async function editDialog(item) {
         if (!n) { name.focus(); return; }
         try {
           await pushFields(uid(), 'pantry', item.id, { name: n, category: cat.value, note: note.value.trim() || null, updatedAt: Date.now() });
+          if (counted.checked !== (item.count !== null)) setCounted(item, counted.checked);
           close(true);
         } catch { toast("Couldn't save it. Check your connection."); }
       },
     },
     h('label', 'Name', name), h('label', 'Category', cat), h('label', 'Note', note),
+    h('label.check', counted, 'Count it (cans, boxes, bottles) instead of bars'),
     h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save')));
   });
 }

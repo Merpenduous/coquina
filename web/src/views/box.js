@@ -2,7 +2,7 @@
 import { h, add, letterTile } from '../dom.js';
 import { state, recipeList } from '../store.js';
 import { photoUrlOf } from '../firebase.js';
-import { minutesText, totalMinutes } from '../model.js';
+import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 
 const FILTERS = [
@@ -13,12 +13,46 @@ const SORTS = [['recent', 'Recently added'], ['az', 'A to Z'], ['rated', 'Top ra
 
 const ui = { q: '', filter: 'all', sort: 'recent' };
 
+/** Each recipe's searchable text, made once per recipe object (a changed recipe arrives as a new object), not again
+ * for every recipe on every letter typed. */
+const haystacks = new WeakMap();
+function haystackOf(r) {
+  let hay = haystacks.get(r);
+  if (hay === undefined) {
+    hay = [r.title, r.description, ...(r.tags || []), ...(r.ingredients || []).map((i) => i.name || i.raw)]
+      .join(' ').toLowerCase();
+    haystacks.set(r, hay);
+  }
+  return hay;
+}
+
 export function matches(r, q) {
   if (!q) return true;
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hay = [r.title, r.description, ...(r.tags || []), ...(r.ingredients || []).map((i) => i.name || i.raw)]
-    .join(' ').toLowerCase();
+  const hay = haystackOf(r);
   return words.every((w) => hay.includes(w));
+}
+
+/**
+ * Runs [load] when [box] comes near the screen (at once where the browser cannot tell). A backed-up photo's address
+ * is a request to Firebase Storage for each recipe: asked for every card as the recipe box was drawn, a box of 951
+ * recipes sent hundreds of requests on every visit, and again for cards nobody scrolled to.
+ */
+const waiting = new WeakMap();
+let nearScreen = null;
+function whenNearScreen(box, load) {
+  if (typeof IntersectionObserver !== 'function') { load(); return; }
+  nearScreen ??= new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      nearScreen.unobserve(e.target);
+      const go = waiting.get(e.target);
+      waiting.delete(e.target);
+      go?.();
+    }
+  }, { rootMargin: '800px 0px' });
+  waiting.set(box, load);
+  nearScreen.observe(box);
 }
 
 export function sortRecipes(list, sort) {
@@ -39,19 +73,22 @@ export function sortRecipes(list, sort) {
 export function photoInto(box, r, { lazy = true } = {}) {
   box.classList.add('photo-box');
   box.append(letterTile(r.title));
-  photoUrlOf(r).then((url) => {
+  const load = () => photoUrlOf(r).then((url) => {
     if (!url) return;
     const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, referrerpolicy: 'no-referrer' });
     i.onload = () => i.classList.add('loaded');
     i.onerror = () => i.remove();
     box.append(i);
   });
+  if (lazy) whenNearScreen(box, load);
+  else load();
   return box;
 }
 
 export function recipeCard(r, { draggable = false, compact = false } = {}) {
   const img = photoInto(h('div.card-photo'), r);
   const mins = minutesText(totalMinutes(r));
+  const avg = averageMakeMinutes(r);
   const a = h(compact ? 'a.card.compact' : 'a.card', {
     href: `#/recipe/${encodeURIComponent(r.id)}`,
     draggable: draggable ? 'true' : null,
@@ -62,12 +99,15 @@ export function recipeCard(r, { draggable = false, compact = false } = {}) {
   },
   img,
   h('div.card-text',
-    h('div.card-title', r.title || 'Untitled'),
+    h('div.card-title', { title: r.title || null }, r.title || 'Untitled'),
     h('div.card-meta',
       r.favorite ? h('span.fav', { title: 'Favorite' }, '♥') : null,
       r.rating ? h('span.stars', '★'.repeat(r.rating)) : null,
-      mins ? h('span', mins) : null)));
-  // Right-click (or the menu key) on the card, or its ⋯, for Add to day, grocery list, Sounds good and favorites.
+      mins ? h('span', mins) : null,
+      // Todd (2026-11-30): the average time to make it, when the app has timed a cook ("Your Avg" in the app).
+      avg ? h('span.avg', { title: `Your average time to make it: ${minutesText(avg)} (${r.makeTimedCount === 1 ? 'once' : `${r.makeTimedCount} times`})` },
+        `Avg ${minutesText(avg)}`) : null)));
+  // Right-click (or the menu key) on the card, or its ⋯, for Add to day, Sounds good and favorites.
   return withRecipeMenu(h('div.card-wrap', a, recipeMoreButton(r, 'card-more')), r);
 }
 
@@ -103,9 +143,13 @@ export function renderBox(main) {
           oninput: (e) => { ui.q = e.target.value; draw(); },
         }),
         h('a.btn', { href: '#/add' }, '+ Add a recipe'),
-        h('select', { 'aria-label': 'Sort', onchange: (e) => { ui.sort = e.target.value; draw(); } },
-          SORTS.map(([v, l]) => h('option', { value: v, selected: ui.sort === v ? true : null }, l))))),
-    chips, count, grid);
+        // Todd (2026-12-01): everyone else's recipes in the family, to pull a copy from.
+        state.familyId ? h('a.btn.ghost', { href: '#/familybox' }, 'Family box') : null)),
+    // Todd (2026-12-01): the sort sits at the far right of the pill bar, which keeps the header on one line.
+    h('div.pillbar', chips,
+      h('select.sort', { 'aria-label': 'Sort', onchange: (e) => { ui.sort = e.target.value; draw(); } },
+        SORTS.map(([v, l]) => h('option', { value: v, selected: ui.sort === v ? true : null }, l)))),
+    count, grid);
   if (!state.loaded.recipes) grid.append(h('div.empty', 'Loading your recipes…'));
   else draw();
 }

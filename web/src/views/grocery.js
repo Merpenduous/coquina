@@ -10,8 +10,12 @@ import { familyToggle } from './family_toggle.js';
 import { splitAtHome, atHomeLeftovers } from '../pantry.js';
 import { chainOf, SITES } from '../shopping.js';
 import { krogerStatus, krogerCart, stepShop, searchLink } from './shop.js';
+import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 
 const ui = { list: '', sel: new Set(), showAtHome: false };
+// Ctrl/Shift-click rows to pick several, then drag them onto an aisle or a store, or use the bar's menus (Todd,
+// 2026-12-01; multiselect.js). The row checkboxes pick too, as before.
+const sel = makeSelection('grocery', ui.sel, () => dispatchEvent(new HashChangeEvent('hashchange')));
 
 const pantryList = () => [...(state.pantry?.values() || [])];
 
@@ -32,7 +36,7 @@ function itemRow(g, stores, chain = 'other') {
     onchange: (e) => pushFields(space(), 'grocery', g.id, { store: e.target.value || null })
       .catch(() => toast("Couldn't move it.")),
   }, h('option', { value: '' }, 'All'), stores.map((s) => h('option', { value: s, selected: g.store === s ? true : null }, s)));
-  return h('li.gitem', { class: [g.checked ? 'done' : '', ui.sel.has(g.id) ? 'selected' : ''].join(' ') },
+  return selectable(h('li.gitem', { class: g.checked ? 'done' : '' },
     h('input.gsel', {
       type: 'checkbox', checked: ui.sel.has(g.id), 'aria-label': `Select ${g.name}`, title: 'Select',
       onchange: (e) => { if (e.target.checked) ui.sel.add(g.id); else ui.sel.delete(g.id); dispatchEvent(new HashChangeEvent('hashchange')); },
@@ -56,7 +60,18 @@ function itemRow(g, stores, chain = 'other') {
       onclick: () => deleteDoc(space(), 'grocery', g.id).then(() => toast(`Removed ${g.name}`, {
         action: 'Undo', onAction: () => pushFields(space(), 'grocery', g.id, { isDeleted: false }),
       })),
-    }, '×'));
+    }, '×')), sel, g.id);
+}
+
+/** An aisle change, saved as the Edit dialog saves one, for each item; Undo puts them back. */
+function moveToAisle(list, aisle) {
+  moveItems(list, 'category', aisle, AISLE_LABEL[aisle] || 'Other',
+    (id, v) => pushFields(space(), 'grocery', id, { category: v }));
+}
+
+/** To another store's list (or All), as the row's own store menu does; Undo puts them back. */
+function moveToStore(list, store) {
+  moveItems(list, 'store', store || null, store || 'All', (id, v) => pushFields(space(), 'grocery', id, { store: v }));
 }
 
 export function renderGrocery(main) {
@@ -80,6 +95,8 @@ export function renderGrocery(main) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(g);
   }
+  sel.setOrder([...[...groups.values()].flat(), ...done].map((g) => g.id)); // the order shown, for Shift-click
+  const pick = (ids) => here.filter((g) => ids.includes(g.id));
 
   const input = h('input', { placeholder: 'Add an item, e.g. 2 lemons', 'aria-label': 'Add an item', 'data-keep': 'g-add', maxlength: 200 });
   const submitAdd = (e) => {
@@ -94,11 +111,12 @@ export function renderGrocery(main) {
   add(main,
     familyToggle(),
     h('div.page-head', h('h1', 'Grocery list'), h('div.tools', h('button.btn.ghost', { onclick: () => window.print() }, 'Print list'))),
-    h('div.chips', [['', 'All'], ...stores.map((s) => [s, s])].map(([v, label]) =>
+    h('div.chips', [['', 'All'], ...stores.map((s) => [s, s])].map(([v, label]) => dropTarget(
       h('button.chip', {
         class: ui.list === v ? 'on' : '',
         onclick: () => { ui.list = v; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); },
-      }, label, h('span.count', String(items.filter((g) => listOf(g) === v && !g.checked && !atHomeIds.has(g.id)).length))))),
+      }, label, h('span.count', String(items.filter((g) => listOf(g) === v && !g.checked && !atHomeIds.has(g.id)).length))),
+      sel, (ids) => moveToStore(pick(ids), v)))),
     h('form.addbar', { onsubmit: submitAdd }, input, h('button.btn', { type: 'submit' }, 'Add')),
     here.length ? selectionBar(here, picked, stores) : null,
     shopBar(main, open),
@@ -109,7 +127,8 @@ export function renderGrocery(main) {
     }, `⌂ Skipped ${atHome.length} thing${atHome.length === 1 ? '' : 's'} you have at home · ${ui.showAtHome ? 'Hide' : 'Show'}`) : null,
     state.loaded.grocery && !here.length && !atHome.length ? h('div.empty', ui.list
       ? `Nothing for ${ui.list} right now.` : 'Your list is empty. Add something above, or add a recipe from its page.') : null,
-    [...groups].map(([k, gs]) => h('section.aisle', h('h3', AISLE_LABEL[k] || 'Other'), h('ul.glist', gs.map((g) => itemRow(g, stores, chainOf(ui.list)))))),
+    [...groups].map(([k, gs]) => dropTarget(h('section.aisle', h('h3', AISLE_LABEL[k] || 'Other'),
+      h('ul.glist', gs.map((g) => itemRow(g, stores, chainOf(ui.list))))), sel, (ids) => moveToAisle(pick(ids), k))),
     done.length ? h('section.aisle.bought',
       h('div.row.between', h('h3', `Bought (${done.length})`),
         h('button.btn.ghost.small', { onclick: () => clearBought(done) }, 'Clear bought')),
@@ -151,24 +170,20 @@ function selectionBar(here, picked, stores) {
       toast("Couldn't update them all. Check your connection.");
     }
   };
-  return h('div.selbar', { role: 'toolbar', 'aria-label': 'Selected items' },
+  return h('div.selbar.ms-bar', { role: 'toolbar', 'aria-label': 'Selected items' },
     h('label.check', h('input', {
       type: 'checkbox', checked: all && here.length > 0, 'aria-label': 'Select all',
       onchange: (e) => { if (e.target.checked) here.forEach((g) => ui.sel.add(g.id)); else ui.sel.clear(); redraw(); },
     }), all ? 'All selected' : picked.length ? `${picked.length} selected` : 'Select all'),
+    picked.length ? null : h('span.muted.small', selectionHint('items')),
     picked.length ? h('span.selbar-actions',
       h('button.btn.ghost.small', { onclick: () => { ui.sel.clear(); redraw(); } }, 'Clear'),
       h('button.btn.small', { onclick: () => write({ checked: true }, `Marked ${picked.length} bought`) }, 'Mark bought'),
       picked.some((g) => g.checked) ? h('button.btn.ghost.small', { onclick: () => write({ checked: false }, 'Back on the list') }, 'Not bought') : null,
-      stores.length ? h('select.small', {
-        'aria-label': 'Move selected to',
-        onchange: (e) => {
-          const v = e.target.value;
-          if (v === '-') return;
-          write({ store: v || null }, v ? `Moved ${picked.length} to ${v}` : `Moved ${picked.length} to All`);
-          ui.sel.clear();
-        },
-      }, h('option', { value: '-' }, 'Move to…'), h('option', { value: '' }, 'All'), stores.filter((s) => s !== ui.list).map((s) => h('option', { value: s }, s))) : null,
+      moveMenu(AISLES, (aisle) => moveToAisle(picked, aisle), { placeholder: 'Move to aisle…', ariaLabel: 'Move selected to an aisle' }),
+      stores.length ? moveMenu([['', 'All'], ...stores.filter((s) => s !== ui.list).map((s) => [s, s])].filter(([v]) => v !== ui.list),
+        (store) => { moveToStore(picked, store); ui.sel.clear(); },
+        { placeholder: 'Move to store…', ariaLabel: 'Move selected to a store' }) : null,
       h('button.btn.ghost.small.danger-text', {
         onclick: async () => {
           const n = picked.length;
@@ -274,20 +289,6 @@ export async function addToGrocery(jobs) {
   }
   await Promise.all(writes);
   return { changed: writes.length, added, skipped };
-}
-
-/** "Add to grocery list" from a recipe page. */
-export async function addRecipeToGrocery(r) {
-  if (!(r.ingredients || []).length) { toast('This recipe has no ingredients to add.'); return; }
-  try {
-    const res = await addToGrocery([{ recipe: r, source: `recipe:${r.id}` }]);
-    if (res.skipped) { toast(`${r.title} is already on your list.`); return; }
-    toast(`Added ${r.title} to your list (${res.changed} item${res.changed === 1 ? '' : 's'})`, {
-      action: 'Open list', onAction: () => { location.hash = '#/grocery'; },
-    });
-  } catch {
-    toast("Couldn't add everything. Check your connection.");
-  }
 }
 
 /** The plan's recipes between two days onto the list, each planned meal once. */

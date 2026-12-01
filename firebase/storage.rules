@@ -4,6 +4,8 @@ rules_version = '2';
 //
 //   users/{uid}/recipes/{recipeId}/{hash}.jpg   a recipe photo of one's own
 //   users/{uid}/cooks/{logId}/{hash}.jpg        an "I made this" photo
+//   feedbackImages/{uid}/{feedbackId}/{n}.jpg   a screenshot sent with feedback (Todd, 2026-11-30): the sender
+//                                               creates it once; ONLY Todd's verified account reads it
 //
 // Only the owner, by exact path: nothing is public and nobody can list, not even the owner (the app never needs to).
 // Objects are content-hashed, so they are created once and never changed. Photos of recipes shared to a group stay
@@ -29,6 +31,30 @@ service firebase.storage {
       allow create: if isOwner() && goodPath() && goodPhoto() && resource == null;
       allow delete: if isOwner() && goodPath();
       allow list, update: if false;
+    }
+
+    // Feedback screenshots: up to three per feedback doc (1.jpg, 2.jpg, 3.jpg), JPEG, at most 512 KB, written once by
+    // the signed-in sender into their own folder. Only Todd (verified todd@bluegrass.digital, as isTodd() in
+    // firestore.rules) can read one; the sender cannot read it back, nobody lists, nobody changes or deletes it
+    // (the nightly cleanup and deleteAccount use the Admin SDK). Never public, never on the Ideas board.
+    match /feedbackImages/{uid}/{feedbackId}/{file} {
+      function isSender() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function isTodd() {
+        return request.auth != null
+          && request.auth.token.email == 'todd@bluegrass.digital'
+          && request.auth.token.email_verified == true;
+      }
+      function goodPath() {
+        return feedbackId.matches('^[A-Za-z0-9]{20}$') && file.matches('^[1-3][.]jpg$');
+      }
+      allow get: if isTodd() && goodPath();
+      allow create: if isSender() && goodPath() && resource == null
+        && request.resource.contentType == 'image/jpeg'
+        && request.resource.size > 0
+        && request.resource.size <= 512 * 1024;
+      allow list, update, delete: if false;
     }
 
     match /{allPaths=**} {

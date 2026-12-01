@@ -1,4 +1,5 @@
-// One recipe: read it, mark favourite, rate, edit notes and title, plan it, put it on the grocery list, delete it.
+// One recipe: read it, mark favourite, rate, edit notes and title, plan it, delete it. No "Add to grocery list" here
+// (Todd, 2026-11-30): the list comes from the meal plan.
 import { h, add, letterTile, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid, inFamilySpace } from '../store.js';
 import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
@@ -7,7 +8,6 @@ import {
   webLink,
 } from '../model.js';
 import { planRecipeDialog } from './plan.js';
-import { addRecipeToGrocery } from './grocery.js';
 import { soundsGood } from './recipe_menu.js';
 
 export function ingredientLine(i, factor = 1) {
@@ -110,7 +110,6 @@ export function renderRecipe(main, id) {
             (r.steps || []).length ? h('button.btn', { onclick: () => cookMode(r, factor) }, 'Cook mode') : null,
             inFamilySpace() ? h('button.btn.ghost', { onclick: () => soundsGood(r) }, '👍 Sounds good') : null,
             h('button.btn', { onclick: () => planRecipeDialog(r) }, 'Add to meal plan'),
-            h('button.btn.ghost', { onclick: () => addRecipeToGrocery(r) }, 'Add to grocery list'),
             h('button.btn.ghost', { onclick: () => { location.hash = `#/cookbook?recipe=${encodeURIComponent(r.id)}`; } },
               'Save as PDF'),
             h('button.btn.ghost', { onclick: () => editDialog(r) }, 'Edit'),

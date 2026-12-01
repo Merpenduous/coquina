@@ -248,6 +248,17 @@ export function minutesText(m) {
   return h ? (r ? `${h} hr ${r} min` : `${h} hr`) : `${r} min`;
 }
 
+/**
+ * The person's average time to make it, in whole minutes (at least 1), from the cooks the app timed (makeSecondsTotal
+ * over makeTimedCount, written by the app's Cook mode), or null before the first timed cook. The app's MakeTime.
+ */
+export function averageMakeMinutes(r) {
+  const total = Number(r.makeSecondsTotal) || 0;
+  const count = Number(r.makeTimedCount) || 0;
+  if (count <= 0 || total <= 0) return null;
+  return Math.max(1, Math.round(total / count / 60));
+}
+
 export function totalMinutes(r) {
   if (r.totalMinutes != null) return r.totalMinutes;
   if (r.prepMinutes == null && r.cookMinutes == null) return null;
@@ -521,4 +532,80 @@ export function webLink(url) {
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------- advanced features (Todd, 2026-11-30)
+// The website's Account page shows the same "actions left" as the app's Settings > Your actions, from the same
+// server call (getQuota), and the Advanced features switches, which now follow the account:
+// users/{uid}/settings/advanced {enabled, off, updatedAt}. The app (coquina-app) reads and writes the same doc.
+
+/** The features that switch off one by one: the app's ADVANCED_FEATURES (packages/core/src/cloud/advancedFeature.ts). */
+export const ADVANCED_FEATURES = [
+  { name: 'cleanUp', label: 'Clean up', note: 'Fixes spelling, capitals and messy lines.' },
+  { name: 'organize', label: 'Organize', note: 'Suggests courses, tags and cuisine.' },
+  { name: 'simplify', label: 'Simplify and standardize', note: 'Fewer, shorter steps on a recipe.' },
+  { name: 'adapt', label: 'Adapt to my preferences', note: 'Swaps ingredients for what you eat, as a new copy.' },
+  { name: 'snap', label: 'Snap a recipe', note: 'Reads a handwritten card or a cookbook page from a photo.' },
+  { name: 'voice', label: 'Natural reading voice', note: "Cook mode reads in a natural voice instead of the phone's." },
+];
+
+/** "cleanUp,snap" -> Set (unknown names ignored), as AdvancedFeatures.parse. */
+export function parseAdvancedOff(stored) {
+  const out = new Set();
+  for (const n of String(stored || '').split(',')) {
+    const f = ADVANCED_FEATURES.find((x) => x.name === n.trim());
+    if (f) out.add(f.name);
+  }
+  return out;
+}
+
+/** Set -> "cleanUp,snap" in declaration order, as AdvancedFeatures.encode. */
+export function encodeAdvancedOff(off) {
+  return ADVANCED_FEATURES.filter((f) => off.has(f.name)).map((f) => f.name).join(',');
+}
+
+/** The account's switches from users/{uid}/settings/advanced (missing = everything on, the app's default). */
+export function advancedSettings(doc) {
+  return { enabled: !(doc && doc.enabled === false), off: parseAdvancedOff(doc && doc.off) };
+}
+
+/**
+ * The app's balanceLine (apps/mobile/src/ui/screens/PacksScreen.tsx) for a getQuota answer: [quota] null while
+ * checking, [failed] true when the call failed.
+ */
+export function actionsLine(quota, failed = false) {
+  if (failed) return "Couldn't check just now";
+  if (!quota) return 'Checking…';
+  if (quota.plus === true && String(quota.source || '').toLowerCase() === 'family') return 'Unlimited through your family';
+  if (quota.balance == null) return 'Not on sale yet';
+  const n = Math.max(0, Number(quota.balance) || 0);
+  return n === 1 ? '1 action left' : `${n} actions left`;
+}
+
+const joinedMs = (m) => {
+  const j = m && m.joinedAt;
+  if (j == null) return Number.MAX_SAFE_INTEGER;
+  if (typeof j === 'number') return j;
+  if (typeof j.toMillis === 'function') return j.toMillis();
+  if (typeof j.seconds === 'number') return j.seconds * 1000;
+  return Number.MAX_SAFE_INTEGER;
+};
+
+/** The family's owner (server families.js familyOwner): ownerUid, else the creator, else who joined first. */
+export function familyOwner(family) {
+  const members = (family && family.members) || {};
+  const uids = Object.keys(members);
+  if (uids.length === 0) return null;
+  for (const k of ['ownerUid', 'createdBy']) {
+    const v = family[k];
+    if (typeof v === 'string' && uids.includes(v)) return v;
+  }
+  return uids.sort((a, b) => joinedMs(members[a]) - joinedMs(members[b]) || (a < b ? -1 : a > b ? 1 : 0))[0];
+}
+
+/** Has the owner of [family] switched advanced features off for [uid]? */
+export function ownerTurnedOff(family, uid) {
+  const list = family && Array.isArray(family.advancedOffUids) ? family.advancedOffUids : [];
+  return !!uid && list.includes(uid) && Object.prototype.hasOwnProperty.call(family.members || {}, uid)
+    && familyOwner(family) !== uid;
 }

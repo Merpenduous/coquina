@@ -25,7 +25,8 @@
 //      no personal data and other people use it), and their uid taken off purchase records (kept, anonymous, so a
 //      store refund or a repeated webhook is still recognised). users/{uid}/blocked, the action ledger
 //      (users/{uid}/entitlements/actions) and the consent / terms answers (fields on users/{uid}) go with step 4.
-//   6. their backed-up photos: every Storage object under users/{uid}/ (nothing to do while there is no bucket)
+//   6. their backed-up photos: every Storage object under users/{uid}/ (nothing to do while there is no bucket), and
+//      the screenshots they attached to feedback, under feedbackImages/{uid}/ (2026-11-30)
 //   7. the Firebase Auth user, then their photos once more (another phone may have been uploading until then). What this
 //      cannot catch: an ID token stays valid for up to an hour, so a second phone still uploading after that leaves
 //      objects nobody can read. A scheduled clean-up would be a new function.
@@ -257,13 +258,16 @@ async function deleteUserData(db, uid, { email = null } = {}) {
       return false;
     });
     if (last) {
-      for (const c of ['plan', 'grocery', 'mealWishes', 'recipes']) {
+      for (const c of ['plan', 'grocery', 'mealWishes', 'recipes', 'boxes']) {
         const docs = await famRef.collection(c).listDocuments();
         await commitInChunks(db, docs.map((d) => (bt) => bt.delete(d)));
       }
       counts.familyDeleted += 1;
     } else {
       counts.familyLeft += 1;
+      // 2026-12-01: their family recipe box list goes with them (familyBox.js lists are keyed by owner).
+      const lists = await famRef.collection('boxes').where('owner', '==', uid).get();
+      await commitInChunks(db, lists.docs.map((d) => (bt) => bt.delete(d.ref)));
     }
   }
 
@@ -351,7 +355,7 @@ async function deleteSocial(db, uid, email, counts) {
 }
 
 /**
- * Deletes every Storage object under users/{uid}/ and says how many there were. [bucket] is an Admin SDK bucket, or
+ * Deletes every Storage object under users/{uid}/ and feedbackImages/{uid}/ and says how many there were. [bucket] is an Admin SDK bucket, or
  * null when this project has none configured. A bucket that does not exist (photo backup never set up) is "nothing to
  * delete"; any other failure throws, so the account is not reported deleted while photos remain. Idempotent.
  */
@@ -361,27 +365,29 @@ async function deleteUserPhotos(bucket, uid) {
   if (!bucket) return 0;
   const notThere = (e) => e && (e.code === 404 || e.code === '404');
   let deleted = 0;
-  let query = { prefix: `users/${uid}/`, maxResults: 500, autoPaginate: false };
-  while (query) {
-    let files;
-    let next;
-    try {
-      [files, next] = await bucket.getFiles(query);
-    } catch (e) {
-      if (notThere(e)) return deleted;
-      throw e;
+  for (const prefix of [`users/${uid}/`, `feedbackImages/${uid}/`]) {
+    let query = { prefix, maxResults: 500, autoPaginate: false };
+    while (query) {
+      let files;
+      let next;
+      try {
+        [files, next] = await bucket.getFiles(query);
+      } catch (e) {
+        if (notThere(e)) return deleted;
+        throw e;
+      }
+      for (let i = 0; i < files.length; i += 20) {
+        await Promise.all(files.slice(i, i + 20).map(async (f) => {
+          try {
+            await f.delete();
+            deleted += 1;
+          } catch (e) {
+            if (!notThere(e)) throw e;
+          }
+        }));
+      }
+      query = next || null;
     }
-    for (let i = 0; i < files.length; i += 20) {
-      await Promise.all(files.slice(i, i + 20).map(async (f) => {
-        try {
-          await f.delete();
-          deleted += 1;
-        } catch (e) {
-          if (!notThere(e)) throw e;
-        }
-      }));
-    }
-    query = next || null;
   }
   return deleted;
 }

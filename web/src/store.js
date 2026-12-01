@@ -5,7 +5,7 @@
 // the personal users/{uid}/plan|grocery. The recipe box is always personal.
 import {
   watchCollection, watchDoc, familyEnabled, call, watchGroups, onSyncRefused, watchEntitlement, setLocalMode, onLocalMode,
-  probeCloudSync, moveLocalToCloud, localModeUid,
+  probeCloudSync, moveLocalToCloud, localModeUid, watchAdvanced,
 } from './firebase.js';
 import { hasLocal } from './localstore.js';
 import { toast } from './dom.js';
@@ -25,6 +25,7 @@ export const state = {
   // ledger shows no pack. The page then works view-only for recipes, plan, pantry and grocery.
   syncBlocked: false,
   entitled: null, // from users/{uid}/entitlements/actions; null = unknown (family-allowlist accounts read as false here)
+  advanced: null, // users/{uid}/settings/advanced (the account's Advanced features switches); null = not set (all on)
   // "Saved in this browser" (Todd, 2026-11-30): true while the person's own recipes, plan and grocery list save in this
   // browser because the server's sync gate refuses them (no pack). Moves up to the account once a pack arrives.
   browserSaving: false,
@@ -145,6 +146,7 @@ export function setUser(user) {
   state.error = null;
   state.syncBlocked = false;
   state.entitled = null;
+  state.advanced = null;
   state.browserSaving = false;
   setLocalMode(null);
   savingCheckedFor = null;
@@ -170,6 +172,7 @@ export function setUser(user) {
       chooseSaving(user.uid);
       changed();
     }));
+    unsubs.push(watchAdvanced(user.uid, (d) => { state.advanced = d; changed(); }));
     unsubs.push(watchGroups(user.uid, (groups) => { state.groups = groups; state.loaded.groups = true; changed(); },
       () => { state.loaded.groups = true; changed(); }));
     if (familyEnabled) {

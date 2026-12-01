@@ -1,5 +1,6 @@
-// Right-click menu on a recipe in a list (Todd, 2026-11-30): Add to day, Add to grocery list, Sounds good (family only)
-// and Add to / Remove from favorites, the same four the app's + menu on a recipe page offers, each doing what the
+// Right-click menu on a recipe in a list (Todd, 2026-11-30): Add to day, Sounds good (family only)
+// and Add to / Remove from favorites (Add to grocery list was dropped the same day: the list comes from the plan),
+// from the app's + menu on a recipe page, each doing what the
 // website's own recipe page buttons do. Also opens from the keyboard (the menu key or Shift+F10 on a focused recipe)
 // and from a small ⋯ button, because touch screens have no right-click. Shift+right-click, or right-clicking selected
 // text, still gives the browser's own menu so copy works.
@@ -8,7 +9,6 @@ import { state, uid, space, inFamilySpace, familySpaceId } from '../store.js';
 import { photoUrlOf, pushFields, createDoc, shareRecipe } from '../firebase.js';
 import { recipeSnapshot, newWishFields } from '../model.js';
 import { planRecipeDialog } from './plan.js';
-import { addRecipeToGrocery } from './grocery.js';
 
 /** Family: wish for this recipe (it shows in everyone's Meal wishes, with a snapshot so anyone can plan it). */
 export async function soundsGood(r) {
@@ -38,7 +38,6 @@ export function recipeActions(r0) {
   const r = state.recipes.get(r0.id) || r0;
   return [
     ['Add to day', '📅', () => planRecipeDialog(r)],
-    ['Add to grocery list', '🛒', () => addRecipeToGrocery(r)],
     inFamilySpace() ? ['Sounds good', '👍', () => soundsGood(r)] : null,
     [r.favorite ? 'Remove from favorites' : 'Add to favorites', r.favorite ? '♥' : '♡', () => toggleFavorite(r)],
   ].filter(Boolean);
@@ -48,16 +47,22 @@ let openMenu = null;
 
 function closeMenu(refocus = true) {
   if (!openMenu) return;
-  const { el, from, cleanup } = openMenu;
+  const { el, from, owner, cleanup } = openMenu;
   openMenu = null;
   cleanup();
   el.remove();
+  owner?.classList.remove('menu-open');
   if (refocus && from?.isConnected) from.focus({ preventScroll: true });
 }
 
-/** Opens the menu for [r] at (x, y) in the window; [from] gets the focus back when it closes. */
-export function showRecipeMenu(r, x, y, from = null) {
+/**
+ * Opens the menu for [r] at (x, y) in the window; [from] gets the focus back when it closes. [owner] (the card or row)
+ * keeps its hover look while the menu is open: without that the card dropped back as the pointer moved onto the menu
+ * and rose again on the way off, and the photos flickered (Todd, 2026-11-30: "pictures seem to strobe").
+ */
+export function showRecipeMenu(r, x, y, from = null, owner = null) {
   closeMenu(false);
+  owner?.classList.add('menu-open');
   const items = recipeActions(r).map(([label, icon, run]) => h('button.ctx-item', {
     type: 'button', role: 'menuitem', tabindex: '-1',
     onclick: () => { closeMenu(); run(); },
@@ -66,8 +71,9 @@ export function showRecipeMenu(r, x, y, from = null) {
   document.body.append(el);
   // Keep it on screen.
   const { width, height } = el.getBoundingClientRect();
-  el.style.left = `${Math.max(8, Math.min(x, innerWidth - width - 8))}px`;
-  el.style.top = `${Math.max(8, Math.min(y, innerHeight - height - 8))}px`;
+  // Just past the pointer, as a desktop menu opens, so the pointer starts inside it and not on its edge.
+  el.style.left = `${Math.max(8, Math.min(x + 2, innerWidth - width - 8))}px`;
+  el.style.top = `${Math.max(8, Math.min(y + 2, innerHeight - height - 8))}px`;
 
   const move = (d) => {
     const i = items.indexOf(document.activeElement);
@@ -94,7 +100,7 @@ export function showRecipeMenu(r, x, y, from = null) {
     addEventListener('blur', onAway);
   });
   openMenu = {
-    el, from,
+    el, from, owner,
     cleanup: () => {
       clearTimeout(t);
       removeEventListener('pointerdown', onDown, true);
@@ -118,14 +124,14 @@ export function withRecipeMenu(el, r) {
   el.addEventListener('contextmenu', (e) => {
     if (e.shiftKey || selectionInside(el)) return; // the browser's own menu
     e.preventDefault();
-    if (e.clientX || e.clientY) showRecipeMenu(r, e.clientX, e.clientY, home());
-    else { const b = el.getBoundingClientRect(); showRecipeMenu(r, b.left + 12, b.top + 12, home()); } // from the keyboard
+    if (e.clientX || e.clientY) showRecipeMenu(r, e.clientX, e.clientY, home(), el);
+    else { const b = el.getBoundingClientRect(); showRecipeMenu(r, b.left + 12, b.top + 12, home(), el); } // from the keyboard
   });
   el.addEventListener('keydown', (e) => {
     if (!(e.key === 'F10' && e.shiftKey) && e.key !== 'ContextMenu') return;
     e.preventDefault();
     const b = (document.activeElement && el.contains(document.activeElement) ? document.activeElement : el).getBoundingClientRect();
-    showRecipeMenu(r, b.left + 12, b.bottom, el.contains(document.activeElement) ? document.activeElement : home());
+    showRecipeMenu(r, b.left + 12, b.bottom, el.contains(document.activeElement) ? document.activeElement : home(), el);
   });
   return el;
 }
@@ -139,7 +145,7 @@ export function recipeMoreButton(r, extraClass = '') {
       e.preventDefault();
       e.stopPropagation();
       const box = b.getBoundingClientRect();
-      showRecipeMenu(r, box.right - 220, box.bottom + 4, b);
+      showRecipeMenu(r, box.right - 220, box.bottom + 4, b, b.closest('.card-wrap, .side-item'));
     },
   }, '⋯');
   return b;
