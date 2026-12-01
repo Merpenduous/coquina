@@ -109,14 +109,17 @@ export function renderGrocery(main) {
   };
 
   add(main,
-    // Todd (2026-12-01): no page title; the Me | family toggle takes its place on the left.
-    h('div.page-head', familyToggle(), h('div.tools', h('button.btn.ghost', { onclick: () => window.print() }, 'Print list'))),
-    h('div.chips', [['', 'All'], ...stores.map((s) => [s, s])].map(([v, label]) => dropTarget(
-      h('button.chip', {
-        class: ui.list === v ? 'on' : '',
-        onclick: () => { ui.list = v; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); },
-      }, label, h('span.count', String(items.filter((g) => listOf(g) === v && !g.checked && !atHomeIds.has(g.id)).length))),
-      sel, (ids) => moveToStore(pick(ids), v)))),
+    // Todd (2026-12-01): one row, not stacked: whose list (Me | family), a thin rule, the store pills, then Print list
+    // at the far right. The same shape as the Recipe box pill row.
+    h('div.pillbar.listbar',
+      familyToggle(),
+      h('div.chips', [['', 'All'], ...stores.map((s) => [s, s])].map(([v, label]) => dropTarget(
+        h('button.chip', {
+          class: ui.list === v ? 'on' : '',
+          onclick: () => { ui.list = v; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); },
+        }, label, h('span.count', String(items.filter((g) => listOf(g) === v && !g.checked && !atHomeIds.has(g.id)).length))),
+        sel, (ids) => moveToStore(pick(ids), v)))),
+      h('div.tools', h('button.btn.ghost', { onclick: () => window.print() }, 'Print list'))),
     h('form.addbar', { onsubmit: submitAdd }, input, h('button.btn', { type: 'submit' }, 'Add')),
     here.length ? selectionBar(here, picked, stores) : null,
     shopBar(main, open),
