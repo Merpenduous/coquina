@@ -255,12 +255,66 @@ function unchangedFurtherPass(payload, parsed) {
 }
 
 const STEP_COUNT_REFUSED = 'simplify returned an unusable number of steps';
+const NUMBERS_LOST = 'simplify lost an amount, temperature or time';
 
 /** Simplify answers refused for these reasons are asked for once more, with the note (still one use). */
 const RETRY_NOTES = Object.freeze({
   [STEP_COUNT_REFUSED]: 'Your last answer had the wrong number of steps. Keep to the range above.',
   [SECTIONS_LOST]: 'Your last answer left out a section. Keep every section listed above, each with its heading.',
+  [NUMBERS_LOST]: 'Your last answer left out numbers from the recipe. Keep every amount, temperature and time exactly.',
 });
+
+const VULGAR = Object.freeze({
+  '½': '1/2', '⅓': '1/3', '⅔': '2/3', '¼': '1/4', '¾': '3/4', '⅕': '1/5', '⅖': '2/5', '⅗': '3/5', '⅘': '4/5',
+  '⅙': '1/6', '⅚': '5/6', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8',
+});
+const TEMP_AFTER = /^\s*(?:°|º|degrees?\b|deg\b|[FC]\b)/i;
+const TIME_AFTER = /^(?:\s*(?:-|–|to)\s*[\d./ ]+)?\s*(?:min(?:ute)?s?|hours?|hrs?|sec(?:ond)?s?)\b/i;
+
+/**
+ * Todd 2026-12-01 (item 3): the numbers in some steps, as values ("1 1/2", "1½" and "1.5" are all 1.5), each marked
+ * as a temperature, a time or another number (an amount, a pan size).
+ */
+function numbersIn(texts) {
+  const out = [];
+  for (const raw of texts) {
+    const text = String(raw || '').replace(/(\d)?([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])/g, (m, d, f) => (d ? `${d} ${VULGAR[f]}` : VULGAR[f]))
+      .replace(/(\d),(\d{3})\b/g, '$1$2');
+    const rx = /(\d+)\s+(\d+)\/(\d+)|(\d+)\/(\d+)|\d+(?:\.\d+)?/g;
+    let m;
+    while ((m = rx.exec(text)) !== null) {
+      let value;
+      if (m[1] !== undefined) value = Number(m[1]) + Number(m[2]) / Number(m[3]);
+      else if (m[4] !== undefined) value = Number(m[4]) / Number(m[5]);
+      else value = Number(m[0]);
+      if (!Number.isFinite(value)) continue;
+      const after = text.slice(m.index + m[0].length);
+      const type = TEMP_AFTER.test(after) ? 'temp' : TIME_AFTER.test(after) ? 'time' : 'other';
+      out.push({ value: String(Math.round(value * 1000) / 1000), type, text: m[0] });
+    }
+  }
+  return out;
+}
+
+/**
+ * The numbers in the payload's steps that a Simplify answer lost. Every temperature and time must survive at every
+ * strength. Amounts and other numbers must survive too, except at Ruthless ("pass": 3), whose prompt drops pan sizes
+ * and lets "whisk the dry ingredients" stand for amounts the ingredient list already gives.
+ */
+function lostNumbers(payload, parsed) {
+  let p;
+  try { p = JSON.parse(payload); } catch (e) { return []; }
+  if (!p || !Array.isArray(p.steps) || !Array.isArray(parsed.steps)) return [];
+  const ruthless = p.pass === 3;
+  const answer = new Set(numbersIn(parsed.steps.flatMap((st) => (st && typeof st === 'object' ? [st.text, st.detail] : [st])))
+    .map((n) => n.value));
+  const lost = [];
+  for (const n of numbersIn(p.steps)) {
+    if (ruthless && n.type === 'other') continue;
+    if (!answer.has(n.value) && !lost.includes(n.text)) lost.push(n.text);
+  }
+  return lost;
+}
 
 function sensibleStepCount(payload, parsed) {
   let input;
@@ -338,7 +392,7 @@ function createModel(opts = {}) {
       // Todd's report (2026-11-30): a Simplify answer with the wrong number of steps is asked for once more, with the
       // count repeated. Still one use for the person; both calls go on the month's spend through onUsage.
       if (kind !== 'simplify' || !(e instanceof ModelAnswerError) || !RETRY_NOTES[e.message]) throw e;
-      return askOnce(kind, payload, onUsage, RETRY_NOTES[e.message]);
+      return askOnce(kind, payload, onUsage, e.retryNote || RETRY_NOTES[e.message]);
     }
   }
 
@@ -397,6 +451,16 @@ function createModel(opts = {}) {
       throw new ModelAnswerError(STEP_COUNT_REFUSED, response.stop_reason);
     }
     if (kind === 'simplify') parsed = keepSections(payload, parsed);
+    if (kind === 'simplify') {
+      // Todd 2026-12-01 (item 3): every amount, temperature and time survives, or it is asked once more, naming them.
+      const lost = lostNumbers(payload, parsed);
+      if (lost.length > 0) {
+        const err = new ModelAnswerError(NUMBERS_LOST, response.stop_reason);
+        err.retryNote = `Your last answer left out these numbers from the recipe: ${lost.slice(0, 12).join(', ')}. `
+          + 'Keep every amount, temperature and time exactly as written.';
+        throw err;
+      }
+    }
     // Todd's change (1.0.25): repair what can be repaired (a bad line keeps its original text, junk or diet tags are
     // dropped) before the checks, so one line no longer refuses the whole answer.
     parsed = repairAnswer(kind, payload, parsed);
@@ -422,6 +486,7 @@ function callModel(kind, payload, onUsage) {
 }
 
 module.exports = {
+  numbersIn, lostNumbers,
   callModel, createModel, buildRequest, makeIdentityTokenProvider, realModelAllowed, matchesSchema,
   ModelAnswerError, CANNED, METADATA_IDENTITY_URL, withTimeout, errorInfo, defaultClientFactory, userContent, scanPayloadProblem,
   unchangedFurtherPass, stepRange, sectionNames, keepSections,
