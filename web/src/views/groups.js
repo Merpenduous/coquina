@@ -11,6 +11,7 @@ import { normalizeInviteCode, formatCodeInput, newRecipeFields } from '../model.
 import { offerMerge } from './family.js';
 import { photoInto } from './box.js';
 import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.js';
+import { MEAL_TRAINS_ON } from '../features.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, unsub: null };
 
@@ -62,9 +63,9 @@ async function createDialog() {
       h('strong', 'Family'), h('span', state.familyId ? "You're already in a family." : 'One shared meal plan, grocery list and meal wishes for your household.')) : null,
     h('button.kind', { onclick: () => close('class') },
       h('strong', 'Cooking Class'), h('span', 'Share recipes with a group, rate them together and cook along.')),
-    h('button.kind', { onclick: () => close('train') },
-      h('strong', 'Meal Train'), h('span', 'A sign-up calendar where people pick a day to bring someone a meal.'))));
-  if (kind === 'train') { createTrainDialog(null); return; }
+    MEAL_TRAINS_ON ? h('button.kind', { onclick: () => close('train') },
+      h('strong', 'Meal Train'), h('span', 'A sign-up calendar where people pick a day to bring someone a meal.')) : null));
+  if (kind === 'train' && MEAL_TRAINS_ON) { createTrainDialog(null); return; }
   if (!kind) return;
   const name = await dialog(kind === 'family' ? 'Name your family' : 'Name your group', (close) => {
     const i = h('input', { maxlength: kind === 'family' ? 60 : 40, required: true, placeholder: kind === 'family' ? 'e.g. The Clarks' : 'e.g. Tuesday cooking class' });
@@ -105,7 +106,7 @@ function familyCard() {
 }
 
 export function renderGroups(main, arg, rest = []) {
-  if (arg && arg !== 'join' && rest[0] === 'train' && rest[1]) {
+  if (MEAL_TRAINS_ON && arg && arg !== 'join' && rest[0] === 'train' && rest[1]) {
     const g = state.groups?.get(arg);
     if (!g) { add(main, h('div.empty', state.loaded.groups ? "You're not in that group." : 'Loading…')); return; }
     return renderTrain(main, g, rest[1]);
@@ -184,7 +185,7 @@ function renderGroup(main, gid) {
         h('span', h('strong', r.title || 'Untitled'), h('span.muted.small', r.ownerName ? ` shared by ${r.ownerName}` : '')),
         r.ownerUid === uid() ? h('span.muted.small', 'yours') : h('button.btn.ghost.small', { onclick: () => saveToBox(r) }, 'Save to my box'))))
         : h('p.muted', 'Nothing shared yet. Recipes are shared to a group from the app.')),
-    groupTrainsSection(g),
+    MEAL_TRAINS_ON ? groupTrainsSection(g) : null,
     h('section.panel', h('h2', `Members (${members.length})`),
       h('ul.members', members.map((m) => h('li',
         h('span.avatar', (m.name || '?')[0].toUpperCase()),
