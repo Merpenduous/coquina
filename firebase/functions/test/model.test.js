@@ -145,7 +145,11 @@ test('request shape follows the Opus 5.5 rules', () => {
     } else {
       assert.match(req.messages[0].content, /^<payload>\n\{"title":"Soup"\}\n<\/payload>$/);
     }
-    assert.match(req.system, /data/);
+    // 2026-12-01: one cached system block per kind (prompt caching)
+    assert.equal(req.system.length, 1);
+    assert.equal(req.system[0].type, 'text');
+    assert.match(req.system[0].text, /data/);
+    assert.deepEqual(req.system[0].cache_control, { type: 'ephemeral' });
     assert.equal(req.fallbacks, 'default');
     assert.deepEqual(req.betas, ['server-side-fallback-2026-07-01']);
   }
