@@ -470,6 +470,8 @@ const { createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switc
 const { familyRecipe } = require('./familyBox');
 // Standalone family box (Todd, 2026-12-01): members add, move and pull family recipes (familyRecipes.js).
 const { addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending } = require('./familyRecipes');
+// Everyone's stars, faces and hearts on a family or group recipe (Todd, 2026-12-01): server-only (boxMarks.js).
+const { setBoxMarks, boxMarks } = require('./boxMarks');
 
 // Todd's change (app 1.0.11): saveImportFormat({mapping}) keeps a learned import format for everyone. Only this
 // function writes importFormats/*; the app checked the mapping against the file first (lib/importFormats.js checks
@@ -809,7 +811,7 @@ const cleanFeedbackImages = onSchedule({ schedule: '30 3 * * *', timeZone: 'Amer
   console.log('feedback images cleanup', JSON.stringify(counts));
 });
 
-module.exports = { krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
+module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, setMemberAdvanced, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
   stopBilling, onFamilyGroceryAdded, speak };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

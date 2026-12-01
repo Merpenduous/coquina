@@ -461,6 +461,25 @@ describe('family: rules and callables', { skip }, () => {
       assert.deepEqual(idx.entries.find((e) => e.t === 'Old').g, ['leek']);
     });
 
+    it("box marks: a member's stars, face and heart show to the other members, server only, notes never", async () => {
+      await seedFamily(); // ann owns f1, bob is a member
+      await seed((f) => setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f9' }));
+      const set = await callCallable('setBoxMarks', { box: 'family', boxId: 'f1', recipeId: 'r1', rating: 5, easeRating: 4, favorite: true, notes: 'secret' }, { uid: 'ann' });
+      assert.equal(set.status, 200, JSON.stringify(set.body));
+      const seen = await callCallable('boxMarks', { box: 'family', boxId: 'f1', recipeId: 'r1' }, { uid: 'bob' });
+      assert.deepEqual(seen.body.result.people.map((p) => [p.uid, p.rating, p.easeRating, p.favorite]), [['ann', 5, 4, true]]);
+      assert.equal((await read('boxMarks/f_f1_r1/people/ann')).notes, undefined);
+      // your own don't come back as "everyone else's"
+      assert.deepEqual((await callCallable('boxMarks', { box: 'family', boxId: 'f1', recipeId: 'r1' }, { uid: 'ann' })).body.result.people, []);
+      assert.equal((await callCallable('boxMarks', { box: 'family', boxId: 'f1', recipeId: 'r1' }, { uid: 'cat' })).body.error?.status, 'PERMISSION_DENIED');
+      assert.equal((await callCallable('setBoxMarks', { box: 'group', boxId: 'f1', recipeId: 'r1', rating: 2 }, { uid: 'ann' })).body.error?.status, 'PERMISSION_DENIED');
+      await assertFails(getDoc(doc(db('bob'), 'boxMarks/f_f1_r1/people/ann')));
+      await assertFails(setDoc(doc(db('ann'), 'boxMarks/f_f1_r1/people/ann'), { rating: 1 }));
+      // all cleared: removed
+      await callCallable('setBoxMarks', { box: 'family', boxId: 'f1', recipeId: 'r1' }, { uid: 'ann' });
+      assert.equal(await read('boxMarks/f_f1_r1/people/ann'), null);
+    });
+
     it('leaveFamily: you leave; only the owner removes another; the last one out deletes the family and its data', async () => {
       await seedFamily();
       await seed(async (f) => {
