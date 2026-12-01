@@ -15,7 +15,7 @@ describe('ledger', () => {
   });
 
   it('costs: 1 per help, scan 2, organize 3 for every started 20 recipes', () => {
-    for (const k of ['simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain', 'tidy', 'learnformat']) {
+    for (const k of ['simplify', 'tidy', 'learnformat']) {
       assert.equal(ledger.actionCost(k, '{}'), 1, k);
     }
     assert.equal(ledger.actionCost('scan', '{}'), 2);

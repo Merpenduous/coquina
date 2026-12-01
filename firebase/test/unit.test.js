@@ -245,7 +245,7 @@ test('no daily or app-wide count cap: only the spend ceiling stops family use; u
 test('isBulk: only a family account, only marked everything, only a Tidy kind', () => {
   const e = { bulk: 'everything' };
   for (const k of ['tidy', 'tidybatch', 'organize', 'simplify']) assert.equal(quota.isBulk(e, k, true, 'FAMILY'), true, k);
-  assert.equal(quota.isBulk(e, 'ask', true, 'FAMILY'), false);
+  assert.equal(quota.isBulk(e, 'learnformat', true, 'FAMILY'), false);
   assert.equal(quota.isBulk(e, 'scan', true, 'FAMILY'), false);
   assert.equal(quota.isBulk(e, 'tidy', true, 'PLAY'), false);
   assert.equal(quota.isBulk(e, 'tidy', false, 'NONE'), false);

@@ -168,17 +168,17 @@ test('model routing (Todd 2026-12-01): the default per kind, an override, and ev
   assert.equal(model.modelFor('organize'), 'claude-haiku-5-5');
   assert.equal(model.modelFor('simplify'), 'claude-sonnet-5-5');
   assert.equal(model.modelFor('standardize'), 'claude-sonnet-5-5');
-  for (const k of ['scan', 'adapt', 'learnformat', 'ask']) assert.equal(model.modelFor(k), ANTHROPIC.model);
+  for (const k of ['scan', 'adapt', 'learnformat']) assert.equal(model.modelFor(k), ANTHROPIC.model);
   for (const id of Object.values(AI_MODELS)) assert.ok(MODEL_PRICES[id], `${id} has a price row`);
   assert.equal(buildRequest('simplify', '{"title":"Soup","steps":[]}', '', 'claude-opus-5-5').model, 'claude-opus-5-5');
 });
 
 test('callModel sends the model it is given, and onUsage reports the one that answered', async () => {
-  const fake = fakeClient((req) => okResponse(SAMPLES.ask, { model: req.model }));
+  const fake = fakeClient((req) => okResponse(SAMPLES.learnformat, { model: req.model }));
   const seen = [];
   const m = createModel({ clientFactory: () => fake, forceReal: true });
-  await m.callModel('ask', '{}', (u) => seen.push(u.model), { model: 'claude-sonnet-5-5' });
-  await m.callModel('ask', '{}', (u) => seen.push(u.model));
+  await m.callModel('learnformat', '{}', (u) => seen.push(u.model), { model: 'claude-sonnet-5-5' });
+  await m.callModel('learnformat', '{}', (u) => seen.push(u.model));
   assert.deepEqual(fake.calls.map((c) => c.model), ['claude-sonnet-5-5', ANTHROPIC.model]);
   assert.deepEqual(seen, ['claude-sonnet-5-5', ANTHROPIC.model]);
 });
@@ -196,15 +196,15 @@ test('every schema object is closed (additionalProperties false, all keys requir
 
 test('onUsage reports the paid tokens, also for an answer that is then refused; never for the stub', async () => {
   const seen = [];
-  const ok = createModel({ clientFactory: () => fakeClient(() => okResponse(SAMPLES.ask)), forceReal: true });
-  await ok.callModel('ask', '{}', (u) => seen.push(u));
+  const ok = createModel({ clientFactory: () => fakeClient(() => okResponse(SAMPLES.learnformat)), forceReal: true });
+  await ok.callModel('learnformat', '{}', (u) => seen.push(u));
   assert.deepEqual(seen, [{ model: ANTHROPIC.model, usage: { input_tokens: 100, output_tokens: 50 }, fallback: false }]);
   const refused = createModel({ clientFactory: () => fakeClient(() => ({ ...okResponse({}), stop_reason: 'refusal',
     content: [] })), forceReal: true });
-  await assert.rejects(refused.callModel('ask', '{}', (u) => seen.push(u)));
+  await assert.rejects(refused.callModel('learnformat', '{}', (u) => seen.push(u)));
   assert.equal(seen.length, 2, 'a refused call was still paid for');
   const stub = createModel({ clientFactory: () => { throw new Error('no client'); }, enabled: false, forceReal: true });
-  await stub.callModel('ask', '{}', (u) => seen.push(u));
+  await stub.callModel('learnformat', '{}', (u) => seen.push(u));
   assert.equal(seen.length, 2, 'the stub costs nothing');
 });
 
@@ -212,14 +212,14 @@ test('refusal throws (index.js gives the help back)', async () => {
   const client = fakeClient(() => ({ ...okResponse({}), stop_reason: 'refusal', content: [],
     stop_details: { type: 'refusal', category: 'bio' } }));
   const { callModel } = createModel({ clientFactory: () => client, forceReal: true });
-  await assert.rejects(callModel('ask', '{}'), (e) => e.stopReason === 'refusal');
+  await assert.rejects(callModel('learnformat', '{}'), (e) => e.stopReason === 'refusal');
 });
 
 test('max_tokens throws', async () => {
-  const client = fakeClient(() => ({ ...okResponse(SAMPLES.ask), stop_reason: 'max_tokens',
+  const client = fakeClient(() => ({ ...okResponse(SAMPLES.learnformat), stop_reason: 'max_tokens',
     content: [{ type: 'text', text: '{"answer":"Rest the st' }] }));
   const { callModel } = createModel({ clientFactory: () => client, forceReal: true });
-  await assert.rejects(callModel('ask', '{}'), (e) => e.stopReason === 'max_tokens');
+  await assert.rejects(callModel('learnformat', '{}'), (e) => e.stopReason === 'max_tokens');
 });
 
 test('network / API error throws', async () => {
@@ -236,29 +236,29 @@ test('answer that is not JSON, or misses a field, throws', async () => {
   reply = okResponse({ steps: [{ text: 'x' }] }); // detail missing
   await assert.rejects(callModel('simplify', '{}'), /schema/);
   reply = okResponse({ answer: 42 });
-  await assert.rejects(callModel('ask', '{}'), /schema/);
+  await assert.rejects(callModel('learnformat', '{}'), /schema/);
 });
 
 test('a "stub" key in a real answer is dropped', async () => {
-  const client = fakeClient(() => okResponse({ ...SAMPLES.ask, stub: true }));
+  const client = fakeClient(() => okResponse({ ...SAMPLES.learnformat, stub: true }));
   const { callModel } = createModel({ clientFactory: () => client, forceReal: true });
-  assert.equal(JSON.parse(await callModel('ask', '{}')).stub, undefined);
+  assert.equal(JSON.parse(await callModel('learnformat', '{}')).stub, undefined);
 });
 
 test('text after a fallback block is read by block type', async () => {
-  const client = fakeClient(() => ({ ...okResponse(SAMPLES.tags), model: 'claude-opus-4-8',
-    content: [{ type: 'fallback' }, { type: 'text', text: JSON.stringify(SAMPLES.tags) }] }));
+  const client = fakeClient(() => ({ ...okResponse(SAMPLES.learnformat), model: 'claude-opus-4-8',
+    content: [{ type: 'fallback' }, { type: 'text', text: JSON.stringify(SAMPLES.learnformat) }] }));
   const { callModel } = createModel({ clientFactory: () => client, forceReal: true });
-  assert.deepEqual(JSON.parse(await callModel('tags', '{}')).tags, SAMPLES.tags.tags);
+  assert.equal(JSON.parse(await callModel('learnformat', '{}')).formatName, SAMPLES.learnformat.formatName);
 });
 
 test('client is created lazily, once per instance', async () => {
   let built = 0;
-  const client = fakeClient(() => okResponse(SAMPLES.ask));
+  const client = fakeClient(() => okResponse(SAMPLES.learnformat));
   const { callModel } = createModel({ clientFactory: () => { built += 1; return client; }, forceReal: true });
   assert.equal(built, 0);
-  await callModel('ask', '{}');
-  await callModel('ask', '{}');
+  await callModel('learnformat', '{}');
+  await callModel('learnformat', '{}');
   assert.equal(built, 1);
 });
 
@@ -273,7 +273,7 @@ test('emulator mode returns the stub and never builds or calls the client', asyn
 test('outside Cloud Functions (no K_SERVICE) returns the stub', async () => {
   let built = 0;
   const { callModel } = createModel({ clientFactory: () => { built += 1; return null; }, env: {} });
-  assert.equal(JSON.parse(await callModel('ask', '{}')).stub, true);
+  assert.equal(JSON.parse(await callModel('learnformat', '{}')).stub, true);
   assert.equal(built, 0);
 });
 
@@ -289,7 +289,7 @@ test('kill switch off returns the stub even in production', async () => {
 });
 
 test('default callModel in this test process is the stub (no network)', async () => {
-  assert.equal(JSON.parse(await model.callModel('mealtrain', '{}')).stub, true);
+  assert.equal(JSON.parse(await model.callModel('learnformat', '{}')).stub, true);
   await assert.rejects(model.callModel('poem', '{}'), /No model route/);
 });
 
@@ -373,7 +373,7 @@ test('a failed call logs class, status and request id only (WorkloadIdentityErro
   console.log = (s) => logged.push(String(s));
   try {
     const m = createModel({ forceReal: true, clientFactory: () => fakeClient(() => { throw err; }) });
-    await assert.rejects(m.callModel('ask', `{"q":"${secretish}"}`));
+    await assert.rejects(m.callModel('learnformat', `{"q":"${secretish}"}`));
   } finally { console.log = orig; }
   assert.equal(logged.length, 1);
   assert.match(logged[0], /"status":401/);
@@ -417,7 +417,7 @@ test('simplify: the step range goes with the payload; a wrong count is retried o
   const answer = (m) => ({ steps: Array.from({ length: m }, (_, i) => ({ text: `Do ${i + 1}.`, detail: '', section: '' })) });
   assert.match(buildRequest('simplify', recipe(3)).messages[0].content, /at least 1 and at most 5 steps/);
   assert.match(buildRequest('simplify', recipe(6)).messages[0].content, /at least 2 and at most 6 steps/);
-  assert.doesNotMatch(buildRequest('ask', recipe(6)).messages[0].content, /at most/);
+  assert.doesNotMatch(buildRequest('learnformat', recipe(6)).messages[0].content, /at most/);
 
   const answers = [answer(6), answer(3)];
   const sent = [];

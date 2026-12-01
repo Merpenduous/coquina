@@ -71,8 +71,10 @@ describe('callables aiRequest / getQuota', { skip }, () => {
   it('rejects unknown kinds and oversized payloads', async () => {
     const u = newUser();
     assert.equal((await callCallable('aiRequest', { kind: 'poem', payload: '{}' }, u)).body.error?.status, 'INVALID_ARGUMENT');
+    // 2026-12-01 (audit item 14): the removed kinds are unknown now too
+    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, u)).body.error?.status, 'INVALID_ARGUMENT');
     const big = 'x'.repeat(AI_LIMITS.maxPayloadChars + 1);
-    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: big }, u)).body.error?.status, 'INVALID_ARGUMENT');
+    assert.equal((await callCallable('aiRequest', { kind: 'tidy', payload: big }, u)).body.error?.status, 'INVALID_ARGUMENT');
   });
 
   it('a new account has no actions: every advanced feature is refused with the buy-a-pack reason, nothing counted', async () => {
@@ -193,14 +195,14 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     assert.equal(q.limit, 15 + room0);
     assert.equal(q.remaining, room0);
     assert.equal(q.ledger, true);
-    const r = (await callCallable('aiRequest', { kind: 'remix', payload: '{}' }, u)).body.result;
+    const r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, u)).body.result;
     assert.equal(r.ok, true);
     assert.equal(r.remaining, room0 - 1, 'one use off the estimate');
     assert.equal(await read(`users/${u.uid}/entitlements/actions`), null, 'family never touches a ledger');
     // same email but unverified: not family, so no actions = refused
     const unverified = newUser({ email: u.email, emailVerified: false });
     assert.equal((await callCallable('getQuota', null, unverified)).body.result.plus, false);
-    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, unverified)).body.result.reason, 'balance');
+    assert.equal((await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, unverified)).body.result.reason, 'balance');
   });
 
   // Todd's change (2026-12-01): "Lift limits on daily and monthly advanced features".
@@ -210,7 +212,7 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     const userPath = `usage/${u.uid}_${month()}`;
     const today = quota.dayKey(new Date());
     await seed((f) => setDoc(doc(f, userPath), { count: 1000, day: today, dayCount: 500 }));
-    const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, u)).body.result;
+    const r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, u)).body.result;
     assert.equal(r.ok, true);
     const after = await read(userPath);
     assert.deepEqual({ count: after.count, dayCount: after.dayCount }, { count: 1001, dayCount: 501 });
@@ -254,7 +256,7 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     const u = newUser();
     await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [u.uid] }));
     await seed((f) => setDoc(doc(f, `aiCosts/${month()}/people/${u.uid}`), { micros: quota.accountCapMicros(), uid: u.uid }));
-    for (const data of [{ kind: 'ask', payload: '{}' }, { kind: 'tidy', payload: '{}', bulk: 'everything' }]) {
+    for (const data of [{ kind: 'learnformat', payload: '{}' }, { kind: 'tidy', payload: '{}', bulk: 'everything' }]) {
       const r = (await callCallable('aiRequest', data, u)).body.result;
       assert.deepEqual({ ok: r.ok, reason: r.reason, remaining: r.remaining }, { ok: false, reason: 'limit', remaining: 0 });
       assert.match(r.message, /on your account/);
@@ -263,20 +265,20 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     const buyer = newUser();
     await giveActions(buyer, 2);
     await seed((f) => setDoc(doc(f, `aiCosts/${month()}/people/${buyer.uid}`), { micros: quota.accountCapMicros() * 3, uid: buyer.uid }));
-    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer)).body.result.ok, true);
+    assert.equal((await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, buyer)).body.result.ok, true);
   });
 
   it('a repeated requestId (2026-12-01) gets the first answer back and is charged once', async () => {
     const buyer = newUser();
     await giveActions(buyer, 5);
-    const data = { kind: 'ask', payload: '{}', requestId: `rid-${buyer.uid}-0001` };
+    const data = { kind: 'learnformat', payload: '{}', requestId: `rid-${buyer.uid}-0001` };
     const a = (await callCallable('aiRequest', data, buyer)).body.result;
     const b = (await callCallable('aiRequest', data, buyer)).body.result;
     assert.equal(a.ok, true);
     assert.equal(b.replayed, true);
     assert.equal(b.text, a.text);
     assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 4, 'one action, not two');
-    await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer);
+    await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, buyer);
     assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 3, 'no requestId = charged as before');
   });
 
@@ -286,7 +288,7 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     await seed((f) => setDoc(doc(f, 'config/ai'), { off: true }));
     try {
       // the server caches config/ai for a minute per instance: a fresh emulator instance may still hold "on"
-      const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer)).body.result;
+      const r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, buyer)).body.result;
       if (r.reason === 'paused') {
         assert.equal(r.counted, false);
         assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 2);
@@ -303,7 +305,7 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     const idPath = `usage/${quota.identityUsageId(key, new Date())}`;
     await seed((f) => setDoc(doc(f, idPath), { count: 500, day: quota.dayKey(new Date()), dayCount: 80 }));
     const b = newUser({ email: ` ${email.toUpperCase()} ` });
-    const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, b)).body.result;
+    const r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, b)).body.result;
     assert.equal(r.ok, true);
     assert.equal((await read(`usage/${b.uid}_${month()}`)).count, 501);
     const idDoc = await read(idPath);
@@ -319,22 +321,22 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     const before = await read(globalPath);
     const buyer = newUser();
     await giveActions(buyer, 10);
-    await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer);
+    await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, buyer);
     assert.equal((await read(globalPath)).spentMicros ?? 0, before?.spentMicros ?? 0, 'the stub costs nothing');
     try {
       await seed((f) => setDoc(doc(f, globalPath), { count: 0, spentMicros: quota.spendCapMicros() }));
       const fam = newUser();
       await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [fam.uid] }));
-      const famAnswer = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, fam)).body.result;
+      const famAnswer = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, fam)).body.result;
       assert.equal(famAnswer.ok, false);
       assert.equal(famAnswer.reason, 'global');
-      assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer)).body.result.ok, true,
+      assert.equal((await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, buyer)).body.result.ok, true,
         'paid actions skip the $50 cap');
       assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 8);
       // the paid month backstop pauses it, and the action is safe
       const paidPath = `usage/${ledger.paidUsageId(quota.monthKey(new Date()))}`;
       await seed((f) => setDoc(doc(f, paidPath), { spentMicros: Math.round(PAID_LIMITS.monthlyCapDollars * 1e6) }));
-      let r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer)).body.result;
+      let r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, buyer)).body.result;
       assert.deepEqual({ ok: r.ok, reason: r.reason }, { ok: false, reason: 'paused' });
       assert.match(r.message, /actions are safe/);
       assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 8, 'a pause costs no action');
@@ -342,11 +344,11 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       // one account's day backstop pauses only that account
       const dayPath = `usage/${ledger.paidUserUsageId(buyer.uid, quota.dayKey(new Date()))}`;
       await seed((f) => setDoc(doc(f, dayPath), { spentMicros: Math.round(PAID_LIMITS.perUserDailyDollars * 1e6) }));
-      r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer)).body.result;
+      r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, buyer)).body.result;
       assert.equal(r.reason, 'paused');
       const other = newUser();
       await giveActions(other, 2);
-      assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, other)).body.result.ok, true);
+      assert.equal((await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, other)).body.result.ok, true);
       await seed((f) => deleteDoc(doc(f, dayPath)));
     } finally {
       await seed((f) => (before ? setDoc(doc(f, globalPath), before) : deleteDoc(doc(f, globalPath))));
@@ -358,7 +360,7 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     const p = newUser();
     await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [p.uid] }));
     await seed((f) => setDoc(doc(f, `usage/${p.uid}_${month()}`), { count: 999, day: today, dayCount: 999 }));
-    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, p)).body.result.ok, true);
+    assert.equal((await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, p)).body.result.ok, true);
     assert.equal((await read(`usage/${p.uid}_${month()}`)).dayCount, 1000);
   });
 
@@ -369,12 +371,12 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       await seed((f) => setDoc(doc(f, globalPath), { count: 100000 }));
       const fam = newUser();
       await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [fam.uid] }));
-      const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, fam)).body.result;
+      const r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, fam)).body.result;
       assert.equal(r.ok, true);
       assert.equal((await read(globalPath)).count, 100001, 'still counted');
       const u = newUser();
       await giveActions(u, 5);
-      assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, u)).body.result.ok, true);
+      assert.equal((await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, u)).body.result.ok, true);
       assert.equal((await read(`users/${u.uid}/entitlements/actions`)).balance, 4);
     } finally {
       await seed((f) => (saved ? setDoc(doc(f, globalPath), saved) : deleteDoc(doc(f, globalPath))));
@@ -433,7 +435,7 @@ describe('RevenueCat webhook (packs credit the ledger)', { skip: skip || (authEm
     const p = await read(`purchases/PLAY_STORE_${e.transaction_id}`);
     assert.deepEqual({ uid: p.uid, actions: p.actions, refunded: p.refunded }, { uid: u.uid, actions: 75, refunded: false });
     // and the buyer can now use it
-    const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, { idToken: u.idToken })).body.result;
+    const r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, { idToken: u.idToken })).body.result;
     assert.equal(r.ok, true);
     assert.equal(r.balance, 74);
   });

@@ -287,7 +287,7 @@ describe('family: rules and callables', { skip }, () => {
       assert.deepEqual(off.body.result, { uid: 'bob', on: false });
       assert.deepEqual((await read(F)).advancedOffUids, ['bob']);
       // Bob's AI requests are refused with nothing taken; his own users/{uid}/settings doc is his to write.
-      const ask = await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, { uid: 'bob' });
+      const ask = await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, { uid: 'bob' });
       assert.equal(ask.body.result?.reason, 'familyOff', JSON.stringify(ask.body));
       assert.equal(ask.body.result?.counted, false);
       await assertSucceeds(setDoc(doc(db('bob'), 'users/bob/settings/advanced'), { enabled: true, off: '' }));

@@ -117,7 +117,9 @@ const AI_MODELS = Object.freeze({
 const MODELS_WITHOUT_FALLBACK = Object.freeze(['claude-haiku-5-5']);
 
 /** Server-side kinds. The app's AiKind enum maps onto these in FunctionsAiGateway. */
-const AI_KINDS = Object.freeze(['simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain',
+// Todd 2026-12-01 ("finish building your rec's", audit item 14): ask, substitute, tags, remix, mealplan, cleanup and
+// mealtrain were removed: no app or website called them. An old install that sends one gets 'Unknown AI request.'
+const AI_KINDS = Object.freeze(['simplify',
   'organize', 'tidy', 'scan', 'learnformat',
   // Todd's change (1.0.38): batch Clean up, up to 6 recipes per call (1 action per recipe, unchanged ones given back).
   'tidybatch',

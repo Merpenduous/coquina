@@ -27,13 +27,6 @@ const adaptLib = require('./adapt');
 
 const CANNED = Object.freeze({
   simplify: { steps: [] },
-  ask: { answer: 'Good question. A real cooking assistant will answer this once advanced features are switched on.' },
-  substitute: { substitute: 'Try plain yogurt in place of sour cream, one for one.' },
-  tags: { tags: ['Dinner', 'Under 30'] },
-  remix: { title: 'Weeknight remix', note: 'Swap in what you have and halve the prep.' },
-  mealplan: { days: [] },
-  cleanup: { note: 'Looks tidy already.' },
-  mealtrain: { ideas: ['A big pan of baked ziti', 'Chicken and rice soup', 'Breakfast casserole for the morning'] },
   organize: { recipes: [] },
   tidy: { title: '', ingredients: [], steps: [], changes: [] },
   tidybatch: { recipes: [] },
