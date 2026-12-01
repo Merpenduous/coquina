@@ -504,7 +504,12 @@ a.group-card:hover { border-color: var(--accent); }
 .family-toggle-row .family-toggle { margin: 0; }
 .family-toggle .chip { justify-content: center; min-width: 64px; }
 /* Whose recipes (Me, family, groups) lead the Recipe box pill row, with a thin rule before the course pills. */
-.pillbar .box-pills { margin: 0; padding-right: 12px; border-right: 1px solid var(--rule); }
+/* Whose (Me, family, groups) leads a pill row, with a thin rule before the pills that filter it. */
+.pillbar .box-pills, .pillbar > .family-toggle, .pillbar > .family-toggle-row { margin: 0; }
+.pillbar .box-pills + .chips, .pillbar > .family-toggle + .chips, .pillbar > .family-toggle-row + .chips { padding-left: 12px; border-left: 1px solid var(--rule); }
+/* The grocery row is as wide as the list under it, so Print list sits over the list, not across the page. */
+.pillbar.listbar { max-width: 760px; }
+@media (max-width: 640px) { .pillbar .box-pills + .chips, .pillbar > .family-toggle + .chips, .pillbar > .family-toggle-row + .chips { padding-left: 0; border-left: 0; } }
 .box-pills .chip { text-decoration: none; color: inherit; }
 .box-pills .chip.on { color: var(--on-accent); }
 .family-pick { min-height: 40px; border-radius: 999px; padding: 0 12px; border: 1px solid var(--rule); background: var(--paper); }
