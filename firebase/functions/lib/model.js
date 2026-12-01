@@ -225,7 +225,11 @@ function buildRequest(kind, payload, retryNote = '') {
   const req = {
     model: ANTHROPIC.model,
     max_tokens: k.maxTokens,
-    system: systemPrompt(kind),
+    // Todd's change (2026-12-01, cut the running cost): the system prompt is the same for every call of a kind, so it
+    // is cached (5-minute TTL). Within a run of calls (Tidy everything, a batch Clean up) the repeats are billed as cache
+    // reads at about a twentieth of the input price (MODEL_PRICES.cacheRead) instead of in full. A prompt under the
+    // model's minimum (512 tokens on Opus 5.5) is simply not cached: no error, same answer either way.
+    system: [{ type: 'text', text: systemPrompt(kind), cache_control: { type: 'ephemeral' } }],
     output_config: { effort: k.effort, format: { type: 'json_schema', schema: k.schema } },
     messages: [{ role: 'user', content: retryNote && typeof content === 'string' ? `${content}\n${retryNote}` : content }],
   };
