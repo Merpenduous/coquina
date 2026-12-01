@@ -63,3 +63,30 @@ export function fingerprint(r) {
   }).filter(Boolean))].sort();
   return `i|${title}|${names.join(',')}`;
 }
+
+// Your own marks on a family recipe (Todd, 2026-12-01: the family recipe page shows your own voting, everyone else's
+// at the bottom). The app's SharedMarks (coquina-app packages/core/src/family/sharedMarks.ts): kept privately at
+// users/{uid}/sharedMarks/{key}; the stars, face and heart (never notes) also go to setBoxMarks so the family sees them.
+
+/** The sharedMarks doc id of a family recipe, as the app names it. */
+export const familyMarkKey = (fid, id) => `f_${fid}_${id}`;
+
+export const NO_MARKS = Object.freeze({ rating: null, easeRating: null, favorite: false, notes: '' });
+
+const star = (v) => (Number.isInteger(v) && v >= 1 && v <= 5 ? v : null);
+
+/** A sharedMarks doc as marks (anything unusable reads as no mark). */
+export function marksFrom(o) {
+  if (!o || typeof o !== 'object') return NO_MARKS;
+  return { rating: star(o.rating), easeRating: star(o.easeRating), favorite: o.favorite === true,
+    notes: typeof o.notes === 'string' ? o.notes.slice(0, 4000) : '' };
+}
+
+export const marksEmpty = (m) => m.rating === null && m.easeRating === null && !m.favorite && !String(m.notes || '').trim();
+
+/** boxMarks' answer as rows: [{uid, name, rating, easeRating, favorite}] (an empty list for anything else). */
+export function othersFrom(d) {
+  const people = Array.isArray(d && d.people) ? d.people : [];
+  return people.filter((p) => p && typeof p.uid === 'string')
+    .map((p) => ({ uid: p.uid, name: typeof p.name === 'string' ? p.name : 'Member', rating: star(p.rating), easeRating: star(p.easeRating), favorite: p.favorite === true }));
+}

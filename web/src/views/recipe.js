@@ -55,6 +55,35 @@ function save(r, fields, done = 'Saved') {
     .catch(() => toast("Couldn't save. Check your connection and try again."));
 }
 
+/** Ease of Cooking faces, saddest (1, hard to make) to happiest (5, easy), as the app's EaseRow. */
+const EASE_FACES = ['😫', '🙁', '😐', '🙂', '😄'];
+const EASE_WORDS = ['Very hard', 'Hard', 'OK', 'Easy', 'Very easy'];
+
+function starRow(rating, onRate) {
+  return h('div.rate', { role: 'radiogroup', 'aria-label': 'Taste' },
+    [1, 2, 3, 4, 5].map((n) => h('button.star', {
+      class: (rating || 0) >= n ? 'on' : '', role: 'radio', 'aria-checked': rating === n ? 'true' : 'false',
+      'aria-label': `${n} star${n > 1 ? 's' : ''}`,
+      onclick: () => onRate(rating === n ? null : n),
+    }, '★')));
+}
+
+/** Five faces; the picked one in colour, the others grey (all in colour until one is picked). Picking it again clears. */
+function easeRow(ease, onPick) {
+  return h('div.ease', { role: 'radiogroup', 'aria-label': 'Ease of Cooking' },
+    EASE_FACES.map((f, k) => h('button.face', {
+      class: ease == null || ease === k + 1 ? 'on' : '', role: 'radio', 'aria-checked': ease === k + 1 ? 'true' : 'false',
+      'aria-label': `How easy: ${EASE_WORDS[k]}`, title: EASE_WORDS[k],
+      onclick: () => onPick(ease === k + 1 ? null : k + 1),
+    }, f)));
+}
+
+/** One person's face, read only. */
+function easeFace(ease) {
+  const word = EASE_WORDS[ease - 1];
+  return h('span.face-one', { title: `How easy: ${word}`, 'aria-label': `How easy: ${word}` }, EASE_FACES[ease - 1]);
+}
+
 export function renderRecipe(main, id) {
   const r = state.recipes.get(id);
   if (!r) {
@@ -62,19 +91,28 @@ export function renderRecipe(main, id) {
       h('p', h('a', { href: '#/box' }, 'Back to your recipe box')));
     return;
   }
-  const photo = h('div.hero-photo', letterTile(r.title));
-  photoUrlOf(r).then((url) => {
-    if (!url) return;
-    const i = h('img', { src: url, alt: '', referrerpolicy: 'no-referrer' });
-    i.onload = () => photo.replaceChildren(i);
-  });
+  recipePage(main, r, null);
+}
 
-  const stars = h('div.rate', { role: 'radiogroup', 'aria-label': 'Your rating' },
-    [1, 2, 3, 4, 5].map((n) => h('button.star', {
-      class: (r.rating || 0) >= n ? 'on' : '', role: 'radio', 'aria-checked': r.rating === n ? 'true' : 'false',
-      'aria-label': `${n} star${n > 1 ? 's' : ''}`,
-      onclick: () => save(r, { rating: r.rating === n ? null : n }, null),
-    }, '★')));
+/**
+ * The recipe page, for one of your own ([host] null) or a family box recipe (Todd, 2026-12-01: the same page as your
+ * own, with your own voting on it and the family's at the bottom, as the app's RecipeScreen with a SharedRecipeHost).
+ * [r] is what to show (for a family recipe: the family's copy with your own marks laid over it). A host:
+ *   { back: [href, label], photo: element | null, byline, setMarks(patch), others: null | [{uid, name, rating,
+ *     easeRating, favorite}], canChange, edit(), remove(), removeLabel, actions: [elements] }
+ */
+export function recipePage(main, r, host) {
+  let photo = host?.photo || null;
+  if (!photo) {
+    const box = h('div.hero-photo', letterTile(r.title));
+    photoUrlOf(r).then((url) => {
+      if (!url) return;
+      const i = h('img', { src: url, alt: '', referrerpolicy: 'no-referrer' });
+      i.onload = () => box.replaceChildren(i);
+    });
+    photo = box;
+  }
+  const mark = (patch, done = null) => (host ? host.setMarks(patch, done) : save(r, patch, done));
 
   const want = scaleFor.get(r.id) ?? r.servings;
   const factor = r.servings && want ? want / r.servings : 1;
@@ -84,11 +122,16 @@ export function renderRecipe(main, id) {
     h('button.icon.small', { 'aria-label': 'More servings', onclick: () => setServings(r, Math.min(100, want + 1)) }, '+'),
     want !== r.servings ? h('button.link.small', { onclick: () => setServings(r, r.servings) }, 'Reset') : null) : null;
 
-  const notes = h('textarea.notes', { rows: 4, placeholder: 'Your notes', value: r.notes || '', 'data-keep': 'notes' });
-  const notesBtn = h('button.btn.small', { onclick: () => save(r, { notes: notes.value }, 'Notes saved') }, 'Save notes');
+  // A family recipe's notes are your own (only you see them); Edit changes the family's copy.
+  const notes = h('textarea.notes', { rows: 4, placeholder: host ? 'Your notes (only you see these)' : 'Your notes',
+    value: r.notes || '', 'data-keep': host ? 'shared-notes' : 'notes' });
+  const notesBtn = h('button.btn.small', { onclick: () => mark({ notes: host ? notes.value.trim() : notes.value }, 'Notes saved') }, 'Save notes');
+  const back = host?.back || ['#/box', '← Recipe box'];
+  const inFamily = inFamilySpace();
+  const mayChange = !host || host.canChange;
 
-  add(main, 
-    h('p.crumb', h('a', { href: '#/box' }, '← Recipe box')),
+  add(main,
+    h('p.crumb', h('a', { href: back[0] }, back[1])),
     h('article.recipe',
       h('header.recipe-head',
         photo,
@@ -102,21 +145,41 @@ export function renderRecipe(main, id) {
           // someone else's text), and a malformed one no longer throws and blanks the whole page.
           webLink(r.sourceUrl) ? h('p.muted', 'From ', h('a', { href: webLink(r.sourceUrl).href, target: '_blank',
             rel: 'noopener noreferrer' }, r.sourceName || webLink(r.sourceUrl).hostname)) : null,
+          host?.byline ? h('p.muted', host.byline) : null,
+          // Todd (2026-11-30): "Taste" stars and "Ease of Cooking" faces, as on the phone.
+          h('div.marks',
+            h('div.mark-row', h('span.mark-label', 'Taste'), starRow(r.rating, (n) => mark({ rating: n }))),
+            h('div.mark-row', h('span.mark-label', 'Ease of Cooking'), easeRow(r.easeRating, (e) => mark({ easeRating: e })))),
           h('div.row.wrap',
             h('button.btn', { class: r.favorite ? 'on' : 'ghost', 'aria-pressed': r.favorite ? 'true' : 'false',
-              onclick: () => save(r, { favorite: !r.favorite }, null) }, r.favorite ? '♥ Favorite' : '♡ Favorite'),
-            stars),
-          h('div.row.wrap',
+              onclick: () => mark({ favorite: !r.favorite }) }, r.favorite ? '♥ Favorite' : '♡ Favorite'),
             (r.steps || []).length ? h('button.btn', { onclick: () => cookMode(r, factor) }, 'Cook mode') : null,
-            inFamilySpace() ? h('button.btn.ghost', { onclick: () => soundsGood(r) }, '👍 Sounds good') : null,
-            h('button.btn', { onclick: () => planRecipeDialog(r) }, 'Add to meal plan'),
-            h('button.btn.ghost', { onclick: () => { location.hash = `#/cookbook?recipe=${encodeURIComponent(r.id)}`; } },
+            inFamily ? h('button.btn.ghost', { onclick: () => soundsGood(r) }, '👍 Sounds good') : null,
+            // A family recipe isn't in your box, so it goes on the family's plan (with its snapshot), as in the app.
+            !host || inFamily ? h('button.btn', { onclick: () => planRecipeDialog(r) }, 'Add to meal plan') : null,
+            ...(host?.actions || []),
+            host ? null : h('button.btn.ghost', { onclick: () => { location.hash = `#/cookbook?recipe=${encodeURIComponent(r.id)}`; } },
               'Save as PDF'),
-            h('button.btn.ghost', { onclick: () => editDialog(r) }, 'Edit'),
-            h('button.btn.ghost.danger-text', { onclick: () => remove(r) }, 'Delete')))),
+            mayChange ? h('button.btn.ghost', { onclick: () => (host ? host.edit() : editDialog(r)) }, 'Edit') : null,
+            mayChange ? h('button.btn.ghost.danger-text', { onclick: () => (host ? host.remove() : remove(r)) },
+              host ? host.removeLabel : 'Delete') : null))),
       recipeBody(r, factor, servingsControl),
       h('section.notes-box', h('h2', 'Notes'), notes, h('div.row.end', notesBtn)),
+      host ? othersSection(host.others) : null,
       r.cookedCount ? h('p.muted', `Made ${r.cookedCount} time${r.cookedCount > 1 ? 's' : ''}.`) : null));
+}
+
+/** Todd (2026-12-01): everyone else's stars, faces and hearts at the bottom of a family recipe (notes never shared). */
+function othersSection(others) {
+  const head = h('h2', 'Everyone else');
+  if (others == null) return h('section.others', head, h('p.muted', 'Loading the family’s votes…'));
+  if (!others.length) return h('section.others', head, h('p.muted', 'Nobody else in the family has rated it yet.'));
+  return h('section.others', head,
+    h('ul.plain.others-list', others.map((p) => h('li.mark-row',
+      h('span.others-name', p.name),
+      p.rating ? h('span.stars', { 'aria-label': `${p.rating} of 5 stars` }, '★'.repeat(p.rating), h('span.dim', '★'.repeat(5 - p.rating))) : null,
+      p.easeRating ? easeFace(p.easeRating) : null,
+      p.favorite ? h('span.fav', { title: 'A favorite', 'aria-label': 'A favorite' }, '♥') : null))));
 }
 
 /** Servings chosen on this page, per recipe (display only; the recipe's own servings don't change). */
@@ -128,7 +191,13 @@ function setServings(r, n) {
 
 /** Everything the app lets you edit, in one form. Unchanged ingredient and step lines keep their original objects. */
 async function editDialog(r) {
-  const res = await dialog('Edit recipe', (close) => {
+  const res = await editRecipeDialog(r);
+  if (res) save(r, res);
+}
+
+/** The edit form; resolves to the changed fields, or null. Also edits a family recipe (family_box.js). */
+export function editRecipeDialog(r) {
+  return dialog('Edit recipe', (close) => {
     const title = h('input', { value: r.title || '', maxlength: 200, required: true });
     const desc = h('textarea', { rows: 2, value: r.description || '' });
     const num = (v) => h('input', { type: 'number', min: 0, max: 10000, value: v ?? '' });
@@ -173,7 +242,6 @@ async function editDialog(r) {
     h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'),
       h('button.btn', { type: 'submit' }, 'Save')));
   }, { wide: true });
-  if (res) save(r, res);
 }
 
 /** Cook mode: one big step at a time, arrows or buttons to move, the screen kept awake where the browser allows. */
