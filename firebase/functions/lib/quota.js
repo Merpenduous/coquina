@@ -189,7 +189,32 @@ function accountMessage(now = new Date()) {
     + `They come back on ${MONTHS[reset.getUTCMonth()]} ${reset.getUTCDate()}.`;
 }
 
+/** Todd 2026-12-01 ("add a $5 limit to testers"): a test-packs-only account's month cap in micro-dollars, or null. */
+function testerCapMicros() {
+  return AI_LIMITS.testerMonthlyDollars == null ? null : Math.round(AI_LIMITS.testerMonthlyDollars * 1e6);
+}
+
+/** True when a test-packs-only account has spent its month (aiCosts/{YYYY-MM}/people/{uid} micros). */
+function testerCapReached(accountSpentMicros) {
+  const cap = testerCapMicros();
+  return cap != null && (Number(accountSpentMicros) || 0) >= cap;
+}
+
+/** Uses the tester cap still allows (Infinity with no cap), at the estimated cost of a use. */
+function testerUsesLeft(accountSpentMicros) {
+  const cap = testerCapMicros();
+  return cap == null ? Infinity : usesLeftBySpend(accountSpentMicros, cap);
+}
+
+/** "Test packs include up to $5 of advanced features a month. This resets on January 1." */
+function testerMessage(now = new Date()) {
+  const reset = resetDate(now);
+  return `Test packs include up to $${AI_LIMITS.testerMonthlyDollars} of advanced features a month. `
+    + `This resets on ${MONTHS[reset.getUTCMonth()]} ${reset.getUTCDate()}.`;
+}
+
 module.exports = {
+  testerCapMicros, testerCapReached, testerUsesLeft, testerMessage,
   accountCapMicros, accountUsesLeft, accountCapReached, accountMessage,
   isBulk, bulkUsesLeft,
   monthKey, resetDate, isoDate, userUsageId, globalUsageId, freeGlobalUsageId, costMicros, spendCapMicros, limitFor, limitMessage, globalMessage, decide, MONTHS,

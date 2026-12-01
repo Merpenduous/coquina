@@ -6,12 +6,16 @@
 //
 //   users/{uid}/entitlements/actions  {balance, bought, used, refunded, updatedAt}  the person's ledger; clients read it
 //                                     (rules: entitlements are readable by their owner) and NEVER write it.
+//                                     Also {testBought, testRefunded} (Todd 2026-12-01, "add a $5 limit to testers"):
+//                                     the share of bought/refunded that came from test (SANDBOX, e.g. TestFlight)
+//                                     purchases, which Apple does not charge for. bought/refunded still include them.
 //   purchases/{store}_{transaction}   {uid, productId, actions, store, environment, refunded, ...}: one per store
 //                                     transaction, so a repeated webhook never credits twice. No client access.
 //   usage/_global_YYYY-MM             also {packActions, bonusMicros}: packs sold this month raise the month's caps.
 'use strict';
 
 const { ACTION_PACKS, ACTION_COSTS, AI_LIMITS, PAID_LIMITS } = require('../config');
+const { testerCapReached } = require('./quota');
 
 /** Actions a product credits, or 0 for an unknown product. */
 function packActions(productId) {
@@ -84,10 +88,14 @@ function decideLedger({ balance, cost, globalCount, spentMicros, globalData }) {
 /**
  * Todd's change (1.0.25 server): a request paid with actions. The balance first (buy a pack); then the paid backstops
  * (config PAID_LIMITS), never the $50 free/family cap. {allowed:true} or {allowed:false, reason:'balance'|'paused'}.
+ * Todd 2026-12-01: with [tester] (ledger.isTesterOnly) also 'tester' once [accountSpentMicros] (this account's month in
+ * aiCosts/{YYYY-MM}/people/{uid}) reaches AI_LIMITS.testerMonthlyDollars.
  */
-function decidePaid({ balance, cost, paidSpentMicros = 0, userDaySpentMicros = 0 }) {
+function decidePaid({ balance, cost, paidSpentMicros = 0, userDaySpentMicros = 0, tester = false, accountSpentMicros = 0 }) {
   const b = Number(balance) || 0;
   if (b < cost) return { allowed: false, reason: 'balance' };
+  // Todd 2026-12-01: an account with only test packs stops at AI_LIMITS.testerMonthlyDollars this month.
+  if (tester && testerCapReached(accountSpentMicros)) return { allowed: false, reason: 'tester' };
   if ((Number(paidSpentMicros) || 0) >= Math.round(PAID_LIMITS.monthlyCapDollars * 1e6)) {
     return { allowed: false, reason: 'paused', which: 'month' };
   }
@@ -95,6 +103,24 @@ function decidePaid({ balance, cost, paidSpentMicros = 0, userDaySpentMicros = 0
     return { allowed: false, reason: 'paused', which: 'day' };
   }
   return { allowed: true };
+}
+
+/** True for a test purchase: RevenueCat's environment SANDBOX (TestFlight, sandbox testers; nobody is charged). */
+function isTestEnvironment(environment) {
+  return String(environment || '').trim().toUpperCase() === 'SANDBOX';
+}
+
+/**
+ * Todd 2026-12-01 ("add a $5 limit to testers"): true when every pack this ledger holds came from test purchases: some
+ * test pack bought, and real (non-test) packs bought minus real packs refunded is 0 or less. A ledger without
+ * testBought (no test pack, or one credited before testBought existed) is never a tester's.
+ */
+function isTesterOnly(actionsData) {
+  const d = actionsData || {};
+  const n = (k) => Math.max(0, Number(d[k]) || 0);
+  if (n('testBought') <= 0) return false;
+  const realNet = (n('bought') - n('testBought')) - (n('refunded') - n('testRefunded'));
+  return realNet <= 0;
 }
 
 const PAUSED_MESSAGE = 'Advanced features are paused for a little while. Your actions are safe: nothing was used. '
@@ -171,5 +197,6 @@ function planPurchase(action, existing, actions) {
 }
 
 module.exports = { packActions, actionCost, batchSize, caps, bonusMicrosFor, decideLedger, decidePaid, PAUSED_MESSAGE, paidUsageId,
+  isTestEnvironment, isTesterOnly,
   paidUserUsageId, crossesWarning, balanceMessage, candidateUids,
   purchaseId, eventAction, planPurchase };
