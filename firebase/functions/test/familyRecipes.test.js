@@ -48,3 +48,11 @@ test('visiblePending: the owner sees all, a member only their own', () => {
   assert.deepEqual(R.visiblePending(rows, 'b', false).map((r) => r.id), ['2']);
   assert.deepEqual(R.visiblePending(rows, 'z', true).map((r) => r.id), ['1', '2']);
 });
+
+test('jpegBytes: a JPEG under 512 KB; anything else is refused', () => {
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100)]);
+  assert.equal(R.jpegBytes(jpg.toString('base64')).length, 104);
+  assert.equal(R.jpegBytes(Buffer.from('not a jpeg at all').toString('base64')), null);
+  assert.equal(R.jpegBytes(Buffer.concat([jpg, Buffer.alloc(600 * 1024)]).toString('base64')), null);
+  assert.equal(R.jpegBytes(null), null);
+});

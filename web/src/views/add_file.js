@@ -1,9 +1,10 @@
 // Add page, "From a file": another recipe app's export (or a Coquina export, or plain text), read in this browser by the
 // phone app's own importer (file_import.js, loaded only when a file is picked). The person ticks what to add.
 import { h, toast } from '../dom.js';
-import { uid, recipeList } from '../store.js';
+import { uid, recipeList, state } from '../store.js';
 import { createDoc } from '../firebase.js';
 import { fieldsFromImported, alreadyInBox } from '../fileimport_map.js';
+import { addFieldsToFamily } from './family_box.js';
 
 const APPS = 'Paprika, Recipe Keeper, RecipeSage, Plan to Eat, Mealie, Tandoor, MasterCook, Meal-Master, Copy Me That, '
   + 'Living Cookbook, a Coquina export, recipe data files, or plain text';
@@ -42,7 +43,13 @@ export function filePanel() {
     });
     const count = () => boxes.filter((b) => b.cb.checked).length;
     const go = h('button.btn', { type: 'button' });
-    const label = () => { const n = count(); go.textContent = `Add ${n} recipe${n === 1 ? '' : 's'}`; go.disabled = !n; };
+    // Todd (2026-12-01): ask where they go. Into the family box, they go there straight (the owner approves a
+    // member's), with no copy left in your own box.
+    let dest = 'me';
+    const destPick = state.familyId ? h('div.row.wrap', h('strong', 'Import into: '),
+      ...[['me', 'My box'], ['family', 'Family box']].map(([v, l]) => h('label.check',
+        h('input', { type: 'radio', name: 'import-dest', value: v, checked: v === dest ? true : null, onchange: () => { dest = v; label(); } }), ` ${l}`))) : null;
+    const label = () => { const n = count(); go.textContent = `${dest === 'family' ? 'Add to the family box: ' : 'Add '}${n} recipe${n === 1 ? '' : 's'}`; go.disabled = !n; };
     for (const b of boxes) b.cb.addEventListener('change', label);
     label();
     const all = (on) => () => { for (const b of boxes) b.cb.checked = on; label(); };
@@ -51,6 +58,18 @@ export function filePanel() {
       go.disabled = true;
       let done = 0;
       const now = Date.now();
+      if (dest === 'family') {
+        try {
+          const said = await addFieldsToFamily(picked.map((r, k) => fieldsFromImported(r, now + k)),
+            (d, n) => { status.textContent = `Sending to the family box… ${d} of ${n}`; });
+          toast(said, { ms: 10000 });
+          location.hash = '#/familybox';
+        } catch (e) {
+          status.textContent = String(e?.message || '').replace(/^.*?:\s*/, '') || "Couldn't reach Coquina right now. Try again.";
+          label();
+        }
+        return;
+      }
       try {
         for (const r of picked) {
           // A millisecond apart, so "Recently added" keeps the file's order.
@@ -66,6 +85,7 @@ export function filePanel() {
       }
     };
     results.replaceChildren(
+      destPick,
       h('div.row.wrap', h('button.btn.small.ghost', { type: 'button', onclick: all(true) }, 'Tick all'),
         h('button.btn.small.ghost', { type: 'button', onclick: all(false) }, 'Untick all')),
       h('div.import-list', boxes.map((b) => b.row)),

@@ -98,6 +98,14 @@ function cleanFields(fields) {
   return out;
 }
 
+/** Pure: a base64 JPEG sent with a recipe, as bytes; null when it isn't one or is too big. */
+function jpegBytes(b64) {
+  if (typeof b64 !== 'string' || b64.length === 0 || b64.length > Math.ceil(MAX_PHOTO_BYTES / 3) * 4 + 4) return null;
+  const bytes = Buffer.from(b64, 'base64');
+  if (bytes.length < 4 || bytes.length > MAX_PHOTO_BYTES || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  return bytes;
+}
+
 /** Pure: one index entry. */
 function entryOf(id, fields, by, hasPhoto) {
   const n = (v) => (Number.isFinite(v) && v > 0 ? Math.trunc(v) : null);
@@ -176,14 +184,27 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
     const fp = fingerprintOf(fields);
     const id = idOf(fp);
     order.push(id);
-    if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true });
+    if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true, photoJpeg: typeof r.photoJpeg === 'string' ? r.photoJpeg : null });
   }
   // Photos first (best effort): the adder's own backed-up photo, copied inside the bucket.
   const photos = new Map();
   const { getStorage } = require('firebase-admin/storage');
   await Promise.all([...wanted].map(async ([id, w]) => {
     const m = typeof w.photoRef === 'string' ? PHOTO_REF.exec(w.photoRef) : null;
-    if (!m || m[1] !== uid) return;
+    if (!m || m[1] !== uid) {
+      // 2026-12-01: a photo that is only on the phone comes along in the call itself (a JPEG, at most 512 KB).
+      const bytes = jpegBytes(w.photoJpeg);
+      if (!bytes) return;
+      try {
+        const hash = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 32);
+        const dest = `families/${fid}/${BOX}/${id}/${hash}.jpg`;
+        await getStorage().bucket().file(dest).save(bytes, { contentType: 'image/jpeg', resumable: false });
+        photos.set(id, dest);
+      } catch (e) {
+        console.warn('family box photo upload skipped', e && e.code);
+      }
+      return;
+    }
     try {
       const bucket = getStorage().bucket();
       const dest = `families/${fid}/${BOX}/${id}/${m[3]}.jpg`;
@@ -398,5 +419,5 @@ async function deleteFamilyBoxPhotos(fid) {
 module.exports = {
   addToFamilyBox, removeFromFamilyBox, familyBoxRecipe, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
   visiblePending, PENDING, DECIDE_MAX,
-  fingerprintOf, idOf, cleanFields, entryOf, chunk, decideRemove, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
+  fingerprintOf, idOf, cleanFields, jpegBytes, entryOf, chunk, decideRemove, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };
