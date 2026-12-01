@@ -45,9 +45,16 @@ const KINDS = Object.freeze({
       + 'become up to 5 short ones when each original step holds several separate actions. '
       // Todd's change (1.0.26): "stronger" Simplify AND Standardize, still keeping every amount, temperature and time.
       + 'Be bold: drop repeated or obvious instructions, merge steps that happen at the same time, and use the '
-      + 'shortest clear wording. Standardize as you go: one name for each ingredient throughout, units written the '
-      + 'same way every time (tsp, tbsp, cup, oz, lb, g, ml, °F or °C as the recipe uses), and ingredients mentioned '
-      + 'in the order the steps use them. Keep the cooking order, every ingredient, amount, temperature, time and '
+      + 'shortest clear wording. Standardize as you go: one name for each ingredient throughout, and ingredients '
+      + 'mentioned in the order the steps use them. '
+      // Todd 2026-12-01 (item 4): one house style for every recipe, whatever site or cookbook it came from.
+      + 'Write every recipe in this one HOUSE STYLE: temperatures as 350°F or 180°C (digits, a degree sign, no space, '
+      + 'keeping the scale the recipe uses); times as 20 minutes, 1 hour, 1 1/2 hours, ranges as 20 to 25 minutes '
+      + '(never min, mins, hr or hrs); amounts in digits with fractions written 1/2, 1/3, 1 1/2 (never ½ or a number '
+      + 'word, so "two eggs" becomes "2 eggs" and "half a cup" becomes "1/2 cup"); units as tsp, tbsp, cup or cups, '
+      + 'oz, lb, g, kg, ml and l (never Tbsp, T., teaspoons, ounces, grams or c.); sizes as 9x13-inch. Writing a '
+      + 'number in the house style is not changing it: the value must stay exactly the same, in the same units. '
+      + 'Keep the cooking order, every ingredient, amount, temperature, time and '
       + 'food-safety instruction exactly (never change, round or convert a number); do not add ingredients. '
       // Todd 2026-11-30/12-01: the app's three strengths, each ONE answer from the recipe's own steps: no "pass" is
       // Simplify, "pass": 2 is Aggressive Simplify, "pass": 3 is Ruthless Simplify. They must come out clearly different.
