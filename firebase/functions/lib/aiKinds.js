@@ -284,6 +284,35 @@ const KINDS = Object.freeze({
       + 'empty list when nothing needed changing.',
     schema: obj({ ingredients: { type: 'array', items: obj({ from: { type: 'integer' }, line: str }) }, changes: strArray }),
   },
+  // Todd 2026-12-01 (collector build plan, "File these for me"): suggest a nested collection for up to 20 recipes at
+  // once (3 actions per 20, like organize). The app shows the suggestions and files only what the person approves;
+  // aiGuards.js checks every id and path.
+  filecollections: {
+    effort: 'low',
+    maxTokens: 4000,
+    prompt: 'The payload is {"collections": [the person\'s existing collection paths, like "Italian/Pasta"], "recipes": '
+      + '[{"id", "title", "ingredients": [short names], "tags", "source"}]}. A collection path is up to 3 names joined '
+      + 'by "/", broad to narrow ("Italian/Pasta/Fresh pasta", "Christmas/Desserts"). For every recipe, pick the one '
+      + 'collection it belongs in: an existing path, copied exactly, whenever one fits; otherwise a new, short, '
+      + 'useful path in the same style, used consistently for similar recipes in this batch. Use "" when nothing '
+      + 'fits well. Return exactly one entry in "recipes" for every recipe sent, in the same order, with its "id" '
+      + 'copied exactly. Never name a diet or allergy (such as vegan or gluten-free) the recipe does not already state.',
+    schema: obj({ recipes: { type: 'array', items: obj({ id: str, path: str }) } }),
+  },
+  // Todd 2026-12-01 (collector build plan, comparison lab): "What makes each one different?" for 2 to 5 versions of
+  // the same dish (1 action). Read-only: nothing is written into a recipe.
+  compare: {
+    effort: 'low',
+    maxTokens: 4000,
+    prompt: 'The payload is {"recipes": [{"label", "title", "ingredients": [lines], "steps": [step text]}]}, two to five '
+      + 'versions of the same dish. Explain what really makes them different for a home cook deciding which to make: '
+      + 'ingredient choices and amounts (ratios such as flour to butter), oven temperatures and times, methods and '
+      + 'techniques, and what each difference does to the result (texture, flavour, effort). Name versions by their '
+      + '"label". Use only what the recipes say; never invent an amount, and keep every number exactly as written. '
+      + '"summary": two or three plain sentences. "differences": at most 6 entries, each {"point": a few words, '
+      + '"detail": one or two sentences}. Never claim a version is allergen-free or safe for a diet.',
+    schema: obj({ summary: str, differences: { type: 'array', items: obj({ point: str, detail: str }) } }),
+  },
 });
 
 function systemPrompt(kind) {

@@ -24,7 +24,7 @@ function packActions(productId) {
  */
 function actionCost(kind, payload) {
   if (kind === 'tidybatch') return batchSize(payload);
-  if (kind === 'organize') {
+  if (kind === 'organize' || kind === 'filecollections') {
     let n = 0;
     try {
       const p = JSON.parse(String(payload || ''));

@@ -27,7 +27,7 @@ const AI_LIMITS = Object.freeze({
   useEstimateDollars: 0.03,
   /** Todd's change (2026-12-01): kinds a family Tidy everything request marked `bulk: 'everything'` may be. With no
    *  daily or count cap left, the mark only files those uses under bulkCount; the spend ceiling still stops them. */
-  bulkKinds: Object.freeze(['tidy', 'tidybatch', 'organize', 'simplify']),
+  bulkKinds: Object.freeze(['tidy', 'tidybatch', 'organize', 'simplify', 'filecollections']),
   /** Real-dollar ceiling for ALL AI (free + Plus/family) per calendar month (UTC), from each call's token usage x
    *  MODEL_PRICES (Todd, 2026-11-25: "make it so they add up to $50 a month"). Calls already running when it is
    *  reached can pass it by a few cents. Todd's change (2026-11-30): "cap coquina at 175 spend limit across the app",
@@ -111,6 +111,9 @@ const AI_MODELS = Object.freeze({
   organize: 'claude-haiku-5-5',
   simplify: 'claude-sonnet-5-5',
   standardize: 'claude-sonnet-5-5',
+  // Todd 2026-12-01 (collector build plan): filing is organize-like (Haiku); comparing needs Sonnet's reading.
+  filecollections: 'claude-haiku-5-5',
+  compare: 'claude-sonnet-5-5',
 });
 
 /** Models the server-side refusal fallback (ANTHROPIC.fallbackBeta) is not offered on: requests to them go without it. */
@@ -126,7 +129,10 @@ const AI_KINDS = Object.freeze(['simplify',
   // Todd's change (1.0.21): "Adapt to my preferences" (swaps per the cook's wishes, saved as a copy; 1 use).
   'adapt',
   // Todd 2026-12-01 (item 8): "Standardize ingredients" on one recipe: house style, names, order of use (1 use).
-  'standardize']);
+  'standardize',
+  // Todd 2026-12-01 (collector build plan): "File these for me" (nested collections; 3 actions per 20 recipes, like
+  // organize) and the comparison lab's "What makes each one different?" (1 action).
+  'filecollections', 'compare']);
 
 /** Firestore paths, so rules, functions and tests agree. */
 const PATHS = Object.freeze({

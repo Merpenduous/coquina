@@ -41,6 +41,8 @@ const SAMPLES = {
     steps: ['Brown the chicken to 165°F.', 'Add the beans and simmer 20 minutes.'], changes: ['Swapped the beef for chicken.'] },
   // Todd 2026-12-01 (item 8): Standardize ingredients.
   standardize: { ingredients: [{ from: 1, line: '2 eggs' }, { from: 0, line: '1/2 cup flour' }], changes: ['Wrote the units one way.'] },
+  filecollections: { recipes: [{ id: 'a', path: 'Soups/Winter' }] },
+  compare: { summary: 'Version 2 bakes longer.', differences: [{ point: 'Time', detail: 'Version 2 bakes 5 minutes longer.' }] },
 };
 
 /** organize and tidy answers are checked against their payload, so they need a real one. */
@@ -56,6 +58,8 @@ const PAYLOADS = {
   adapt: JSON.stringify({ title: 'Beef Chili', ingredients: ['1 lb ground beef', '1 can beans'],
     steps: ['Brown the beef.', 'Add the beans and simmer 20 minutes.'], preferences: ['Use chicken instead of beef'] }),
   standardize: JSON.stringify({ title: 'Pancakes', ingredients: ['½ C. flour', 'two eggs'], steps: ['Beat the eggs.', 'Stir in the flour.'] }),
+  filecollections: JSON.stringify({ collections: [], recipes: [{ id: 'a', title: 'Soup', ingredients: [], tags: [], source: '' }] }),
+  compare: JSON.stringify({ recipes: [{ label: 'Version 1', title: 'Bread', ingredients: [], steps: ['Bake 30 minutes.'] }, { label: 'Version 2', title: 'Bread', ingredients: [], steps: ['Bake 35 minutes.'] }] }),
 };
 const payloadFor = (kind) => PAYLOADS[kind] || '{"title":"Soup"}';
 
