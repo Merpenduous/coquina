@@ -17,10 +17,17 @@ const AI_LIMITS = Object.freeze({
   familyPerMonth: null,
   /** Soft daily cap without Plus (UTC day): stops one person burning the month in an afternoon. */
   freePerDay: 15,
-  /** Soft daily cap with Plus (UTC day). */
-  plusPerDay: 60,
-  /** Hard ceiling for the whole app per calendar month (UTC): the bill can never run away. */
-  globalPerMonth: 2000,
+  /** Soft daily cap with Plus (UTC day). 60 until 2026-12-01 (Todd: "stop at 75 helps a day and 2325 a month"). */
+  plusPerDay: 75,
+  /** Hard ceiling for the whole app per calendar month (UTC): the bill can never run away. 2000 until 2026-12-01. */
+  globalPerMonth: 2325,
+  /** Todd's change (2026-12-01): "if someone is trying to run a tidy everything, let them. (Basically if someone just
+   *  wants to fix everything in one go, let them)". A family account's request marked `bulk: 'everything'` (sent only
+   *  by the app's Tidy everything) of one of these kinds skips the daily cap and the app-wide monthly count, and is
+   *  counted apart (bulkCount) so it does not use up anyone's day or month. The spend ceiling still stops it. */
+  bulkKinds: Object.freeze(['tidy', 'tidybatch', 'organize', 'simplify']),
+  /** For a bulk run's "uses left": the spend ceiling's room / this (the app's measured average, ~2.9c a use). */
+  bulkUseEstimateDollars: 0.03,
   /** Real-dollar ceiling for ALL AI (free + Plus/family) per calendar month (UTC), from each call's token usage x
    *  MODEL_PRICES (Todd, 2026-11-25: "make it so they add up to $50 a month"). Calls already running when it is
    *  reached can pass it by a few cents. Todd's change (2026-11-30): "cap coquina at 175 spend limit across the app",
