@@ -29,6 +29,7 @@ const { getStorage } = require('firebase-admin/storage');
 const { deleteUserData, deletePhotosAndUser } = require('./lib/deleteAccount');
 const ledger = require('./lib/ledger');
 const costLog = require('./lib/costLog');
+const aiConfig = require('./lib/aiConfig');
 const { applyRevenueCatEvent } = require('./lib/revenueCat');
 
 initializeApp();
@@ -279,6 +280,9 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
   if (await require('./families').advancedOffByOwner(auth.uid)) {
     return { ok: false, reason: 'familyOff', message: "Your family's owner has turned advanced features off for you.", counted: false };
   }
+  // Todd 2026-12-01: config/ai {off: true} pauses AI without a deploy; nothing is counted (lib/aiConfig.js).
+  const settings = await aiConfig.aiSettings(db);
+  if (settings.off) return { ok: false, reason: 'paused', message: aiConfig.PAUSED_MESSAGE, counted: false };
   const payload = data.payload == null ? '' : String(data.payload);
   const maxChars = kind === 'scan' ? AI_LIMITS.scanMaxPayloadChars
     : kind === 'learnformat' ? AI_LIMITS.learnFormatMaxPayloadChars : AI_LIMITS.maxPayloadChars;
@@ -320,7 +324,7 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
 
   let text;
   try {
-    text = await callModel(kind, payload, onUsage);
+    text = await callModel(kind, payload, onUsage, { model: settings.models[kind] });
     await addSpend();
   } catch (e) {
     await addSpend();
