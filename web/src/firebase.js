@@ -350,6 +350,14 @@ export function saveAdvanced(uid, { enabled, off }) {
   return setDoc(doc(db, `users/${uid}/settings/advanced`), { enabled: !!enabled, off: String(off || ''), updatedAt: serverTimestamp() }, { merge: true });
 }
 
+/** Experience (2026-12-01, app Settings > Experience): saves the hidden list with the switches the app keeps beside it,
+ *  the same {enabled, off, experience, updatedAt} the app's advancedAccount.ts writes. [experience] is the encoded
+ *  hidden list ('' = chosen, nothing hidden); [enabled] the advanced main switch; [off] its one-by-one list. */
+export function saveExperience(uid, { experience, enabled, off }) {
+  return setDoc(doc(db, `users/${uid}/settings/advanced`),
+    { enabled: !!enabled, off: String(off || ''), experience: String(experience ?? ''), updatedAt: serverTimestamp() }, { merge: true });
+}
+
 /** The person's action ledger (users/{uid}/entitlements/actions; readable by them, written only by the server). */
 export function watchEntitlement(uid, onChange) {
   return watchDoc(`users/${uid}/entitlements/actions`, (d) => onChange(d), () => onChange(null));

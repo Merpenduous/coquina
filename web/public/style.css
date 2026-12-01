@@ -553,6 +553,10 @@ a.group-card:hover { border-color: var(--accent); }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--rule); cursor: pointer; }
 .switch-text { display: flex; flex-direction: column; gap: 2px; }
 .switch-list { margin-left: 18px; }
+/* Account > Experience (2026-12-01): the chosen preset, and its switches without the indent. */
+.kind.on { border-color: var(--accent); background: var(--accent-soft); }
+.kind.on, .kind.on span { color: var(--on-accent-soft); }
+.switch-list.flush { margin-left: 0; }
 .switch-row input[type=checkbox], .member-switch input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--accent, #D7382D); }
 .member-switch { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; cursor: pointer; }
 .members .member-name { flex: 1; }

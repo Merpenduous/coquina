@@ -1,8 +1,10 @@
-// Account: who is signed in, sign out, advanced features (actions left and the switches), privacy and terms, and
-// deleting the account.
+// Account: who is signed in, sign out, Experience (what shows on screen), advanced features (actions left and the
+// switches), privacy and terms, and deleting the account.
 import { h, add, toast, dialog } from '../dom.js';
-import { state, changed } from '../store.js';
-import { signOutNow, deleteAccountNow, providerOf, call, saveAdvanced } from '../firebase.js';
+import { state, changed, hiddenFeatures } from '../store.js';
+import { signOutNow, deleteAccountNow, providerOf, call, saveAdvanced, saveExperience } from '../firebase.js';
+import { Experience, EXPERIENCE_FEATURES, EXPERIENCE_PRESETS } from '@coquina/core-src/settings/experience';
+import { AdvancedFeatures } from '@coquina/core-src/cloud/advancedFeature';
 import { advancedSettings, encodeAdvancedOff, ownerTurnedOff, actionsLine, ADVANCED_FEATURES } from '../model.js';
 import { browserSavingPanel } from './browser_saving.js';
 import { exportPanel } from './export_panel.js';
@@ -52,6 +54,44 @@ function advancedPanel(u) {
     }))) : null);
 }
 
+/** Settings > Experience (Todd, 2026-12-01: "ensure parity between the app and the website. website needs to turn
+ *  features on and off and have the groups"). The app's ExperienceScreen: one question, four presets, and a switch for
+ *  each feature they set. A preset isn't stored: it is whichever one matches every switch, else Custom. Writes the same
+ *  users/{uid}/settings/advanced fields the app does (core settings/experience.ts has the rules). */
+function experiencePanel(u) {
+  const doc = state.advanced;
+  const offStored = typeof doc?.off === 'string' ? doc.off : '';
+  const enabled = advancedSettings(doc).enabled;
+  const hidden = hiddenFeatures();
+  const preset = Experience.presetOf({ hidden, advanced: enabled, advancedOff: AdvancedFeatures.parse(offStored) });
+  const write = (fields) => saveExperience(u.uid, { enabled, off: offStored, ...fields })
+    .catch(() => toast("Couldn't save that. Check your connection and try again."));
+  const choose = (id) => {
+    const w = Experience.apply(id, offStored);
+    write({ experience: w.hidden, enabled: w.advanced, off: w.advancedOff });
+  };
+  const toggle = (name, show) => {
+    const next = new Set(hidden);
+    if (show) next.delete(name); else next.add(name);
+    write({ experience: Experience.encodeHidden(next) });
+  };
+  return h('section.panel',
+    h('h2', 'Experience'),
+    h('h3', 'How do you use Coquina?'),
+    h('p.muted.small', 'Pick one and Coquina shows only what fits. Hiding something never deletes it, and you can change '
+      + 'this any time. It follows your account, so the Coquina app on your phone shows the same.'),
+    h('div.kinds', { role: 'radiogroup', 'aria-label': 'How do you use Coquina?' }, EXPERIENCE_PRESETS.map((p) => {
+      const on = preset === p.id;
+      return h(`button.kind${on ? '.on' : ''}`, { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false',
+        onclick: () => choose(p.id) },
+      h('strong', p.label), h('span', p.blurb), h('span.small', p.ai));
+    })),
+    preset === null ? h('p.muted.small', h('strong', 'Custom: '), 'your own mix below.') : null,
+    h('h3', 'Show on screen'),
+    h('div.switch-list.flush', EXPERIENCE_FEATURES.map((f) =>
+      switchRow(f.label, f.note, !hidden.has(f.name), (v) => toggle(f.name, v)))));
+}
+
 export const LEGAL = {
   privacy: 'https://recipe-14bb2.web.app/privacy',
   terms: 'https://recipe-14bb2.web.app/terms',
@@ -70,6 +110,7 @@ export function renderAccount(main) {
       h('button.btn.ghost', { onclick: () => signOutNow() }, 'Sign out')),
     browserSavingPanel(),
     exportPanel(),
+    experiencePanel(u),
     advancedPanel(u),
     h('section.panel',
       h('h2', 'Privacy'),

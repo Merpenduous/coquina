@@ -301,13 +301,14 @@ export function inFamilySpace() {
   return !!state.space && state.space.startsWith('families/');
 }
 
-/** Recipes as an array. */
-/** Experience (2026-12-01): the free features this person hides in the app (users/{uid}/settings/advanced
- * `experience`); never chosen hides nothing. The page follows it; it is changed in the app's Settings > Experience. */
+/** Experience (2026-12-01): the free features this person hides (users/{uid}/settings/advanced `experience`); never
+ * chosen hides nothing. The page follows it. It is changed in the app's Settings > Experience or on the website's
+ * Account page (views/account.js experiencePanel); either one follows the account to the other. */
 export function hiddenFeatures() {
   return Experience.parseHidden(typeof state.advanced?.experience === 'string' ? state.advanced.experience : null);
 }
 
+/** Recipes as an array. */
 export function recipeList() {
   return [...state.recipes.values()];
 }

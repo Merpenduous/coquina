@@ -5,7 +5,7 @@
 // addToFamilyBox call as Add, so the owner still approves what a member sends. A group gets a copy shared by you,
 // with only a web photo (as the app shares one).
 import { h, dialog } from '../dom.js';
-import { state, uid, friendGroupList } from '../store.js';
+import { state, uid, friendGroupList, hiddenFeatures } from '../store.js';
 import { pushFields, watchGroupRecipes } from '../firebase.js';
 import { newId, newRecipeFields } from '../model.js';
 import { fingerprint, pulledSource } from '../family_box.js';
@@ -14,6 +14,8 @@ import { fingerprint, pulledSource } from '../family_box.js';
 export function copyDestinations(here) {
   const out = [];
   if (here !== 'mine') out.push({ key: 'mine', label: 'My box' });
+  // Experience hiding Groups: only My box (a shared box's page still works from a direct link).
+  if (hiddenFeatures().has('groups')) return out;
   if (state.familyId && state.family && here !== 'family') out.push({ key: 'family', label: 'Family box' });
   // Friend Groups (2026-12-01): each one's shared box.
   for (const g of friendGroupList()) if (typeof here === 'string' || here.friends !== g.id) out.push({ key: `friends:${g.id}`, label: g.name || 'Friend group' });
