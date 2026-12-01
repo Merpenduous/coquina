@@ -78,9 +78,9 @@ test('familiesOf reads old records (familyId only) and new ones (familyIds), wit
 
 test('leaving: the current family moves to another one; just me stays just me; the last one removes the record', () => {
   const f = require('../families');
-  assert.deepEqual(f.afterLeaving({ familyId: 'a', familyIds: ['a', 'b'] }, 'a'), { familyIds: ['b'], familyId: 'b' });
-  assert.deepEqual(f.afterLeaving({ familyId: 'a', familyIds: ['a', 'b'] }, 'b'), { familyIds: ['a'], familyId: 'a' });
-  assert.deepEqual(f.afterLeaving({ familyIds: ['a', 'b'] }, 'a'), { familyIds: ['b'], familyId: null });
+  assert.deepEqual(f.afterLeaving({ familyId: 'a', familyIds: ['a', 'b'] }, 'a'), { familyIds: ['b'], familyId: 'b', friendGroupIds: [] });
+  assert.deepEqual(f.afterLeaving({ familyId: 'a', familyIds: ['a', 'b'] }, 'b'), { familyIds: ['a'], familyId: 'a', friendGroupIds: [] });
+  assert.deepEqual(f.afterLeaving({ familyIds: ['a', 'b'] }, 'a'), { familyIds: ['b'], familyId: null, friendGroupIds: [] });
   assert.equal(f.afterLeaving({ familyId: 'a' }, 'a'), null);
 });
 
