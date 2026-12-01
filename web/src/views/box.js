@@ -6,6 +6,7 @@ import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
 import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 import { makeSelection, selectable, inChunks, MOD_KEY } from '../multiselect.js';
+import { addToFamily } from './family_box.js';
 
 const FILTERS = [
   ['all', 'All'], ['fav', 'Favorites'], ['BREAKFAST', 'Breakfast'], ['LUNCH', 'Lunch'], ['DINNER', 'Dinner'],
@@ -173,7 +174,7 @@ export function renderBox(main) {
 /** The count, Select all, Clear and Delete; with nothing picked, how to pick; while deleting, how far it is. */
 function drawBar(bar, all, list, draw) {
   if (deleting) {
-    bar.replaceChildren(h('strong', `Deleting ${deleting.done} of ${deleting.total}…`));
+    bar.replaceChildren(h('strong', `${deleting.label || 'Deleting'} ${deleting.done} of ${deleting.total}…`));
     return;
   }
   const shown = new Set(list.map((r) => r.id));
@@ -189,8 +190,27 @@ function drawBar(bar, all, list, draw) {
         onclick: () => { for (const r of list) ui.sel.add(r.id); draw(); },
       }, list.length === all.length ? `Select all ${list.length}` : `Select the ${list.length} shown`) : null,
       picked.length ? h('button.btn.ghost.small', { onclick: () => sel.clear() }, 'Clear') : null,
+      // Todd (2026-12-01): the picked recipes into the family's own box (the owner approves a member's).
+      picked.length && state.familyId ? h('button.btn.small', { onclick: () => sendToFamily(picked) },
+        `Add ${picked.length} to family`) : null,
       picked.length ? h('button.btn.small.danger', { onclick: () => massDelete(picked) },
         `Delete ${picked.length} recipe${picked.length === 1 ? '' : 's'}`) : null));
+}
+
+/** Add to family recipes (a copy: the website has no Move, because a recipe's photo may be only on a phone). */
+async function sendToFamily(list) {
+  deleting = { done: 0, total: list.length, label: 'Sending' };
+  redrawBox();
+  try {
+    const said = await addToFamily(list, (d) => { if (deleting) deleting.done = d; redrawBox(); });
+    ui.sel.clear();
+    toast(said, { ms: 10000 });
+  } catch (e) {
+    toast(String(e?.message || '').replace(/^.*?:\s*/, '') || "Couldn't send them. Check your connection.");
+  } finally {
+    deleting = null;
+    redrawBox();
+  }
 }
 
 async function massDelete(list) {

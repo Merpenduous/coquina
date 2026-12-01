@@ -1,40 +1,34 @@
 // Family recipe box (Todd, 2026-12-01): the pure half, shared by the page and its tests. Twin of the app's
-// coquina-app packages/core/src/family/familyBox.ts (FamilyBoxLists.items / members / pulledCopy).
-//
-// Each member's phone lists its own box at families/{fid}/boxes/{uid}_{part}: {owner, part, parts, at,
-// entries: [{i: recipe id, t: title, tg?: tags, m?: total minutes, s?: servings, ph?: true when a photo can come}]}.
+// coquina-app packages/core/src/family/familyBox.ts. The family's own box: the titles are at
+// families/{fid}/familyBoxIndex/{n} = {part, entries: [{i, t, tg?, m?, s?, ph?, by}], at}; everything else goes through
+// the callables in firebase/functions/familyRecipes.js.
 
-/** Every OTHER current member's entries, by title: [{key, owner, ownerName, entry}]. Lists of people no longer in the
- *  family are left out. */
-export function familyBoxItems(lists, family, me) {
+/** Every family recipe, by title: [{key, entry, addedByName}]. */
+export function familyBoxItems(parts, family) {
   const names = new Map();
   for (const [uid, m] of Object.entries((family && family.members) || {})) names.set(uid, (m && m.name) || 'Member');
   const out = [];
   const seen = new Set();
-  for (const l of lists || []) {
-    if (!l || l.owner === me || !names.has(l.owner)) continue;
-    for (const e of Array.isArray(l.entries) ? l.entries : []) {
-      if (!e || typeof e.i !== 'string' || typeof e.t !== 'string' || !e.t.trim()) continue;
-      const key = `${l.owner}:${e.i}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({ key, owner: l.owner, ownerName: names.get(l.owner), entry: e });
+  for (const p of parts || []) {
+    for (const e of Array.isArray(p && p.entries) ? p.entries : []) {
+      if (!e || typeof e.i !== 'string' || typeof e.t !== 'string' || !e.t.trim() || seen.has(e.i)) continue;
+      seen.add(e.i);
+      out.push({ key: e.i, entry: e, addedByName: names.get(e.by) || 'a former member' });
     }
   }
   return out.sort((a, b) => a.entry.t.localeCompare(b.entry.t, undefined, { sensitivity: 'base' }) || (a.key < b.key ? -1 : 1));
 }
 
-/** The other members and how many recipes each lists (null = no list: their recipes are not shared yet). */
-export function familyBoxMembers(lists, family, me) {
+/** The members and how many family recipes each added (null = none yet). */
+export function familyBoxMembers(parts, family) {
   const counts = new Map();
-  for (const l of lists || []) if (l && Array.isArray(l.entries)) counts.set(l.owner, (counts.get(l.owner) || 0) + l.entries.length);
+  for (const x of familyBoxItems(parts, family)) if (x.entry.by) counts.set(x.entry.by, (counts.get(x.entry.by) || 0) + 1);
   return Object.entries((family && family.members) || {})
-    .filter(([uid]) => uid !== me)
     .map(([uid, m]) => ({ uid, name: (m && m.name) || 'Member', count: counts.has(uid) ? counts.get(uid) : null }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The source for newRecipeFields: the fetched recipe as the person's own, none of the owner's marks. */
+/** The source for newRecipeFields: a family recipe as the person's own, none of anyone's marks. */
 export function pulledSource(fields) {
   const f = fields || {};
   const web = typeof f.photo === 'string' && /^https?:\/\//.test(f.photo) ? f.photo : null;
@@ -45,4 +39,27 @@ export function pulledSource(fields) {
     steps: Array.isArray(f.steps) ? f.steps : [], tags: Array.isArray(f.tags) ? f.tags : [],
     courses: Array.isArray(f.courses) ? f.courses : [], notes: '',
   };
+}
+
+/** The person's own recipe as sent to addToFamilyBox (the server drops their own marks again). */
+export function recipeForFamily(r) {
+  const fields = {};
+  for (const [k, v] of Object.entries(r || {})) if (k !== 'id' && k !== '_ts' && k !== '_m' && v !== undefined) fields[k] = v;
+  return { fields, photoRef: typeof r.photoRef === 'string' ? r.photoRef : null, move: false };
+}
+
+const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Same recipe? The server's rule (familyRecipes.js fingerprintOf), to skip ones a person has when copying all. */
+export function fingerprint(r) {
+  const title = norm(r && r.title);
+  const u = typeof (r && r.sourceUrl) === 'string' ? /^https?:\/\/([^/?#]+)([^?#]*)/i.exec(r.sourceUrl) : null;
+  if (u) return `u|${title}|${`${u[1].replace(/^www\./i, '')}${u[2].replace(/\/+$/, '')}`.toLowerCase()}`;
+  const names = [...new Set((Array.isArray(r && r.ingredients) ? r.ingredients : []).map((i) => {
+    if (typeof i === 'string') return norm(i).replace(/\b\d+\b/g, '').replace(/\s+/g, ' ').trim();
+    if (i && typeof i.name === 'string' && i.name.trim()) return norm(i.name);
+    return norm(i && i.raw).replace(/\b\d+\b/g, '').replace(/\s+/g, ' ').trim();
+  }).filter(Boolean))].sort();
+  return `i|${title}|${names.join(',')}`;
 }

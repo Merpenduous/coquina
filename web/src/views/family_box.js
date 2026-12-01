@@ -1,140 +1,272 @@
-// Family recipe box (Todd, 2026-12-01): every other member's recipes in one place (#/familybox), one opened to look at
-// (#/familybox/<owner>/<recipe id>) and "Pull into my box" for an independent copy of your own, photo included.
-// Only the titles are read for the list; the one recipe comes through the familyRecipe callable, which checks that you
-// are both in the family. The phones keep each member's list (the website does not write one yet).
+// Family recipe box (Todd, 2026-12-01): the family's own box (#/familybox), one recipe opened to look at
+// (#/familybox/<id>) and "Pull into my box" for an independent copy of your own, photo included. Members add from
+// their recipe box (Ctrl-click to pick, then Add to family); the owner approves what members send. Only the titles are
+// read for the list; a recipe comes through the server (firebase/functions/familyRecipes.js), which checks membership.
 import { boxPills } from './box_pills.js';
-import { h, add, letterTile, toast } from '../dom.js';
+import { h, add, letterTile, toast, confirmDialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
-import { call, createDoc, pushFields, watchFamilyBoxes, backUpPulledPhoto } from '../firebase.js';
-import { newRecipeFields, minutesText } from '../model.js';
-import { familyBoxItems, familyBoxMembers, pulledSource } from '../family_box.js';
+import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto } from '../firebase.js';
+import { newRecipeFields, minutesText, familyOwner } from '../model.js';
+import { familyBoxItems, familyBoxMembers, pulledSource, recipeForFamily, fingerprint } from '../family_box.js';
 
-const ui = { q: '' };
-const watching = { fid: null, unsub: null, lists: [], loaded: false };
-const opened = new Map(); // key -> {fields} | {error}
+const ui = { q: '', picked: new Set() };
+const watching = { fid: null, unsub: null, parts: [], loaded: false };
+const opened = new Map(); // id -> {fields, addedBy, addedByName} | {error} | {loading}
+const queue = { fid: null, owner: false, pending: [], loaded: false, busy: false };
 
 function watch(fid) {
   if (watching.fid === fid) return;
   watching.unsub?.();
-  Object.assign(watching, { fid, unsub: null, lists: [], loaded: false });
+  Object.assign(watching, { fid, unsub: null, parts: [], loaded: false });
+  Object.assign(queue, { fid, owner: false, pending: [], loaded: false });
   opened.clear();
   if (!fid) return;
-  watching.unsub = watchFamilyBoxes(fid, (lists) => {
-    watching.lists = lists;
+  watching.unsub = watchFamilyBoxIndex(fid, (parts) => {
+    watching.parts = parts;
     watching.loaded = true;
+    refreshPending();
     changed();
   }, () => {
-    watching.lists = [];
+    watching.parts = [];
     watching.loaded = true;
     changed();
   });
 }
 
+/** What waits for the owner: all of it for the owner, a member's own for them. */
+export async function refreshPending() {
+  const fid = state.familyId;
+  if (!fid) return;
+  try {
+    const d = await call('familyBoxPending', { familyId: fid });
+    if (state.familyId !== fid) return;
+    Object.assign(queue, { fid, owner: d?.owner === true, pending: Array.isArray(d?.pending) ? d.pending : [], loaded: true });
+    changed();
+  } catch {
+    // offline: next time
+  }
+}
+
 function errText(e) {
   const m = String(e?.message || '').replace(/^.*?:\s*/, '').replace(/\s*\[\d+\]\s*$/, '');
-  if (/family|recipe|cloud|sign in/i.test(m) && m.length < 120) return m;
+  if (/family|recipe|owner|sign in|send/i.test(m) && m.length < 140) return m;
   return "Couldn't reach Coquina right now. Check the connection and try again.";
 }
 
-export function renderFamilyBox(main, owner, recipeId) {
+/** Add the picked recipes of the person's own box (40 a call). Returns a sentence for a toast. */
+export async function addToFamily(recipes, onProgress) {
+  let added = 0; let updated = 0; let pending = 0; let failed = 0;
+  const dups = [];
+  for (let at = 0; at < recipes.length; at += 40) {
+    const batch = recipes.slice(at, at + 40);
+    let d;
+    try {
+      d = await call('addToFamilyBox', { familyId: state.familyId, recipes: batch.map(recipeForFamily) });
+    } catch (e) {
+      failed += recipes.length - at;
+      if (added + updated + pending === 0) throw e;
+      break;
+    }
+    (d?.results || []).forEach((x, k) => {
+      if (x.outcome === 'added') added++;
+      else if (x.outcome === 'updated') updated++;
+      else if (x.outcome === 'pending') pending++;
+      else if (x.outcome === 'duplicate') dups.push(batch[k].title);
+      else failed++;
+    });
+    onProgress?.(Math.min(at + 40, recipes.length), recipes.length);
+  }
+  refreshPending();
+  const bits = [];
+  if (added) bits.push(`${added} added to the family box.`);
+  if (updated) bits.push(`${updated} updated in the family box.`);
+  if (pending) bits.push(`${pending} sent to the family's owner for approval.`);
+  if (dups.length) bits.push(`Already in the family box from someone else: ${dups.slice(0, 3).join(', ')}${dups.length > 3 ? ` and ${dups.length - 3} more` : ''}.`);
+  if (failed) bits.push(`${failed} didn't go; try those again.`);
+  return bits.join(' ') || 'Nothing to send.';
+}
+
+export function renderFamilyBox(main, id) {
   watch(state.familyId);
   if (!state.familyId || !state.family) {
     add(main, h('div.page-head', h('h1', 'Family box')),
-      h('div.empty', state.loaded.family ? 'Join or start a family in Groups to see everyone\'s recipes here.' : 'Loading…'));
+      h('div.empty', state.loaded.family ? 'Join or start a family in Groups to share a family recipe box.' : 'Loading…'));
     return;
   }
-  if (owner && recipeId) { renderOne(main, owner, recipeId); return; }
-  const items = familyBoxItems(watching.lists, state.family, uid());
-  const members = familyBoxMembers(watching.lists, state.family, uid());
+  if (id) { renderOne(main, id); return; }
+  const items = familyBoxItems(watching.parts, state.family);
+  const members = familyBoxMembers(watching.parts, state.family).filter((m) => m.count !== null);
   const grid = h('div.grid');
   const count = h('p.muted');
   const draw = () => {
     const words = ui.q.toLowerCase().split(/\s+/).filter(Boolean);
     const list = items.filter((x) => {
-      const hay = `${x.entry.t} ${(x.entry.tg || []).join(' ')} ${x.ownerName}`.toLowerCase();
+      const hay = `${x.entry.t} ${(x.entry.tg || []).join(' ')} ${x.addedByName}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
     grid.replaceChildren(...list.map(card));
     count.textContent = list.length === items.length ? `${items.length} recipes` : `${list.length} of ${items.length} recipes`;
     if (!list.length) {
       grid.append(h('div.empty', items.length ? 'Nothing matches. Try another word.'
-        : "Nothing in the family box yet. Each person's recipes show up once Coquina has been opened on their phone with cloud backup on."));
+        : 'Nothing in the family box yet. In your recipe box, Ctrl-click recipes (or Select all) and choose Add to family.'));
     }
   };
-  const listed = members.filter((m) => m.count !== null);
-  const away = members.filter((m) => m.count === null);
   add(main,
     // Todd (2026-12-01): no page title; the whose-recipes pills say where you are and lead back to your own box.
     h('div.pillbar', boxPills('family'),
       h('div.tools',
         h('input.search', { type: 'search', placeholder: 'Search the family box', value: ui.q, 'aria-label': 'Search',
           oninput: (e) => { ui.q = e.target.value; draw(); } }))),
-    h('p.muted',
-      listed.length ? `From ${listed.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
-      away.length ? `${away.map((m) => m.name).join(', ')}: recipes not shared yet (they need cloud backup on). ` : '',
+    h('p.muted', members.length ? `Added by ${members.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
       'Open a recipe to look, then pull a copy into your box.'),
+    pendingPanel(),
     count, grid);
   if (!watching.loaded) grid.append(h('div.empty', 'Loading the family box…'));
   else draw();
 }
 
+/** The owner's approval list, or a member's "N waiting". */
+function pendingPanel() {
+  if (!queue.loaded || !queue.pending.length) return null;
+  if (!queue.owner) {
+    return h('p.muted', `${queue.pending.length} of yours ${queue.pending.length === 1 ? 'is' : 'are'} waiting for the family owner's approval.`);
+  }
+  const rows = queue.pending.map((p) => h('li',
+    h('label', h('input', { type: 'checkbox', checked: ui.picked.has(p.id) ? true : null,
+      onchange: (e) => { if (e.target.checked) ui.picked.add(p.id); else ui.picked.delete(p.id); changed(); } }),
+    ' ', h('strong', p.title), h('span.muted', ` from ${p.submittedByName}${p.move ? ' (moving it out of their box)' : ''}`))));
+  const n = ui.picked.size;
+  return h('section.panel',
+    h('h2', `${queue.pending.length} waiting for your approval`),
+    h('ul.plain', rows),
+    h('div.row',
+      h('button.btn.small', { disabled: n ? null : true, onclick: () => decide({ ids: [...ui.picked], approve: true }) }, `Approve ${n}`),
+      h('button.btn.ghost.small', { disabled: n ? null : true, onclick: () => decide({ ids: [...ui.picked], approve: false }) }, `Decline ${n}`),
+      h('button.btn.ghost.small', { onclick: () => decide({ all: true, approve: true }) }, 'Approve all'),
+      h('button.btn.ghost.small', { onclick: async () => {
+        if (await confirmDialog('Decline all?', `${queue.pending.length} recipes won't go into the family box. They stay in their senders' boxes.`, 'Decline all', true)) decide({ all: true, approve: false });
+      } }, 'Decline all')));
+}
+
+async function decide(o) {
+  if (queue.busy) return;
+  queue.busy = true;
+  let approved = 0; let declined = 0; const dups = [];
+  try {
+    for (let guard = 0; guard < 100; guard++) {
+      const body = o.all ? { familyId: state.familyId, all: true, approve: o.approve } : { familyId: state.familyId, ids: o.ids.slice(guard * 150, guard * 150 + 150), approve: o.approve };
+      if (!o.all && !body.ids.length) break;
+      const r = await call('decideFamilyBoxPending', body);
+      approved += r.approved || 0; declined += r.declined || 0; dups.push(...(r.duplicates || []));
+      if (o.all && (!r.left || (r.approved || 0) + (r.declined || 0) + (r.duplicates || []).length === 0)) break;
+    }
+    ui.picked.clear();
+    const bits = [];
+    if (approved) bits.push(`${approved} added to the family box.`);
+    if (declined) bits.push(`${declined} declined.`);
+    if (dups.length) bits.push(`${dups.length} already there, not added again.`);
+    toast(bits.join(' ') || 'Done.');
+  } catch (e) {
+    toast(errText(e));
+  } finally {
+    queue.busy = false;
+    refreshPending();
+  }
+}
+
 function card(x) {
   const mins = x.entry.m ? minutesText(x.entry.m) : null;
   return h('div.card-wrap',
-    h('a.card', { href: `#/familybox/${encodeURIComponent(x.owner)}/${encodeURIComponent(x.entry.i)}` },
+    h('a.card', { href: `#/familybox/${encodeURIComponent(x.key)}` },
       h('div.card-photo.photo-box', letterTile(x.entry.t)),
       h('div.card-text',
         h('div.card-title', { title: x.entry.t }, x.entry.t),
-        h('div.card-meta', h('span', x.ownerName), mins ? h('span', mins) : null))));
+        h('div.card-meta', h('span', x.addedByName), mins ? h('span', mins) : null))));
 }
 
-function renderOne(main, owner, recipeId) {
-  const key = `${owner}:${recipeId}`;
-  const ownerName = (state.family.members?.[owner]?.name) || 'a family member';
-  const head = h('div.page-head', h('h1', `From ${ownerName}'s box`), h('div.tools', h('a.btn.ghost', { href: '#/familybox' }, 'Back to the family box')));
-  const got = opened.get(key);
+function renderOne(main, id) {
+  const head = h('div.page-head', h('h1', 'Family recipe'), h('div.tools', h('a.btn.ghost', { href: '#/familybox' }, 'Back to the family box')));
+  const got = opened.get(id);
   if (!got) {
-    opened.set(key, { loading: true });
-    call('familyRecipe', { familyId: state.familyId, ownerUid: owner, recipeId, photo: false })
-      .then((d) => opened.set(key, { fields: d?.recipe || null }), (e) => opened.set(key, { error: errText(e) }))
+    opened.set(id, { loading: true });
+    call('familyBoxRecipe', { familyId: state.familyId, id, photo: false })
+      .then((d) => opened.set(id, { fields: d?.recipe || null, addedBy: d?.addedBy || null, addedByName: d?.addedByName || 'a member' }),
+        (e) => opened.set(id, { error: errText(e) }))
       .finally(changed);
   }
   if (!got || got.loading) { add(main, head, h('div.empty', 'Loading…')); return; }
   if (got.error || !got.fields) { add(main, head, h('div.empty', got.error || 'This recipe is not available.')); return; }
   const r = got.fields;
-  const same = [...state.recipes.values()].some((x) => (x.title || '').trim().toLowerCase() === String(r.title || '').trim().toLowerCase());
-  const entry = familyBoxItems(watching.lists, state.family, uid()).find((x) => x.key === key)?.entry;
-  const btn = h('button.btn', { type: 'button', onclick: () => pull(owner, recipeId, btn, !!entry?.ph) }, 'Pull into my box');
+  const same = [...state.recipes.values()].some((x) => fingerprint(x) === fingerprint(r));
+  const entry = familyBoxItems(watching.parts, state.family).find((x) => x.key === id)?.entry;
+  const btn = h('button.btn', { type: 'button', onclick: () => pull(id, btn, !!entry?.ph) }, 'Pull into my box');
+  const canRemove = got.addedBy === uid() || familyOwner(state.family) === uid();
   add(main, head,
     h('article.recipe',
       h('h2', r.title),
       r.description ? h('p.muted', r.description) : null,
-      h('p', btn),
-      same ? h('p.muted', 'You already have a recipe called this. Pulling adds another copy.') : null,
+      h('p', btn, canRemove ? h('button.btn.ghost', { type: 'button', style: 'margin-left: 8px', onclick: () => remove(id) }, 'Remove from family recipes') : null),
+      h('p.muted', `Added by ${got.addedByName}.`, same ? ' You already have this recipe; pulling adds another copy.' : ''),
       h('h3', 'Ingredients'),
       h('ul', (r.ingredients || []).map((i) => h('li', (i && (i.raw || i.name)) || ''))),
       h('h3', 'Steps'),
       h('ol', (r.steps || []).map((s) => h('li', (s && s.text) || '')))));
 }
 
-async function pull(owner, recipeId, btn, withPhoto) {
+async function remove(id) {
+  const ok = await confirmDialog('Remove from family recipes?', 'It leaves the family box for everyone. Copies people already pulled stay in their boxes.', 'Remove', true);
+  if (!ok) return;
+  try {
+    await call('removeFromFamilyBox', { familyId: state.familyId, ids: [id] });
+    toast('Removed from the family box.');
+    location.hash = '#/familybox';
+  } catch (e) {
+    toast(errText(e));
+  }
+}
+
+async function pull(id, btn, withPhoto) {
   btn.disabled = true;
   btn.textContent = 'Pulling…';
   try {
     // A photo can only be kept in the account (not "saved in this browser"), so it is asked for only then.
     const photo = withPhoto && !state.browserSaving;
-    const d = await call('familyRecipe', { familyId: state.familyId, ownerUid: owner, recipeId, photo });
+    const d = await call('familyBoxRecipe', { familyId: state.familyId, id, photo });
     const fields = newRecipeFields(pulledSource(d?.recipe), Date.now());
-    const id = await createDoc(uid(), 'recipes', fields);
+    const mine = await createDoc(uid(), 'recipes', fields);
     if (photo && typeof d?.photo === 'string') {
-      const ref = await backUpPulledPhoto(uid(), id, d.photo);
-      if (ref) await pushFields(uid(), 'recipes', id, { photoRef: ref });
+      const ref = await backUpPulledPhoto(uid(), mine, d.photo);
+      if (ref) await pushFields(uid(), 'recipes', mine, { photoRef: ref });
     }
     toast('Pulled into your recipe box.');
-    location.hash = `#/recipe/${encodeURIComponent(id)}`;
+    location.hash = `#/recipe/${encodeURIComponent(mine)}`;
   } catch (e) {
     btn.disabled = false;
     btn.textContent = 'Pull into my box';
     if (!e?.handled) toast(errText(e));
   }
+}
+
+/** Leaving: every family recipe the person doesn't already have, into their own box (no photos). Returns how many. */
+export async function copyAllFamilyRecipes(onProgress) {
+  const have = new Set([...state.recipes.values()].map(fingerprint));
+  let after = null; let copied = 0;
+  do {
+    const page = await call('familyBoxExport', after ? { familyId: state.familyId, after } : { familyId: state.familyId });
+    for (const x of page?.recipes || []) {
+      const fp = fingerprint(x.fields);
+      if (have.has(fp)) continue;
+      have.add(fp);
+      await createDoc(uid(), 'recipes', newRecipeFields(pulledSource(x.fields), Date.now()));
+      copied++;
+      onProgress?.(copied);
+    }
+    after = page?.next || null;
+  } while (after);
+  return copied;
+}
+
+/** How many family recipes there are now (for the leave question). */
+export function familyBoxCount() {
+  return familyBoxItems(watching.fid === state.familyId ? watching.parts : [], state.family).length;
 }
