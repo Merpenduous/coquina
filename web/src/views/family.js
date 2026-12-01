@@ -1,7 +1,7 @@
 // Family: one shared meal plan, grocery list and meal wishes; everyone keeps their own account and recipe box.
-// Flat by design (Todd): no roles; anyone invites, edits, removes a member; anyone leaves. One exception (Todd,
-// 2026-11-30): the owner (the creator, or after they leave whoever joined first; server familyOwner) can switch
-// advanced features off or on for each other member (setMemberAdvanced), and only the owner can remove the owner.
+// Anyone invites, edits and leaves. The owner (the creator, or after they leave whoever joined first; server
+// familyOwner) switches advanced features off or on for each other member (setMemberAdvanced, 2026-11-30) and is the
+// only one who removes people (Todd, 2026-12-01; leaveFamily refuses anyone else).
 // Membership changes go
 // through the app's callables (createFamily, familyInvite, joinFamily, leaveFamily, familyStatus); the web never
 // writes membership itself. See coquina_flutter\.claude\handover.md "Family data model for web".
@@ -126,7 +126,7 @@ export function renderFamily(main, codeFromLink) {
           h('input', { type: 'checkbox', role: 'switch', checked: !offUids.includes(m.id),
             'aria-label': `Advanced features for ${m.name || 'this member'}`,
             onchange: (e) => setAdvanced(m, e.currentTarget) })) : null,
-        m.id === uid() || (m.id === owner && !iOwn) ? null
+        !iOwn || m.id === uid() ? null
           : h('button.btn.ghost.small', { onclick: () => removeMember(m) }, 'Remove')))),
       iOwn && members.length > 1 ? h('p.muted.small', "As the family's owner, you can turn advanced features off for "
         + "anyone here. They can't turn them back on themselves.") : null),
