@@ -358,7 +358,7 @@ test('the production client factory builds a WIF client without sending anything
 // Todd 2026-11-23: rewrite into FEWER steps, but still separate steps (not one blob, never more than the original).
 test('simplify: fewer separate steps accepted; more steps or one blob refused', async () => {
   const recipe = (n) => JSON.stringify({ title: 'Cake', ingredients: ['flour'],
-    steps: Array.from({ length: n }, (_, i) => `Step ${i + 1}.`) });
+    steps: Array.from({ length: n }, (_, i) => `Step ${String.fromCharCode(65 + i)}.`) }); // no numbers to keep
   const answer = (m) => ({ steps: Array.from({ length: m }, (_, i) => ({ text: `Do ${i + 1}.`, detail: '', section: '' })) });
   let next;
   const client = fakeClient(() => okResponse(next));
@@ -378,7 +378,7 @@ test('simplify: fewer separate steps accepted; more steps or one blob refused', 
 // Todd's report (2026-11-30, "it runs, then shuts off"): the step range is spelled out, and a wrong count is asked once more.
 test('simplify: the step range goes with the payload; a wrong count is retried once, then refused', async () => {
   const recipe = (n) => JSON.stringify({ title: 'Cake', ingredients: ['flour'],
-    steps: Array.from({ length: n }, (_, i) => `Step ${i + 1}.`) });
+    steps: Array.from({ length: n }, (_, i) => `Step ${String.fromCharCode(65 + i)}.`) }); // no numbers to keep
   const answer = (m) => ({ steps: Array.from({ length: m }, (_, i) => ({ text: `Do ${i + 1}.`, detail: '', section: '' })) });
   assert.match(buildRequest('simplify', recipe(3)).messages[0].content, /at least 1 and at most 5 steps/);
   assert.match(buildRequest('simplify', recipe(6)).messages[0].content, /at least 2 and at most 6 steps/);
@@ -930,4 +930,40 @@ test('simplify: sections that do not line up with the steps are ignored; every s
   assert.deepEqual(sectionNames({ steps: ['a', 'b', 'c'], sections: [' X ', 'X', 'Y'] }), ['X', 'Y']);
   const three = JSON.stringify({ title: 'x', ingredients: [], steps: ['a', 'b', 'c', 'd', 'e'], sections: ['A', 'B', 'C', 'C', 'C'] });
   assert.match(buildRequest('simplify', three).messages[0].content, /at least 3 and at most 5 steps/);
+});
+// Todd 2026-12-01 (item 3): every amount, temperature and time survives a Simplify, or it is asked once more.
+test('simplify number check: values match across forms; temperatures and times are told apart', () => {
+  const { numbersIn } = require('../lib/model');
+  const v = (t) => numbersIn([t]).map((n) => `${n.value}:${n.type}`);
+  assert.deepEqual(v('Bake at 350°F for 20-25 minutes.'), ['350:temp', '20:time', '25:time']);
+  assert.deepEqual(v('Add 1½ cups, then 1 1/2 cups, then 1.5 cups.'), ['1.5:other', '1.5:other', '1.5:other']);
+  assert.deepEqual(v('Heat to 180 C, rest 1 hour, use a 9x13 dish and ¾ cup.'), ['180:temp', '1:time', '9:other', '13:other', '0.75:other']);
+  assert.deepEqual(v('Cook 2,000 grams for 45 sec'), ['2000:other', '45:time']);
+});
+
+test('simplify number check: a lost number is asked once more by name, then refused; Ruthless may drop pan sizes', async () => {
+  const payload = (pass) => JSON.stringify({ title: 'Cake', ingredients: ['2 cups flour'],
+    steps: ['Heat the oven to 350°F.', 'Grease a 9x13 pan.', 'Stir in 1 1/2 cups of the milk.', 'Add the rest of the milk.', 'Bake 30 minutes.'],
+    ...(pass ? { pass } : {}) });
+  const st = (text) => ({ text, detail: '', section: '' });
+  const lost = { steps: [st('Heat the oven and grease a pan.'), st('Stir in 1½ cups of the milk, then the rest.'), st('Bake 30 minutes.')] };
+  const kept = { steps: [st('Heat the oven to 350°F and grease a 9x13 pan.'), st('Stir in 1½ cups of the milk, then the rest.'), st('Bake 30 minutes.')] };
+
+  const answers = [lost, kept];
+  const sent = [];
+  const client = { beta: { messages: { create: async (req) => { sent.push(req); return okResponse(answers.shift()); } } } };
+  const { callModel } = createModel({ clientFactory: () => client, forceReal: true });
+  assert.equal(JSON.parse(await callModel('simplify', payload())).steps.length, 3);
+  assert.equal(sent.length, 2, 'asked once more');
+  assert.match(sent[1].messages[0].content, /left out these numbers from the recipe: 350, 9, 13\./);
+
+  const again = createModel({ clientFactory: () => fakeClient(() => okResponse(lost)), forceReal: true });
+  await assert.rejects(again.callModel('simplify', payload(2)), /lost an amount, temperature or time/);
+
+  // Ruthless may drop the pan size, never the temperature or a time.
+  const noPan = { steps: [st('Heat the oven to 350°F; grease the pan.'), st('Stir in some of the milk, then the rest.'), st('Bake 30 minutes.')] };
+  const r = createModel({ clientFactory: () => fakeClient(() => okResponse(noPan)), forceReal: true });
+  assert.equal(JSON.parse(await r.callModel('simplify', payload(3))).steps.length, 3);
+  const r2 = createModel({ clientFactory: () => fakeClient(() => okResponse(lost)), forceReal: true });
+  await assert.rejects(r2.callModel('simplify', payload(3)), /lost an amount, temperature or time/);
 });
