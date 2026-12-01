@@ -47,6 +47,11 @@ const AI_LIMITS = Object.freeze({
   /** Phase 8 (app 1.0.13): every pack action sold this month raises the month's spend cap by this much (Opus 5.5
    *  measured ~1.4c per tidied recipe; x1.5 so a busy month of paid use never hits the free cap). */
   packSpendPerActionDollars: 0.021,
+  /** Todd's change (2026-12-01, "start tracking all the costs in detail"): the cost ledger (lib/costLog.js) logs a
+   *  warning once when one account's month passes this many dollars... */
+  costWarnPersonDollars: 10,
+  /** ...and once when the whole app's day passes this many. Warnings only: nothing is stopped by them. */
+  costWarnDayDollars: 20,
 });
 
 /**
