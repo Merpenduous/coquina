@@ -553,6 +553,13 @@ a.group-card:hover { border-color: var(--accent); }
 .switch-row input[type=checkbox], .member-switch input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--accent, #D7382D); }
 .member-switch { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; cursor: pointer; }
 .members .member-name { flex: 1; }
+/* In-app invites (2026-12-01) */
+.invites { list-style: none; padding: 0; margin: 0; }
+.invites li { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.invites li:last-child { border-bottom: 0; }
+.invites li > span:first-child { flex: 1; min-width: 200px; }
+.invite-in-app { margin-top: 16px; }
+.invite-in-app h3 { margin: 0 0 8px; font-size: 1rem; }
 .fill-dates { gap: 12px; }
 .fill-dates label { flex: 1; min-width: 140px; }
 .fill-dates input { width: 100%; min-width: 0; box-sizing: border-box; }

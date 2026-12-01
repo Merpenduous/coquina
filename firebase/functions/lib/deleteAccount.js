@@ -219,11 +219,15 @@ async function deleteUserData(db, uid, { email = null } = {}) {
   await commitInChunks(db, reads.docs.map((d) => (b) => b.delete(d.ref)));
 
   // 3b3. App 1.0.43: in-app group invites to them and from them (groupInvites, written by inviteToGroup).
-  const [invitesTo, invitesFrom] = await Promise.all([
+  // 2026-12-01: and in-app family invites (familyInvitesTo) plus their daily email-invite count (inviteSends/{uid}).
+  const [invitesTo, invitesFrom, famTo, famFrom] = await Promise.all([
     db.collection('groupInvites').where('toUid', '==', uid).get(),
     db.collection('groupInvites').where('fromUid', '==', uid).get(),
+    db.collection('familyInvitesTo').where('toUid', '==', uid).get(),
+    db.collection('familyInvitesTo').where('fromUid', '==', uid).get(),
   ]);
-  await commitInChunks(db, [...invitesTo.docs, ...invitesFrom.docs].map((d) => (b) => b.delete(d.ref)));
+  await commitInChunks(db, [...invitesTo.docs, ...invitesFrom.docs, ...famTo.docs, ...famFrom.docs].map((d) => (b) => b.delete(d.ref)));
+  await db.collection('inviteSends').doc(uid).delete();
 
   // 3b'. app 1.0.45: their Kroger tokens and chosen store (krogerTokens/{uid}).
   await db.collection('krogerTokens').doc(uid).delete();

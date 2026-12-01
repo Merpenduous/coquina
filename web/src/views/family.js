@@ -7,10 +7,10 @@
 // writes membership itself. See coquina_flutter\.claude\handover.md "Family data model for web".
 import { h, add, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
-import { renderGroups } from './groups.js';
+import { renderGroups, inviteInAppSection } from './groups.js';
 import { copyAllFamilyRecipes, familyBoxCount } from './family_box.js';
 import { call, renameFamily, createDoc, shareRecipe, photoUrlOf } from '../firebase.js';
-import { normalizeInviteCode, todayEpochDay, newPlanFields, newGroceryFields, recipeSnapshot, familyOwner } from '../model.js';
+import { normalizeInviteCode, todayEpochDay, newPlanFields, newGroceryFields, recipeSnapshot, familyOwner, invitablePeople } from '../model.js';
 
 const ui = { invite: null, busy: false };
 
@@ -113,7 +113,14 @@ export function renderFamily(main, codeFromLink) {
           e.currentTarget.disabled = false;
         },
       }, ui.invite ? 'Make a new invite' : 'Make an invite'),
-      inviteBox),
+      inviteBox,
+      // 2026-12-01: only the owner invites inside Coquina (familyInviteTo / inviteByEmail refuse anyone else).
+      iOwn ? inviteInAppSection({
+        people: invitablePeople([...(state.groups?.values() || [])], null, f.memberUids || [], uid()),
+        inviteOne: (toUid) => call('familyInviteTo', { familyId: fid, toUid }),
+        inviteEmail: (email) => call('inviteByEmail', { family: true, familyId: fid, email }),
+        note: 'They see the invite on their Groups page, here or in the app, with Join or No thanks.',
+      }) : h('p.muted.small', "Only the family's owner can invite people inside Coquina. Anyone can share a code.")),
     h('section.panel',
       h('h2', `Members (${members.length})`),
       h('ul.members', members.map((m) => h('li',
