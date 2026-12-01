@@ -31,3 +31,13 @@ test('pulledSource: the recipe as a new one of your own, no notes and no phone-o
   assert.equal(f.servings, 4);
   assert.equal(pulledSource({ title: 'x', photo: 'https://a/b.jpg' }).photo, 'https://a/b.jpg');
 });
+
+test('a family box that is one member\'s: only theirs, for everyone, them included', () => {
+  const f = { ...family, memberUids: ['ann', 'bob', 'cat'], boxOwnerUid: 'ann' };
+  assert.deepEqual(familyBoxItems(lists, f, 'ann').map((x) => x.key), ['ann:a1']);
+  assert.deepEqual(familyBoxItems(lists, f, 'bob').map((x) => x.key), ['ann:a1']);
+  assert.deepEqual(familyBoxMembers(lists, f, 'bob'), [{ uid: 'ann', name: 'Ann', count: 1 }]);
+  // the owner left: everyone's again
+  const left = { members: { bob: { name: 'Bob' }, cat: { name: 'Cat' } }, memberUids: ['bob', 'cat'], boxOwnerUid: 'ann' };
+  assert.deepEqual(familyBoxItems(lists, left, 'cat').map((x) => x.key), ['bob:b2', 'bob:b1']);
+});

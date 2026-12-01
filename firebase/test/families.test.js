@@ -318,6 +318,32 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal(await code({ familyId: 'f1', ownerUid: 'bob', recipeId: 'r1' }, 'ann'), 'NOT_FOUND');
     });
 
+    it('setFamilyBox: only the owner makes the family box theirs alone; familyRecipe follows it; no client writes the field', async () => {
+      await seedFamily();
+      await seed(async (f) => {
+        await setDoc(doc(f, `${F}/boxes/bob_0`), { owner: 'bob', part: 0, parts: 1, entries: [{ i: 'r1', t: 'Soup' }], at: 1 });
+        await setDoc(doc(f, `${F}/boxes/ann_0`), { owner: 'ann', part: 0, parts: 1, entries: [{ i: 'a1', t: 'Pie' }], at: 1 });
+        await setDoc(doc(f, 'users/bob/recipes/r1'), { title: 'Soup' });
+        await setDoc(doc(f, 'users/ann/recipes/a1'), { title: 'Pie' });
+      });
+      // ann created f1, so ann is the owner
+      const notOwner = await callCallable('setFamilyBox', { onlyMine: true }, { uid: 'bob' });
+      assert.equal(notOwner.body.error?.status, 'PERMISSION_DENIED');
+      const on = await callCallable('setFamilyBox', { onlyMine: true }, { uid: 'ann' });
+      assert.deepEqual(on.body.result, { familyId: 'f1', boxOwnerUid: 'ann' });
+      assert.equal((await read(F)).boxOwnerUid, 'ann');
+      const code = async (data, uid) => (await callCallable('familyRecipe', data, { uid })).body.error?.status;
+      assert.equal(await code({ familyId: 'f1', ownerUid: 'bob', recipeId: 'r1' }, 'ann'), 'NOT_FOUND');
+      const pie = await callCallable('familyRecipe', { familyId: 'f1', ownerUid: 'ann', recipeId: 'a1' }, { uid: 'bob' });
+      assert.equal(pie.body.result?.recipe?.title, 'Pie');
+      await assertFails(updateDoc(doc(db('bob'), F), { boxOwnerUid: 'bob' }));
+      await assertFails(updateDoc(doc(db('ann'), F), { boxOwnerUid: 'bob' }));
+      const off = await callCallable('setFamilyBox', { onlyMine: false }, { uid: 'ann' });
+      assert.deepEqual(off.body.result, { familyId: 'f1', boxOwnerUid: null });
+      assert.equal((await read(F)).boxOwnerUid, undefined);
+      assert.equal(await code({ familyId: 'f1', ownerUid: 'bob', recipeId: 'r1' }, 'ann'), undefined);
+    });
+
     it('leaveFamily: you leave; any member removes another; the last one out deletes the family and its data', async () => {
       await seedFamily();
       await seed(async (f) => {

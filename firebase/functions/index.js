@@ -430,7 +430,7 @@ const { joinGroup, inviteToGroup } = require('./groups');
 // Family (Todd, 2026-11-27): shared plan / grocery / meal wishes; membership only through these callables.
 const { createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced } = require('./families');
 // Family recipe box (Todd, 2026-12-01): one recipe from another member's box, checked here (familyBox.js).
-const { familyRecipe } = require('./familyBox');
+const { familyRecipe, setFamilyBox } = require('./familyBox');
 
 // Todd's change (app 1.0.11): saveImportFormat({mapping}) keeps a learned import format for everyone. Only this
 // function writes importFormats/*; the app checked the mapping against the file first (lib/importFormats.js checks
@@ -770,7 +770,7 @@ const cleanFeedbackImages = onSchedule({ schedule: '30 3 * * *', timeZone: 'Amer
   console.log('feedback images cleanup', JSON.stringify(counts));
 });
 
-module.exports = { krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, createFamily, familyInvite, joinFamily, leaveFamily,
+module.exports = { krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, setFamilyBox, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, setMemberAdvanced, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
   stopBilling, onFamilyGroceryAdded, speak };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

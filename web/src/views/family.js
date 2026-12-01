@@ -129,6 +129,7 @@ export function renderFamily(main, codeFromLink) {
           : h('button.btn.ghost.small', { onclick: () => removeMember(m) }, 'Remove')))),
       iOwn && members.length > 1 ? h('p.muted.small', "As the family's owner, you can turn advanced features off for "
         + "anyone here. They can't turn them back on themselves.") : null),
+    familyBoxPanel(f, members, iOwn),
     h('section.panel',
       h('h2', 'Leave the family'),
       h('p.muted', 'Your own meal plan and grocery list come back as they were. The family keeps its plan and list.'),
@@ -146,6 +147,39 @@ async function rename(fid, current) {
       i, h('div.row.end', h('button.btn', { type: 'submit' }, 'Save')));
   });
   if (name && name !== current) renameFamily(fid, name).catch(() => toast("Couldn't rename it."));
+}
+
+/** Todd (2026-12-01): the family box can be the owner's recipes alone (families/{fid}.boxOwnerUid, setFamilyBox). */
+function boxOwnerOf(f) {
+  const v = f && f.boxOwnerUid;
+  return typeof v === 'string' && (f.memberUids || []).includes(v) ? v : null;
+}
+
+function familyBoxPanel(f, members, iOwn) {
+  const only = boxOwnerOf(f);
+  if (!iOwn && !only) return null;
+  const name = members.find((m) => m.id === only)?.name || 'the owner';
+  return h('section.panel',
+    h('h2', 'Family box'),
+    h('p.muted', only ? `Everyone sees ${name}'s recipes in the family box and pulls copies into their own box.`
+      : "The family box shows everyone's recipes."),
+    iOwn ? h('label.member-switch',
+      h('input', { type: 'checkbox', role: 'switch', checked: only === uid(), 'aria-label': 'Family box is my recipes',
+        onchange: async (e) => {
+          const input = e.currentTarget;
+          const on = input.checked;
+          input.disabled = true;
+          try {
+            await call('setFamilyBox', { familyId: state.familyId, onlyMine: on });
+            toast(on ? 'The family box is your recipes now.' : "The family box shows everyone's recipes again.");
+          } catch (err) {
+            input.checked = !on;
+            toast(errText(err, "Couldn't change that. Try again."));
+          } finally {
+            input.disabled = false;
+          }
+        } }),
+      h('span', ' Family box is my recipes')) : null);
 }
 
 async function setAdvanced(m, input) {

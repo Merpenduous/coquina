@@ -80,8 +80,12 @@ export function renderFamilyBox(main, owner, recipeId) {
 
 function card(x) {
   const mins = x.entry.m ? minutesText(x.entry.m) : null;
+  // One of your own (the family box is yours): your own recipe page.
+  const href = x.owner === uid() && state.recipes.has(x.entry.i)
+    ? `#/recipe/${encodeURIComponent(x.entry.i)}`
+    : `#/familybox/${encodeURIComponent(x.owner)}/${encodeURIComponent(x.entry.i)}`;
   return h('div.card-wrap',
-    h('a.card', { href: `#/familybox/${encodeURIComponent(x.owner)}/${encodeURIComponent(x.entry.i)}` },
+    h('a.card', { href },
       h('div.card-photo.photo-box', letterTile(x.entry.t)),
       h('div.card-text',
         h('div.card-title', { title: x.entry.t }, x.entry.t),

@@ -49,3 +49,19 @@ test('photoPathOf: only the owner\'s own recipe photo object', () => {
   assert.equal(B.photoPathOf({ photoRef: ok + '\n' }, 'b'), null);
   assert.equal(B.photoPathOf({}, 'b'), null);
 });
+
+test('familyBoxOwner and decideFamilyRecipe: while the box is one member\'s, only their recipes come', () => {
+  assert.equal(B.familyBoxOwner({ memberUids: ['a', 'b'], boxOwnerUid: 'b' }), 'b');
+  assert.equal(B.familyBoxOwner({ memberUids: ['a'], boxOwnerUid: 'b' }), null); // left: everyone's again
+  assert.equal(B.familyBoxOwner({ memberUids: ['a'] }), null);
+  const family = { memberUids: ['a', 'b', 'c'], boxOwnerUid: 'b' };
+  assert.deepEqual(B.decideFamilyRecipe({ family, uid: 'a', owner: 'b', recipeId: 'r1', lists: [list('b', 'r1')] }), { ok: true });
+  assert.equal(B.decideFamilyRecipe({ family, uid: 'a', owner: 'c', recipeId: 'r2', lists: [list('c', 'r2')] }).code, 'not-found');
+});
+
+test('decideSetFamilyBox: owner only', () => {
+  const family = { members: { a: {}, b: {} } };
+  assert.deepEqual(B.decideSetFamilyBox({ family, uid: 'a', ownerUid: 'a' }), { ok: true });
+  assert.equal(B.decideSetFamilyBox({ family, uid: 'b', ownerUid: 'a' }).code, 'permission-denied');
+  assert.equal(B.decideSetFamilyBox({ family, uid: 'z', ownerUid: 'a' }).code, 'not-found');
+});
