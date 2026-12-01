@@ -368,6 +368,9 @@ test('simplify: fewer separate steps accepted; more steps or one blob refused', 
   next = answer(12); await assert.rejects(callModel('simplify', recipe(11)), /number of steps/);
   next = answer(1); await assert.rejects(callModel('simplify', recipe(11)), /number of steps/);
   next = answer(1); assert.equal(JSON.parse(await callModel('simplify', recipe(2))).steps.length, 1);
+  // Todd 2026-12-01: 1 to 3 long steps may become up to 5 short ones, never more.
+  next = answer(5); assert.equal(JSON.parse(await callModel('simplify', recipe(3))).steps.length, 5);
+  next = answer(6); await assert.rejects(callModel('simplify', recipe(3)), /number of steps/);
   assert.match(KINDS.simplify.prompt, /FEWER/);
   assert.match(KINDS.simplify.prompt, /never put the whole recipe into one/);
 });
@@ -377,11 +380,11 @@ test('simplify: the step range goes with the payload; a wrong count is retried o
   const recipe = (n) => JSON.stringify({ title: 'Cake', ingredients: ['flour'],
     steps: Array.from({ length: n }, (_, i) => `Step ${i + 1}.`) });
   const answer = (m) => ({ steps: Array.from({ length: m }, (_, i) => ({ text: `Do ${i + 1}.`, detail: '' })) });
-  assert.match(buildRequest('simplify', recipe(3)).messages[0].content, /at least 1 and at most 3 steps/);
+  assert.match(buildRequest('simplify', recipe(3)).messages[0].content, /at least 1 and at most 5 steps/);
   assert.match(buildRequest('simplify', recipe(6)).messages[0].content, /at least 2 and at most 6 steps/);
   assert.doesNotMatch(buildRequest('ask', recipe(6)).messages[0].content, /at most/);
 
-  const answers = [answer(5), answer(3)];
+  const answers = [answer(6), answer(3)];
   const sent = [];
   const seen = [];
   const client = { beta: { messages: { create: async (req) => { sent.push(req); return okResponse(answers.shift()); } } } };
@@ -862,12 +865,13 @@ test('simplify prompt: bolder, standardizes, keeps every number; explains Go fur
   assert.match(K.simplify.prompt, /Be bold/);
   assert.match(K.simplify.prompt, /Standardize as you go/);
   assert.match(K.simplify.prompt, /never change, round or convert a number/);
-  assert.match(K.simplify.prompt, /"pass": 2 or 3/);
+  assert.match(K.simplify.prompt, /"pass": 2 is AGGRESSIVE SIMPLIFY/);
+  assert.match(K.simplify.prompt, /No "pass" is SIMPLIFY/);
 });
 
 test('simplify prompt (1.0.29): the final Go further pass is ruthless, assumes the basics, keeps every number', () => {
   const { KINDS: K } = require('../lib/aiKinds');
-  assert.match(K.simplify.prompt, /Pass 3 is the final, ruthless pass for a cook who knows the basics/);
+  assert.match(K.simplify.prompt, /"pass": 3 is RUTHLESS SIMPLIFY, for a cook who knows the basics/);
   assert.match(K.simplify.prompt, /the size of every bowl, pan or\s+dish/);
   assert.match(K.simplify.prompt, /whisk the dry\s+ingredients/);
   assert.match(K.simplify.prompt, /keep every temperature, time and food-safety instruction/);
