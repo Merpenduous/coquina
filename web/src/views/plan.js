@@ -571,9 +571,9 @@ export function renderPlan(main) {
   side.append(h('h2', 'Recipes'), h('p.muted.small', 'Drag one onto a day. Hold Ctrl (Option on a Mac) while dragging a meal to copy it.'), controls, list);
 
   add(main,
-    familyToggle(),
+    // Todd (2026-12-01): no page title; the Me | family toggle takes its place on the left.
     h('div.page-head',
-      h('h1', 'Meal plan'),
+      familyToggle(),
       h('div.tools',
         h('div.seg', { role: 'group', 'aria-label': 'View' },
           h('button', { class: ui.view === 'week' ? 'on' : '', 'aria-pressed': ui.view === 'week' ? 'true' : 'false', onclick: () => setView('week') }, 'Week'),

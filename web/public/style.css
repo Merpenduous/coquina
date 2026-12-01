@@ -135,7 +135,14 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .chip { border: 1px solid var(--rule); background: var(--paper); border-radius: 999px; padding: 6px 14px; cursor: pointer; font-weight: 700; display: inline-flex; gap: 6px; align-items: center; }
 .pillbar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin: 0 0 12px; }
 .pillbar .chips { margin: 0; }
-.pillbar .sort { margin-left: auto; }
+/* Pills on the left, then search, buttons and sort as one unit on the right. The search takes what the pills leave
+   (140 to 340px), so it all shares one line on a laptop; the 140px width is what the row measures it at. */
+.pillbar .tools { margin-left: auto; flex: 1 1 0; flex-wrap: nowrap; justify-content: flex-end; }
+.pillbar .search { flex: 1 1 200px; width: 140px; min-width: 0; max-width: 340px; }
+@media (max-width: 640px) { .pillbar .tools { flex: 1 1 100%; flex-wrap: wrap; } }
+/* Page titles are gone (Todd, 2026-12-01): a head row's tools sit right even when nothing is on its left. */
+.page-head .tools { margin-left: auto; }
+.page-head .family-toggle, .page-head .family-toggle-row { margin: 0; }
 .chip.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .chip .count { font-size: 12px; opacity: .8; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; }
@@ -495,7 +502,11 @@ a.group-card:hover { border-color: var(--accent); }
 .family-toggle-row { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; }
 .family-toggle { margin: 0 0 12px; }
 .family-toggle-row .family-toggle { margin: 0; }
-.family-toggle button { min-width: 96px; }
+.family-toggle .chip { justify-content: center; min-width: 64px; }
+/* Whose recipes (Me, family, groups) lead the Recipe box pill row, with a thin rule before the course pills. */
+.pillbar .box-pills { margin: 0; padding-right: 12px; border-right: 1px solid var(--rule); }
+.box-pills .chip { text-decoration: none; color: inherit; }
+.box-pills .chip.on { color: var(--on-accent); }
 .family-pick { min-height: 40px; border-radius: 999px; padding: 0 12px; border: 1px solid var(--rule); background: var(--paper); }
 
 /* Recipe finder (the phone's Recipes screen filters, 2026-11-30): search, one row of Filters / ticks / heart, panel. */

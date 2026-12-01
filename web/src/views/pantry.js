@@ -15,7 +15,7 @@ const sel = makeSelection('pantry', ui.sel, () => rerender());
 
 export function renderPantry(main) {
   if (!core) {
-    add(main, h('div.page-head', h('h1', 'Pantry')), h('div.empty', 'Opening your pantry…'));
+    add(main, h('div.empty', 'Opening your pantry…'));
     import('../pantry_core.js').then((m) => { core = m; dispatchEvent(new HashChangeEvent('hashchange')); })
       .catch(() => toast("Couldn't open the pantry. Reload the page and try again."));
     return;
@@ -25,8 +25,8 @@ export function renderPantry(main) {
   sel.setOrder(view.groups.flatMap(([, list]) => list.map((i) => i.id)));
 
   add(main,
+    // Todd (2026-12-01): no page title and no explainer line; the highlighted nav says where you are.
     h('div.page-head',
-      h('h1', 'Pantry'),
       h('div.tools',
         h('input.search', {
           type: 'search', placeholder: 'Search your pantry', value: ui.q, 'aria-label': 'Search your pantry', 'data-keep': 'pantry-q',
@@ -34,7 +34,6 @@ export function renderPantry(main) {
         }),
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
         items.length ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
-    h('p.muted', 'What you have at home. The grocery list shows these apart as "At home", and "You can make" checks your recipes against them.'),
     !items.length || ui.starterOpen ? starterPanel(items) : null,
     items.length ? canMakePanel(items) : null,
     items.length && view.groups.length ? selectionBar(items) : null,

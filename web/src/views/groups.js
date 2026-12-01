@@ -117,7 +117,7 @@ export function renderGroups(main, arg, rest = []) {
   if (preset) code.value = preset[1];
 
   add(main,
-    h('div.page-head', h('h1', 'Groups'), h('div.tools', h('button.btn', { onclick: createDialog }, '+ Create a group'))),
+    h('div.page-head', h('div.tools', h('button.btn', { onclick: createDialog }, '+ Create a group'))),
     familyCard(),
     h('h2.groups-head', 'Your groups'),
     groups.length ? h('div.group-list', groups.map((g) => {

@@ -3,6 +3,7 @@
 import { h, add, toast, dialog } from '../dom.js';
 import { state, changed } from '../store.js';
 import { signOutNow, deleteAccountNow, providerOf, call, saveAdvanced } from '../firebase.js';
+import { advancedSettings, encodeAdvancedOff, ownerTurnedOff, actionsLine, ADVANCED_FEATURES } from '../model.js';
 import { browserSavingPanel } from './browser_saving.js';
 import { exportPanel } from './export_panel.js';
 import { LOCAL_SEGMENTS, clearLocal } from '../localstore.js';
@@ -61,7 +62,6 @@ export function renderAccount(main) {
   const u = state.user;
   const provider = providerOf(u);
   add(main, 
-    h('div.page-head', h('h1', 'Account')),
     h('section.panel',
       h('h2', 'Signed in'),
       h('p', u.displayName || 'Coquina cook', u.email ? h('span.muted', ` · ${u.email}`) : null),

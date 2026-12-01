@@ -2,6 +2,7 @@
 // (#/familybox/<id>) and "Pull into my box" for an independent copy of your own, photo included. Members add from
 // their recipe box (Ctrl-click to pick, then Add to family); the owner approves what members send. Only the titles are
 // read for the list; a recipe comes through the server (firebase/functions/familyRecipes.js), which checks membership.
+import { boxPills } from './box_pills.js';
 import { h, add, letterTile, toast, confirmDialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
 import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto } from '../firebase.js';
@@ -111,12 +112,11 @@ export function renderFamilyBox(main, id) {
     }
   };
   add(main,
-    h('div.page-head',
-      h('h1', 'Family box'),
+    // Todd (2026-12-01): no page title; the whose-recipes pills say where you are and lead back to your own box.
+    h('div.pillbar', boxPills('family'),
       h('div.tools',
         h('input.search', { type: 'search', placeholder: 'Search the family box', value: ui.q, 'aria-label': 'Search',
-          oninput: (e) => { ui.q = e.target.value; draw(); } }),
-        h('a.btn.ghost', { href: '#/box' }, 'My recipe box'))),
+          oninput: (e) => { ui.q = e.target.value; draw(); } }))),
     h('p.muted', members.length ? `Added by ${members.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
       'Open a recipe to look, then pull a copy into your box.'),
     pendingPanel(),

@@ -1,4 +1,5 @@
 // Recipe box: search, course and favourite filters, cards.
+import { boxPills } from './box_pills.js';
 import { h, add, clear, letterTile, toast, confirmDialog } from '../dom.js';
 import { state, recipeList, uid } from '../store.js';
 import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
@@ -154,20 +155,17 @@ export function renderBox(main) {
 
   redrawBox = draw;
   add(main,
-    h('div.page-head.ms-keep',
-      h('h1', 'Recipe box'),
+    // Todd (2026-12-01): no page title (the highlighted nav says where you are); the search joins the pill bar and
+    // the sort stays at its far right.
+    h('div.pillbar.ms-keep', boxPills('me'), chips,
       h('div.tools',
         h('input.search', {
-          type: 'search', placeholder: 'Search recipes and ingredients', value: ui.q, 'aria-label': 'Search',
+          type: 'search', placeholder: 'Search recipes', value: ui.q, 'aria-label': 'Search recipes and ingredients',
           oninput: (e) => { ui.q = e.target.value; draw(); },
         }),
         h('a.btn', { href: '#/add' }, '+ Add a recipe'),
-        // Todd (2026-12-01): everyone else's recipes in the family, to pull a copy from.
-        state.familyId ? h('a.btn.ghost', { href: '#/familybox' }, 'Family box') : null)),
-    // Todd (2026-12-01): the sort sits at the far right of the pill bar, which keeps the header on one line.
-    h('div.pillbar.ms-keep', chips,
-      h('select.sort', { 'aria-label': 'Sort', onchange: (e) => { ui.sort = e.target.value; draw(); } },
-        SORTS.map(([v, l]) => h('option', { value: v, selected: ui.sort === v ? true : null }, l)))),
+        h('select.sort', { 'aria-label': 'Sort', onchange: (e) => { ui.sort = e.target.value; draw(); } },
+          SORTS.map(([v, l]) => h('option', { value: v, selected: ui.sort === v ? true : null }, l))))),
     count, all.length ? bar : null, grid);
   if (!state.loaded.recipes) grid.append(h('div.empty', 'Loading your recipes…'));
   else draw();

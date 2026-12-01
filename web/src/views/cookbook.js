@@ -329,11 +329,11 @@ export function renderCookbook(main, params) {
   }
 
   add(main,
+    // Todd (2026-12-01): no "Cookbook" title or explainer; one recipe's page (reached from the recipe) keeps its own.
     h('div.page-head.no-print',
-      h('h1', singleRecipe ? 'Save a recipe' : 'Cookbook'),
+      singleRecipe ? h('h1', 'Save a recipe') : null,
       h('div.tools', pdfBtn)),
-    h('p.muted.no-print', singleRecipe ? 'Check the page below, then press "Save as PDF".'
-      : 'Design the cover on the left; the whole book is below. "Save as PDF" downloads it as one file, with a contents page that links to every recipe.'),
+    singleRecipe ? h('p.muted.no-print', 'Check the page below, then press "Save as PDF".') : null,
     h('div.cb-layout.no-print', controls, singleRecipe ? null : preview),
     h('h2.no-print.cb-pages-head', 'Pages'),
     pages);
