@@ -13,7 +13,9 @@
 //      joinedAt and the invite is ROTATED: a new code (created by the heir) replaces the leaver's, so a code the
 //      leaver handed out stops working. Every other invites/{code} they created is deleted.
 //   4. users/{uid} and everything under it (recipes, pantry, plan, grocery, entitlements, ...)
-//   5. AI counters usage/{uid}_YYYY-MM (the app-wide usage/_global_* count is not personal and stays).
+//   5. AI counters usage/{uid}_YYYY-MM (the app-wide usage/_global_* count is not personal and stays), and (5c,
+//      2026-12-01) the other uid-keyed counters: usage/_paiduser_*, formats_*, tts_*, aiReplies/* and
+//      aiCosts/{month}/people/{uid}.
 //      KEPT ON PURPOSE: usage/id_<sha256>_YYYY-MM, the per-person counter keyed on a sha256 of the verified email
 //      (or Google account id). It holds no personal data (no email, no uid, no name: only a one-way hash in its id
 //      and the month's counts), and keeping it is what stops "delete the account, sign in again" from resetting the
@@ -89,7 +91,7 @@ function isTrainChild(ref, collection) {
 async function deleteUserData(db, uid, { email = null } = {}) {
   if (!uid || typeof uid !== 'string') throw new Error('uid required');
   const counts = { claims: 0, slotsReleased: 0, trains: 0, publicSummaries: 0, groupRecipes: 0, groupsLeft: 0,
-    groupsDeleted: 0, invites: 0, invitesRotated: 0, usage: 0, userDocs: 0, cookSessions: 0, cookProgress: 0,
+    groupsDeleted: 0, invites: 0, invitesRotated: 0, usage: 0, counters: 0, costMonths: 0, userDocs: 0, cookSessions: 0, cookProgress: 0,
     ideas: 0, ideaVotes: 0, feedback: 0, reports: 0, reportsAbout: 0, formats: 0, purchases: 0 };
 
   // Groups this person is (still) in. Real groups (functions/groups.js) list members in `memberUids` and keep
@@ -290,6 +292,27 @@ async function deleteUserData(db, uid, { email = null } = {}) {
   const mine = usage.docs.filter((d) => d.id.length === uid.length + 8 && /_\d{4}-\d{2}$/.test(d.id));
   await commitInChunks(db, mine.map((d) => (b) => b.delete(d.ref)));
   counts.usage = mine.length;
+
+  // 5c. Todd 2026-12-01: the other uid-keyed counters (numbers only, but they carry the uid): the paid day backstop
+  // (usage/_paiduser_<uid>_<day>), learned-format saves (usage/formats_<uid>_<day>), natural-voice characters
+  // (usage/tts_<uid>_<day>), kept AI answers (aiReplies/<uid>_<requestId>) and the cost ledger's per-account month
+  // (aiCosts/<month>/people/<uid>). The app-wide totals stay: they are not personal.
+  for (const [col, prefix] of [[PATHS.usageCollection, `_paiduser_${uid}_`], [PATHS.usageCollection, `formats_${uid}_`],
+    [PATHS.usageCollection, `tts_${uid}_`], ['aiReplies', `${uid}_`]]) {
+    const snap = await db.collection(col)
+      .where(FieldPath.documentId(), '>=', prefix)
+      .where(FieldPath.documentId(), '<', `${prefix}\uf8ff`)
+      .get();
+    await commitInChunks(db, snap.docs.map((d) => (b) => b.delete(d.ref)));
+    counts.counters += snap.size;
+  }
+  for (const month of await db.collection('aiCosts').listDocuments()) {
+    const person = month.collection('people').doc(uid);
+    if ((await person.get()).exists) {
+      await person.delete();
+      counts.costMonths += 1;
+    }
+  }
 
   return counts;
 }
