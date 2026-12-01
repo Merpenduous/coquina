@@ -400,21 +400,59 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal((await read(`${F}/familyBoxIndex/0`)).entries[0].ph, true);
     });
 
-    it('updateFamilyBoxRecipe: the adder or the owner edits in place; the id stays; others are refused', async () => {
-      await seedFamily(); // ann owns
+    it('updateFamilyBoxRecipe: the owner edits in place; the adder\'s edit waits for the owner; others are refused; the id stays', async () => {
+      await seedFamily(); // ann owns, bob is a member
       await seed(async (f) => {
         await updateDoc(doc(f, F), { memberUids: ['ann', 'bob', 'cat'], 'members.cat': member('Cat') });
         await setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f1' });
       });
-      const add = await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Stew' } }] }, { uid: 'ann' });
+      const add = await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Stew', ingredients: [{ raw: '1 onion', name: 'Onion' }] } }] }, { uid: 'ann' });
       const id = add.body.result.results[0].id;
+      // the index is v 2: ingredient names and the added time ride along
+      const e0 = (await read(`${F}/familyBoxIndex/0`)).entries[0];
+      assert.deepEqual(e0.g, ['onion']);
+      assert.ok(e0.a > 0);
+      // the owner: straight in, own marks dropped, added time kept
       const ok = await callCallable('updateFamilyBoxRecipe', { id, fields: { title: 'Better stew', notes: 'mine', steps: [{ text: 'Simmer' }] } }, { uid: 'ann' });
-      assert.deepEqual(ok.body.result, { id });
+      assert.deepEqual(ok.body.result, { id, outcome: 'updated' });
       const stored = await read(`${F}/familyBox/${id}`);
-      assert.deepEqual([stored.fields.title, stored.fields.notes, stored.editedBy], ['Better stew', undefined, 'ann']);
-      assert.deepEqual((await read(`${F}/familyBoxIndex/0`)).entries.map((e) => e.t), ['Better stew']);
+      assert.deepEqual([stored.fields.title, stored.fields.notes, stored.editedBy, stored.addedBy], ['Better stew', undefined, 'ann', 'ann']);
+      const e1 = (await read(`${F}/familyBoxIndex/0`)).entries[0];
+      assert.deepEqual([e1.t, e1.a], ['Better stew', e0.a]);
+      // someone who didn't add it and isn't the owner: refused; an empty title: refused
       assert.equal((await callCallable('updateFamilyBoxRecipe', { id, fields: { title: 'Mine now' } }, { uid: 'cat' })).body.error?.status, 'PERMISSION_DENIED');
       assert.equal((await callCallable('updateFamilyBoxRecipe', { id, fields: { title: ' ' } }, { uid: 'ann' })).body.error?.status, 'INVALID_ARGUMENT');
+      // bob's recipe, approved; then bob edits it: it waits for ann, the family copy is unchanged until she approves
+      const pie = (await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Pie' } }] }, { uid: 'bob' })).body.result.results[0].id;
+      await callCallable('decideFamilyBoxPending', { all: true, approve: true }, { uid: 'ann' });
+      const sent = await callCallable('updateFamilyBoxRecipe', { id: pie, fields: { title: 'Apple pie' } }, { uid: 'bob' });
+      assert.deepEqual(sent.body.result, { id: pie, outcome: 'pending' });
+      assert.equal((await read(`${F}/familyBox/${pie}`)).fields.title, 'Pie');
+      const waiting = (await callCallable('familyBoxPending', {}, { uid: 'ann' })).body.result.pending;
+      assert.deepEqual(waiting.map((x) => [x.title, x.edit]), [['Apple pie', true]]);
+      // cat can't pile a change onto bob's waiting one
+      assert.equal((await callCallable('updateFamilyBoxRecipe', { id: pie, fields: { title: 'Cat pie' } }, { uid: 'cat' })).body.error?.status, 'PERMISSION_DENIED');
+      const dec = await callCallable('decideFamilyBoxPending', { all: true, approve: true }, { uid: 'ann' });
+      assert.equal(dec.body.result.approved, 1);
+      const piece = await read(`${F}/familyBox/${pie}`);
+      assert.deepEqual([piece.fields.title, piece.addedBy], ['Apple pie', 'bob']);
+      // an edit waiting when its recipe is removed doesn't bring it back
+      await callCallable('updateFamilyBoxRecipe', { id: pie, fields: { title: 'Plum pie' } }, { uid: 'bob' });
+      await callCallable('removeFromFamilyBox', { ids: [pie] }, { uid: 'ann' });
+      const gone = await callCallable('decideFamilyBoxPending', { all: true, approve: true }, { uid: 'ann' });
+      assert.equal(gone.body.result.approved, 0);
+      assert.equal(await read(`${F}/familyBox/${pie}`), null);
+    });
+
+    it('family box index written before v 2 is rebuilt from the box on the next write', async () => {
+      await seedFamily();
+      const old = (await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Old', ingredients: [{ name: 'leek' }] } }] }, { uid: 'ann' })).body.result.results[0].id;
+      // make it look like an old index: no v, no g/a
+      await seed((f) => setDoc(doc(f, `${F}/familyBoxIndex/0`), { part: 0, entries: [{ i: old, t: 'Old', by: 'ann' }], at: 1 }));
+      await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'New' } }] }, { uid: 'ann' });
+      const idx = await read(`${F}/familyBoxIndex/0`);
+      assert.equal(idx.v, 2);
+      assert.deepEqual(idx.entries.find((e) => e.t === 'Old').g, ['leek']);
     });
 
     it('leaveFamily: you leave; any member removes another; the last one out deletes the family and its data', async () => {
