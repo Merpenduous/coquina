@@ -19,6 +19,14 @@
 //   removeFromFamilyBox({familyId?, ids})                          the member who added it, or the family's owner
 //   familyBoxRecipe({familyId?, id, photo?})                       any member -> {recipe, addedBy, addedByName, photo?}
 //
+//   updateFamilyBoxRecipe({familyId?, id, fields})                 the member who added it, or the owner: edits it in
+//        place (same id). The owner's edit goes straight in; the adder's waits for the owner like an add (pending with
+//        edit: true), since the owner approves everything that moves in. -> {id, outcome: 'updated' | 'pending'}
+//
+// Index entries (v 2) also carry g (up to 20 ingredient names, so search by ingredient and the protein filter work on
+// the family box) and a (when it was added, for the Recent sort). An index written before v 2 is rebuilt from the box
+// on its next write.
+//
 // Owner approval (Todd, 2026-12-01: "the family owner needs to approve everything that moves in"): a member who is
 // not the owner sends to families/{fid}/familyBoxPending/{id} (server only, same id) and gets 'pending' back. The owner
 // lists, approves or declines them (familyBoxPending, decideFamilyBoxPending: some or all, FAMILY_DECIDE_MAX a call);
@@ -43,6 +51,8 @@ const DECIDE_MAX = 150;
 const MAX_ADD = 40;
 const MAX_FIELDS_BYTES = 80 * 1024;
 const INDEX_PART = 800;
+const INDEX_VERSION = 2;
+const MAX_NAMES = 20;
 const PHOTO_REF = /^users\/([A-Za-z0-9_-]{1,128})\/recipes\/([A-Za-z0-9_-]{1,128})\/([0-9a-f]{32})\.jpg$/;
 const MAX_PHOTO_BYTES = 512 * 1024;
 // The adder's own marks never go to the family (same list as familyBox.js).
@@ -107,7 +117,7 @@ function jpegBytes(b64) {
 }
 
 /** Pure: one index entry. */
-function entryOf(id, fields, by, hasPhoto) {
+function entryOf(id, fields, by, hasPhoto, addedAt) {
   const n = (v) => (Number.isFinite(v) && v > 0 ? Math.trunc(v) : null);
   const m = n(fields.totalMinutes) ?? (n(fields.prepMinutes) || n(fields.cookMinutes) ? (n(fields.prepMinutes) || 0) + (n(fields.cookMinutes) || 0) : null);
   const e = { i: id, t: String(fields.title).slice(0, 140), by };
@@ -116,6 +126,10 @@ function entryOf(id, fields, by, hasPhoto) {
   if (m) e.m = m;
   if (n(fields.servings)) e.s = n(fields.servings);
   if (hasPhoto || (typeof fields.photo === 'string' && /^https?:\/\//.test(fields.photo))) e.ph = true;
+  const g = [...new Set((Array.isArray(fields.ingredients) ? fields.ingredients : []).map(ingredientName).filter(Boolean))]
+    .slice(0, MAX_NAMES).map((x) => x.slice(0, 40));
+  if (g.length) e.g = g;
+  if (Number.isFinite(addedAt) && addedAt > 0) e.a = Math.trunc(addedAt);
   return e;
 }
 
@@ -153,18 +167,27 @@ async function familyOf(request) {
   return { uid, fid, family, ref: snap.ref };
 }
 
-/** Rewrites the index in [tx] after [change] (entries map: id -> entry | null to drop). */
+/** Rewrites the index in [tx] after [change] (entries map: id -> entry | null to drop). An index written before
+ * INDEX_VERSION is rebuilt from the box itself, so older entries gain ingredient names and the added time. */
 async function rewriteIndex(tx, famRef, change) {
   const snap = await tx.get(famRef.collection(INDEX));
   const all = new Map();
-  for (const d of snap.docs) for (const e of d.get('entries') || []) if (e && e.i) all.set(e.i, e);
+  if (snap.docs.some((d) => d.get('v') !== INDEX_VERSION)) {
+    const box = await tx.get(famRef.collection(BOX));
+    for (const d of box.docs) {
+      const f = d.get('fields');
+      if (f && typeof f.title === 'string') all.set(d.id, entryOf(d.id, f, d.get('addedBy') || null, !!d.get('photoPath'), d.get('addedAt')));
+    }
+  } else {
+    for (const d of snap.docs) for (const e of d.get('entries') || []) if (e && e.i) all.set(e.i, e);
+  }
   for (const [id, e] of change) {
     if (e === null) all.delete(id);
     else all.set(id, e);
   }
   const parts = chunk([...all.values()]);
   const at = Date.now();
-  parts.forEach((entries, part) => tx.set(famRef.collection(INDEX).doc(String(part)), { part, entries, at }));
+  parts.forEach((entries, part) => tx.set(famRef.collection(INDEX).doc(String(part)), { part, entries, at, v: INDEX_VERSION }));
   for (const d of snap.docs) if (Number(d.id) >= parts.length) tx.delete(d.ref);
 }
 
@@ -258,7 +281,7 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
       if (!s.exists) { doc.addedAt = Date.now(); out.added++; } else out.updated++;
       outcome.set(id, s.exists ? 'updated' : 'added');
       writes.push([refs[k], doc, s.exists]);
-      change.set(id, entryOf(id, w.fields, uid, !!photoPath));
+      change.set(id, entryOf(id, w.fields, uid, !!photoPath, s.exists ? s.get('addedAt') : doc.addedAt));
     });
     if (change.size > 0) await rewriteIndex(tx, famRef, change);
     for (const [r, d, existed] of writes) tx.set(r, d, { merge: existed });
@@ -302,30 +325,6 @@ const removeFromFamilyBox = onCall(callOpts, async (request) => {
   const { getStorage } = require('firebase-admin/storage');
   await Promise.all(removed.map((p) => getStorage().bucket().file(p).delete().catch(() => {})));
   return { removed: ids.length };
-});
-
-// Todd (2026-12-01, "the family recipe box should function just like the personal one"): the person who added a
-// family recipe, or the family's owner, edits it in place. The id stays (so plan entries and votes still point at it);
-// the titles list follows.
-const updateFamilyBoxRecipe = onCall(callOpts, async (request) => {
-  const { uid, family, ref: famRef } = await familyOf(request);
-  const d = request.data || {};
-  if (typeof d.id !== 'string' || !/^[0-9a-f]{24}$/.test(d.id)) throw new HttpsError('invalid-argument', 'Say which recipe.');
-  const fields = cleanFields(d.fields);
-  if (!fields) throw new HttpsError('invalid-argument', 'That recipe needs a title.');
-  const { familyOwner } = require('./families');
-  const ownerUid = familyOwner(family);
-  await db().runTransaction(async (tx) => {
-    const ref = famRef.collection(BOX).doc(d.id);
-    const snap = await tx.get(ref);
-    if (!snap.exists) throw new HttpsError('not-found', "That recipe isn't in the family box any more.");
-    const ok = decideRemove({ family, uid, addedBy: snap.get('addedBy'), ownerUid });
-    if (!ok.ok) throw new HttpsError('permission-denied', "Only the person who added it, or the family's owner, can edit it.");
-    const photoPath = snap.get('photoPath') || null;
-    await rewriteIndex(tx, famRef, new Map([[d.id, entryOf(d.id, fields, snap.get('addedBy'), !!photoPath)]]));
-    tx.update(ref, { fields, fp: fingerprintOf(fields), updatedAt: Date.now(), editedBy: uid });
-  });
-  return { id: d.id };
 });
 
 const familyBoxRecipe = onCall(callOpts, async (request) => {
@@ -405,10 +404,10 @@ const familyBoxPending = onCall(callOpts, async (request) => {
   const { familyOwner } = require('./families');
   const isOwner = familyOwner(family) === uid;
   const q = isOwner ? famRef.collection(PENDING) : famRef.collection(PENDING).where('submittedBy', '==', uid);
-  const snap = await q.select('fields.title', 'submittedBy', 'submittedByName', 'submittedAt', 'move', 'photoPath').get();
+  const snap = await q.select('fields.title', 'submittedBy', 'submittedByName', 'submittedAt', 'move', 'photoPath', 'edit').get();
   const rows = snap.docs.map((d) => ({
     id: d.id, title: String(d.get('fields.title') || ''), submittedBy: d.get('submittedBy'), submittedByName: d.get('submittedByName') || 'Member',
-    submittedAt: d.get('submittedAt') || 0, move: d.get('move') === true, ph: !!d.get('photoPath'),
+    submittedAt: d.get('submittedAt') || 0, move: d.get('move') === true, ph: !!d.get('photoPath'), edit: d.get('edit') === true,
   }));
   return { owner: isOwner, pending: visiblePending(rows, uid, isOwner).sort((a, b) => a.submittedAt - b.submittedAt) };
 });
@@ -442,8 +441,11 @@ const decideFamilyBoxPending = onCall(callOpts, async (request) => {
       if (!p.exists) return;
       const by = p.get('submittedBy');
       const b = approve ? bSnaps[k] : null;
-      const takenByOther = b && b.exists && b.get('addedBy') !== by && (family.memberUids || []).includes(b.get('addedBy'));
-      if (!approve || takenByOther || !(family.memberUids || []).includes(by)) {
+      const isEdit = p.get('edit') === true;
+      // An edit of a recipe that has left the box meanwhile doesn't bring it back.
+      const editGone = isEdit && approve && !b.exists;
+      const takenByOther = !isEdit && b && b.exists && b.get('addedBy') !== by && (family.memberUids || []).includes(b.get('addedBy'));
+      if (!approve || takenByOther || editGone || !(family.memberUids || []).includes(by)) {
         if (takenByOther) res.duplicates.push(String(p.get('fields.title') || ''));
         else res.declined++;
         const ph = p.get('photoPath');
@@ -452,11 +454,14 @@ const decideFamilyBoxPending = onCall(callOpts, async (request) => {
       }
       const fields = p.get('fields');
       const photoPath = p.get('photoPath') || (b.exists ? b.get('photoPath') : null) || null;
-      const doc = { fields, fp: p.get('fp'), addedBy: by, addedByName: p.get('submittedByName') || 'Member', updatedAt: Date.now(), approvedBy: uid };
+      // An edit keeps who added it; an add becomes the submitter's.
+      const addedBy = isEdit ? b.get('addedBy') : by;
+      const addedByName = isEdit ? (b.get('addedByName') || 'Member') : (p.get('submittedByName') || 'Member');
+      const doc = { fields, fp: p.get('fp'), addedBy, addedByName, updatedAt: Date.now(), approvedBy: uid };
       if (photoPath) doc.photoPath = photoPath;
       if (!b.exists) doc.addedAt = Date.now();
       sets.push([bRefs[k], doc, b.exists]);
-      change.set(ids[k], entryOf(ids[k], fields, by, !!photoPath));
+      change.set(ids[k], entryOf(ids[k], fields, addedBy, !!photoPath, b.exists ? b.get('addedAt') : doc.addedAt));
       res.approved++;
     });
     if (change.size > 0) await rewriteIndex(tx, famRef, change);
@@ -468,6 +473,47 @@ const decideFamilyBoxPending = onCall(callOpts, async (request) => {
   await Promise.all(dropPhotos.map((ph) => getStorage().bucket().file(ph).delete().catch(() => {})));
   const left = (await famRef.collection(PENDING).count().get()).data().count;
   return { ...out, left };
+});
+
+/** Pure: may [uid] change a family recipe added by [addedBy]? The same people who may remove it. */
+function decideEdit(o) {
+  const d = decideRemove(o);
+  if (!d.ok && d.message.startsWith('Only')) return { ...d, message: "Only the person who added it, or the family's owner, can change it." };
+  return d;
+}
+
+const updateFamilyBoxRecipe = onCall(callOpts, async (request) => {
+  const { uid, family, ref: famRef } = await familyOf(request);
+  const d = request.data || {};
+  if (typeof d.id !== 'string' || !/^[0-9a-f]{24}$/.test(d.id)) throw new HttpsError('invalid-argument', 'Say which recipe.');
+  const fields = cleanFields(d.fields);
+  if (!fields) throw new HttpsError('invalid-argument', 'Give it a title (and keep it under 80 KB).');
+  const { familyOwner } = require('./families');
+  const ownerUid = familyOwner(family);
+  const name = (family.members && family.members[uid] && family.members[uid].name) || 'Member';
+  return db().runTransaction(async (tx) => {
+    const ref = famRef.collection(BOX).doc(d.id);
+    const pRef = famRef.collection(PENDING).doc(d.id);
+    const [s, p] = await tx.getAll(ref, pRef);
+    if (!s.exists) throw new HttpsError('not-found', "That recipe isn't in the family box any more.");
+    const ok = decideEdit({ family, uid, addedBy: s.get('addedBy'), ownerUid });
+    if (!ok.ok) throw new HttpsError(ok.code, ok.message);
+    // Photos aren't changed here: the family copy keeps the photo it has, and a web photo it had.
+    const kept = s.get('fields.photo');
+    if (fields.photo === undefined && typeof kept === 'string' && /^https?:\/\//.test(kept)) fields.photo = kept;
+    const fp = fingerprintOf(fields);
+    if (uid === ownerUid) {
+      const change = new Map([[d.id, entryOf(d.id, fields, s.get('addedBy') || null, !!s.get('photoPath'), s.get('addedAt'))]]);
+      await rewriteIndex(tx, famRef, change);
+      tx.set(ref, { fields, fp, updatedAt: Date.now(), editedBy: uid }, { merge: true });
+      // A change the adder sent that is still waiting: the owner's own edit replaces it.
+      if (p.exists && p.get('edit') === true) tx.delete(pRef);
+      return { id: d.id, outcome: 'updated' };
+    }
+    if (p.exists && p.get('submittedBy') !== uid) throw new HttpsError('failed-precondition', "Someone else's change to this recipe is waiting for the owner.");
+    tx.set(pRef, { fields, fp, submittedBy: uid, submittedByName: name, submittedAt: Date.now(), move: false, edit: true });
+    return { id: d.id, outcome: 'pending' };
+  });
 });
 
 const EXPORT_PAGE = 200;
@@ -489,6 +535,6 @@ async function deleteFamilyBoxPhotos(fid) {
 
 module.exports = {
   addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
-  visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX,
+  visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
   fingerprintOf, idOf, cleanFields, jpegBytes, entryOf, chunk, decideRemove, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };
