@@ -24,6 +24,7 @@ function modelFor(kind) {
 const { KINDS, systemPrompt } = require('./aiKinds');
 const { payloadProblem, answerProblem, repairAnswer } = require('./aiGuards');
 const adaptLib = require('./adapt');
+const labelLib = require('./label');
 
 const CANNED = Object.freeze({
   simplify: { steps: [] },
@@ -47,6 +48,8 @@ const CANNED = Object.freeze({
   // Todd 2026-12-01 (collector build plan): the app sees "stub" and says these aren't switched on yet.
   filecollections: { recipes: [] },
   compare: { summary: '', differences: [] },
+  // Todd 2026-12-01: the barcode scanner's label read. "" = no name (the app asks the person to type or say it).
+  label: { name: '' },
 });
 
 const METADATA_IDENTITY_URL = 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity';
@@ -194,16 +197,19 @@ function stepRange(n) {
 
 function userContent(kind, payload) {
   if (kind === 'simplify') return `<payload>\n${payload || '{}'}\n</payload>${stepRangeNote(payload)}`;
-  if (kind !== 'scan') return `<payload>\n${payload || '{}'}\n</payload>`;
+  if (kind !== 'scan' && kind !== 'label') return `<payload>\n${payload || '{}'}\n</payload>`;
   let p;
   try { p = JSON.parse(payload || '{}'); } catch (e) { p = {}; }
   const images = Array.isArray(p.images) ? p.images : [];
+  // Todd 2026-12-01: a label read is the photo alone (its one image block) and a one-line ask; nothing else is sent.
+  const imageBlocks = images.map((im) => ({
+    type: 'image',
+    source: { type: 'base64', media_type: im.mediaType === 'image/png' ? 'image/png' : 'image/jpeg', data: String(im.data || '') },
+  }));
+  if (kind === 'label') return [...imageBlocks, { type: 'text', text: '<payload>\n{"ask": "name this product"}\n</payload>' }];
   const rest = { mode: p.mode === 'handwritten' ? 'handwritten' : 'cookbook', text: typeof p.text === 'string' ? p.text : '' };
   return [
-    ...images.map((im) => ({
-      type: 'image',
-      source: { type: 'base64', media_type: im.mediaType === 'image/png' ? 'image/png' : 'image/jpeg', data: String(im.data || '') },
-    })),
+    ...imageBlocks,
     { type: 'text', text: `<payload>\n${JSON.stringify(rest)}\n</payload>` },
   ];
 }
@@ -387,11 +393,18 @@ function createModel(opts = {}) {
       // Todd's change (1.0.22): the emulator suite can ask the stand-in for an adapt verdict (lib/adapt.js).
       const env = opts.env || process.env;
       const test = kind === 'adapt' && env.FUNCTIONS_EMULATOR === 'true' ? adaptLib.emulatorAnswer(payload) : null;
+      // Todd 2026-12-01: the emulator suite can make the label stand-in fail or name something (lib/label.js).
+      if (kind === 'label' && env.FUNCTIONS_EMULATOR === 'true') {
+        const t = labelLib.emulatorAnswer(payload);
+        if (t === 'fail') throw new ModelAnswerError('emulator test failure', 'test');
+        if (t) return t;
+      }
       return test || stubAnswer(kind);
     }
 
     // organize / tidy / adapt: a payload whose answer could not be checked is never sent.
-    const badPayload = kind === 'scan' ? scanPayloadProblem(payload, AI_LIMITS.scanMaxImages) : payloadProblem(kind, payload);
+    const badPayload = kind === 'scan' ? scanPayloadProblem(payload, AI_LIMITS.scanMaxImages)
+      : kind === 'label' ? labelLib.labelPayloadProblem(payload) : payloadProblem(kind, payload);
     if (badPayload) throw new ModelAnswerError(badPayload, 'payload');
 
     if (!client) client = clientFactory(); // lazily, once per instance
@@ -460,6 +473,8 @@ function createModel(opts = {}) {
       throw new ModelAnswerError(STEP_COUNT_REFUSED, response.stop_reason);
     }
     if (kind === 'simplify') parsed = keepSections(payload, parsed);
+    // Todd 2026-12-01: a label name is trimmed to 50 characters; digits only or under 2 letters becomes "".
+    if (kind === 'label') parsed = { name: labelLib.cleanName(parsed.name) };
     if (kind === 'simplify') {
       // Todd 2026-12-01 (item 3): every amount, temperature and time survives, or it is asked once more, naming them.
       const lost = lostNumbers(payload, parsed);

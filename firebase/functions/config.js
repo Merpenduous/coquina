@@ -48,6 +48,15 @@ const AI_LIMITS = Object.freeze({
   /** Todd's change (app 1.0.10): a "scan" payload carries up to [scanMaxImages] downscaled JPEG photos (base64). */
   scanMaxPayloadChars: 2500000,
   scanMaxImages: 3,
+  /** Todd 2026-12-01 ("add that in place of the OCR we had"): a "label" payload is the scan shape with exactly ONE
+   *  downscaled (~1024 px) JPEG of a package label. One such photo is ~150-400k chars of base64. */
+  labelMaxPayloadChars: 600000,
+  labelMaxImages: 1,
+  /** Todd 2026-12-01 ("do something like 50 scans per action or something that keeps it reasonable"): a pack buyer
+   *  pays 1 action on the read that starts each block of this many label reads (#1, #51, #101, ...); the rest are 0. */
+  labelReadsPerAction: 50,
+  /** At most this many label reads per account per UTC day, whoever pays (pack, family). */
+  labelPerDay: 100,
   /** Todd's change (app 1.0.11): "learnformat" gets the start of an unknown file. */
   learnFormatMaxPayloadChars: 40000,
   /** Uses one request counts as: a photo scan is about two (Phase 8 notes); everything else one. */
@@ -120,6 +129,8 @@ const AI_MODELS = Object.freeze({
   // Todd 2026-12-01 (collector build plan): filing is organize-like (Haiku); comparing needs Sonnet's reading.
   filecollections: 'claude-haiku-5-5',
   compare: 'claude-sonnet-5-5',
+  // Todd 2026-12-01: the barcode scanner's label read (~0.014c a read): a short name from one photo.
+  label: 'claude-haiku-5-5',
 });
 
 /** Models the server-side refusal fallback (ANTHROPIC.fallbackBeta) is not offered on: requests to them go without it. */
@@ -129,6 +140,9 @@ const MODELS_WITHOUT_FALLBACK = Object.freeze(['claude-haiku-5-5']);
 // Todd 2026-12-01 ("finish building your rec's", audit item 14): ask, substitute, tags, remix, mealplan, cleanup and
 // mealtrain were removed: no app or website called them. An old install that sends one gets 'Unknown AI request.'
 const AI_KINDS = Object.freeze(['simplify',
+  // Todd 2026-12-01 ("add that in place of the OCR we had"): the barcode scanner's read of a package label photo; the
+  // answer is the pantry item's name. An advanced feature (packs or family only); 1 action per 50 reads (lib/label.js).
+  'label',
   'organize', 'tidy', 'scan', 'learnformat',
   // Todd's change (1.0.38): batch Clean up, up to 6 recipes per call (1 action per recipe, unchanged ones given back).
   'tidybatch',

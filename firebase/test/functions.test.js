@@ -415,6 +415,128 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     }
   });
 
+  // Todd 2026-12-01 ("add that in place of the OCR we had"; "do something like 50 scans per action"): kind 'label'.
+  describe('label (the barcode scanner\'s label read)', () => {
+    const labelPayload = (extra = {}, images = 1) => JSON.stringify({ ...extra,
+      images: Array.from({ length: images }, () => ({ mediaType: 'image/jpeg', data: 'A'.repeat(300) })) });
+    const ask = (u, extra, data = {}) => callCallable('aiRequest', { kind: 'label', payload: labelPayload(extra), ...data }, u);
+    const setLedger = (u, data) => seed((f) => setDoc(doc(f, `users/${u.uid}/entitlements/actions`), data));
+    const ledgerOf = (u) => read(`users/${u.uid}/entitlements/actions`);
+    const dayCount = async (u) => (await read(`usage/label_${u.uid}_${quota.dayKey(new Date())}`))?.count ?? 0;
+
+    it('one photo is accepted; two photos, none, or an oversized payload are refused before anything is counted', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 5, bought: 75 });
+      const ok = (await ask(u, { emulator: "Hunt's Diced Tomatoes" })).body.result;
+      assert.equal(ok.ok, true);
+      assert.deepEqual(JSON.parse(ok.text), { kind: 'label', name: "Hunt's Diced Tomatoes" });
+      const two = await callCallable('aiRequest', { kind: 'label', payload: labelPayload({}, 2) }, u);
+      assert.equal(two.body.error?.status, 'INVALID_ARGUMENT');
+      const none = await callCallable('aiRequest', { kind: 'label', payload: labelPayload({}, 0) }, u);
+      assert.equal(none.body.error?.status, 'INVALID_ARGUMENT');
+      const big = JSON.stringify({ images: [{ mediaType: 'image/jpeg', data: 'A'.repeat(AI_LIMITS.labelMaxPayloadChars) }] });
+      assert.equal((await callCallable('aiRequest', { kind: 'label', payload: big }, u)).body.error?.status, 'INVALID_ARGUMENT');
+      const l = await ledgerOf(u);
+      assert.deepEqual({ balance: l.balance, labelReads: l.labelReads }, { balance: 4, labelReads: 1 });
+      assert.equal(await dayCount(u), 1);
+    });
+
+    it('the stub answers {name: ""} (the app asks the person to type or say it)', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 1, bought: 75 });
+      const r = (await ask(u)).body.result;
+      assert.deepEqual(JSON.parse(r.text), { stub: true, kind: 'label', name: '' });
+      assert.equal(JSON.parse((await ask(u, { emulator: '0123456789' })).body.result.text).name, '', 'digits -> ""');
+    });
+
+    it('a never-paid account is refused with the buy-a-pack reason, even with a balance; nothing counted', async () => {
+      const fresh = newUser();
+      const r = (await ask(fresh)).body.result;
+      assert.deepEqual({ ok: r.ok, reason: r.reason, message: r.message }, { ok: false, reason: 'balance', message: ledger.balanceMessage(0, 1) });
+      const gifted = newUser();
+      await setLedger(gifted, { balance: 5 }); // no bought pack
+      assert.equal((await ask(gifted)).body.result.reason, 'balance');
+      assert.equal((await ledgerOf(gifted)).balance, 5);
+      assert.equal((await ledgerOf(gifted)).labelReads, undefined);
+      assert.equal(await dayCount(fresh), 0, 'the refused read is not a read today');
+      assert.equal(await dayCount(gifted), 0);
+    });
+
+    it('the family allowlist reads labels with no ledger', async () => {
+      const u = newUser({ email: `famlabel${n}@example.com` });
+      await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [u.email], uids: [] }));
+      const r = (await ask(u, { emulator: 'Jif Peanut Butter' })).body.result;
+      assert.equal(r.ok, true);
+      assert.equal(JSON.parse(r.text).name, 'Jif Peanut Butter');
+      assert.equal(await ledgerOf(u), null, 'family never touches a ledger');
+      await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [] }));
+    });
+
+    it('a pack buyer pays 1 action on read #1 and #51, 0 on #2-#50', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 3, bought: 75, used: 0 });
+      const r1 = (await ask(u)).body.result;
+      assert.deepEqual({ ok: r1.ok, balance: r1.balance, left: r1.labelReadsLeftInBlock }, { ok: true, balance: 2, left: 49 });
+      const r2 = (await ask(u)).body.result;
+      assert.deepEqual({ balance: r2.balance, left: r2.labelReadsLeftInBlock }, { balance: 2, left: 48 });
+      for (let i = 3; i <= 50; i += 1) assert.equal((await ask(u)).body.result.balance, 2, `read #${i} is free`);
+      assert.equal((await ledgerOf(u)).labelReads, 50);
+      assert.equal((await callCallable('getQuota', null, u)).body.result.labelReadsLeftInBlock, 0, 'the next read starts a block');
+      const r51 = (await ask(u)).body.result;
+      assert.deepEqual({ balance: r51.balance, left: r51.labelReadsLeftInBlock }, { balance: 1, left: 49 });
+      const l = await ledgerOf(u);
+      assert.deepEqual({ balance: l.balance, used: l.used, labelReads: l.labelReads }, { balance: 1, used: 2, labelReads: 51 });
+      assert.equal((await callCallable('getQuota', null, u)).body.result.labelReadsLeftInBlock, 49);
+    });
+
+    it('a block-starting read with no actions left is refused (buy a pack); a mid-block one still goes', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 0, bought: 75, labelReads: 50 });
+      const r = (await ask(u)).body.result;
+      assert.deepEqual({ ok: r.ok, reason: r.reason, balance: r.balance }, { ok: false, reason: 'balance', balance: 0 });
+      assert.equal((await ledgerOf(u)).labelReads, 50, 'not counted');
+      assert.equal(await dayCount(u), 0);
+      await setLedger(u, { balance: 0, bought: 75, labelReads: 51 });
+      assert.equal((await ask(u)).body.result.ok, true, 'read #52 was paid for with #51');
+    });
+
+    it('a repeated requestId is neither counted nor charged twice; a failed call consumes nothing', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 2, bought: 75 });
+      const data = { requestId: `rid-${u.uid}-label1` };
+      const a = (await ask(u, {}, data)).body.result;
+      const b = (await ask(u, {}, data)).body.result;
+      assert.equal(b.replayed, true);
+      assert.equal(b.text, a.text);
+      let l = await ledgerOf(u);
+      assert.deepEqual({ balance: l.balance, labelReads: l.labelReads }, { balance: 1, labelReads: 1 });
+      assert.equal(await dayCount(u), 1);
+      // a failure on read #2 (0 actions) and, with the count at 50, on a block-starting read: both given back
+      const failed = await ask(u, { emulator: 'fail' });
+      assert.ok(failed.body.error, 'the model failure reaches the app as an error');
+      l = await ledgerOf(u);
+      assert.deepEqual({ balance: l.balance, labelReads: l.labelReads }, { balance: 1, labelReads: 1 });
+      await setLedger(u, { balance: 1, bought: 75, labelReads: 50 });
+      await ask(u, { emulator: 'fail' });
+      l = await ledgerOf(u);
+      assert.deepEqual({ balance: l.balance, used: l.used, labelReads: l.labelReads }, { balance: 1, used: 0, labelReads: 50 });
+      assert.equal(await dayCount(u), 1, 'failed reads are not reads today');
+    });
+
+    it('at most 100 label reads a UTC day, then the plain "a lot of labels" refusal; nothing charged', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 5, bought: 75, labelReads: 1 });
+      await seed((f) => setDoc(doc(f, `usage/label_${u.uid}_${quota.dayKey(new Date())}`), { count: AI_LIMITS.labelPerDay - 1 }));
+      assert.equal((await ask(u)).body.result.ok, true, 'read #100 today');
+      const r = (await ask(u)).body.result;
+      assert.deepEqual({ ok: r.ok, reason: r.reason, message: r.message, counted: r.counted },
+        { ok: false, reason: 'daily', message: "That's a lot of labels today. Type or say the name, or try again tomorrow.", counted: false });
+      const l = await ledgerOf(u);
+      assert.deepEqual({ balance: l.balance, labelReads: l.labelReads }, { balance: 5, labelReads: 2 });
+      assert.equal(await dayCount(u), AI_LIMITS.labelPerDay);
+    });
+  });
+
   it('a client can read its own ledger and never write it', async () => {
     const { assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
     const u = newUser();

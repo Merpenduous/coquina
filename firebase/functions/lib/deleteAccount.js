@@ -14,7 +14,7 @@
 //      leaver handed out stops working. Every other invites/{code} they created is deleted.
 //   4. users/{uid} and everything under it (recipes, pantry, plan, grocery, entitlements, ...)
 //   5. AI counters usage/{uid}_YYYY-MM (the app-wide usage/_global_* count is not personal and stays), and (5c,
-//      2026-12-01) the other uid-keyed counters: usage/_paiduser_*, formats_*, tts_*, aiReplies/* and
+//      2026-12-01) the other uid-keyed counters: usage/_paiduser_*, formats_*, tts_*, label_*, aiReplies/* and
 //      aiCosts/{month}/people/{uid}.
 //      KEPT ON PURPOSE: usage/id_<sha256>_YYYY-MM, the per-person counter keyed on a sha256 of the verified email
 //      (or Google account id). It holds no personal data (no email, no uid, no name: only a one-way hash in its id
@@ -299,10 +299,10 @@ async function deleteUserData(db, uid, { email = null } = {}) {
 
   // 5c. Todd 2026-12-01: the other uid-keyed counters (numbers only, but they carry the uid): the paid day backstop
   // (usage/_paiduser_<uid>_<day>), learned-format saves (usage/formats_<uid>_<day>), natural-voice characters
-  // (usage/tts_<uid>_<day>), kept AI answers (aiReplies/<uid>_<requestId>) and the cost ledger's per-account month
+  // (usage/tts_<uid>_<day>), label reads (usage/label_<uid>_<day>, 2026-12-01), kept AI answers (aiReplies/<uid>_<requestId>) and the cost ledger's per-account month
   // (aiCosts/<month>/people/<uid>). The app-wide totals stay: they are not personal.
   for (const [col, prefix] of [[PATHS.usageCollection, `_paiduser_${uid}_`], [PATHS.usageCollection, `formats_${uid}_`],
-    [PATHS.usageCollection, `tts_${uid}_`], ['aiReplies', `${uid}_`]]) {
+    [PATHS.usageCollection, `tts_${uid}_`], [PATHS.usageCollection, `label_${uid}_`], ['aiReplies', `${uid}_`]]) {
     const snap = await db.collection(col)
       .where(FieldPath.documentId(), '>=', prefix)
       .where(FieldPath.documentId(), '<', `${prefix}\uf8ff`)

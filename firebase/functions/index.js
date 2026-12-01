@@ -33,6 +33,7 @@ const costLog = require('./lib/costLog');
 const aiConfig = require('./lib/aiConfig');
 const aiReplies = require('./lib/aiReplies');
 const { applyRevenueCatEvent } = require('./lib/revenueCat');
+const labelLib = require('./lib/label');
 
 initializeApp();
 const db = getFirestore();
@@ -206,7 +207,10 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     answerExtra = { remaining: left(), resetsOn };
     refunded = { remaining: left(uses), resetsOn };
   } else {
-    const cost = ledger.actionCost(kind, payload);
+    // Todd 2026-12-01: a label read costs 1 action on the read that starts each block of AI_LIMITS.labelReadsPerAction
+    // and 0 on the rest (lib/label.js); worked out inside the transaction from the ledger's labelReads.
+    const isLabel = kind === 'label';
+    let cost = isLabel ? 1 : ledger.actionCost(kind, payload);
     const actionsRef = db.doc(PATHS.actions(auth.uid));
     // Todd's change (1.0.25 server): paid requests skip the $50 free/family cap and meet the paid backstops instead.
     paidRefs = {
@@ -218,19 +222,27 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       const [actionsSnap, paidSnap, userSnap, personSnap] = await Promise.all([
         tx.get(actionsRef), tx.get(paidRefs.month), tx.get(paidRefs.user), tx.get(personRef)]);
       const balance = (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0;
+      const actionsData = actionsSnap.exists ? actionsSnap.data() : null;
+      // Todd 2026-12-01 ("anything I have to pay for becomes an advanced feature"): a label read needs a bought pack,
+      // checked here on its own because a 0-action read would pass decidePaid's balance check.
+      if (isLabel && labelLib.neverPaid(actionsData)) return { allowed: false, reason: 'balance', balance: 0, cost: 1 };
+      const reads = isLabel ? Math.max(0, Number(actionsData && actionsData.labelReads) || 0) : 0;
+      const thisCost = isLabel ? labelLib.readCost(reads) : cost;
       // Todd 2026-12-01 ("add a $5 limit to testers"): only test packs = this month's AI_LIMITS.testerMonthlyDollars.
-      const decision = ledger.decidePaid({ balance, cost,
+      // A 0-action label read still meets every check below except the balance one (tester cap, paid backstops).
+      const decision = ledger.decidePaid({ balance, cost: thisCost,
         paidSpentMicros: paidSnap.exists ? Number(paidSnap.get('spentMicros')) || 0 : 0,
         userDaySpentMicros: userSnap.exists ? Number(userSnap.get('spentMicros')) || 0 : 0,
         tester: ledger.isTesterOnly(actionsSnap.exists ? actionsSnap.data() : null),
         accountSpentMicros: personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0 });
-      if (!decision.allowed) return { ...decision, balance };
-      tx.set(actionsRef, { balance: balance - cost, used: FieldValue.increment(cost),
+      if (!decision.allowed) return { ...decision, balance, cost: thisCost };
+      tx.set(actionsRef, { balance: balance - thisCost, used: FieldValue.increment(thisCost),
+        ...(isLabel ? { labelReads: reads + 1 } : {}), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.set(globalRef, { count: FieldValue.increment(thisCost), month: quota.monthKey(now),
         updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      tx.set(globalRef, { count: FieldValue.increment(cost), month: quota.monthKey(now),
-        updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      return { allowed: true, balance: balance - cost };
+      return { allowed: true, balance: balance - thisCost, cost: thisCost, labelReads: reads + 1 };
     });
+    cost = outcome.cost;
     if (!outcome.allowed && outcome.reason === 'paused') {
       console.warn('aiRequest paid backstop reached', outcome.which);
       return { refused: { ok: false, reason: 'paused', message: ledger.PAUSED_MESSAGE, counted: false,
@@ -242,19 +254,23 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
         remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), cost, resetsOn } };
     }
     if (!outcome.allowed) {
-      const message = outcome.reason === 'global' ? quota.globalMessage(now) : ledger.balanceMessage(outcome.balance, cost);
+      const message = outcome.reason === 'global' ? quota.globalMessage(now) : ledger.balanceMessage(outcome.balance, outcome.cost);
       return { refused: { ok: false, reason: outcome.reason, message, remaining: Math.max(0, outcome.balance),
         balance: Math.max(0, outcome.balance), cost, resetsOn } };
     }
     charge = (n = cost) => {
       const k = Math.max(0, Math.min(cost, n));
       return Promise.all([
-        actionsRef.update({ balance: FieldValue.increment(k), used: FieldValue.increment(-k) }),
+        // A label read given back is not a read: the next one is charged (or not) as this one was.
+        actionsRef.update({ balance: FieldValue.increment(k), used: FieldValue.increment(-k),
+          ...(isLabel ? { labelReads: FieldValue.increment(-1) } : {}) }),
         globalRef.update({ count: FieldValue.increment(-k) }),
       ]);
     };
-    answerExtra = { remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance) };
-    refunded = { remaining: Math.max(0, outcome.balance + cost), balance: Math.max(0, outcome.balance + cost) };
+    const block = (reads) => (isLabel ? { labelReadsLeftInBlock: labelLib.readsLeftInBlock(reads) } : {});
+    answerExtra = { remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), ...block(outcome.labelReads) };
+    refunded = { remaining: Math.max(0, outcome.balance + cost), balance: Math.max(0, outcome.balance + cost),
+      ...block(outcome.labelReads - 1) };
   }
   return { giveBack: charge, extra: answerExtra, refunded, paidRefs };
 }
@@ -324,8 +340,13 @@ async function handleAiRequest(request) {
   if (settings.off) return { ok: false, reason: 'paused', message: aiConfig.PAUSED_MESSAGE, counted: false };
   const payload = data.payload == null ? '' : String(data.payload);
   const maxChars = kind === 'scan' ? AI_LIMITS.scanMaxPayloadChars
-    : kind === 'learnformat' ? AI_LIMITS.learnFormatMaxPayloadChars : AI_LIMITS.maxPayloadChars;
+    : kind === 'label' ? AI_LIMITS.labelMaxPayloadChars
+      : kind === 'learnformat' ? AI_LIMITS.learnFormatMaxPayloadChars : AI_LIMITS.maxPayloadChars;
   if (payload.length > maxChars) throw new HttpsError('invalid-argument', 'That request is too long.');
+  // Todd 2026-12-01: a label read is exactly one photo; anything else is refused before anything is counted.
+  if (kind === 'label' && labelLib.labelPayloadProblem(payload)) {
+    throw new HttpsError('invalid-argument', 'Send one photo of the label.');
+  }
   const now = new Date();
   // Todd's change (1.0.22): no Adapt until the person accepted the current disclaimer (the app writes
   // users/{uid}/consents/adapt_v{N} first). Nothing is taken.
@@ -334,9 +355,23 @@ async function handleAiRequest(request) {
   }
   const { plus, source } = await resolvePlus(db, auth);
   const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
-  const taken = await takeUses(auth, kind, payload, now, plus, source, quota.isBulk(data, kind, plus, source));
-  if (taken.refused) return taken.refused;
-  const charge = taken.giveBack;
+  // Todd 2026-12-01: at most AI_LIMITS.labelPerDay label reads per account a UTC day, whoever pays.
+  const labelDay = kind === 'label' ? await takeLabelDay(auth.uid, now) : null;
+  if (labelDay && labelDay.refused) return labelDay.refused;
+  let taken;
+  try {
+    taken = await takeUses(auth, kind, payload, now, plus, source, quota.isBulk(data, kind, plus, source));
+  } catch (e) {
+    if (labelDay) await labelDay.giveBack().catch(() => {});
+    throw e;
+  }
+  if (taken.refused) {
+    if (labelDay) await labelDay.giveBack().catch(() => {});
+    return taken.refused;
+  }
+  const charge = labelDay
+    ? (n) => Promise.all([taken.giveBack(n), labelDay.giveBack()])
+    : taken.giveBack;
   const answerExtra = taken.extra;
 
   // The real cost of this call goes on the month's spend (usage/_global_YYYY-MM spentMicros) whether or not the answer
@@ -418,6 +453,26 @@ async function handleAiRequest(request) {
   return { ok: true, text, ...answerExtra };
 }
 
+/**
+ * Todd 2026-12-01: one label read off today's allowance (usage/label_<uid>_<YYYY-MM-DD> {count}). Answers {refused}
+ * once AI_LIMITS.labelPerDay reads were made today, else {giveBack} to return it (refused or failed requests).
+ */
+async function takeLabelDay(uid, now) {
+  const ref = db.collection(PATHS.usageCollection).doc(labelLib.dayUsageId(uid, quota.dayKey(now)));
+  const allowed = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const count = snap.exists ? Number(snap.get('count')) || 0 : 0;
+    if (count >= AI_LIMITS.labelPerDay) return false;
+    tx.set(ref, { count: count + 1, day: quota.dayKey(now), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return true;
+  });
+  if (!allowed) {
+    // 'daily' is a reason every app version shows as a limit (one that clears tomorrow, so no month date is shown).
+    return { refused: { ok: false, reason: 'daily', message: labelLib.DAILY_MESSAGE, counted: false, remaining: 0 } };
+  }
+  return { giveBack: () => ref.update({ count: FieldValue.increment(-1) }) };
+}
+
 async function recordPaidSpend(refs, spend) {
   const month = Math.round(PAID_LIMITS.monthlyCapDollars * 1e6);
   const day = Math.round(PAID_LIMITS.perUserDailyDollars * 1e6);
@@ -458,15 +513,18 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
   // Phase 8 (app 1.0.13): `ledger: true` + `balance` tell a new app the person's actions; used/limit stay for apps up
   // to 1.0.12, which show "N of M left this month" (for a pack buyer that reads "balance of balance").
   if (!plus) {
+    // Todd 2026-12-01: label reads still paid for in the current block of 50 (0 = the next read costs an action).
+    const labelLeft = labelLib.readsLeftInBlock(actionsSnap.exists ? actionsSnap.get('labelReads') : 0);
     // Todd 2026-12-01 ("add a $5 limit to testers"): an account with only test packs also gets testerLeft, the uses its
     // $5 month still allows (spend room / useEstimateDollars). balance stays the actions held (the app shows it).
     if (quota.testerCapMicros() != null && ledger.isTesterOnly(actionsSnap.exists ? actionsSnap.data() : null)) {
       const personSnap = await accountCostRef(auth.uid, now).get();
       const testerLeft = quota.testerUsesLeft(personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0);
       return { used: 0, limit: balance, remaining: Math.min(balance, testerLeft), plus: false, source: null, resetsOn,
-        ledger: true, balance, tester: true, testerLeft };
+        ledger: true, balance, tester: true, testerLeft, labelReadsLeftInBlock: labelLeft };
     }
-    return { used: 0, limit: balance, remaining: balance, plus: false, source: null, resetsOn, ledger: true, balance };
+    return { used: 0, limit: balance, remaining: balance, plus: false, source: null, resetsOn, ledger: true, balance,
+      labelReadsLeftInBlock: labelLeft };
   }
   const { userRef, identityRef, globalRef } = usageRefs(auth, now);
   const [userSnap, identitySnap, globalSnap, personSnap] = await Promise.all([userRef.get(),
