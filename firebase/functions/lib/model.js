@@ -44,6 +44,9 @@ const CANNED = Object.freeze({
   adapt: { title: '', ingredients: [], steps: [], changes: [] },
   // Todd 2026-12-01 (item 8): the app sees "stub" and says Standardize isn't switched on yet.
   standardize: { ingredients: [], changes: [] },
+  // Todd 2026-12-01 (collector build plan): the app sees "stub" and says these aren't switched on yet.
+  filecollections: { recipes: [] },
+  compare: { summary: '', differences: [] },
 });
 
 const METADATA_IDENTITY_URL = 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity';

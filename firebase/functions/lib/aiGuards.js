@@ -601,12 +601,67 @@ function standardizeProblem(p, answer) {
   return null;
 }
 
+// -------------------------------------------------------------------------------------------- filecollections, compare
+
+const MAX_PATH_PARTS = 3;
+const MAX_PATH_CHARS = 120;
+
+function fileCollectionsPayloadProblem(p) {
+  if (!Array.isArray(p.recipes) || !p.recipes.length) return 'filecollections payload has no recipes';
+  if (p.recipes.length > ORGANIZE_MAX_RECIPES) return 'filecollections payload has too many recipes';
+  if (p.collections !== undefined && !isStrings(p.collections)) return 'filecollections payload collections are not strings';
+  const ids = p.recipes.map((r) => (isObj(r) ? r.id : null));
+  if (!ids.every((id) => typeof id === 'string' && id.trim())) return 'filecollections payload has a recipe without an id';
+  if (new Set(ids).size !== ids.length) return 'filecollections payload repeats a recipe id';
+  return null;
+}
+
+/** "" (nothing fits) or 1 to 3 non-empty names joined by "/", not too long. */
+function goodPath(path) {
+  if (path === '') return true;
+  if (path.length > MAX_PATH_CHARS) return false;
+  const parts = path.split('/').map((s) => s.trim());
+  return parts.length <= MAX_PATH_PARTS && parts.every((s) => s !== '');
+}
+
+function fileCollectionsProblem(p, answer) {
+  const sent = new Map(p.recipes.map((r) => [r.id, r]));
+  const seen = new Set();
+  for (const r of answer.recipes) {
+    if (!sent.has(r.id)) return 'filecollections returned an unknown id';
+    if (seen.has(r.id)) return 'filecollections returned a duplicate id';
+    seen.add(r.id);
+    if (!goodPath(r.path)) return 'filecollections returned a bad path';
+    if (addsClaim(JSON.stringify(sent.get(r.id)), JSON.stringify(r.path))) return 'filecollections added a diet or allergy claim';
+  }
+  if (seen.size !== sent.size) return 'filecollections left out a recipe';
+  return null;
+}
+
+function comparePayloadProblem(p) {
+  if (!Array.isArray(p.recipes) || p.recipes.length < 2) return 'compare payload needs at least two recipes';
+  if (p.recipes.length > 5) return 'compare payload has more than five recipes';
+  if (!p.recipes.every((r) => isObj(r) && typeof r.title === 'string' && isStrings(r.ingredients || []) && isStrings(r.steps || []))) {
+    return 'compare payload has a recipe without a title, ingredients or steps';
+  }
+  return null;
+}
+
+function compareProblem(p, answer) {
+  if (!answer.summary.trim()) return 'compare gave no summary';
+  if (answer.differences.length > 8) return 'compare listed too many differences';
+  if (addsClaim(JSON.stringify(p.recipes), JSON.stringify(answer))) return 'compare added a diet or allergy claim';
+  return null;
+}
+
 const GUARDS = Object.freeze({
   organize: { payload: organizePayloadProblem, answer: organizeProblem },
   tidy: { payload: tidyPayloadProblem, answer: tidyProblem },
   tidybatch: { payload: tidyBatchPayloadProblem, answer: tidyBatchProblem },
   adapt: { payload: adaptPayloadProblem, answer: adaptProblem },
   standardize: { payload: standardizePayloadProblem, answer: standardizeProblem },
+  filecollections: { payload: fileCollectionsPayloadProblem, answer: fileCollectionsProblem },
+  compare: { payload: comparePayloadProblem, answer: compareProblem },
 });
 
 function parse(payload) {
