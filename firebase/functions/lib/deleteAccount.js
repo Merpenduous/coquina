@@ -253,7 +253,9 @@ async function deleteUserData(db, uid, { email = null } = {}) {
         tx.delete(membership.ref);
         return fam.exists;
       }
-      tx.update(famRef, { [`members.${uid}`]: FieldValue.delete(), memberUids: FieldValue.arrayRemove(uid) });
+      // Todd (2026-12-01): if they owned it, the next longest standing member owns it now.
+      tx.update(famRef, { [`members.${uid}`]: FieldValue.delete(), memberUids: FieldValue.arrayRemove(uid),
+        ownerUid: require('../families').ownerAfterLeaving(fam.data(), uid) });
       tx.delete(membership.ref);
       return false;
     });

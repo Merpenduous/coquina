@@ -149,15 +149,17 @@ service cloud.firestore {
 
     match /families/{fid} {
       allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
-      // A member may rename it, or (app 1.0.39) switch advanced features off or on for the whole family
-      // (advancedOff, a bool). Nothing else from a client. Older apps only ever send the name.
+      // A member may rename it. Only the owner (Todd, 2026-12-01) switches advanced features off or on for the whole
+      // family (advancedOff, a bool); the server keeps ownerUid current (createFamily, leaveFamily, deleteAccount),
+      // and an older family without one falls back to its creator. Nothing else from a client.
       allow update: if signedIn()
         && request.auth.uid in resource.data.memberUids
         && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
             && request.resource.data.name is string
             && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60)
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['advancedOff'])
-            && request.resource.data.advancedOff is bool));
+            && request.resource.data.advancedOff is bool
+            && request.auth.uid == resource.data.get('ownerUid', resource.data.get('createdBy', ''))));
       allow create, delete: if false;
 
       // Shared plan, grocery list and meal wishes, in the personal sync format (fields + _ts + isDeleted), and recipes

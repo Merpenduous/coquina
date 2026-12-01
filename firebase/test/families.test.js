@@ -119,13 +119,19 @@ describe('family: rules and callables', { skip }, () => {
   });
 
   // Todd's change (app 1.0.39): "For the whole family": any member switches advanced features off or on for everyone.
-  it('a member may set advancedOff (a bool, alone); nobody else, and never together with other keys', async () => {
+  it('only the owner may set advancedOff (a bool, alone); never together with other keys', async () => {
     await seedFamily();
-    await assertSucceeds(updateDoc(doc(db('bob'), F), { advancedOff: true }));
+    // Todd (2026-12-01): ann created it (no ownerUid yet, so createdBy counts); bob is a member, not the owner.
+    await assertFails(updateDoc(doc(db('bob'), F), { advancedOff: true }));
+    await assertSucceeds(updateDoc(doc(db('ann'), F), { advancedOff: true }));
     await assertSucceeds(updateDoc(doc(db('ann'), F), { advancedOff: false }));
-    await assertFails(updateDoc(doc(db('bob'), F), { advancedOff: 'yes' }));
-    await assertFails(updateDoc(doc(db('bob'), F), { advancedOff: true, entitled: true }));
-    await assertFails(updateDoc(doc(db('bob'), F), { advancedOff: true, name: 'Both' }));
+    await assertFails(updateDoc(doc(db('ann'), F), { advancedOff: 'yes' }));
+    await assertFails(updateDoc(doc(db('ann'), F), { advancedOff: true, entitled: true }));
+    await assertFails(updateDoc(doc(db('ann'), F), { advancedOff: true, name: 'Both' }));
+    // Once ownerUid names bob, he may and ann may not.
+    await seed(async (f) => updateDoc(doc(f, F), { ownerUid: 'bob' }));
+    await assertSucceeds(updateDoc(doc(db('bob'), F), { advancedOff: true }));
+    await assertFails(updateDoc(doc(db('ann'), F), { advancedOff: false }));
     await assertFails(updateDoc(doc(db('cat'), F), { advancedOff: true }));
     // An older app's rename still works.
     await assertSucceeds(updateDoc(doc(db('bob'), F), { name: 'The Clarks' }));
@@ -472,13 +478,21 @@ describe('family: rules and callables', { skip }, () => {
       await assertFails(getDoc(doc(db('cat'), `${F}/plan/p1`)));
       // a non-member cannot remove anyone
       assert.equal((await callCallable('leaveFamily', { uid: 'ann' }, { uid: 'cat' })).body.error?.status, 'NOT_FOUND');
-      // bob leaves, then ann (the last) leaves
+      // Todd (2026-12-01): when the owner (ann) leaves, the next longest standing member (bob) owns it
+      await seed(async (f) => {
+        await updateDoc(doc(f, F), { 'members.cat': member('Cat'), memberUids: ['ann', 'bob', 'cat'] });
+        await setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f1' });
+      });
+      await callCallable('leaveFamily', {}, { uid: 'ann' });
+      assert.equal((await read(F)).ownerUid, 'bob');
+      // bob (the owner now) leaves: cat owns it; then cat, the last, leaves and the family goes
       assert.equal((await callCallable('leaveFamily', {}, { uid: 'bob' })).body.result.familyDeleted, false);
-      const last = await callCallable('leaveFamily', {}, { uid: 'ann' });
+      assert.equal((await read(F)).ownerUid, 'cat');
+      const last = await callCallable('leaveFamily', {}, { uid: 'cat' });
       assert.equal(last.body.result.familyDeleted, true);
       assert.equal(await read(F), null);
       assert.equal(await read(`${F}/plan/p1`), null);
-      assert.equal(await read('familyMembers/ann'), null);
+      assert.equal(await read('familyMembers/cat'), null);
     });
 
     it('deleteAccount leaves the family; the last account deleted takes the family and its data with it', async () => {
