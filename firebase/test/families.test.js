@@ -53,6 +53,37 @@ describe('family: rules and callables', { skip }, () => {
   }
 
   // ---------------------------------------------------------------- rules
+  it('family recipe box: members read every list, write and delete only their own; others nothing', async () => {
+    await seedFamily();
+    const L = `${F}/boxes`;
+    const list = (owner, part = 0) => ({ owner, part, parts: 1, entries: [{ i: 'r1', t: 'Soup' }], at: 1 });
+    await assertSucceeds(setDoc(doc(db('ann'), `${L}/ann_0`), list('ann')));
+    await assertSucceeds(setDoc(doc(db('bob'), `${L}/bob_1`), list('bob', 1)));
+    await assertSucceeds(getDoc(doc(db('bob'), `${L}/ann_0`)));
+    await assertSucceeds(getDocs(collection(db('ann'), L)));
+    // someone else's id, someone else's owner, a stray field, too many entries
+    await assertFails(setDoc(doc(db('bob'), `${L}/ann_0`), list('ann')));
+    await assertFails(setDoc(doc(db('bob'), `${L}/ann_0`), list('bob')));
+    await assertFails(setDoc(doc(db('bob'), `${L}/bob_0`), list('ann')));
+    await assertFails(setDoc(doc(db('bob'), `${L}/bob_x`), list('bob')));
+    await assertFails(setDoc(doc(db('bob'), `${L}/bob_0`), { ...list('bob'), recipes: [] }));
+    const many = Array.from({ length: 1001 }, (_, n) => ({ i: `r${n}`, t: 'x' }));
+    await assertFails(setDoc(doc(db('bob'), `${L}/bob_0`), { ...list('bob'), entries: many }));
+    await assertFails(deleteDoc(doc(db('bob'), `${L}/ann_0`)));
+    await assertSucceeds(deleteDoc(doc(db('bob'), `${L}/bob_1`)));
+    // not in the family, signed out
+    await assertFails(getDoc(doc(db('cat'), `${L}/ann_0`)));
+    await assertFails(getDocs(collection(db('cat'), L)));
+    await assertFails(setDoc(doc(db('cat'), `${L}/cat_0`), list('cat')));
+    await assertFails(getDoc(doc(anon(), `${L}/ann_0`)));
+    // removed from the family: the list is out of reach at once
+    await seed((f) => updateDoc(doc(f, F), { memberUids: ['ann'] }));
+    await assertFails(getDoc(doc(db('bob'), `${L}/ann_0`)));
+    // nobody reads another member's own recipe box directly
+    await seed((f) => setDoc(doc(f, 'users/ann/recipes/r1'), { title: 'Soup' }));
+    await assertFails(getDoc(doc(db('bob'), 'users/ann/recipes/r1')));
+  });
+
   it('members read the family and its shared data; others and signed-out people do not', async () => {
     await seedFamily();
     await assertSucceeds(getDoc(doc(db('ann'), F)));
@@ -258,6 +289,33 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal((await callCallable('leaveFamily', { uid: 'ann' }, { uid: 'bob' })).body.error?.status, 'PERMISSION_DENIED');
       await callCallable('setMemberAdvanced', { uid: 'bob', on: true }, { uid: 'ann' });
       assert.deepEqual((await read(F)).advancedOffUids, []);
+    });
+
+    it('familyRecipe: one listed recipe of a current member, without their own bookkeeping; refusals; the list goes when they leave', async () => {
+      await seedFamily();
+      await seed(async (f) => {
+        await setDoc(doc(f, `${F}/boxes/bob_0`), { owner: 'bob', part: 0, parts: 1, entries: [{ i: 'r1', t: 'Soup' }, { i: 'r3', t: 'Gone' }], at: 1 });
+        await setDoc(doc(f, 'users/bob/recipes/r1'), {
+          title: 'Soup', ingredients: [{ raw: '1 onion' }], steps: [{ text: 'Cook' }], rating: 5, favorite: true, notes: 'mine', _ts: { title: 1 },
+        });
+        await setDoc(doc(f, 'users/bob/recipes/r2'), { title: 'Private stew' });
+        await setDoc(doc(f, 'users/bob/recipes/r3'), { title: 'Gone', isDeleted: true });
+        await setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f9' });
+      });
+      const ok = await callCallable('familyRecipe', { familyId: 'f1', ownerUid: 'bob', recipeId: 'r1', photo: true }, { uid: 'ann' });
+      assert.equal(ok.status, 200, JSON.stringify(ok.body));
+      assert.deepEqual(ok.body.result, { recipe: { title: 'Soup', ingredients: [{ raw: '1 onion' }], steps: [{ text: 'Cook' }] } });
+      const code = async (data, uid) => (await callCallable('familyRecipe', data, uid ? { uid } : null)).body.error?.status;
+      assert.equal(await code({ familyId: 'f1', ownerUid: 'bob', recipeId: 'r2' }, 'ann'), 'NOT_FOUND'); // not listed (kept out)
+      assert.equal(await code({ familyId: 'f1', ownerUid: 'bob', recipeId: 'r3' }, 'ann'), 'NOT_FOUND'); // deleted
+      assert.equal(await code({ familyId: 'f1', ownerUid: 'bob', recipeId: 'r1' }, 'cat'), 'PERMISSION_DENIED'); // not in the family
+      assert.equal(await code({ familyId: 'f1', ownerUid: 'bob', recipeId: 'r1' }, null), 'UNAUTHENTICATED');
+      assert.equal(await code({ familyId: 'f1', ownerUid: 'bob', recipeId: '../x' }, 'ann'), 'INVALID_ARGUMENT');
+      // bob leaves: his list goes, and his recipes can no longer be fetched
+      const left = await callCallable('leaveFamily', {}, { uid: 'bob' });
+      assert.deepEqual(left.body.result, { left: true, familyDeleted: false });
+      assert.equal(await read(`${F}/boxes/bob_0`), null);
+      assert.equal(await code({ familyId: 'f1', ownerUid: 'bob', recipeId: 'r1' }, 'ann'), 'NOT_FOUND');
     });
 
     it('leaveFamily: you leave; any member removes another; the last one out deletes the family and its data', async () => {
