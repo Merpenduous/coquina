@@ -967,3 +967,14 @@ test('simplify number check: a lost number is asked once more by name, then refu
   const r2 = createModel({ clientFactory: () => fakeClient(() => okResponse(lost)), forceReal: true });
   await assert.rejects(r2.callModel('simplify', payload(3)), /lost an amount, temperature or time/);
 });
+// Todd 2026-12-01 (item 4): one house style for every recipe, without changing any number.
+test('simplify prompt: one house style for temperatures, times, amounts and units', () => {
+  const p = KINDS.simplify.prompt;
+  assert.match(p, /HOUSE STYLE/);
+  assert.match(p, /temperatures as 350°F or 180°C/);
+  assert.match(p, /times as 20 minutes, 1 hour, 1 1\/2 hours/);
+  assert.match(p, /"two eggs" becomes "2 eggs"/);
+  assert.match(p, /units as tsp, tbsp, cup or cups,\s+oz, lb, g, kg, ml and l/);
+  assert.match(p, /Writing a\s+number in the house style is not changing it/);
+  assert.match(p, /never change, round or convert a number/);
+});
