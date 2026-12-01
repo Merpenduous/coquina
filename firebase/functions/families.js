@@ -129,6 +129,10 @@ function decideLeave({ family, uid, target }) {
   if (target !== uid && target === familyOwner(family)) {
     return { ok: false, code: 'permission-denied', message: "The family's owner can't be removed. They can leave themselves." };
   }
+  // Todd (2026-12-01): "only the family owner should be able to remove people from the family". Anyone may leave.
+  if (target !== uid && uid !== familyOwner(family)) {
+    return { ok: false, code: 'permission-denied', message: "Only the family's owner can remove someone." };
+  }
   return { ok: true, lastOne: Object.keys(members).length <= 1 };
 }
 

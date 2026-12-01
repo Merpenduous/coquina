@@ -455,14 +455,17 @@ describe('family: rules and callables', { skip }, () => {
       assert.deepEqual(idx.entries.find((e) => e.t === 'Old').g, ['leek']);
     });
 
-    it('leaveFamily: you leave; any member removes another; the last one out deletes the family and its data', async () => {
+    it('leaveFamily: you leave; only the owner removes another; the last one out deletes the family and its data', async () => {
       await seedFamily();
       await seed(async (f) => {
         await setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f1' });
         await updateDoc(doc(f, F), { memberUids: ['ann', 'bob', 'cat'], 'members.cat': member('Cat') });
       });
-      // bob removes cat (no roles: any member may)
-      const rm = await callCallable('leaveFamily', { uid: 'cat' }, { uid: 'bob' });
+      // Todd (2026-12-01): only the owner (ann) removes people; bob may not remove cat
+      const refused = await callCallable('leaveFamily', { uid: 'cat' }, { uid: 'bob' });
+      assert.equal(refused.body.error?.status, 'PERMISSION_DENIED');
+      assert.deepEqual((await read(F)).memberUids, ['ann', 'bob', 'cat']);
+      const rm = await callCallable('leaveFamily', { uid: 'cat' }, { uid: 'ann' });
       assert.deepEqual(rm.body.result, { left: true, familyDeleted: false });
       assert.deepEqual((await read(F)).memberUids, ['ann', 'bob']);
       assert.equal(await read('familyMembers/cat'), null);
