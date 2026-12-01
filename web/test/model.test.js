@@ -98,7 +98,7 @@ test('typed quantities and aisles', () => {
   assert.equal(guessAisle('paper towel'), 'OTHER');
   assert.equal(guessAisle('chicken thigh'), 'MEAT_SEAFOOD');
 });
-import { parseIngredient, ingredientsFromText, mergeIngredients, newRecipeFields, recipeSnapshot, recipeFromSnapshot, newWishFields, normalizeInviteCode } from '../src/model.js';
+import { parseIngredient, ingredientsFromText, mergeIngredients, newRecipeFields, recipeSnapshot, recipeFromSnapshot, newWishFields, normalizeInviteCode, formatCodeInput } from '../src/model.js';
 
 test('ingredient lines parse into the app shape', () => {
   assert.deepEqual(parseIngredient('1 1/2 cups flour, sifted'), { raw: '1 1/2 cups flour, sifted', amount: { min: 1.5, max: null }, unit: 'CUP', unitText: null, name: 'flour', note: 'sifted', section: null });
@@ -141,6 +141,14 @@ test('family snapshot, plan entry and wish shapes', () => {
   assert.equal(w.wishedByName, 'Ann');
   assert.equal(normalizeInviteCode('abcd-2345'), 'ABCD2345');
   assert.equal(normalizeInviteCode('ABCD1234'), null); // 1 is not in the alphabet
+});
+
+test('the code box puts the hyphen in as you type', () => {
+  assert.equal(formatCodeInput('ushh'), 'USHH');
+  assert.equal(formatCodeInput('ushhb'), 'USHH-B');
+  assert.equal(formatCodeInput('ushh bms3'), 'USHH-BMS3');
+  assert.equal(formatCodeInput('USHH-BMS3X'), 'USHH-BMS3');
+  assert.equal(formatCodeInput('https://coquina.classical.coffee/join/USHHBMS3'), 'https://coquina.classical.coffee/join/USHHBMS3');
 });
 
 test('webLink: only http(s) sources become links; junk never throws', async () => {
