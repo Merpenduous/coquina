@@ -33,6 +33,10 @@ const AI_LIMITS = Object.freeze({
    *  reached can pass it by a few cents. Todd's change (2026-11-30): "cap coquina at 175 spend limit across the app",
    *  raised from 50 the same day the family monthly cap went. Pack sales still add packSpendPerActionDollars each. */
   monthlySpendDollars: 175,
+  /** Todd 2026-12-01 ("do your recommendations"): what ONE family or Plus account's AI may cost per calendar month
+   *  (UTC), from the cost ledger (aiCosts/{YYYY-MM}/people/{uid}), so one huge Tidy everything cannot use up the whole
+   *  app's month. Paid pack use is not counted against it (it has its own $5/day backstop). null = no per-account cap. */
+  accountMonthlyDollars: 10,
   /** Longest payload (characters of JSON) accepted from the app. A recipe is a few KB. */
   maxPayloadChars: 20000,
   /** Todd's change (app 1.0.10): a "scan" payload carries up to [scanMaxImages] downscaled JPEG photos (base64). */

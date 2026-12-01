@@ -258,3 +258,15 @@ test('isBulk: only a family account, only marked everything, only a Tidy kind', 
   assert.equal(quota.bulkUsesLeft(180000000, 175000000), 0);
   assert.equal(quota.bulkUsesLeft(undefined, 30000), 1);
 });
+
+test('per-account month cap (Todd 2026-12-01): $10 by default, uses left by spend, the message', () => {
+  assert.equal(AI_LIMITS.accountMonthlyDollars, 10);
+  assert.equal(quota.accountCapMicros(), 10000000);
+  assert.equal(quota.accountCapReached(9999999), false);
+  assert.equal(quota.accountCapReached(10000000), true);
+  assert.equal(quota.accountCapReached(undefined), false);
+  assert.equal(quota.accountUsesLeft(0), Math.floor(10000000 / Math.round(AI_LIMITS.useEstimateDollars * 1e6)));
+  assert.equal(quota.accountUsesLeft(10000000), 0);
+  assert.equal(quota.accountMessage(new Date(Date.UTC(2026, 11, 15))),
+    "You've used this month's advanced features on your account. They come back on January 1.");
+});

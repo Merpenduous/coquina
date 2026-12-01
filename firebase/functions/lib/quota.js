@@ -165,7 +165,32 @@ function bulkUsesLeft(spentMicros, capMicros) {
   return Math.max(0, Math.floor((capMicros - (Number(spentMicros) || 0)) / Math.round(AI_LIMITS.useEstimateDollars * 1e6)));
 }
 
+/** Todd 2026-12-01: one account's month spend cap in micro-dollars, or null for none (AI_LIMITS.accountMonthlyDollars). */
+function accountCapMicros() {
+  return AI_LIMITS.accountMonthlyDollars == null ? null : Math.round(AI_LIMITS.accountMonthlyDollars * 1e6);
+}
+
+/** Uses this account's own cap still allows (Infinity with no cap). */
+function accountUsesLeft(accountSpentMicros) {
+  const cap = accountCapMicros();
+  return cap == null ? Infinity : usesLeftBySpend(accountSpentMicros, cap);
+}
+
+/** True when this account has spent its month. */
+function accountCapReached(accountSpentMicros) {
+  const cap = accountCapMicros();
+  return cap != null && (Number(accountSpentMicros) || 0) >= cap;
+}
+
+/** "You've used this month's advanced features on your account. They come back on January 1." */
+function accountMessage(now = new Date()) {
+  const reset = resetDate(now);
+  return "You've used this month's advanced features on your account. "
+    + `They come back on ${MONTHS[reset.getUTCMonth()]} ${reset.getUTCDate()}.`;
+}
+
 module.exports = {
+  accountCapMicros, accountUsesLeft, accountCapReached, accountMessage,
   isBulk, bulkUsesLeft,
   monthKey, resetDate, isoDate, userUsageId, globalUsageId, freeGlobalUsageId, costMicros, spendCapMicros, limitFor, limitMessage, globalMessage, decide, MONTHS,
   dayKey, identityKey, identityUsageId, dailyLimitFor, dayCountOf, dailyMessage, usesLeftBySpend,
