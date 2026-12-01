@@ -2,7 +2,7 @@
 //
 // The answer for each kind is exactly the stub's shape minus "stub" (plus "kind"), so the app sees the same fields
 // whether the stub or Claude answered. Only `simplify` is parsed by the app today
-// (AiBackedRecipeAi.parseSteps: {"steps": [string | {"text", "detail"}]}, Json { ignoreUnknownKeys = true });
+// (AiBackedRecipeAi.parseSteps: {"steps": [string | {"text", "detail", "section"}]}, unknown keys ignored);
 // the other kinds have no caller in the app yet, so their shapes follow the stub and can change with the app.
 //
 // Effort: 'low' for every kind. These are short cooking tasks whose output is fully pinned by a schema, and the app
@@ -65,10 +65,16 @@ const KINDS = Object.freeze({
       + 'ingredients", not "whisk the flour, sugar and salt"); leave only the actions, in as few short steps as '
       + 'possible. Even then keep every temperature, time and food-safety instruction (for example cooking meat '
       + 'through) and any amount that is split between steps, and leave no ingredient out of the method. '
+      // Todd 2026-12-01 (item 2): a recipe with parts ("For the sauce", "For the crust") lost them, so the parts
+      // were merged into one method. The app now sends each step's heading in "sections".
+      + 'The payload may have "sections", one heading per step in the same order ("" when a step has none). '
+      + 'When it does, simplify each section on its own: keep the sections in their order, never merge steps from '
+      + 'different sections into one step, give every section at least one step, and copy its heading exactly. '
       + 'Each step has "text" (one '
-      + 'or two short sentences) and "detail" (the ingredients that step uses, comma-separated and lowercase, or "" '
-      + 'when there are none). If there are no steps, return an empty list.',
-    schema: obj({ steps: { type: 'array', items: obj({ text: str, detail: str }) } }),
+      + 'or two short sentences), "detail" (the ingredients that step uses, comma-separated and lowercase, or "" '
+      + 'when there are none) and "section" (the heading of the section it belongs to, exactly as given, or "" '
+      + 'when the payload has no sections or the step had none). If there are no steps, return an empty list.',
+    schema: obj({ steps: { type: 'array', items: obj({ text: str, detail: str, section: str }) } }),
   },
   ask: {
     effort: 'low',
