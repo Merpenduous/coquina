@@ -15,6 +15,7 @@ import { renderPantry } from './views/pantry.js';
 import { renderFamily } from './views/family.js';
 import { renderGroups } from './views/groups.js';
 import { renderFamilyBox } from './views/family_box.js';
+import { boxHome } from './views/box_pills.js';
 import { openFeedback } from './views/feedback.js';
 
 const root = document.getElementById('app');
@@ -80,8 +81,8 @@ function signInScreen() {
 function shell(content, current) {
   return [
     h('header.top.no-print',
-      h('a.brand', { href: '#/box' }, 'Coquina'),
-      h('nav', NAV.map(([href, label]) => h('a', { href, class: href === `#/${current}` ? 'on' : '', 'aria-current': href === `#/${current}` ? 'page' : null }, label))),
+      h('a.brand', { href: boxHome() }, 'Coquina'),
+      h('nav', NAV.map(([href, label]) => h('a', { href: href === '#/box' ? boxHome() : href, class: href === `#/${current}` ? 'on' : '', 'aria-current': href === `#/${current}` ? 'page' : null }, label))),
       // The app's "Feedback" pill at the far right of the top bar.
       h('button.feedback-pill', { type: 'button', onclick: () => openFeedback(route().name) }, 'Feedback')),
     state.error ? h('div.banner.no-print', { role: 'alert' }, state.error) : null,
@@ -142,6 +143,12 @@ function render(fromData = false) {
   }
   // A dialog is open: let it be (it re-reads state when it closes).
   if (document.querySelector('dialog[open]')) return;
+  // Landing with no page named: the family box for someone in a family (Todd, 2026-12-01). Wait for the family to load
+  // so the page doesn't open on My box and then jump.
+  if (!location.hash.replace(/^#\/?/, '')) {
+    if (!state.loaded.family) { clear(root, h('div.loading', 'Coquina')); return; }
+    history.replaceState(null, '', boxHome());
+  }
   const r = route();
   if (fromData === true && location.hash === lastRoute && (r.name === 'add' || r.name === 'cookbook') && root.querySelector('#main')) {
     if (r.name === 'cookbook') refreshCookbook(); // redraw the cover and pages (family name, plan) and leave the form be
