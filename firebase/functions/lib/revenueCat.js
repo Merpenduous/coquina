@@ -50,18 +50,26 @@ async function applyRevenueCatEvent(db, event, { resolveUid = existingUid } = {}
       return { status: 'unassigned', id };
     }
     tx.set(purchaseRef, record, { merge: true });
+    // Todd 2026-12-01 ("add a $5 limit to testers"): a test purchase (SANDBOX: TestFlight, nobody is charged) still
+    // credits its actions, so testers can try the features, but is marked (testBought / testRefunded) and never
+    // raises the app-wide caps. bought still counts it, as before (cloud sync is unchanged; see the PR).
+    const test = ledger.isTestEnvironment(event.environment) || ledger.isTestEnvironment(existing && existing.environment);
     if (plan.delta !== 0) {
       const field = plan.delta > 0 ? 'bought' : 'refunded';
-      tx.set(db.doc(PATHS.actions(owner)), {
+      const change = {
         balance: FieldValue.increment(plan.delta), [field]: FieldValue.increment(Math.abs(plan.delta)),
         updatedAt: FieldValue.serverTimestamp(),
-      }, { merge: true });
-      // Packs sold this month raise this month's caps (and a refund lowers them again).
-      tx.set(globalRef, { packActions: FieldValue.increment(plan.delta),
-        bonusMicros: FieldValue.increment(Math.sign(plan.delta) * ledger.bonusMicrosFor(Math.abs(plan.delta))),
-        month: quota.monthKey(now) }, { merge: true });
+      };
+      if (test) change[plan.delta > 0 ? 'testBought' : 'testRefunded'] = FieldValue.increment(Math.abs(plan.delta));
+      tx.set(db.doc(PATHS.actions(owner)), change, { merge: true });
+      // Real packs sold this month raise this month's caps (and a refund lowers them again). Test packs do neither.
+      if (!test) {
+        tx.set(globalRef, { packActions: FieldValue.increment(plan.delta),
+          bonusMicros: FieldValue.increment(Math.sign(plan.delta) * ledger.bonusMicrosFor(Math.abs(plan.delta))),
+          month: quota.monthKey(now) }, { merge: true });
+      }
     }
-    return { status: action, id, delta: plan.delta };
+    return { status: action, id, delta: plan.delta, test };
   });
 }
 

@@ -37,6 +37,12 @@ const AI_LIMITS = Object.freeze({
    *  (UTC), from the cost ledger (aiCosts/{YYYY-MM}/people/{uid}), so one huge Tidy everything cannot use up the whole
    *  app's month. Paid pack use is not counted against it (it has its own $5/day backstop). null = no per-account cap. */
   accountMonthlyDollars: 10,
+  /** Todd 2026-12-01: "add a $5 limit to testers". Apple does not charge for purchases made in TestFlight (RevenueCat
+   *  environment SANDBOX), and the public TestFlight link is open to anyone. An account whose packs are ALL test packs
+   *  (ledger.isTesterOnly) may spend at most this many dollars of AI per calendar month (UTC), read from the same cost
+   *  ledger as accountMonthlyDollars (aiCosts/{YYYY-MM}/people/{uid}). Family accounts keep accountMonthlyDollars; anyone
+   *  with a real (PRODUCTION) pack has no tester cap. null = no tester cap. */
+  testerMonthlyDollars: 5,
   /** Longest payload (characters of JSON) accepted from the app. A recipe is a few KB. */
   maxPayloadChars: 20000,
   /** Todd's change (app 1.0.10): a "scan" payload carries up to [scanMaxImages] downscaled JPEG photos (base64). */

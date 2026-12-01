@@ -213,13 +213,17 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       month: db.collection(PATHS.usageCollection).doc(ledger.paidUsageId(quota.monthKey(now))),
       user: db.collection(PATHS.usageCollection).doc(ledger.paidUserUsageId(auth.uid, quota.dayKey(now))),
     };
+    const personRef = accountCostRef(auth.uid, now);
     const outcome = await db.runTransaction(async (tx) => {
-      const [actionsSnap, paidSnap, userSnap] = await Promise.all([
-        tx.get(actionsRef), tx.get(paidRefs.month), tx.get(paidRefs.user)]);
+      const [actionsSnap, paidSnap, userSnap, personSnap] = await Promise.all([
+        tx.get(actionsRef), tx.get(paidRefs.month), tx.get(paidRefs.user), tx.get(personRef)]);
       const balance = (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0;
+      // Todd 2026-12-01 ("add a $5 limit to testers"): only test packs = this month's AI_LIMITS.testerMonthlyDollars.
       const decision = ledger.decidePaid({ balance, cost,
         paidSpentMicros: paidSnap.exists ? Number(paidSnap.get('spentMicros')) || 0 : 0,
-        userDaySpentMicros: userSnap.exists ? Number(userSnap.get('spentMicros')) || 0 : 0 });
+        userDaySpentMicros: userSnap.exists ? Number(userSnap.get('spentMicros')) || 0 : 0,
+        tester: ledger.isTesterOnly(actionsSnap.exists ? actionsSnap.data() : null),
+        accountSpentMicros: personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0 });
       if (!decision.allowed) return { ...decision, balance };
       tx.set(actionsRef, { balance: balance - cost, used: FieldValue.increment(cost),
         updatedAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -230,6 +234,11 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     if (!outcome.allowed && outcome.reason === 'paused') {
       console.warn('aiRequest paid backstop reached', outcome.which);
       return { refused: { ok: false, reason: 'paused', message: ledger.PAUSED_MESSAGE, counted: false,
+        remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), cost, resetsOn } };
+    }
+    if (!outcome.allowed && outcome.reason === 'tester') {
+      // 'limit' is a reason every app version already shows as a limit with its reset date (no app change needed).
+      return { refused: { ok: false, reason: 'limit', message: quota.testerMessage(now), counted: false,
         remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), cost, resetsOn } };
     }
     if (!outcome.allowed) {
@@ -449,6 +458,14 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
   // Phase 8 (app 1.0.13): `ledger: true` + `balance` tell a new app the person's actions; used/limit stay for apps up
   // to 1.0.12, which show "N of M left this month" (for a pack buyer that reads "balance of balance").
   if (!plus) {
+    // Todd 2026-12-01 ("add a $5 limit to testers"): an account with only test packs also gets testerLeft, the uses its
+    // $5 month still allows (spend room / useEstimateDollars). balance stays the actions held (the app shows it).
+    if (quota.testerCapMicros() != null && ledger.isTesterOnly(actionsSnap.exists ? actionsSnap.data() : null)) {
+      const personSnap = await accountCostRef(auth.uid, now).get();
+      const testerLeft = quota.testerUsesLeft(personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0);
+      return { used: 0, limit: balance, remaining: Math.min(balance, testerLeft), plus: false, source: null, resetsOn,
+        ledger: true, balance, tester: true, testerLeft };
+    }
     return { used: 0, limit: balance, remaining: balance, plus: false, source: null, resetsOn, ledger: true, balance };
   }
   const { userRef, identityRef, globalRef } = usageRefs(auth, now);

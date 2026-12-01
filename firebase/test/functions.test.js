@@ -268,6 +268,38 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     assert.equal((await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, buyer)).body.result.ok, true);
   });
 
+  // Todd 2026-12-01 ("add a $5 limit to testers"): only test (SANDBOX) packs = $5 of AI a month (aiCosts people micros).
+  it('tester cap: test packs only stop at $5 this month; a real buyer and family do not', async () => {
+    const cap = quota.testerCapMicros();
+    const setLedger = (u, data) => seed((f) => setDoc(doc(f, `users/${u.uid}/entitlements/actions`), data));
+    const setSpent = (u, micros) => seed((f) => setDoc(doc(f, `aiCosts/${month()}/people/${u.uid}`), { micros, uid: u.uid }));
+    const tester = newUser();
+    await setLedger(tester, { balance: 75, bought: 75, testBought: 75 });
+    await setSpent(tester, cap - 1);
+    const ok = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, tester)).body.result;
+    assert.deepEqual({ ok: ok.ok, balance: ok.balance }, { ok: true, balance: 74 });
+    const q1 = (await callCallable('getQuota', null, tester)).body.result;
+    assert.deepEqual({ balance: q1.balance, tester: q1.tester, remaining: q1.remaining }, { balance: 74, tester: true, remaining: 0 });
+    await setSpent(tester, cap);
+    const r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, tester)).body.result;
+    assert.deepEqual({ ok: r.ok, reason: r.reason, balance: r.balance, counted: r.counted }, { ok: false, reason: 'limit', balance: 74, counted: false });
+    assert.match(r.message, /Test packs include up to \$5/);
+    assert.equal((await read(`users/${tester.uid}/entitlements/actions`)).balance, 74, 'nothing charged');
+    const fresh = newUser();
+    await setLedger(fresh, { balance: 75, bought: 75, testBought: 75 });
+    assert.equal((await callCallable('getQuota', null, fresh)).body.result.testerLeft, quota.testerUsesLeft(0));
+    const real = newUser();
+    await setLedger(real, { balance: 75, bought: 150, testBought: 75 });
+    await setSpent(real, cap * 3);
+    assert.equal((await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, real)).body.result.ok, true);
+    const fam = newUser();
+    await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [fam.uid] }));
+    await setLedger(fam, { balance: 75, bought: 75, testBought: 75 });
+    await setSpent(fam, cap);
+    assert.equal((await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, fam)).body.result.ok, true,
+      'family keeps its own $10 rule');
+  });
+
   it('a repeated requestId (2026-12-01) gets the first answer back and is charged once', async () => {
     const buyer = newUser();
     await giveActions(buyer, 5);
@@ -426,12 +458,16 @@ describe('RevenueCat webhook (packs credit the ledger)', { skip: skip || (authEm
   it('credits a pack once, even when RevenueCat sends the event again', async () => {
     const u = await createAuthUser(`buyer${Date.now()}@example.com`);
     const e = event(u.uid);
+    const globalPath = `usage/${quota.globalUsageId()}`;
+    const packsBefore = (await read(globalPath))?.packActions ?? 0;
     const first = await postWebhook(e);
     assert.equal(first.status, 200);
     assert.equal(first.body.status, 'credit');
     assert.equal((await postWebhook({ ...e, id: `${e.id}b` })).body.status, 'repeat');
     const acts = await read(`users/${u.uid}/entitlements/actions`);
-    assert.deepEqual({ balance: acts.balance, bought: acts.bought }, { balance: 75, bought: 75 });
+    assert.deepEqual({ balance: acts.balance, bought: acts.bought, testBought: acts.testBought },
+      { balance: 75, bought: 75, testBought: 75 }, 'a SANDBOX pack credits and is marked as a test pack');
+    assert.equal((await read(globalPath))?.packActions ?? 0, packsBefore, 'a test pack never raises the app-wide caps');
     const p = await read(`purchases/PLAY_STORE_${e.transaction_id}`);
     assert.deepEqual({ uid: p.uid, actions: p.actions, refunded: p.refunded }, { uid: u.uid, actions: 75, refunded: false });
     // and the buyer can now use it
