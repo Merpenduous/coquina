@@ -489,6 +489,15 @@ export function normalizeInviteCode(s) {
   return /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/.test(c) ? c : null;
 }
 
+/** The code box as the person types (Todd 2026-12-01, same as the app's formatCodeInput): capitals, the hyphen put in
+ *  after four characters, at most 8 characters. A pasted link is left alone. */
+export function formatCodeInput(s) {
+  const t = String(s || '');
+  if (/[/:.]/.test(t)) return t;
+  const raw = t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  return raw.length > 4 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw;
+}
+
 // ------------------------------------------------------------------ meal trains (groups/{g}/mealTrains, app 1.0.33)
 
 /** Bit 0 = Monday .. bit 6 = Sunday (MealTrainLogic.maskBit). weekdayOf gives 0 = Sunday. */

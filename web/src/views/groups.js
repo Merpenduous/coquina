@@ -7,7 +7,7 @@ import { state, uid } from '../store.js';
 import {
   call, createGroup, rotateGroupInvite, leaveGroup, deleteGroup, renameGroup, watchGroupRecipes, createDoc, familyEnabled,
 } from '../firebase.js';
-import { normalizeInviteCode, newRecipeFields } from '../model.js';
+import { normalizeInviteCode, formatCodeInput, newRecipeFields } from '../model.js';
 import { offerMerge } from './family.js';
 import { photoInto } from './box.js';
 import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.js';
@@ -23,7 +23,7 @@ const plainMessage = (e) => String(e?.message || '').replace(/^.*?:\s*/, '');
 /** One code box for every invite: a family's first, then a group's. */
 export async function joinWithCode(raw) {
   const code = normalizeInviteCode(raw);
-  if (!code) { toast('An invite code is 8 letters and numbers, like ABCD2345.'); return false; }
+  if (!code) { toast('An invite code is 8 letters and numbers with a hyphen in the middle, like ABCD-2345.'); return false; }
   if (familyEnabled) {
     try {
       const res = await call('joinFamily', { code });
@@ -112,9 +112,11 @@ export function renderGroups(main, arg, rest = []) {
   }
   if (arg && arg !== 'join') return renderGroup(main, arg);
   const groups = [...(state.groups?.values() || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  const code = h('input', { placeholder: 'ABCD2345', maxlength: 12, 'aria-label': 'Invite code', autocapitalize: 'characters', 'data-keep': 'g-code' });
+  // maxlength was 12, which cut off a pasted link; the hyphen goes in by itself as you type (Todd 2026-12-01).
+  const code = h('input', { placeholder: 'ABCD-2345', maxlength: 300, 'aria-label': 'Invite code', autocapitalize: 'characters', 'data-keep': 'g-code' });
+  code.addEventListener('input', () => { const f = formatCodeInput(code.value); if (f !== code.value) code.value = f; });
   const preset = /^#\/groups\/join\/([A-Za-z0-9-]{8,9})$/.exec(location.hash);
-  if (preset) code.value = preset[1];
+  if (preset) code.value = formatCodeInput(preset[1]);
 
   add(main,
     h('div.page-head', h('div.tools', h('button.btn', { onclick: createDialog }, '+ Create a group'))),
@@ -127,7 +129,7 @@ export function renderGroups(main, arg, rest = []) {
         h('span.muted', `${n} member${n === 1 ? '' : 's'}${g.ownerUid === uid() ? ' · you run it' : ''}`));
     })) : h('p.muted', state.loaded.groups ? 'No other groups yet.' : 'Loading…'),
     h('section.panel', h('h2', 'Join with a code'),
-      h('p.muted', 'A family invite or a group invite: paste the code or the link you were sent.'),
+      h('p.muted', 'A family invite or a group invite. Type the code with its hyphen, like ABCD-2345 (the hyphen goes in by itself), or paste the link you were sent.'),
       h('form.addbar', {
         onsubmit: async (e) => {
           e.preventDefault();
