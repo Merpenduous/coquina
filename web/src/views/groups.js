@@ -13,6 +13,9 @@ import { offerMerge } from './family.js';
 import { photoInto } from './box.js';
 import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.js';
 import { MEAL_TRAINS_ON } from '../features.js';
+import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
+import { addFieldsToFamily } from './family_box.js';
+import { pulledSource } from '../family_box.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, unsub: null };
 
@@ -242,8 +245,8 @@ function renderGroup(main, gid) {
     h('section.panel', h('h2', `Shared recipes (${shared.length})`),
       shared.length ? h('ul.shared-recipes', shared.map((r) => h('li',
         photoInto(h('span.sr-tile'), r),
-        h('span', h('strong', r.title || 'Untitled'), h('span.muted.small', r.ownerName ? ` shared by ${r.ownerName}` : '')),
-        r.ownerUid === uid() ? h('span.muted.small', 'yours') : h('button.btn.ghost.small', { onclick: () => saveToBox(r) }, 'Save to my box'))))
+        h('span', h('strong', r.title || 'Untitled'), h('span.muted.small', r.ownerUid === uid() ? ' yours' : r.ownerName ? ` shared by ${r.ownerName}` : '')),
+        h('button.btn.ghost.small', { onclick: () => copyShared(gid, r) }, 'Copy to…'))))
         : h('p.muted', 'Nothing shared yet. Recipes are shared to a group from the app.')),
     MEAL_TRAINS_ON ? groupTrainsSection(g) : null,
     h('section.panel', h('h2', `Members (${members.length})`),
@@ -281,6 +284,25 @@ async function removeGroup(g) {
   try { await deleteGroup(g); location.hash = '#/groups'; toast('Group deleted.'); } catch { toast("Couldn't delete it."); }
 }
 
+/** Copy to… (Todd, 2026-12-01; was Save to my box): My box, the family box or another group. Skips a box that
+ * already has it; the family box goes through Add, so the owner approves a member's copy. */
+async function copyShared(gid, r) {
+  const key = await pickDestination({ group: gid });
+  if (!key) return;
+  try {
+    if (key === 'mine') {
+      if (inMyBox(r)) toast('My box already has this recipe, so it was skipped.');
+      else await saveToBox(r);
+    } else if (key === 'family') {
+      toast(await addFieldsToFamily([newRecipeFields(pulledSource(r), Date.now())]));
+    } else {
+      toast(await copyToGroup(key.slice('group:'.length), r));
+    }
+  } catch {
+    toast("Couldn't copy it. Check your connection.");
+  }
+}
+
 /** A group's shared copy into the person's own box, as a new recipe. */
 async function saveToBox(r) {
   try {
@@ -291,7 +313,7 @@ async function saveToBox(r) {
       steps: r.steps || [], tags: r.tags || [], courses: r.courses || [], notes: '',
     }, Date.now());
     const id = await createDoc(uid(), 'recipes', f);
-    toast(`Saved "${r.title}" to your recipe box`, { action: 'Open', onAction: () => { location.hash = `#/recipe/${encodeURIComponent(id)}`; } });
+    toast(`Copied "${r.title}" to My box`, { action: 'Open', onAction: () => { location.hash = `#/recipe/${encodeURIComponent(id)}`; } });
   } catch {
     toast("Couldn't save it. Check your connection.");
   }
