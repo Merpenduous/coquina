@@ -98,7 +98,9 @@ export function signInApple() {
   return small() && !isEmulator ? signInWithRedirect(auth, p) : signInWith(p);
 }
 
-export function signOutNow() {
+export async function signOutNow() {
+  // Family box photos kept in this browser (family_photos.js) leave with the person.
+  try { if (typeof caches !== 'undefined') await caches.delete('coquina-family-photos-v1'); } catch { /* none kept */ }
   return signOut(auth);
 }
 

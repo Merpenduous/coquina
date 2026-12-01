@@ -8,6 +8,25 @@ import { state, uid, changed } from '../store.js';
 import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto } from '../firebase.js';
 import { newRecipeFields, minutesText, familyOwner } from '../model.js';
 import { familyBoxItems, familyBoxMembers, pulledSource, recipeForFamily, fingerprint } from '../family_box.js';
+import { familyPhotoUrl } from '../family_photos.js';
+import { whenNearScreen } from './box.js';
+
+/** The family recipe's photo over its letter tile, asked for once [box] nears the screen (at once when [lazy] is off). */
+function familyPhotoInto(box, id, title, { lazy = true } = {}) {
+  box.classList.add('photo-box');
+  box.append(letterTile(title));
+  const fid = state.familyId;
+  const load = () => familyPhotoUrl(fid, id).then((url) => {
+    if (!url) return;
+    const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, referrerpolicy: 'no-referrer' });
+    i.onload = () => i.classList.add('loaded');
+    i.onerror = () => i.remove();
+    box.append(i);
+  });
+  if (lazy) whenNearScreen(box, load);
+  else load();
+  return box;
+}
 
 const ui = { q: '', picked: new Set() };
 const watching = { fid: null, unsub: null, parts: [], loaded: false };
@@ -183,7 +202,7 @@ function card(x) {
   const mins = x.entry.m ? minutesText(x.entry.m) : null;
   return h('div.card-wrap',
     h('a.card', { href: `#/familybox/${encodeURIComponent(x.key)}` },
-      h('div.card-photo.photo-box', letterTile(x.entry.t)),
+      x.entry.ph ? familyPhotoInto(h('div.card-photo'), x.key, x.entry.t) : h('div.card-photo.photo-box', letterTile(x.entry.t)),
       h('div.card-text',
         h('div.card-title', { title: x.entry.t }, x.entry.t),
         h('div.card-meta', h('span', x.addedByName), mins ? h('span', mins) : null))));
@@ -208,6 +227,7 @@ function renderOne(main, id) {
   const canRemove = got.addedBy === uid() || familyOwner(state.family) === uid();
   add(main, head,
     h('article.recipe',
+      entry?.ph ? familyPhotoInto(h('div.hero-photo', { style: 'max-width: 380px; margin-bottom: 16px' }), id, r.title, { lazy: false }) : null,
       h('h2', r.title),
       r.description ? h('p.muted', r.description) : null,
       h('p', btn, canRemove ? h('button.btn.ghost', { type: 'button', style: 'margin-left: 8px', onclick: () => remove(id) }, 'Remove from family recipes') : null),
