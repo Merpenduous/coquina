@@ -318,6 +318,54 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal(await code({ familyId: 'f1', ownerUid: 'bob', recipeId: 'r1' }, 'ann'), 'NOT_FOUND');
     });
 
+    it('standalone family box: add, de-duplicate across members, update own, remove (adder or owner), pull, export; members read only the titles', async () => {
+      await seedFamily();
+      await seed((f) => setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f9' }));
+      const soup = { title: 'Soup', ingredients: [{ raw: '1 onion', name: 'onion' }], steps: [{ text: 'Cook' }], rating: 5, notes: 'mine' };
+      const add = await callCallable('addToFamilyBox', { recipes: [{ fields: soup }, { fields: { title: 'Pie' } }, { fields: { title: ' ' } }] }, { uid: 'bob' });
+      assert.equal(add.status, 200, JSON.stringify(add.body));
+      const r = add.body.result;
+      assert.deepEqual([r.added, r.updated, r.invalid], [2, 0, 1]);
+      assert.deepEqual(r.results.map((x) => x.outcome), ['added', 'added', 'invalid']);
+      const soupId = r.results[0].id;
+      // ann adds the same soup (her own copy, written differently): a duplicate, nothing changes
+      const dup = await callCallable('addToFamilyBox', { recipes: [{ fields: { ...soup, title: 'soup', rating: 1 } }] }, { uid: 'ann' });
+      assert.deepEqual(dup.body.result.results, [{ outcome: 'duplicate', id: soupId }]);
+      assert.equal((await read(`${F}/familyBox/${soupId}`)).addedBy, 'bob');
+      // bob adds it again: his family copy is updated
+      const again = await callCallable('addToFamilyBox', { recipes: [{ fields: { ...soup, description: 'better' } }] }, { uid: 'bob' });
+      assert.equal(again.body.result.results[0].outcome, 'updated');
+      const stored = await read(`${F}/familyBox/${soupId}`);
+      assert.equal(stored.fields.description, 'better');
+      assert.equal(stored.fields.rating, undefined);
+      assert.equal(stored.fields.notes, undefined);
+      // titles: members read, nobody writes, outsiders nothing; the recipes themselves are server only
+      await assertSucceeds(getDocs(collection(db('ann'), `${F}/familyBoxIndex`)));
+      const idx = await read(`${F}/familyBoxIndex/0`);
+      assert.deepEqual(idx.entries.map((e) => e.t).sort(), ['Pie', 'Soup']);
+      await assertFails(getDocs(collection(db('cat'), `${F}/familyBoxIndex`)));
+      await assertFails(setDoc(doc(db('ann'), `${F}/familyBoxIndex/0`), { part: 0, entries: [] }));
+      await assertFails(getDoc(doc(db('ann'), `${F}/familyBox/${soupId}`)));
+      await assertFails(setDoc(doc(db('ann'), `${F}/familyBox/x`), { fields: { title: 'x' } }));
+      // pull and export
+      const pull = await callCallable('familyBoxRecipe', { id: soupId }, { uid: 'ann' });
+      assert.equal(pull.body.result.recipe.title, 'Soup');
+      assert.equal(pull.body.result.addedByName, 'Bob');
+      const ex = await callCallable('familyBoxExport', {}, { uid: 'ann' });
+      assert.equal(ex.body.result.recipes.length, 2);
+      assert.equal(ex.body.result.next, null);
+      assert.equal((await callCallable('familyBoxRecipe', { id: soupId }, { uid: 'cat' })).body.error?.status, 'PERMISSION_DENIED');
+      // remove: not by another member; by the owner (ann created f1) yes
+      const pieId = r.results[1].id;
+      await seed((f) => updateDoc(doc(f, F), { memberUids: ['ann', 'bob', 'cat'], 'members.cat': member('Cat') }));
+      await seed((f) => setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f1' }));
+      assert.equal((await callCallable('removeFromFamilyBox', { ids: [pieId] }, { uid: 'cat' })).body.error?.status, 'PERMISSION_DENIED');
+      const ok = await callCallable('removeFromFamilyBox', { ids: [pieId] }, { uid: 'ann' });
+      assert.deepEqual(ok.body.result, { removed: 1 });
+      assert.equal(await read(`${F}/familyBox/${pieId}`), null);
+      assert.deepEqual((await read(`${F}/familyBoxIndex/0`)).entries.map((e) => e.t), ['Soup']);
+    });
+
     it('leaveFamily: you leave; any member removes another; the last one out deletes the family and its data', async () => {
       await seedFamily();
       await seed(async (f) => {
