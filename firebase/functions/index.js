@@ -639,7 +639,11 @@ const onIdeaCreated = onDocumentCreated({ document: 'ideas/{id}', region: REGION
 /** Every night at 03:00 US Central: classify the pending ideas (and, the first time, every idea never moderated). */
 const moderateIdeas = onSchedule({ schedule: '0 3 * * *', timeZone: 'America/Chicago', region: REGION,
   timeoutSeconds: 300 }, async () => {
-  const all = await db.collection('ideas').get();
+  // Todd 2026-12-01 (audit item 11): read only the ideas still pending, except one night a week, when every idea is
+  // looked at so one that never got a moderation field (its create trigger failed) is still caught.
+  const all = moderation.fullSweepDay(new Date())
+    ? await db.collection('ideas').get()
+    : await db.collection('ideas').where('moderation', '==', 'pending').get();
   const todo = all.docs.filter((x) => moderation.needsClassifying(x.data()));
   const counts = { looked: todo.length, approved: 0, rejected: 0, needs_human: 0, failedBatches: 0 };
   if (!todo.length) {

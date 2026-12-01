@@ -121,5 +121,9 @@ function moderationUpdate(v, now) {
 /** Ideas the nightly run looks at: pending, or (first run) never moderated at all. */
 const needsClassifying = (d) => Boolean(d) && (d.moderation === 'pending' || d.moderation === undefined);
 
+/** Todd 2026-12-01 (audit item 11): the night the whole ideas collection is read (Sunday, UTC); other nights only
+ *  pending ideas are. */
+const fullSweepDay = (now) => now.getUTCDay() === 0;
+
 module.exports = { MAX_PER_DAY, MAX_CHARS, BATCH, MODEL, VERDICTS, REASONS, SYSTEM_PROMPT, prefilter, ideaText, inert,
-  userMessage, parseVerdicts, moderationUpdate, needsClassifying };
+  userMessage, parseVerdicts, moderationUpdate, needsClassifying, fullSweepDay };

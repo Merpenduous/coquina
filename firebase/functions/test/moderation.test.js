@@ -79,3 +79,9 @@ describe('ideas moderation', () => {
     assert.match(src, /ideas moderation run/);
   });
 });
+
+it('audit item 11: the full sweep runs one night a week (Sunday UTC); other nights read pending ideas only', () => {
+  const { fullSweepDay } = require('../lib/moderation');
+  assert.equal(fullSweepDay(new Date(Date.UTC(2026, 11, 6, 9))), true); // Sunday
+  for (let d = 1; d <= 5; d++) assert.equal(fullSweepDay(new Date(Date.UTC(2026, 11, d, 9))), false);
+});
