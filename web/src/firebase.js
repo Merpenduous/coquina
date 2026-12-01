@@ -11,7 +11,7 @@ import {
   collection, doc, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
   deleteField, arrayRemove,
 } from 'firebase/firestore';
-import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL } from 'firebase/storage';
+import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { stampedWrite, newId, isLive } from './model.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
@@ -389,4 +389,34 @@ export async function photoUrlOf(recipe) {
   const promise = getDownloadURL(storageRef(storage, r)).catch(() => null);
   photoUrls.set(r, promise);
   return promise;
+}
+
+// ------------------------------------------------------------------ family recipe box (Todd, 2026-12-01)
+
+/**
+ * Every member's list of their recipe box, live: families/{fid}/boxes/{uid}_{part} = {owner, part, parts, entries:
+ * [{i, t, tg?, m?, s?, ph?}], at}. Titles only; one recipe comes through the familyRecipe callable.
+ */
+export function watchFamilyBoxes(fid, onChange, onError) {
+  return onSnapshot(collection(db, `families/${fid}/boxes`), (snap) => {
+    onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((l) => typeof l.owner === 'string' && l.id === `${l.owner}_${l.part}`));
+  }, onError);
+}
+
+/**
+ * A pulled recipe's photo (base64 JPEG from familyRecipe) backed up in the person's own Storage folder, named as the
+ * phones name it (the first 16 bytes of its SHA-256 in hex), so their phones show it too. The photoRef, or null.
+ */
+export async function backUpPulledPhoto(uid, recipeId, base64) {
+  try {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    if (!bytes.length || bytes.length > 512 * 1024) return null;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const hash = [...digest.subarray(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const path = `users/${uid}/recipes/${recipeId}/${hash}.jpg`;
+    await uploadBytes(storageRef(storage, path), bytes, { contentType: 'image/jpeg', cacheControl: 'private, max-age=31536000, immutable' });
+    return path;
+  } catch {
+    return null;
+  }
 }

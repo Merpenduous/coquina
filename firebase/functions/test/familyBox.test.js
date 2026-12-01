@@ -27,7 +27,7 @@ test('decideFamilyRecipe: a recipe the owner keeps out of the family box (not li
 test('shareableFields: drops the owner\'s own bookkeeping and a phone-only photo path', () => {
   const doc = {
     title: 'Soup', ingredients: [{ raw: '1 onion' }], steps: [{ text: 'Cook' }], tags: ['easy'],
-    _ts: { title: 1 }, isDeleted: false, photoRef: 'users/b/recipes/r1/' + 'a'.repeat(32) + '.jpg',
+    _ts: { title: 1 }, _m: { seconds: 1, nanoseconds: 0 }, isDeleted: false, photoRef: 'users/b/recipes/r1/' + 'a'.repeat(32) + '.jpg',
     favorite: true, rating: 5, easeRating: 3, cookedCount: 4, makeSecondsTotal: 60, makeTimedCount: 1, boxId: 'x', notes: 'mine',
     photo: '/data/user/0/app/files/photo.jpg',
   };

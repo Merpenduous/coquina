@@ -26,7 +26,7 @@ const ID_SHAPE = /^[A-Za-z0-9_-]{1,128}$/;
 const PHOTO_REF = /^users\/([A-Za-z0-9_-]{1,128})\/recipes\/([A-Za-z0-9_-]{1,128})\/([0-9a-f]{32})\.jpg$/;
 const MAX_PHOTO_BYTES = 512 * 1024;
 // Fields of the synced doc that are the owner's own bookkeeping, never handed to someone else.
-const PRIVATE_FIELDS = ['_ts', 'isDeleted', 'photoRef', 'favorite', 'rating', 'easeRating', 'cookedCount',
+const PRIVATE_FIELDS = ['_ts', '_m', 'isDeleted', 'photoRef', 'favorite', 'rating', 'easeRating', 'cookedCount',
   'makeSecondsTotal', 'makeTimedCount', 'boxId', 'notes'];
 
 const inEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
