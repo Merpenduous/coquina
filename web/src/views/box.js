@@ -1,9 +1,10 @@
 // Recipe box: search, course and favourite filters, cards.
-import { h, add, letterTile } from '../dom.js';
-import { state, recipeList } from '../store.js';
-import { photoUrlOf } from '../firebase.js';
+import { h, add, clear, letterTile, toast, confirmDialog } from '../dom.js';
+import { state, recipeList, uid } from '../store.js';
+import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
 import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
+import { makeSelection, selectable, inChunks, MOD_KEY } from '../multiselect.js';
 
 const FILTERS = [
   ['all', 'All'], ['fav', 'Favorites'], ['BREAKFAST', 'Breakfast'], ['LUNCH', 'Lunch'], ['DINNER', 'Dinner'],
@@ -11,7 +12,19 @@ const FILTERS = [
 ];
 const SORTS = [['recent', 'Recently added'], ['az', 'A to Z'], ['rated', 'Top rated'], ['cooked', 'Most cooked']];
 
-const ui = { q: '', filter: 'all', sort: 'recent' };
+const ui = { q: '', filter: 'all', sort: 'recent', sel: new Set() };
+
+// Mass delete (Todd, 2026-12-01: "add a proper mass delete", "shift click to get multiple"). Ctrl-click (Cmd on a
+// Mac) picks a recipe or takes it out, Shift-click picks a run, "Select all" picks everything the search and filter
+// show; a pick survives a new search, so several searches can add to one selection. Ctrl-clicking a card selects it
+// rather than opening a new tab (middle-click still does). Delete is the same tombstone as deleting one recipe, so
+// every device drops it, and one Undo brings the whole batch back: the phone keeps a deleted recipe's row and photo
+// file (it only hides it), so its photo returns with it.
+let redrawBox = () => {};
+let deleting = null; // { done, total } while a mass delete runs
+const sel = makeSelection('box', ui.sel, () => redrawBox());
+const CARD_NATIVE = 'select, textarea, input:not([type=checkbox])';
+const UNDO_MS = 30000;
 
 /** Each recipe's searchable text, made once per recipe object (a changed recipe arrives as a new object), not again
  * for every recipe on every letter typed. */
@@ -115,13 +128,17 @@ export function renderBox(main) {
   const all = recipeList();
   const grid = h('div.grid');
   const count = h('p.muted');
+  const bar = h('div.selbar.ms-bar.box-selbar', { role: 'toolbar', 'aria-label': 'Selected recipes' });
+  const allIds = new Set(all.map((r) => r.id));
 
   const draw = () => {
     let list = all.filter((r) => matches(r, ui.q));
     if (ui.filter === 'fav') list = list.filter((r) => r.favorite);
     else if (ui.filter !== 'all') list = list.filter((r) => (r.courses || []).includes(ui.filter));
     list = sortRecipes(list, ui.sort);
-    grid.replaceChildren(...list.map((r) => recipeCard(r)));
+    sel.setOrder(list.map((r) => r.id), { prune: false, exists: (id) => allIds.has(id) });
+    grid.replaceChildren(...list.map((r) => selectable(recipeCard(r), sel, r.id, { drag: false, native: CARD_NATIVE })));
+    drawBar(bar, all, list, draw);
     count.textContent = list.length === all.length ? `${all.length} recipes` : `${list.length} of ${all.length} recipes`;
     if (!list.length) {
       grid.append(h('div.empty', all.length
@@ -134,8 +151,9 @@ export function renderBox(main) {
   const chips = h('div.chips', FILTERS.map(([f, label]) =>
     h('button.chip', { dataset: { f }, onclick: () => { ui.filter = f; draw(); } }, label)));
 
-  add(main, 
-    h('div.page-head',
+  redrawBox = draw;
+  add(main,
+    h('div.page-head.ms-keep',
       h('h1', 'Recipe box'),
       h('div.tools',
         h('input.search', {
@@ -146,10 +164,64 @@ export function renderBox(main) {
         // Todd (2026-12-01): everyone else's recipes in the family, to pull a copy from.
         state.familyId ? h('a.btn.ghost', { href: '#/familybox' }, 'Family box') : null)),
     // Todd (2026-12-01): the sort sits at the far right of the pill bar, which keeps the header on one line.
-    h('div.pillbar', chips,
+    h('div.pillbar.ms-keep', chips,
       h('select.sort', { 'aria-label': 'Sort', onchange: (e) => { ui.sort = e.target.value; draw(); } },
         SORTS.map(([v, l]) => h('option', { value: v, selected: ui.sort === v ? true : null }, l)))),
-    count, grid);
+    count, all.length ? bar : null, grid);
   if (!state.loaded.recipes) grid.append(h('div.empty', 'Loading your recipes…'));
   else draw();
+}
+
+/** The count, Select all, Clear and Delete; with nothing picked, how to pick; while deleting, how far it is. */
+function drawBar(bar, all, list, draw) {
+  if (deleting) {
+    bar.replaceChildren(h('strong', `Deleting ${deleting.done} of ${deleting.total}…`));
+    return;
+  }
+  const shown = new Set(list.map((r) => r.id));
+  const picked = all.filter((r) => ui.sel.has(r.id));
+  const hidden = picked.filter((r) => !shown.has(r.id)).length;
+  const allShown = list.length > 0 && list.every((r) => ui.sel.has(r.id));
+  clear(bar,
+    picked.length ? h('strong', `${picked.length} selected`)
+      : h('span.muted.small', `${MOD_KEY}-click recipes to pick several, Shift-click for a run of them.`),
+    hidden ? h('span.muted.small', `(${hidden} not shown by this search or filter)`) : null,
+    h('span.selbar-actions',
+      list.length && !allShown ? h('button.btn.ghost.small', {
+        onclick: () => { for (const r of list) ui.sel.add(r.id); draw(); },
+      }, list.length === all.length ? `Select all ${list.length}` : `Select the ${list.length} shown`) : null,
+      picked.length ? h('button.btn.ghost.small', { onclick: () => sel.clear() }, 'Clear') : null,
+      picked.length ? h('button.btn.small.danger', { onclick: () => massDelete(picked) },
+        `Delete ${picked.length} recipe${picked.length === 1 ? '' : 's'}`) : null));
+}
+
+async function massDelete(list) {
+  const n = list.length;
+  const one = n === 1;
+  const ok = await confirmDialog(`Delete ${n} recipe${one ? '' : 's'}?`,
+    `${one ? 'It goes' : 'They go'} from your recipe box on every device, your phone included. Undo, offered for 30 seconds `
+    + `afterwards, brings ${one ? 'it' : 'them all'} back with ${one ? 'its' : 'their'} photos. After that there is no way `
+    + 'to get them back, on the website or on the phone.', `Delete ${n}`, true);
+  if (!ok) return;
+  const ids = list.map((r) => r.id);
+  ui.sel.clear();
+  sel.anchor = null;
+  deleting = { done: 0, total: n };
+  redrawBox();
+  const failed = new Set(await inChunks(ids, (id) => deleteDoc(uid(), 'recipes', id), {
+    onProgress: (d) => { if (deleting) deleting.done = d; redrawBox(); },
+  }));
+  deleting = null;
+  redrawBox();
+  const gone = ids.filter((id) => !failed.has(id));
+  if (!gone.length) { toast("Couldn't delete them. Check your connection."); return; }
+  toast(failed.size ? `Deleted ${gone.length} of ${n}. ${failed.size} couldn't be deleted; check your connection.`
+    : `Deleted ${n} recipe${one ? '' : 's'}`, { action: 'Undo', ms: UNDO_MS, onAction: () => restore(gone) });
+}
+
+/** Undo: the tombstones off again, the same as a single recipe's Undo. Anything that failed can be tried again. */
+async function restore(ids) {
+  const failed = await inChunks(ids, (id) => pushFields(uid(), 'recipes', id, { isDeleted: false }));
+  if (!failed.length) { toast(`Brought back ${ids.length} recipe${ids.length === 1 ? '' : 's'}`); return; }
+  toast(`Couldn't bring back ${failed.length}. Check your connection.`, { action: 'Try again', ms: UNDO_MS, onAction: () => restore(failed) });
 }
