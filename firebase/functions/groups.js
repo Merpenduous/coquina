@@ -180,6 +180,12 @@ const inviteToGroup = onCall({ region: REGION, enforceAppCheck: AI_ENFORCE_APP_C
   const knows = group ? await sharesWith(db, uid, toUid) : false;
   const decision = decideInvite({ group, uid, toUid, knows, invite, code, now: Date.now() });
   if (!decision.ok) throw new HttpsError(decision.code, decision.message);
+  await deliverGroupInvite({ db, groupId, group, code, uid, auth: request.auth, toUid });
+  return { ok: true };
+});
+
+/** Writes groupInvites/{toUid}_{groupId} (an older invite to them is replaced). Throws when too many are waiting. */
+async function deliverGroupInvite({ db, groupId, group, code, uid, auth, toUid }) {
   const pending = await db.collection('groupInvites').where('groupId', '==', groupId).count().get();
   if (pending.data().count >= MAX_INVITES_PER_GROUP) {
     throw new HttpsError('resource-exhausted', 'This group has a lot of invites waiting already.');
@@ -189,12 +195,11 @@ const inviteToGroup = onCall({ region: REGION, enforceAppCheck: AI_ENFORCE_APP_C
     groupId,
     groupName: String(group.name || 'A group').slice(0, 60),
     fromUid: uid,
-    fromName: memberEntry(request.auth).name,
+    fromName: memberEntry(auth).name,
     code,
     createdAt: FieldValue.serverTimestamp(),
   });
-  return { ok: true };
-});
+}
 
-module.exports = { joinGroup, inviteToGroup, normalizeCode, decideJoin, decideInvite, INVITE_ALPHABET, INVITE_LENGTH,
-  MAX_MEMBERS };
+module.exports = { joinGroup, inviteToGroup, normalizeCode, decideJoin, decideInvite, sharesWith, deliverGroupInvite,
+  toMillis, INVITE_ALPHABET, INVITE_LENGTH, MAX_MEMBERS };

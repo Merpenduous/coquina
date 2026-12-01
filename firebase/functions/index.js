@@ -518,7 +518,9 @@ const deleteAccount = onCall({ ...aiCallableOptions(), timeoutSeconds: 300, cors
 const { joinGroup, inviteToGroup } = require('./groups');
 
 // Family (Todd, 2026-11-27): shared plan / grocery / meal wishes; membership only through these callables.
-const { createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced } = require('./families');
+const { createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced, familyInviteTo } = require('./families');
+// In-app invites by email (2026-12-01): never says whether the person has an account (invites.js).
+const { inviteByEmail } = require('./invites');
 // Family recipe box (Todd, 2026-12-01): one recipe from another member's box, checked here (familyBox.js).
 const { familyRecipe } = require('./familyBox');
 // Standalone family box (Todd, 2026-12-01): members add, move and pull family recipes (familyRecipes.js).
@@ -637,7 +639,11 @@ const onIdeaCreated = onDocumentCreated({ document: 'ideas/{id}', region: REGION
 /** Every night at 03:00 US Central: classify the pending ideas (and, the first time, every idea never moderated). */
 const moderateIdeas = onSchedule({ schedule: '0 3 * * *', timeZone: 'America/Chicago', region: REGION,
   timeoutSeconds: 300 }, async () => {
-  const all = await db.collection('ideas').get();
+  // Todd 2026-12-01 (audit item 11): read only the ideas still pending, except one night a week, when every idea is
+  // looked at so one that never got a moderation field (its create trigger failed) is still caught.
+  const all = moderation.fullSweepDay(new Date())
+    ? await db.collection('ideas').get()
+    : await db.collection('ideas').where('moderation', '==', 'pending').get();
   const todo = all.docs.filter((x) => moderation.needsClassifying(x.data()));
   const counts = { looked: todo.length, approved: 0, rejected: 0, needs_human: 0, failedBatches: 0 };
   if (!todo.length) {
@@ -871,6 +877,6 @@ const cleanFeedbackImages = onSchedule({ schedule: '30 3 * * *', timeZone: 'Amer
 });
 
 module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
-  familyStatus, switchFamily, setMemberAdvanced, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
+  familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
   stopBilling, onFamilyGroceryAdded, speak };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

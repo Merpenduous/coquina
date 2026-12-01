@@ -45,7 +45,7 @@ function manage(fid, g) {
     h('section.panel',
       h('div.row', h('h2', g.name || 'Friend group'), h('span.gc-kind', 'Friend Group'),
         h('button.btn.ghost.small', { style: 'margin-left:auto', onclick: () => rename(fid, g.name) }, 'Rename')),
-      h('p.muted', 'Everyone shares one recipe box: add from your own box, and pull a copy of anything into yours. '
+      h('p.muted', 'Everyone shares one recipe box: add from your own box, and copy anything into yours. '
         + 'Meal plans and grocery lists stay your own, and everyone keeps their own advanced features.')),
     h('section.panel',
       h('h2', 'Invite someone'),

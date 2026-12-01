@@ -393,6 +393,17 @@ export function watchGroups(uid, onChange, onError) {
   }, onError);
 }
 
+/** In-app invites addressed to [uid] (2026-12-01): 'groupInvites' or 'familyInvitesTo'; written only by the server. */
+export function watchInvites(uid, coll, onChange) {
+  return onSnapshot(query(collection(db, coll), where('toUid', '==', uid)),
+    (snap) => onChange(snap.docs.map((d) => ({ ...d.data(), id: d.id }))), () => onChange([]));
+}
+
+/** "No thanks", or done after joining: the invitee deletes their own invite (the rules allow only them). */
+export function dismissInvite(coll, id) {
+  return deleteDocHard(doc(db, coll, id));
+}
+
 const INVITE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const INVITE_DAYS = 30;
 export function newInviteCode() {

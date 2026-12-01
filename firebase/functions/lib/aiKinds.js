@@ -2,7 +2,7 @@
 //
 // The answer for each kind is exactly the stub's shape minus "stub" (plus "kind"), so the app sees the same fields
 // whether the stub or Claude answered. Only `simplify` is parsed by the app today
-// (AiBackedRecipeAi.parseSteps: {"steps": [string | {"text", "detail", "section"}]}, unknown keys ignored);
+// (AiBackedRecipeAi.parseSteps: {"steps": [string | {"text", "section"} ("detail" no longer sent since 2026-12-01)]}, unknown keys ignored);
 // the other kinds have no caller in the app yet, so their shapes follow the stub and can change with the app.
 //
 // Effort: 'low' for every kind. These are short cooking tasks whose output is fully pinned by a schema, and the app
@@ -77,61 +77,13 @@ const KINDS = Object.freeze({
       + 'The payload may have "sections", one heading per step in the same order ("" when a step has none). '
       + 'When it does, simplify each section on its own: keep the sections in their order, never merge steps from '
       + 'different sections into one step, give every section at least one step, and copy its heading exactly. '
+      // Todd 2026-12-01 ("build all your recommendations", item 7): no per-step "detail" (the ingredients a step
+      // uses) any more. The app works that list out itself from the recipe's ingredients (StepLinker), so asking the
+      // model to write it only cost output tokens. Older apps simply show no ingredient line under a simplified step.
       + 'Each step has "text" (one '
-      + 'or two short sentences), "detail" (the ingredients that step uses, comma-separated and lowercase, or "" '
-      + 'when there are none) and "section" (the heading of the section it belongs to, exactly as given, or "" '
+      + 'or two short sentences) and "section" (the heading of the section it belongs to, exactly as given, or "" '
       + 'when the payload has no sections or the step had none). If there are no steps, return an empty list.',
-    schema: obj({ steps: { type: 'array', items: obj({ text: str, detail: str, section: str }) } }),
-  },
-  ask: {
-    effort: 'low',
-    maxTokens: 3000,
-    prompt: 'The payload is a cooking question, possibly with a recipe for context. Answer in "answer" in at most '
-      + 'four short sentences. If it is not about food or cooking, say briefly that you can only help with cooking.',
-    schema: obj({ answer: str }),
-  },
-  substitute: {
-    effort: 'low',
-    maxTokens: 2000,
-    prompt: 'The payload names an ingredient (and maybe the recipe). Put one practical substitute in "substitute" '
-      + 'as a single sentence with the ratio, e.g. "Use plain yogurt in place of sour cream, one for one."',
-    schema: obj({ substitute: str }),
-  },
-  tags: {
-    effort: 'low',
-    maxTokens: 2000,
-    prompt: 'The payload is a recipe. Return 2 to 6 short Title Case tags in "tags" (meal, cuisine, main '
-      + 'ingredient, time such as "Under 30"). No diet or allergy tags unless the recipe states them.',
-    schema: obj({ tags: strArray }),
-  },
-  remix: {
-    effort: 'low',
-    maxTokens: 3000,
-    prompt: 'The payload is a recipe and maybe what the cook wants changed. Suggest one variation: a short "title" '
-      + 'and a "note" of at most three sentences saying what to change.',
-    schema: obj({ title: str, note: str }),
-  },
-  mealplan: {
-    effort: 'low',
-    maxTokens: 4000,
-    prompt: 'The payload lists recipes the family has and maybe the days to fill. Plan up to 7 days in "days": '
-      + 'each has "day" (as given, or Monday..Sunday), "recipe" (a title from the payload when possible) and a '
-      + 'short "note" ("" if none). Vary the meals.',
-    schema: obj({ days: { type: 'array', items: obj({ day: str, recipe: str, note: str }) } }),
-  },
-  cleanup: {
-    effort: 'low',
-    maxTokens: 3000,
-    prompt: 'The payload is an imported recipe. In "note", say in at most three short sentences what looks wrong '
-      + 'or missing (odd amounts, merged steps, missing times or temperatures), or "Looks tidy already."',
-    schema: obj({ note: str }),
-  },
-  mealtrain: {
-    effort: 'low',
-    maxTokens: 2000,
-    prompt: 'The payload describes a meal train (meals brought to a family) and maybe notes about them. Return 3 to '
-      + '5 meal ideas in "ideas", each a short phrase, that travel and reheat well.',
-    schema: obj({ ideas: strArray }),
+    schema: obj({ steps: { type: 'array', items: obj({ text: str, section: str }) } }),
   },
   // organize and tidy are written back into recipes, so lib/aiGuards.js also checks every answer.
   organize: {

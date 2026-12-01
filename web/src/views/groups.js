@@ -7,12 +7,16 @@ import { h, add, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid, friendGroupList } from '../store.js';
 import {
   call, createGroup, rotateGroupInvite, leaveGroup, deleteGroup, renameGroup, watchGroupRecipes, createDoc, familyEnabled,
+  dismissInvite,
 } from '../firebase.js';
-import { normalizeInviteCode, formatCodeInput, newRecipeFields } from '../model.js';
+import { normalizeInviteCode, formatCodeInput, newRecipeFields, looksLikeEmail, emailInviteSent, invitablePeople } from '../model.js';
 import { offerMerge } from './family.js';
 import { photoInto } from './box.js';
 import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.js';
 import { MEAL_TRAINS_ON } from '../features.js';
+import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
+import { addFieldsToFamily } from './family_box.js';
+import { pulledSource } from '../family_box.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, unsub: null };
 
@@ -23,10 +27,10 @@ function myName() {
 const plainMessage = (e) => String(e?.message || '').replace(/^.*?:\s*/, '');
 
 /** One code box for every invite: a family's first, then a group's. */
-export async function joinWithCode(raw) {
+export async function joinWithCode(raw, kind = null) {
   const code = normalizeInviteCode(raw);
   if (!code) { toast('An invite code is 8 letters and numbers with a hyphen in the middle, like ABCD-2345.'); return false; }
-  if (familyEnabled) {
+  if (familyEnabled && kind !== 'group') {
     try {
       const res = await call('joinFamily', { code });
       toast(res.alreadyMember ? `You're already in ${res.name}.` : `Welcome to ${res.name}!`);
@@ -99,6 +103,57 @@ async function createDialog() {
   }
 }
 
+/** In-app invites to you (2026-12-01): Join (the same join as a typed code, then the invite is cleared) or No thanks. */
+function invitesPanel() {
+  const gi = state.invites?.groups || [];
+  const fi = familyEnabled ? (state.invites?.family || []) : [];
+  if (!gi.length && !fi.length) return null;
+  const row = (text, note, join, no) => h('li',
+    h('span', h('strong', text), note ? h('span.muted.small', ` ${note}`) : null),
+    h('span.row', h('button.btn.small', { onclick: join }, 'Join'), h('button.btn.ghost.small', { onclick: no }, 'No thanks')));
+  return h('section.panel', h('h2', 'Invites for you'),
+    h('ul.invites', [
+      ...fi.map((i) => row(`${i.fromName || 'Someone'} invited you to their family, ${i.familyName || 'a family'}`,
+        'A family shares one meal plan and one grocery list. You keep your own recipes.',
+        async () => { if (await joinWithCode(i.code)) dismissInvite('familyInvitesTo', i.id).catch(() => {}); },
+        () => dismissInvite('familyInvitesTo', i.id).catch(() => toast("Couldn't clear it. Try again.")))),
+      ...gi.map((i) => row(`${i.fromName || 'Someone'} invited you to ${i.groupName || 'a group'}`, null,
+        async () => { if (await joinWithCode(i.code, 'group')) dismissInvite('groupInvites', i.id).catch(() => {}); },
+        () => dismissInvite('groupInvites', i.id).catch(() => toast("Couldn't clear it. Try again.")))),
+    ]));
+}
+
+/** "Invite someone in Coquina": people you already share a group or family with, and anyone by email. */
+export function inviteInAppSection({ people, inviteOne, inviteEmail, note }) {
+  const email = h('input', { type: 'email', placeholder: 'name@example.com', 'aria-label': 'Their email', autocapitalize: 'none', autocomplete: 'off', maxlength: 254 });
+  const out = h('p.muted.small', note);
+  const say = (m) => { out.textContent = m; };
+  return h('div.invite-in-app',
+    h('h3', 'Invite someone in Coquina'),
+    people.length ? h('ul.members', people.map((p) => h('li',
+      h('span.avatar', (p.name || '?')[0].toUpperCase()), h('span.member-name', p.name),
+      h('button.btn.ghost.small', {
+        onclick: async (e) => {
+          const b = e.currentTarget;
+          b.disabled = true;
+          try { await inviteOne(p.uid); say(`Invited ${p.name}. They'll see it in Coquina under Groups.`); } catch (err) { say(plainMessage(err) || "Couldn't send that invite."); }
+          b.disabled = false;
+        },
+      }, 'Invite')))) : null,
+    h('form.addbar', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const v = email.value.trim();
+        if (!looksLikeEmail(v)) { say("That email doesn't look right."); return; }
+        const btn = e.currentTarget.querySelector('button');
+        btn.disabled = true;
+        try { await inviteEmail(v); email.value = ''; say(emailInviteSent(v)); } catch (err) { say(plainMessage(err) || "Couldn't send that invite."); }
+        btn.disabled = false;
+      },
+    }, email, h('button.btn', { type: 'submit' }, 'Invite by email')),
+    out);
+}
+
 function familyCard() {
   if (!familyEnabled) return null;
   const f = state.family;
@@ -132,6 +187,7 @@ export function renderGroups(main, arg, rest = []) {
 
   add(main,
     h('div.page-head', h('div.tools', h('button.btn', { onclick: createDialog }, '+ Create a group'))),
+    invitesPanel(),
     familyCard(),
     h('h2.groups-head', 'Your groups'),
     groups.length || friends.length ? h('div.group-list',
@@ -196,12 +252,19 @@ function renderGroup(main, gid) {
           h('button.btn.ghost.small', { onclick: () => copy(pretty) }, 'Copy code'))) : h('p.muted', 'No live invite code.'),
       owner ? h('button.btn.ghost.small', {
         onclick: async () => { try { await rotateGroupInvite(g, uid()); toast('New invite code made; the old one stops working.'); } catch { toast("Couldn't make a new code."); } },
-      }, 'Make a new code') : null),
+      }, 'Make a new code') : null,
+      // 2026-12-01: invite inside Coquina (the server refuses without a live code, so only then).
+      pretty ? inviteInAppSection({
+        people: invitablePeople([...(state.groups?.values() || [])].filter((o) => o.id !== g.id), state.family, g.memberUids || [], uid()),
+        inviteOne: (toUid) => call('inviteToGroup', { groupId: g.id, toUid }),
+        inviteEmail: (email) => call('inviteByEmail', { groupId: g.id, email }),
+        note: 'They see the invite on their Groups page, here or in the app, with Join or No thanks.',
+      }) : null),
     h('section.panel', h('h2', `Shared recipes (${shared.length})`),
       shared.length ? h('ul.shared-recipes', shared.map((r) => h('li',
         photoInto(h('span.sr-tile'), r),
-        h('span', h('strong', r.title || 'Untitled'), h('span.muted.small', r.ownerName ? ` shared by ${r.ownerName}` : '')),
-        r.ownerUid === uid() ? h('span.muted.small', 'yours') : h('button.btn.ghost.small', { onclick: () => saveToBox(r) }, 'Save to my box'))))
+        h('span', h('strong', r.title || 'Untitled'), h('span.muted.small', r.ownerUid === uid() ? ' yours' : r.ownerName ? ` shared by ${r.ownerName}` : '')),
+        h('button.btn.ghost.small', { onclick: () => copyShared(gid, r) }, 'Copy to…'))))
         : h('p.muted', 'Nothing shared yet. Recipes are shared to a group from the app.')),
     MEAL_TRAINS_ON ? groupTrainsSection(g) : null,
     h('section.panel', h('h2', `Members (${members.length})`),
@@ -239,6 +302,25 @@ async function removeGroup(g) {
   try { await deleteGroup(g); location.hash = '#/groups'; toast('Group deleted.'); } catch { toast("Couldn't delete it."); }
 }
 
+/** Copy to… (Todd, 2026-12-01; was Save to my box): My box, the family box or another group. Skips a box that
+ * already has it; the family box goes through Add, so the owner approves a member's copy. */
+async function copyShared(gid, r) {
+  const key = await pickDestination({ group: gid });
+  if (!key) return;
+  try {
+    if (key === 'mine') {
+      if (inMyBox(r)) toast('My box already has this recipe, so it was skipped.');
+      else await saveToBox(r);
+    } else if (key === 'family' || key.startsWith('friends:')) {
+      toast(await addFieldsToFamily([newRecipeFields(pulledSource(r), Date.now())], null, key === 'family' ? null : key.slice('friends:'.length)));
+    } else {
+      toast(await copyToGroup(key.slice('group:'.length), r));
+    }
+  } catch {
+    toast("Couldn't copy it. Check your connection.");
+  }
+}
+
 /** A group's shared copy into the person's own box, as a new recipe. */
 async function saveToBox(r) {
   try {
@@ -249,7 +331,7 @@ async function saveToBox(r) {
       steps: r.steps || [], tags: r.tags || [], courses: r.courses || [], notes: '',
     }, Date.now());
     const id = await createDoc(uid(), 'recipes', f);
-    toast(`Saved "${r.title}" to your recipe box`, { action: 'Open', onAction: () => { location.hash = `#/recipe/${encodeURIComponent(id)}`; } });
+    toast(`Copied "${r.title}" to My box`, { action: 'Open', onAction: () => { location.hash = `#/recipe/${encodeURIComponent(id)}`; } });
   } catch {
     toast("Couldn't save it. Check your connection.");
   }

@@ -15,6 +15,7 @@
 //   familyStatus({})       -> {familyId, entitled}              recomputes families/{fid}.entitled
 //   switchFamily({familyId}) -> {familyId}                       app 1.0.41: which family is CURRENT (null = just me)
 //   setMemberAdvanced({familyId?, uid, on}) -> {uid, on}          owner only: advanced features on/off for one member
+//   familyInviteTo({toUid, familyId?}) -> {ok}                    owner only: an invite inside the invitee's app
 //
 // Family switcher (Todd OK'd 2026-11-28 12:58Z): a person may be in several families (at most MAX_FAMILIES_PER_PERSON).
 // familyMembers/{uid} = {familyId: the CURRENT one (absent = "Just me"), familyIds: [every family], joinedAt}. The
@@ -362,6 +363,12 @@ const familyInvite = onCall(callOpts, async (request) => {
   if (!family.exists || !(uid in (family.data().members || {}))) {
     throw new HttpsError('failed-precondition', "You're not in a family yet.");
   }
+  const { code, expiresAt } = await newFamilyCode(fid, uid);
+  return { code, expiresAt, link: LINK_BASE + code };
+});
+
+/** A fresh familyInvites/{code} for [fid], good for INVITE_DAYS. {code, expiresAt}. */
+async function newFamilyCode(fid, uid) {
   const { randomBytes } = require('node:crypto');
   const expiresAt = Date.now() + INVITE_DAYS * DAY_MS;
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -371,13 +378,82 @@ const familyInvite = onCall(callOpts, async (request) => {
         familyId: fid, createdBy: uid, createdAt: FieldValue.serverTimestamp(),
         expiresAt: new Date(expiresAt),
       });
-      return { code, expiresAt, link: LINK_BASE + code };
+      return { code, expiresAt };
     } catch (e) {
       if (e && (e.code === 6 || e.code === 'already-exists')) continue; // taken: draw again
       throw e;
     }
   }
   throw new HttpsError('unavailable', 'Could not make an invite. Try again.');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// In-app family invites (2026-12-01; tester feedback "Friend invite should come through the app").
+//
+//   familyInviteTo({toUid, familyId?}) -> {ok: true}
+//
+// Only the family's OWNER invites from inside the app (Todd 2026-12-01: the owner runs who is in the family), and only
+// someone they already share a group or a family with (no directory; inviteByEmail in invites.js covers everyone else
+// without revealing who has an account). The server mints a fresh family code and writes
+// familyInvitesTo/{toUid}_{fid} = {toUid, familyId, familyName, fromUid, fromName, code, createdAt}; only the invitee
+// reads or deletes it (firestore.rules), and they join through joinFamily with that code, so every joinFamily rule
+// (expiry, five families, full family) still applies. Older apps never read these docs.
+const MAX_INVITES_PER_FAMILY = 50;
+
+/** Pure: may [uid] invite [toUid] into [family] from inside the app? {ok:true} or {ok:false, code, message}. */
+function decideFamilyInviteTo({ family, uid, toUid, knows }) {
+  const members = (family && family.members) || {};
+  if (!family || !Object.prototype.hasOwnProperty.call(members, uid)) {
+    return { ok: false, code: 'not-found', message: "You're not in that family." };
+  }
+  if (familyOwner(family) !== uid) {
+    return { ok: false, code: 'permission-denied', message: "Only the family's owner can invite people." };
+  }
+  if (Object.prototype.hasOwnProperty.call(members, toUid)) {
+    return { ok: false, code: 'already-exists', message: "They're already in the family." };
+  }
+  if (!knows) {
+    return { ok: false, code: 'permission-denied', message: 'You can invite people you already share a group or family with.' };
+  }
+  if (Object.keys(members).length >= MAX_FAMILY) return { ok: false, code: 'resource-exhausted', message: 'The family is full.' };
+  return { ok: true };
+}
+
+/** Writes the pending invite for [toUid] (a new code each time; an older invite to them is replaced). */
+async function deliverFamilyInvite({ fid, family, uid, auth, toUid }) {
+  const pending = await db().collection('familyInvitesTo').where('familyId', '==', fid).count().get();
+  if (pending.data().count >= MAX_INVITES_PER_FAMILY) {
+    throw new HttpsError('resource-exhausted', 'This family has a lot of invites waiting already.');
+  }
+  const { code } = await newFamilyCode(fid, uid);
+  await db().collection('familyInvitesTo').doc(`${toUid}_${fid}`).set({
+    toUid,
+    familyId: fid,
+    familyName: String(family.name || 'A family').slice(0, 60),
+    fromUid: uid,
+    fromName: memberEntry(auth).name,
+    code,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+}
+
+const familyInviteTo = onCall(callOpts, async (request) => {
+  const uid = requireUid(request);
+  const data = request.data || {};
+  const toUid = typeof data.toUid === 'string' ? data.toUid : '';
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(toUid) || toUid === uid) {
+    throw new HttpsError('invalid-argument', "That invite doesn't look right.");
+  }
+  const mine = await memberRef(uid).get();
+  const fid = pickFamily(mine.exists ? mine.data() : null, data.familyId);
+  if (!fid) throw new HttpsError('not-found', "You're not in a family.");
+  const famSnap = await familyRef(fid).get();
+  const family = famSnap.exists ? famSnap.data() : null;
+  const knows = family ? await require('./groups').sharesWith(db(), uid, toUid) : false;
+  const decision = decideFamilyInviteTo({ family, uid, toUid, knows });
+  if (!decision.ok) throw new HttpsError(decision.code, decision.message);
+  await deliverFamilyInvite({ fid, family, uid, auth: request.auth, toUid });
+  return { ok: true };
 });
 
 const joinFamily = onCall(callOpts, async (request) => {
@@ -561,6 +637,7 @@ const switchFamily = onCall(callOpts, async (request) => {
 
 module.exports = {
   createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced, advancedOffByOwner,
+  familyInviteTo, decideFamilyInviteTo, deliverFamilyInvite, MAX_INVITES_PER_FAMILY,
   familyOwner, ownerAfterLeaving, advancedOffUids, decideMemberAdvanced, ownerSwitchedOff,
   cleanName, makeCode, decideFamilyJoin, decideLeave, memberEntitled, familyEntitled,
   familiesOf, afterLeaving, pickFamily, decideSwitch, isFriends, askedKind, friendGroupsOf,

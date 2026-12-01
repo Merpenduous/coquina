@@ -106,8 +106,27 @@ service cloud.firestore {
       allow read: if isUser(uid);
       // Entitlements are written only by the server (a future Play purchase verifier), never by a client.
       // Todd's change (1.0.22): consents only through the create-only rule below.
-      allow write: if isUser(uid) && collection != 'entitlements' && collection != 'consents'
+      allow write: if isUser(uid) && collection != 'entitlements' && collection != 'consents' && collection != 'foodCourt'
         && (!(collection in ['recipes', 'plan', 'pantry', 'grocery']) || mayCloudSync(uid));
+    }
+
+    // Todd 2026-12-01 ("build all your recommendations", item 10): Rate's day docs, users/{uid}/foodCourt/{yyyy-mm-dd}
+    // {votes: {cardKey: 'up' | 'down'}, at}. At most 15 verdicts a day (the app's FOOD_COURT_DAILY_VOTES), only for a
+    // day within one day of now (time zones), and nothing else in the doc. Read through the rule above.
+    match /users/{uid}/foodCourt/{day} {
+      function dayStart() {
+        return timestamp.date(int(day[0:4]), int(day[5:7]), int(day[8:10]));
+      }
+      function foodCourtOk(d) {
+        return day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && d.keys().hasOnly(['votes', 'at'])
+          && d.votes is map && d.votes.size() <= 15
+          && (!('at' in d) || d.at is number)
+          && request.time > dayStart() - duration.value(1, 'd')
+          && request.time < dayStart() + duration.value(2, 'd');
+      }
+      allow create, update: if isUser(uid) && foodCourtOk(request.resource.data);
+      allow delete: if isUser(uid);
     }
 
     // Todd's change (1.0.22): acceptance records, e.g. users/{uid}/consents/adapt_v1 (the Adapt disclaimer). The owner
@@ -145,6 +164,14 @@ service cloud.firestore {
 
     match /familyInvites/{code} {
       allow read, write: if false;
+    }
+
+    // In-app family invites (2026-12-01), written ONLY by the familyInviteTo / inviteByEmail callables (Admin SDK).
+    // The invitee reads them (`where toUid == me`) and deletes one when they join or say no thanks. Nobody else reads
+    // them, and no client writes one. Same shape as groupInvites below.
+    match /familyInvitesTo/{inviteId} {
+      allow read, delete: if signedIn() && resource.data.toUid == request.auth.uid;
+      allow create, update: if false;
     }
 
     match /families/{fid} {

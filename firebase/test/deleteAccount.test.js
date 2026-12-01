@@ -365,7 +365,7 @@ describe('callable deleteAccount', { skip }, () => {
     const signedIn = { uid: first.uid, email, emailVerified: true };
     // 1.0.13: only the family allowlist keeps monthly counters (everyone else spends bought actions).
     await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [email], uids: [] }));
-    const used = await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, signedIn);
+    const used = await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, signedIn);
     assert.equal(used.body.result?.ok, true, JSON.stringify(used.body));
     assert.equal((await data(idDoc)).count, 1);
     const del = await callCallable('deleteAccount', null, signedIn);

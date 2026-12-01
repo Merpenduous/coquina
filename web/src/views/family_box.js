@@ -1,5 +1,5 @@
 // Family recipe box (Todd, 2026-12-01): the family's own box (#/familybox), one recipe opened to look at
-// (#/familybox/<id>) and "Pull into my box" for an independent copy of your own, photo included. Members add from
+// (#/familybox/<id>) and "Copy to…" (was Pull into my box) for an independent copy in My box (photo included) or a group. Members add from
 // their recipe box (Ctrl-click to pick, then Add to family); the owner approves what members send. Only the titles are
 // read for the list; a recipe comes through the server (firebase/functions/familyRecipes.js), which checks membership.
 import { boxPills } from './box_pills.js';
@@ -9,6 +9,7 @@ import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto } f
 import { newRecipeFields, minutesText, familyOwner } from '../model.js';
 import { familyBoxItems, familyBoxMembers, pulledSource, recipeForFamily, fingerprint } from '../family_box.js';
 import { familyPhotoUrl } from '../family_photos.js';
+import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { whenNearScreen } from './box.js';
 
 /** The family recipe's photo over its letter tile, asked for once [box] nears the screen (at once when [lazy] is off). */
@@ -86,9 +87,8 @@ function errText(e) {
 }
 
 /** Import into the family box: recipe fields that are not in anyone's box yet (40 a call). A sentence for a toast. */
-export function addFieldsToFamily(fieldsList, onProgress) {
-  useBox(null);
-  return addToFamily(fieldsList.map((f) => ({ ...f })), onProgress);
+export function addFieldsToFamily(fieldsList, onProgress, groupId = null) {
+  return addToFamily(fieldsList.map((f) => ({ ...f })), onProgress, groupId);
 }
 
 /** Add the picked recipes of the person's own box (40 a call) to the family's box, or to friend group [groupId]'s.
@@ -166,7 +166,7 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
         h('input.search', { type: 'search', placeholder: `Search the ${cur.word} box`, value: ui.q, 'aria-label': 'Search',
           oninput: (e) => { ui.q = e.target.value; draw(); } }))),
     h('p.muted', members.length ? `Added by ${members.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
-      'Open a recipe to look, then pull a copy into your box.'),
+      'Open a recipe to look, then copy it into your box or a group.'),
     pendingPanel(),
     count, grid, after);
   if (!watching.loaded) grid.append(h('div.empty', `Loading the ${cur.word} box…`));
@@ -248,7 +248,7 @@ function renderOne(main, id) {
   const r = got.fields;
   const same = [...state.recipes.values()].some((x) => fingerprint(x) === fingerprint(r));
   const entry = familyBoxItems(watching.parts, cur.doc).find((x) => x.key === id)?.entry;
-  const btn = h('button.btn', { type: 'button', onclick: () => pull(id, btn, !!entry?.ph) }, 'Pull into my box');
+  const btn = h('button.btn', { type: 'button', onclick: () => copyTo(id, btn, !!entry?.ph, r) }, 'Copy to…');
   const canRemove = got.addedBy === uid() || familyOwner(cur.doc) === uid();
   const fromWhere = cur.friends ? 'the group box' : 'family recipes';
   add(main, head,
@@ -257,7 +257,7 @@ function renderOne(main, id) {
       h('h2', r.title),
       r.description ? h('p.muted', r.description) : null,
       h('p', btn, canRemove ? h('button.btn.ghost', { type: 'button', style: 'margin-left: 8px', onclick: () => remove(id) }, `Remove from ${fromWhere}`) : null),
-      h('p.muted', `Added by ${got.addedByName}.`, same ? ' You already have this recipe; pulling adds another copy.' : ''),
+      h('p.muted', `Added by ${got.addedByName}.`, same ? ' My box already has this recipe.' : ''),
       h('h3', 'Ingredients'),
       h('ul', (r.ingredients || []).map((i) => h('li', (i && (i.raw || i.name)) || ''))),
       h('h3', 'Steps'),
@@ -265,7 +265,7 @@ function renderOne(main, id) {
 }
 
 async function remove(id) {
-  const ok = await confirmDialog(`Remove from ${cur.friends ? 'the group box' : 'family recipes'}?`, `It leaves the ${cur.word} box for everyone. Copies people already pulled stay in their boxes.`, 'Remove', true);
+  const ok = await confirmDialog(`Remove from ${cur.friends ? 'the group box' : 'family recipes'}?`, `It leaves the ${cur.word} box for everyone. Copies people already made stay in their boxes.`, 'Remove', true);
   if (!ok) return;
   try {
     await call('removeFromFamilyBox', { familyId: cur.fid, ids: [id] });
@@ -276,9 +276,39 @@ async function remove(id) {
   }
 }
 
+/** Copy to… (Todd, 2026-12-01): My box (photo too) or one of your groups. Skips a box that already has it. */
+async function copyTo(id, btn, withPhoto, fields) {
+  const here = cur.friends ? { friends: cur.fid } : 'family';
+  const back = cur.friends ? cur.fid : null;
+  const key = await pickDestination(here);
+  if (!key) return;
+  if (key === 'mine') {
+    if (inMyBox(fields)) { toast('My box already has this recipe, so it was skipped.'); return; }
+    await pull(id, btn, withPhoto);
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'Copying…';
+  try {
+    // The family box or a friend group's box (2026-12-01): through Add, as from My box.
+    if (key === 'family' || key.startsWith('friends:')) {
+      const target = key === 'family' ? null : key.slice('friends:'.length);
+      toast(await addFieldsToFamily([newRecipeFields(pulledSource(fields), Date.now())], null, target));
+      useBox(back);
+      return;
+    }
+    toast(await copyToGroup(key.slice('group:'.length), fields));
+  } catch (e) {
+    if (!e?.handled) toast(errText(e));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Copy to…';
+  }
+}
+
 async function pull(id, btn, withPhoto) {
   btn.disabled = true;
-  btn.textContent = 'Pulling…';
+  btn.textContent = 'Copying…';
   try {
     // A photo can only be kept in the account (not "saved in this browser"), so it is asked for only then.
     const photo = withPhoto && !state.browserSaving;
@@ -289,11 +319,11 @@ async function pull(id, btn, withPhoto) {
       const ref = await backUpPulledPhoto(uid(), mine, d.photo);
       if (ref) await pushFields(uid(), 'recipes', mine, { photoRef: ref });
     }
-    toast('Pulled into your recipe box.');
+    toast('Copied to My box.');
     location.hash = `#/recipe/${encodeURIComponent(mine)}`;
   } catch (e) {
     btn.disabled = false;
-    btn.textContent = 'Pull into my box';
+    btn.textContent = 'Copy to…';
     if (!e?.handled) toast(errText(e));
   }
 }

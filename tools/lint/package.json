@@ -1,0 +1,10 @@
+{
+  "name": "coquina-server-lint",
+  "private": true,
+  "description": "ESLint for firebase/ (audit item 13). Its own lock, so the functions package never changes for a lint tool.",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
+  }
+}
