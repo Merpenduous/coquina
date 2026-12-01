@@ -446,6 +446,27 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal((await read(`${F}/familyBoxIndex/0`)).entries[0].ph, true);
     });
 
+    it('Copy to another box brings the photo, only from a box the caller is in', { skip: process.env.FIREBASE_STORAGE_EMULATOR_HOST ? false : 'no storage emulator' }, async () => {
+      await seedFamily(); // ann owns f1, bob is in it
+      const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 9)]).toString('base64');
+      const add = await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Photo stew' }, photoJpeg: jpg }] }, { uid: 'ann' });
+      const id = add.body.result.results[0].id;
+      // Ann's friend group: a copy from f1 with fromBox comes with the photo.
+      await seed(async (f) => { await setDoc(doc(f, 'users/ann/entitlements/actions'), { bought: 75, used: 0, balance: 75 }); });
+      const gid = (await callCallable('createFamily', { name: 'Pals', kind: 'friends' }, { uid: 'ann' })).body.result.familyId;
+      const copy = await callCallable('addToFamilyBox', { familyId: gid, recipes: [{ fields: { title: 'Photo stew' }, fromBox: { familyId: 'f1', id } }] }, { uid: 'ann' });
+      assert.equal(copy.body.result.results[0].outcome, 'added');
+      const there = await read(`families/${gid}/familyBox/${id}`);
+      assert.ok(there.photoPath && there.photoPath.startsWith(`families/${gid}/familyBox/${id}/`));
+      assert.equal((await read(`families/${gid}/familyBoxIndex/0`)).entries[0].ph, true);
+      assert.equal((await callCallable('familyBoxRecipe', { familyId: gid, id, photo: true }, { uid: 'ann' })).body.result.photo, jpg);
+      // Cat is in neither f1 nor the source: her own group gets the recipe, never the photo.
+      await seed(async (f) => { await setDoc(doc(f, 'users/cat/entitlements/actions'), { bought: 75, used: 0, balance: 75 }); });
+      const cg = (await callCallable('createFamily', { name: 'Cats', kind: 'friends' }, { uid: 'cat' })).body.result.familyId;
+      await callCallable('addToFamilyBox', { familyId: cg, recipes: [{ fields: { title: 'Photo stew' }, fromBox: { familyId: 'f1', id } }] }, { uid: 'cat' });
+      assert.equal((await read(`families/${cg}/familyBox/${id}`)).photoPath, undefined);
+    });
+
     it('updateFamilyBoxRecipe: the owner edits in place; the adder\'s edit waits for the owner; others are refused; the id stays', async () => {
       await seedFamily(); // ann owns, bob is a member
       await seed(async (f) => {

@@ -362,7 +362,9 @@ async function copyTo(id, btn, withPhoto, fields) {
     // The family box or a friend group's box (2026-12-01): through Add, as from My box.
     if (key === 'family' || key.startsWith('friends:')) {
       const target = key === 'family' ? null : key.slice('friends:'.length);
-      toast(await addFieldsToFamily([newRecipeFields(pulledSource(fields), Date.now())], null, target));
+      // Its photo comes along from this box (Todd, 2026-12-01: "make sure friend groups see the pictures too").
+      const copy = { ...newRecipeFields(pulledSource(fields), Date.now()), _fromBox: { familyId: cur.fid, id } };
+      toast(await addFieldsToFamily([copy], null, target));
       useBox(back);
       return;
     }

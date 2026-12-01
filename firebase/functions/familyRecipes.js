@@ -193,6 +193,34 @@ async function rewriteIndex(tx, famRef, change) {
   for (const d of snap.docs) if (Number(d.id) >= parts.length) tx.delete(d.ref);
 }
 
+/** Pure: a recipe's {familyId, id} source box, or null when it doesn't look like one. */
+function fromBoxOf(v) {
+  if (!v || typeof v !== 'object') return null;
+  const familyId = typeof v.familyId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v.familyId) ? v.familyId : null;
+  const id = typeof v.id === 'string' && /^[0-9a-f]{24}$/.test(v.id) ? v.id : null;
+  return familyId && id ? { familyId, id } : null;
+}
+
+/** Copies the photo of [from] (a box recipe) into [destDir] when [uid] is a member of that box. Returns the new path. */
+async function copyBoxPhoto(from, uid, destDir) {
+  const src = await db().collection('families').doc(from.familyId).get();
+  if (!src.exists || !(src.get('memberUids') || []).includes(uid)) return null;
+  const rec = await src.ref.collection(BOX).doc(from.id).get();
+  const path = rec.exists ? rec.get('photoPath') : null;
+  if (typeof path !== 'string' || !path.startsWith(`families/${from.familyId}/${BOX}/${from.id}/`)) return null;
+  const { getStorage } = require('firebase-admin/storage');
+  const bucket = getStorage().bucket();
+  const dest = `${destDir}/${path.split('/').pop()}`;
+  const [exists] = await bucket.file(dest).exists();
+  if (!exists) {
+    // Already a box photo (it went through the same checks once), so only a sanity cap here.
+    const [meta] = await bucket.file(path).getMetadata();
+    if (!(Number(meta.size) > 0 && Number(meta.size) <= 8 * 1024 * 1024)) return null;
+    await bucket.file(path).copy(bucket.file(dest));
+  }
+  return dest;
+}
+
 const addToFamilyBox = onCall(callOpts, async (request) => {
   const { uid, fid, family, ref: famRef } = await familyOf(request);
   const list = (request.data || {}).recipes;
@@ -209,12 +237,21 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
     const fp = fingerprintOf(fields);
     const id = idOf(fp);
     order.push(id);
-    if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true, photoJpeg: typeof r.photoJpeg === 'string' ? r.photoJpeg : null });
+    if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true, photoJpeg: typeof r.photoJpeg === 'string' ? r.photoJpeg : null, fromBox: fromBoxOf(r && r.fromBox) });
   }
   // Photos first (best effort): the adder's own backed-up photo, copied inside the bucket.
   const photos = new Map();
   const { getStorage } = require('firebase-admin/storage');
   await Promise.all([...wanted].map(async ([id, w]) => {
+    // 2026-12-01 (Todd: "make sure friend groups see the pictures too"): a copy from another family or friend group
+    // box the caller is in brings that box's photo along (server to server; nobody gains a read they didn't have).
+    if (w.fromBox && w.fromBox.familyId !== fid) {
+      const dest = await copyBoxPhoto(w.fromBox, uid, `families/${fid}/${BOX}/${id}`).catch((e) => {
+        console.warn('family box photo copy skipped', e && e.code);
+        return null;
+      });
+      if (dest) { photos.set(id, dest); return; }
+    }
     const m = typeof w.photoRef === 'string' ? PHOTO_REF.exec(w.photoRef) : null;
     if (!m || m[1] !== uid) {
       // 2026-12-01: a photo that is only on the phone comes along in the call itself (a JPEG, at most 512 KB).
@@ -539,5 +576,5 @@ async function deleteFamilyBoxPhotos(fid) {
 module.exports = {
   addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
   visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
-  fingerprintOf, idOf, cleanFields, jpegBytes, entryOf, chunk, decideRemove, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
+  fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };

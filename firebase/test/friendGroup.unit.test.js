@@ -10,6 +10,7 @@ const {
   isFriends, askedKind, friendGroupsOf, ownerSwitchedOff, decideMemberAdvanced, decideFamilyJoin, afterLeaving,
   pickFamily, decideSwitch, familiesOf, FRIENDS, MAX_FRIEND_GROUPS,
 } = require('../functions/families');
+const { fromBoxOf } = require('../functions/familyRecipes');
 
 const NOW = 1_800_000_000_000;
 const members = { own: { joinedAt: 1 }, bob: { joinedAt: 2 } };
@@ -18,6 +19,13 @@ const friends = (over = {}) => family({ name: 'Life Together', kind: FRIENDS, ..
 const invite = { familyId: 'lt', expiresAt: NOW + 1000 };
 
 describe('friend group (pure)', () => {
+  it('fromBox: only a well-formed {familyId, id} counts', () => {
+    assert.deepEqual(fromBoxOf({ familyId: 'f1', id: 'eae7765f0c0eea6ed121485a' }), { familyId: 'f1', id: 'eae7765f0c0eea6ed121485a' });
+    assert.equal(fromBoxOf({ familyId: 'f/1', id: 'eae7765f0c0eea6ed121485a' }), null);
+    assert.equal(fromBoxOf({ familyId: 'f1', id: '../x' }), null);
+    assert.equal(fromBoxOf(null), null);
+  });
+
   it('only kind "friends" is a friend group; anything else is a family', () => {
     assert.equal(isFriends(friends()), true);
     assert.equal(isFriends(family()), false);
