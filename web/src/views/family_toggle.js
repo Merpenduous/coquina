@@ -22,9 +22,10 @@ export function familyToggle() {
       .catch(() => toast("Couldn't switch. Check your connection and try again."))
       .finally(() => { busy = false; changed(); });
   };
-  const seg = h('div.seg.family-toggle', { role: 'group', 'aria-label': 'Whose plan and list' },
-    h(`button${onMe ? '.on' : ''}`, { 'aria-pressed': String(onMe), disabled: busy ? true : null, onclick: () => go(null) }, 'Me'),
-    h(`button${onMe ? '' : '.on'}`, { 'aria-pressed': String(!onMe), disabled: busy ? true : null, onclick: () => go(fid) }, name));
+  // Todd (2026-12-01): pills, like the course and whose-recipes pills.
+  const seg = h('div.chips.family-toggle', { role: 'group', 'aria-label': 'Whose plan and list' },
+    h(`button.chip${onMe ? '.on' : ''}`, { 'aria-pressed': String(onMe), disabled: busy ? true : null, onclick: () => go(null) }, 'Me'),
+    h(`button.chip${onMe ? '' : '.on'}`, { 'aria-pressed': String(!onMe), disabled: busy ? true : null, onclick: () => go(fid) }, name));
   if (state.familyIds.length < 2) return seg;
   // In several families: pick which one the Family side means.
   const pick = h('select.family-pick', {

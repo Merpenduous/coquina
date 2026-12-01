@@ -1,6 +1,6 @@
 // Coquina on the web: shell, sign-in and routing.
 import { h, clear, toast } from './dom.js';
-import { state, setUser, onStateChange, inFamilySpace } from './store.js';
+import { state, setUser, onStateChange } from './store.js';
 import { dialog } from './dom.js';
 import { browserBanner, maybeFirstNotice } from './views/browser_saving.js';
 import { watchUser, signInGoogle, signInApple, appleEnabled, isEmulator, familyEnabled } from './firebase.js';
@@ -89,7 +89,7 @@ function shell(content, current) {
     state.syncBlocked && !state.browserSaving ? h('div.banner.pack.no-print', { role: 'status' },
       h('span', 'View only: saving changes to your recipes, meal plan and grocery list needs a Coquina feature pack. Everything already in your account stays here.'),
       h('button.btn.small', { onclick: packInfo }, 'Get a pack')) : null,
-    inFamilySpace() && (current === 'plan' || current === 'grocery') ? h('div.banner.soft.no-print', `Shared with ${state.family?.name || 'your family'}`) : null,
+    // Todd (2026-12-01): no "Shared with <family>" banner; the Me | family toggle already shows whose plan it is.
     content,
     h('footer.foot.no-print',
       h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy'), ' · ',
@@ -169,7 +169,8 @@ function render(fromData = false) {
   if (here !== lastRoute) {
     lastRoute = here;
     scrollTo(0, 0);
-    const title = main.querySelector('h1')?.textContent;
+    // Most pages have no title of their own now (Todd, 2026-12-01): the tab then takes the nav label.
+    const title = main.querySelector('h1')?.textContent || NAV.find(([href]) => href === `#/${tab}`)?.[1];
     document.title = title ? `${title} · Coquina` : 'Coquina';
   }
 }

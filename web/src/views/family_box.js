@@ -2,6 +2,7 @@
 // (#/familybox/<owner>/<recipe id>) and "Pull into my box" for an independent copy of your own, photo included.
 // Only the titles are read for the list; the one recipe comes through the familyRecipe callable, which checks that you
 // are both in the family. The phones keep each member's list (the website does not write one yet).
+import { boxPills } from './box_pills.js';
 import { h, add, letterTile, toast } from '../dom.js';
 import { state, uid, changed } from '../store.js';
 import { call, createDoc, pushFields, watchFamilyBoxes, backUpPulledPhoto } from '../firebase.js';
@@ -63,12 +64,11 @@ export function renderFamilyBox(main, owner, recipeId) {
   const listed = members.filter((m) => m.count !== null);
   const away = members.filter((m) => m.count === null);
   add(main,
-    h('div.page-head',
-      h('h1', 'Family box'),
+    // Todd (2026-12-01): no page title; the whose-recipes pills say where you are and lead back to your own box.
+    h('div.pillbar', boxPills('family'),
       h('div.tools',
         h('input.search', { type: 'search', placeholder: 'Search the family box', value: ui.q, 'aria-label': 'Search',
-          oninput: (e) => { ui.q = e.target.value; draw(); } }),
-        h('a.btn.ghost', { href: '#/box' }, 'My recipe box'))),
+          oninput: (e) => { ui.q = e.target.value; draw(); } }))),
     h('p.muted',
       listed.length ? `From ${listed.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
       away.length ? `${away.map((m) => m.name).join(', ')}: recipes not shared yet (they need cloud backup on). ` : '',
