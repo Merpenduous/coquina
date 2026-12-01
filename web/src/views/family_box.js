@@ -1,16 +1,20 @@
 // Family recipe box (Todd, 2026-12-01): the family's own box (#/familybox), one recipe opened to look at
-// (#/familybox/<id>) and "Copy to…" (was Pull into my box) for an independent copy in My box (photo included) or a group. Members add from
+// (#/familybox/<id>, on the same recipe page as your own, with your own stars, face, heart and notes and the family's
+// votes at the bottom) and "Copy to…" (was Pull into my box) for an independent copy in My box (photo included) or a group. Members add from
 // their recipe box (Ctrl-click to pick, then Add to family); the owner approves what members send. Only the titles are
 // read for the list; a recipe comes through the server (firebase/functions/familyRecipes.js), which checks membership.
 import { boxPills } from './box_pills.js';
 import { h, add, letterTile, toast, confirmDialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
-import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto } from '../firebase.js';
+import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark } from '../firebase.js';
 import { newRecipeFields, minutesText, familyOwner } from '../model.js';
-import { familyBoxItems, familyBoxMembers, pulledSource, recipeForFamily, fingerprint } from '../family_box.js';
+import {
+  familyBoxItems, familyBoxMembers, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+} from '../family_box.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { whenNearScreen } from './box.js';
+import { recipePage, editRecipeDialog } from './recipe.js';
 
 /** The family recipe's photo over its letter tile, asked for once [box] nears the screen (at once when [lazy] is off). */
 function familyPhotoInto(box, id, title, { lazy = true } = {}) {
@@ -53,6 +57,7 @@ function watch(fid) {
   Object.assign(watching, { fid, unsub: null, parts: [], loaded: false });
   Object.assign(queue, { fid, owner: false, pending: [], loaded: false });
   opened.clear();
+  others.clear();
   if (!fid) return;
   watching.unsub = watchFamilyBoxIndex(fid, (parts) => {
     watching.parts = parts;
@@ -232,9 +237,46 @@ function card(x) {
         h('div.card-meta', h('span', x.addedByName), mins ? h('span', mins) : null))));
 }
 
+// Your own marks on the opened family recipe (users/{uid}/sharedMarks), live, and everyone else's (boxMarks).
+const mine = { key: null, unsub: null, marks: NO_MARKS };
+const others = new Map(); // id -> null (loading) | [{uid, name, rating, easeRating, favorite}]
+
+function watchMine(key) {
+  if (mine.key === key) return;
+  mine.unsub?.();
+  Object.assign(mine, { key, unsub: null, marks: NO_MARKS });
+  if (!key || !uid()) return;
+  mine.unsub = watchSharedMark(uid(), key, (data) => {
+    if (mine.key !== key) return;
+    mine.marks = marksFrom(data);
+    changed();
+  });
+}
+
+function loadOthers(id) {
+  if (others.has(id)) return;
+  others.set(id, null);
+  call('boxMarks', { box: 'family', boxId: cur.fid, recipeId: id })
+    .then((d) => others.set(id, othersFrom(d)), () => others.set(id, []))
+    .finally(changed);
+}
+
+/** Changes some of your marks: shown at once, kept privately, and the stars, face and heart shared with the family. */
+function setMarks(id, key, patch, done) {
+  const next = { ...mine.marks, ...patch };
+  mine.marks = next;
+  changed();
+  saveSharedMark(uid(), key, marksEmpty(next) ? null : next)
+    .then(() => { if (done) toast(done); })
+    .catch(() => toast("Couldn't save. Check your connection and try again."));
+  if ('rating' in patch || 'easeRating' in patch || 'favorite' in patch) {
+    call('setBoxMarks', { box: 'family', boxId: cur.fid, recipeId: id, rating: next.rating, easeRating: next.easeRating, favorite: next.favorite })
+      .catch(() => {});
+  }
+}
+
 function renderOne(main, id) {
-  const head = h('div.page-head', h('h1', cur.friends ? (cur.doc.name || 'Friend group') : 'Family recipe'),
-    h('div.tools', h('a.btn.ghost', { href: cur.base }, `Back to the ${cur.word} box`)));
+  const head = h('p.crumb', h('a', { href: cur.base }, cur.friends ? `← ${cur.doc?.name || 'Friend group'}` : '← Family box'));
   const got = opened.get(id);
   if (!got) {
     opened.set(id, { loading: true });
@@ -245,23 +287,50 @@ function renderOne(main, id) {
   }
   if (!got || got.loading) { add(main, head, h('div.empty', 'Loading…')); return; }
   if (got.error || !got.fields) { add(main, head, h('div.empty', got.error || 'This recipe is not available.')); return; }
-  const r = got.fields;
-  const same = [...state.recipes.values()].some((x) => fingerprint(x) === fingerprint(r));
+  const base = got.fields;
+  const key = familyMarkKey(cur.fid, id);
+  watchMine(key);
+  loadOthers(id);
+  const m = mine.key === key ? mine.marks : NO_MARKS;
+  // Todd (2026-12-01): the same page as your own recipe, with your own marks on the family's copy (the app's
+  // SharedMarkKeys.apply). Only an http(s) photo of its own is kept; the family box photo comes from its tile.
+  const r = { ...base, id, photoRef: null, photo: typeof base.photo === 'string' && /^https?:\/\//.test(base.photo) ? base.photo : null,
+    rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, cookedCount: 0 };
+  const same = [...state.recipes.values()].some((x) => fingerprint(x) === fingerprint(base));
   const entry = familyBoxItems(watching.parts, cur.doc).find((x) => x.key === id)?.entry;
-  const btn = h('button.btn', { type: 'button', onclick: () => copyTo(id, btn, !!entry?.ph, r) }, 'Copy to…');
-  const canRemove = got.addedBy === uid() || familyOwner(cur.doc) === uid();
-  const fromWhere = cur.friends ? 'the group box' : 'family recipes';
-  add(main, head,
-    h('article.recipe',
-      entry?.ph ? familyPhotoInto(h('div.hero-photo', { style: 'max-width: 380px; margin-bottom: 16px' }), id, r.title, { lazy: false }) : null,
-      h('h2', r.title),
-      r.description ? h('p.muted', r.description) : null,
-      h('p', btn, canRemove ? h('button.btn.ghost', { type: 'button', style: 'margin-left: 8px', onclick: () => remove(id) }, `Remove from ${fromWhere}`) : null),
-      h('p.muted', `Added by ${got.addedByName}.`, same ? ' My box already has this recipe.' : ''),
-      h('h3', 'Ingredients'),
-      h('ul', (r.ingredients || []).map((i) => h('li', (i && (i.raw || i.name)) || ''))),
-      h('h3', 'Steps'),
-      h('ol', (r.steps || []).map((s) => h('li', (s && s.text) || '')))));
+  const btn = h('button.btn.ghost', { type: 'button', onclick: () => copyTo(id, btn, !!entry?.ph, base) }, 'Copy to…');
+  const canChange = got.addedBy === uid() || familyOwner(cur.doc) === uid();
+  recipePage(main, r, {
+    back: [cur.base, cur.friends ? `← ${cur.doc?.name || 'Friend group'}` : '← Family box'],
+    photo: entry?.ph ? familyPhotoInto(h('div.hero-photo'), id, r.title, { lazy: false }) : null,
+    byline: `In ${cur.friends ? (cur.doc?.name || 'the group box') : 'the family box'}, added by ${got.addedByName}.${same ? ' My box already has this recipe.' : ''}`,
+    setMarks: (patch, done) => setMarks(id, key, patch, done),
+    others: others.get(id) ?? null,
+    canChange,
+    edit: () => editFamily(id, base),
+    remove: () => remove(id),
+    removeLabel: cur.friends ? 'Remove from the group box' : 'Remove from family recipes',
+    actions: [btn],
+  });
+}
+
+/** Edit in place (the adder or the owner): the owner's change goes straight in, the adder's waits for the owner. */
+async function editFamily(id, base) {
+  const res = await editRecipeDialog(base);
+  if (!res) return;
+  try {
+    const d = await call('updateFamilyBoxRecipe', { familyId: cur.fid, id, fields: { ...recipeForFamily(base).fields, ...res } });
+    if (d?.outcome === 'updated') {
+      opened.delete(id);
+      changed();
+      toast(`Saved to the ${cur.word} box.`);
+    } else {
+      refreshPending();
+      toast("Sent to the family's owner for approval.");
+    }
+  } catch (e) {
+    toast(errText(e));
+  }
 }
 
 async function remove(id) {

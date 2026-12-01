@@ -508,3 +508,17 @@ export async function backUpPulledPhoto(uid, recipeId, base64) {
     return null;
   }
 }
+
+// ------------------------------------------------------------------ your own marks on a family recipe (2026-12-01)
+
+/** Your stars, face, heart and notes on a family recipe, live: users/{uid}/sharedMarks/{key} (the app's SharedMarks). */
+export function watchSharedMark(uid, key, onChange) {
+  return watchDoc(`users/${uid}/sharedMarks/${key}`, onChange, () => onChange(null));
+}
+
+/** Writes them as the app does (null = nothing left to keep: the doc goes). */
+export function saveSharedMark(uid, key, m) {
+  const ref = doc(db, `users/${uid}/sharedMarks/${key}`);
+  if (!m) return deleteDocHard(ref);
+  return setDoc(ref, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, at: Date.now() });
+}

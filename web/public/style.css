@@ -182,6 +182,21 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .step-list li.step { display: grid; grid-template-columns: 36px 1fr; gap: 10px; margin-bottom: 14px; }
 .step-list .num { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 800; font-size: 14px; }
 .notes-box { margin-top: 28px; max-width: 760px; }
+/* Taste stars and Ease of Cooking faces (own recipe and family recipe), and the family's votes at the bottom */
+.marks { margin: 8px 0 4px; }
+.mark-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 36px; }
+.mark-label { color: var(--muted); font-weight: 700; min-width: 130px; }
+.ease { display: inline-flex; }
+.face { background: none; border: 0; font-size: 24px; cursor: pointer; padding: 0 3px; line-height: 1; filter: grayscale(1); opacity: .45; }
+.face.on { filter: none; opacity: 1; }
+.face:hover { opacity: .8; }
+.others { margin-top: 28px; max-width: 760px; }
+.others-list { list-style: none; padding: 0; margin: 0; }
+.others-list li { border-bottom: 1px solid var(--rule); padding: 4px 0; }
+.others-name { min-width: 130px; font-weight: 700; }
+.others .stars { font-size: 18px; letter-spacing: 1px; }
+.others .stars .dim { color: var(--rule); }
+.face-one { font-size: 20px; }
 
 /* meal plan */
 .month-name { min-width: 150px; text-align: center; font-size: 18px; }

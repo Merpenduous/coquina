@@ -1,7 +1,9 @@
 // Family recipe box (2026-12-01): the website's twin of the app's FamilyBoxLists (the family's own box).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { familyBoxItems, familyBoxMembers, pulledSource, recipeForFamily, fingerprint } from '../src/family_box.js';
+import {
+  familyBoxItems, familyBoxMembers, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+} from '../src/family_box.js';
 import { newRecipeFields } from '../src/model.js';
 
 const family = { members: { ann: { name: 'Ann' }, bob: { name: 'Bob' }, cat: { name: 'Cat' } } };
@@ -37,4 +39,22 @@ test('fingerprint: same recipe written differently matches; same name with other
   assert.equal(fingerprint(a), fingerprint(b));
   assert.notEqual(fingerprint(a), fingerprint({ title: 'Mac and Cheese', ingredients: [{ name: 'shells' }] }));
   assert.equal(fingerprint({ title: 'Soup', sourceUrl: 'https://www.x.com/soup/' }), fingerprint({ title: 'soup', sourceUrl: 'http://x.com/soup' }));
+});
+
+test('your own marks on a family recipe use the app\'s sharedMarks key and shape', () => {
+  assert.equal(familyMarkKey('fam1', 'abc'), 'f_fam1_abc');
+  assert.deepEqual(marksFrom(null), NO_MARKS);
+  assert.deepEqual(marksFrom({ rating: 4, easeRating: 9, favorite: 'yes', notes: 'salt', at: 1 }),
+    { rating: 4, easeRating: null, favorite: false, notes: 'salt' });
+  assert.equal(marksEmpty(NO_MARKS), true);
+  assert.equal(marksEmpty({ ...NO_MARKS, notes: '  ' }), true);
+  assert.equal(marksEmpty({ ...NO_MARKS, favorite: true }), false);
+});
+
+test('everyone else\'s votes come from boxMarks, anything unusable left out', () => {
+  assert.deepEqual(othersFrom(null), []);
+  assert.deepEqual(othersFrom({ people: [{ uid: 'a', name: 'Ann', rating: 5, easeRating: 2, favorite: true }, { name: 'no uid' }, { uid: 'b', rating: 0 }] }), [
+    { uid: 'a', name: 'Ann', rating: 5, easeRating: 2, favorite: true },
+    { uid: 'b', name: 'Member', rating: null, easeRating: null, favorite: false },
+  ]);
 });
