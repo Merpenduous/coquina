@@ -285,6 +285,35 @@ export function cookbookRecipes(plan, recipes, fromDay, toDay) {
   return [...seen.values()];
 }
 
+/** A group's cookbook (Todd, 2026-12-01: groups make cookbooks too): every recipe in a shared box, or the ones with
+ *  [tag] (case ignored), in title order, each as {recipe, days: []} like cookbookRecipes. */
+export function boxCookbook(recipes, tag = '') {
+  const want = String(tag || '').trim().toLowerCase();
+  return [...recipes]
+    .filter((r) => r && (!want || (Array.isArray(r.tags) ? r.tags : []).some((t) => String(t).trim().toLowerCase() === want)))
+    .sort((a, b) => String(a.title || '').toLowerCase().localeCompare(String(b.title || '').toLowerCase()) || String(a.id).localeCompare(String(b.id)))
+    .map((recipe) => ({ recipe, days: [] }));
+}
+
+/** The distinct tags in a shared box, as first written, A to Z (for "Only recipes tagged"). */
+export function boxTags(recipes) {
+  const by = new Map();
+  for (const r of recipes) {
+    for (const t of Array.isArray(r?.tags) ? r.tags : []) {
+      const v = String(t).trim();
+      if (v && !by.has(v.toLowerCase())) by.set(v.toLowerCase(), v);
+    }
+  }
+  return [...by.values()].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+}
+
+/** A Friend Group's or Cooking Class's cookbook title when none is typed: "Life Together Cookbook". */
+export function groupCookbookTitle(name) {
+  const n = String(name || '').trim().replace(/\s+/g, ' ');
+  if (!n) return 'Our Cookbook';
+  return (/cookbook$/i.test(n) ? n : `${n} Cookbook`).slice(0, 60);
+}
+
 // ------------------------------------------------------------------ recipes written on the web
 
 const UNIT_MAP = {

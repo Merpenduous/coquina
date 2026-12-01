@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   epochDayOf, dateOfEpochDay, weekdayOf, isoOfEpochDay, epochDayOfIso, stampedWrite, newPlanFields, newGroceryFields,
   groceryKey, displayName, parseQuantity, guessAisle, slotOf, cookbookRecipes, isLive, amountText,
+  boxCookbook, boxTags, groupCookbookTitle,
 } from '../src/model.js';
 
 test('epochDay matches java LocalDate.toEpochDay', () => {
@@ -166,4 +167,20 @@ test('averageMakeMinutes matches the app MakeTime average', async () => {
   assert.equal(averageMakeMinutes({ makeSecondsTotal: 0, makeTimedCount: 2 }), null);
   assert.equal(averageMakeMinutes({ makeSecondsTotal: 5400, makeTimedCount: 2 }), 45);
   assert.equal(averageMakeMinutes({ makeSecondsTotal: 20, makeTimedCount: 1 }), 1);
+});
+
+test('a group cookbook: the whole box or one tag, in title order', () => {
+  const rs = [
+    { id: 'b', title: 'banana bread', tags: ['Baking', 'Breakfast'] },
+    { id: 'a', title: 'Apple Pie', tags: ['baking '] },
+    { id: 'c', title: 'Chili', tags: [] },
+    { id: 'd', title: 'chili' },
+  ];
+  assert.deepEqual(boxCookbook(rs).map((b) => b.recipe.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(boxCookbook(rs, ' BAKING').map((b) => b.recipe.id), ['a', 'b']);
+  assert.deepEqual(boxCookbook(rs)[0].days, []);
+  assert.deepEqual(boxTags(rs), ['Baking', 'Breakfast']);
+  assert.equal(groupCookbookTitle('Life Together'), 'Life Together Cookbook');
+  assert.equal(groupCookbookTitle('  Supper  Club cookbook '), 'Supper Club cookbook');
+  assert.equal(groupCookbookTitle(''), 'Our Cookbook');
 });
