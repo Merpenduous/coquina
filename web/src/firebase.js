@@ -9,8 +9,9 @@ import {
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
   collection, doc, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
-  deleteField, arrayRemove,
+  deleteField, arrayRemove, CACHE_SIZE_UNLIMITED,
 } from 'firebase/firestore';
+import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, writeCursor } from './delta.js';
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { stampedWrite, newId, isLive } from './model.js';
@@ -27,12 +28,18 @@ export const familyEnabled = !!CONFIG.familyEnabled;
 const app = initializeApp(CONFIG.firebase);
 export const auth = getAuth(app);
 let cache;
+// Delta reads (delta.js) draw the page from this cache, so it must keep every document: no size limit, no clean-up.
+// A box of 2,500 recipes is about 8 MB.
+let persistent = false;
 try {
-  cache = persistentLocalCache({ tabManager: persistentMultipleTabManager() });
+  cache = persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: CACHE_SIZE_UNLIMITED });
+  persistent = true;
 } catch {
   cache = memoryLocalCache();
 }
-export const db = initializeFirestore(app, { localCache: isEmulator ? memoryLocalCache() : cache });
+// The emulator build keeps a memory cache unless its config asks for the real one ("persistentCache": true, tests).
+if (isEmulator && !CONFIG.persistentCache) persistent = false;
+export const db = initializeFirestore(app, { localCache: persistent ? cache : memoryLocalCache() });
 export const storage = getStorage(app);
 const functions = getFunctions(app, 'us-central1');
 
@@ -108,13 +115,86 @@ function basePath(owner) {
  * and [onError] if the listener dies. Returns the unsubscribe function. The person's own recipes / plan / pantry /
  * grocery also show what is saved in this browser ("Saved in this browser", localstore.js), laid over the cloud copy.
  */
+/**
+ * Calls [onSnap] with snapshots of the whole collection at [path], as onSnapshot does. For the `_m`-stamped collections
+ * in a browser with a lasting cache, a visit after the first reads only what changed since the last one (delta.js);
+ * the snapshots then come from the browser's cache, which the narrow server listener keeps up to date.
+ */
+/** Documents the server has sent these listeners, as Firestore bills them (a diagnostic for cost checks). */
+const billed = (n) => { globalThis.__coquinaReads = (globalThis.__coquinaReads || 0) + n; };
+
+function listenCloud(path, onSnap, onError) {
+  const col = collection(db, path);
+  if (!persistent || !DELTA_READ.test(path)) return onSnapshot(col, { includeMetadataChanges: false }, onSnap, onError);
+  const unsubs = [];
+  let stopped = false;
+  const stopAll = () => { for (const u of unsubs.splice(0)) u(); };
+  const remember = (mark, n, full) => writeCursor(localStorage, path, { s: mark?.s ?? 0, ns: mark?.ns ?? 0, n, full });
+
+  const full = () => {
+    stopAll();
+    let fullAt = null;
+    let shown = false;
+    // With metadata changes: when the server only confirms what the cache already showed, that is the one snapshot
+    // saying "from the server now", and the whole read must be noted even then.
+    unsubs.push(onSnapshot(col, { includeMetadataChanges: true }, (snap) => {
+      if (stopped) return;
+      if (!shown || snap.docChanges().length > 0) onSnap(snap);
+      shown = true;
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      billed(fullAt === null ? Math.max(1, snap.size) : snap.docChanges().length);
+      // The first answer from the server holds every document: the whole read is done.
+      fullAt ??= Date.now();
+      remember(newestStamp(snap.docs.map((d) => d.data())), snap.size, fullAt);
+    }, onError));
+  };
+
+  const delta = (cursor) => {
+    let checked = false;
+    let n = cursor.n;
+    let mark = { s: cursor.s, ns: cursor.ns };
+    let first = true;
+    unsubs.push(onSnapshot(col, { source: 'cache', includeMetadataChanges: false }, (snap) => {
+      if (stopped) return;
+      if (!checked) {
+        checked = true;
+        // Fewer documents here than the last visit saw: the browser's cache was cleared or trimmed. Read it whole.
+        if (snap.size < cursor.n) {
+          writeCursor(localStorage, path, null);
+          full();
+          return;
+        }
+      }
+      if (snap.size !== n) {
+        n = snap.size;
+        remember(mark, n, cursor.full);
+      }
+      onSnap(snap);
+    }, onError));
+    // At or after the mark: the newest document seen comes again (one read), and nothing stamped in the same instant
+    // can be skipped.
+    unsubs.push(onSnapshot(query(col, where('_m', '>=', new Timestamp(cursor.s, cursor.ns))), { includeMetadataChanges: true }, (snap) => {
+      if (stopped || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      billed(first ? Math.max(1, snap.size) : snap.docChanges().length);
+      first = false;
+      mark = laterOf(mark, newestStamp(snap.docs.map((d) => d.data())));
+      remember(mark, n, cursor.full);
+    }, onError));
+  };
+
+  const plan = planFor(readCursor(localStorage, path), Date.now());
+  if (plan.mode === 'delta') delta(plan.cursor);
+  else full();
+  return () => { stopped = true; stopAll(); };
+}
+
 export function watchCollection(owner, segment, onChange, onError) {
   const path = `${basePath(owner)}/${segment}`;
   const personal = personalGated(path);
   let cloud = new Map();
   let meta;
   const emit = () => onChange(personal ? mergeViews(cloud, readLocal(personal.uid, segment)) : cloud, meta);
-  const unsubCloud = onSnapshot(collection(db, path), { includeMetadataChanges: false }, (snap) => {
+  const unsubCloud = listenCloud(path, (snap) => {
     const out = new Map();
     const raw = new Map();
     for (const d of snap.docs) {
