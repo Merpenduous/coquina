@@ -155,6 +155,20 @@ function familyOwner(family) {
   return uids.sort((a, b) => joined(a) - joined(b) || (a < b ? -1 : a > b ? 1 : 0))[0];
 }
 
+/**
+ * Pure (Todd, 2026-12-01: "if a family owner leaves a family, assign to the next longest standing member"): the owner
+ * once [leaving] is out. When the owner leaves, the member who joined earliest of those left (ties: uid order);
+ * otherwise the current owner. Null when nobody is left. Stored as ownerUid so the rules can check it.
+ */
+function ownerAfterLeaving(family, leaving) {
+  const members = { ...((family && family.members) || {}) };
+  const wasOwner = familyOwner(family) === leaving;
+  delete members[leaving];
+  if (Object.keys(members).length === 0) return null;
+  if (!wasOwner) return familyOwner({ ...family, members });
+  return familyOwner({ members });
+}
+
 /** Pure: the members the owner switched advanced features off for (families/{fid}.advancedOffUids). */
 function advancedOffUids(family) {
   const v = family && family.advancedOffUids;
@@ -277,6 +291,7 @@ const createFamily = onCall(callOpts, async (request) => {
       createdAt: FieldValue.serverTimestamp(),
       members: { [uid]: memberEntry(request.auth) },
       memberUids: [uid],
+      ownerUid: uid,
       entitled: false,
     });
     tx.set(memberRef(uid), { familyId: ref.id, familyIds: [...already, ref.id], joinedAt: FieldValue.serverTimestamp() });
@@ -366,7 +381,7 @@ const leaveFamily = onCall(callOpts, async (request) => {
       tx.delete(familyRef(fid));
     } else {
       tx.update(familyRef(fid), { [`members.${target}`]: FieldValue.delete(), memberUids: FieldValue.arrayRemove(target),
-        advancedOffUids: FieldValue.arrayRemove(target) });
+        advancedOffUids: FieldValue.arrayRemove(target), ownerUid: ownerAfterLeaving(famSnap.data(), target) });
     }
     // app 1.0.41: the target keeps their other families; their current one moves on if it was this one.
     const next = afterLeaving(targetSnap.exists ? targetSnap.data() : null, fid);
@@ -479,7 +494,7 @@ const switchFamily = onCall(callOpts, async (request) => {
 
 module.exports = {
   createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced, advancedOffByOwner,
-  familyOwner, advancedOffUids, decideMemberAdvanced, ownerSwitchedOff,
+  familyOwner, ownerAfterLeaving, advancedOffUids, decideMemberAdvanced, ownerSwitchedOff,
   cleanName, makeCode, decideFamilyJoin, decideLeave, memberEntitled, familyEntitled,
   familiesOf, afterLeaving, pickFamily, decideSwitch,
   MAX_FAMILY, MAX_FAMILIES_PER_PERSON, INVITE_DAYS, FAMILY_SYNC_POLICY, LINK_BASE, NEEDS_PACK_TO_START,
