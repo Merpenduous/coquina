@@ -1,14 +1,15 @@
 // Coquina Cloud Functions (v2, plain JavaScript, Node 22).
 //
-// EMULATOR ONLY for now: project demo-coquina, started with `firebase emulators:start` from Claude/firebase.
-// Nothing here is deployed anywhere without Todd's OK.
+// Deployed to recipe-14bb2 by .github/workflows/deploy.yml on every merge to main (functions + firestore.rules).
+// Tests run against the emulators as project demo-coquina.
 //
-//   aiRequest({kind, payload})  -> {ok:true, text, remaining}  |  {ok:false, reason, message, remaining, resetsOn}
+//   aiRequest({kind, payload, requestId?})  -> {ok:true, text, remaining}  |  {ok:false, reason, message, remaining, resetsOn}
 //   getQuota()                  -> {used, limit, remaining, plus, source: 'family'|'play'|null, resetsOn}
 //   deleteAccount()             -> {ok:true, deleted:{...counts}}  (all the caller's cloud data, then the Auth user)
 //
-// Both need a signed-in user. App Check is enforced in production; the emulator has no App Check, so enforcement
-// is switched off only when FUNCTIONS_EMULATOR is set (the Android debug build never sends an App Check token).
+// All need a signed-in user. App Check is NOT enforced on any callable (AI_ENFORCE_APP_CHECK = false in config.js,
+// reused by every callable): Todd's GrapheneOS phone never passes Play Integrity and the website has no App Check.
+// Sign-in, the per-account and app-wide spend caps, and the rules are the protection.
 'use strict';
 
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
@@ -44,8 +45,9 @@ function callableOptions() {
 }
 
 /**
- * aiRequest + getQuota only: App Check is off on purpose (why: AI_ENFORCE_APP_CHECK in config.js). Sign-in is still
- * required and the per-person and app-wide quotas cap the spend.
+ * What EVERY callable in this codebase uses (families, groups, boxes and boxMarks build the same thing from
+ * AI_ENFORCE_APP_CHECK): App Check is off on purpose (why: config.js). Sign-in is still required and the
+ * per-account and app-wide spend caps bound the cost. callableOptions() above is the enforced variant, used by none.
  */
 function aiCallableOptions() {
   return { ...callableOptions(), enforceAppCheck: AI_ENFORCE_APP_CHECK && !inEmulator };

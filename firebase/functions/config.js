@@ -170,10 +170,12 @@ const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.w
 /**
  * Kill switch for the real model. false = every aiRequest gets the canned stub answer ("stub": true) and the app
  * keeps its offline rules. Flip to false and redeploy aiRequest to roll back without touching any other code.
+ * For a pause WITHOUT a deploy, set config/ai {off: true} in the Firebase console instead (lib/aiConfig.js).
  */
 const AI_ENABLED = true;
 
-// App Check on aiRequest + getQuota only (every other callable still enforces it). OFF on purpose since 2026-11-24.
+// App Check on every callable (all of them read this flag; corrected 2026-12-01, this line used to say aiRequest +
+// getQuota only). OFF on purpose since 2026-11-24, and kept off by Todd's decision of 2026-12-01.
 // Todd: "make the AI work, and assume that we aren't giving enough usage to make it worth someone's time to hack the
 // app". His phone runs GrapheneOS, which Play Integrity does not certify. Sign-in and AI_LIMITS are the protection:
 // raising those limits or opening the app to the public is the time to revisit this.
