@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+// READ-ONLY report of what advanced features cost, from the cost ledger (Firestore aiCosts/*, written by
+// functions/lib/costLog.js since 2026-12-01) and the spend ceiling's counter (usage/_global_YYYY-MM). Never writes.
+// Todd, 2026-12-01: "Start tracking all the costs in detail. I want to be sure we don't get clobbered by someone with
+// 10000 recipes".
+//
+//   REAL project (the coquina-deployer key via with-deployer):
+//     powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 node tools/ai-costs.js --project recipe-14bb2
+//   Emulator:
+//     node tools/ai-costs.js --project demo-coquina --emulator 127.0.0.1:8080
+//
+// Options: --project <id> (required)  --emulator [host:port]  --month YYYY-MM (default: this UTC month)
+//          --top N (people listed, default 25)  --out <file> (default Recipe\Outputs\costs\ai-costs-<month>.md)
+// The report names accounts by uid and, on a real run, their sign-in email (Todd's own Outputs folder, gitignored).
+// It prints totals to the console, never emails. Runs firebase-admin from functions/node_modules.
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const REAL_PROJECT = 'recipe-14bb2';
+const DEFAULT_EMULATOR = '127.0.0.1:8080';
+const OUT_DIR = path.join(__dirname, '..', '..', '..', 'Outputs', 'costs');
+
+/** Pure: where to read from and what, or why not. Exported for tests. */
+function decideTarget(argv, env = {}, now = new Date()) {
+  const args = argv.slice();
+  const valueOf = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return undefined;
+    const v = args[i + 1];
+    return v && !v.startsWith('--') ? v : null;
+  };
+  const project = valueOf('--project');
+  if (project === undefined || project === null) return { ok: false, reason: '--project is required (recipe-14bb2).' };
+  if (/life-ring/i.test(project)) return { ok: false, reason: `Refusing project "${project}".` };
+  const thisMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const month = valueOf('--month');
+  if (month === null || (month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
+    return { ok: false, reason: '--month needs YYYY-MM.' };
+  }
+  const topRaw = valueOf('--top');
+  const top = topRaw === undefined ? 25 : Number(topRaw);
+  if (!Number.isInteger(top) || top < 1 || top > 1000) return { ok: false, reason: '--top needs a number 1-1000.' };
+  const out = valueOf('--out');
+  if (out === null) return { ok: false, reason: '--out needs a file path.' };
+  const m = month || thisMonth;
+  const base = { ok: true, project, month: m, top, out: out || path.join(OUT_DIR, `ai-costs-${m}.md`) };
+  const emulatorFlag = args.includes('--emulator');
+  if (emulatorFlag) {
+    if (project !== REAL_PROJECT && !project.startsWith('demo-')) {
+      return { ok: false, reason: `Refusing project "${project}": emulator runs take ${REAL_PROJECT} or a demo-* id.` };
+    }
+    return { ...base, emulatorHost: valueOf('--emulator') || env.FIRESTORE_EMULATOR_HOST || DEFAULT_EMULATOR, real: false };
+  }
+  if (project !== REAL_PROJECT) {
+    return { ok: false, reason: `Refusing project "${project}": only ${REAL_PROJECT} is allowed (add --emulator for the emulator).` };
+  }
+  if (env.FIRESTORE_EMULATOR_HOST) {
+    return { ok: false, reason: 'FIRESTORE_EMULATOR_HOST is set: pass --emulator to read the emulator, or unset it for the real project.' };
+  }
+  return { ...base, emulatorHost: null, real: true };
+}
+
+const dollars = (micros) => `$${((Number(micros) || 0) / 1e6).toFixed(2)}`;
+const cents = (micros) => `${((Number(micros) || 0) / 1e4).toFixed(2)}¢`;
+const num = (x) => (Number(x) || 0).toLocaleString('en-US');
+const clean = (s) => String(s == null ? '' : s).replace(/[|`\u0000-\u001f\u007f]/g, '').slice(0, 120);
+
+/** Days in [month] ("2026-12") and how many of them have passed at [now] (the whole month for a past one). */
+function daysOf(month, now) {
+  const [y, m] = month.split('-').map(Number);
+  const total = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const thisMonth = now.getUTCFullYear() === y && now.getUTCMonth() + 1 === m;
+  const elapsed = thisMonth ? Math.max(1, now.getUTCDate()) : total;
+  return { total, elapsed, thisMonth };
+}
+
+/**
+ * Pure: the Markdown report. [monthDoc] = aiCosts/{month} data or null; [people] = [{id, data}] from its people
+ * subcollection; [ceiling] = {spentMicros, capMicros} from the spend counter; [emails] = Map uid -> email (optional).
+ */
+function render({ month, monthDoc, people, ceiling, emails = new Map(), top = 25, now = new Date() }) {
+  const d = monthDoc || {};
+  const { total, elapsed, thisMonth } = daysOf(month, now);
+  const lines = [`# Coquina AI costs, ${month}`, '', `Read ${now.toISOString().slice(0, 16).replace('T', ' ')} UTC. All amounts are US$ from each call's own token use at list prices.`, ''];
+  const spent = Number(ceiling && ceiling.spentMicros) || 0;
+  const cap = Number(ceiling && ceiling.capMicros) || 0;
+  lines.push('## The month', '');
+  lines.push(`- **Spend limit:** ${dollars(spent)} of ${dollars(cap)} used (${cap ? Math.round((spent / cap) * 100) : 0}%). This counter is what stops family use.`);
+  lines.push(`- **Logged in detail:** ${dollars(d.micros)} over ${num(d.calls)} model calls and ${num(d.units)} recipes or items.`);
+  if (thisMonth && d.micros) {
+    const pace = (Number(d.micros) / elapsed) * total;
+    lines.push(`- **At this pace:** about ${dollars(pace)} by the end of the month (${elapsed} of ${total} days gone).`);
+  }
+  const t = d.tokens || {};
+  lines.push(`- **Tokens:** ${num(t.input)} in, ${num(t.output)} out, ${num(t.cacheRead)} cache read, ${num(t.cacheWrite)} cache write.`);
+  if (d.tts) lines.push(`- **Cook mode voice:** ${num(d.tts.chars)} characters synthesized in ${num(d.tts.calls)} reads (billed by Google per character).`);
+  lines.push('');
+
+  const table = (title, map, unitsCol) => {
+    const rows = Object.entries(map || {}).map(([k, v]) => ({ k, micros: Number(v.micros) || 0, calls: Number(v.calls) || 0, units: Number(v.units) || 0 }))
+      .sort((a, b) => b.micros - a.micros);
+    if (!rows.length) return;
+    lines.push(`## ${title}`, '', unitsCol ? '| | Cost | Calls | Recipes/items | Per item |' : '| | Cost | Calls |',
+      unitsCol ? '|---|---:|---:|---:|---:|' : '|---|---:|---:|');
+    for (const r of rows) {
+      lines.push(unitsCol
+        ? `| ${clean(r.k)} | ${dollars(r.micros)} | ${num(r.calls)} | ${num(r.units)} | ${r.units ? cents(r.micros / r.units) : ''} |`
+        : `| ${clean(r.k)} | ${dollars(r.micros)} | ${num(r.calls)} |`);
+    }
+    lines.push('');
+  };
+  table('By feature', d.byKind, true);
+  table('By who pays (family = on the allowlist, paid = pack actions)', d.bySource, false);
+  if (d.byDay) {
+    lines.push('## By day (UTC)', '', '| Day | Cost | Calls |', '|---|---:|---:|');
+    for (const [day, v] of Object.entries(d.byDay).sort(([a], [b]) => a.localeCompare(b))) {
+      lines.push(`| ${month}-${clean(day)} | ${dollars(v.micros)} | ${num(v.calls)} |`);
+    }
+    lines.push('');
+  }
+
+  const ranked = (people || []).map((p) => ({ id: p.id, d: p.data || {} }))
+    .sort((a, b) => (Number(b.d.micros) || 0) - (Number(a.d.micros) || 0));
+  lines.push(`## Top accounts (${Math.min(top, ranked.length)} of ${ranked.length})`, '');
+  if (!ranked.length) {
+    lines.push('Nobody used advanced features this month yet.');
+  } else {
+    lines.push('| Account | Cost | Share | Calls | Recipes/items | Busiest feature | Busiest day | Last used |', '|---|---:|---:|---:|---:|---|---|---|');
+    const all = ranked.reduce((s, p) => s + (Number(p.d.micros) || 0), 0);
+    for (const p of ranked.slice(0, top)) {
+      const kinds = Object.entries(p.d.byKind || {}).sort((a, b) => (Number(b[1].micros) || 0) - (Number(a[1].micros) || 0));
+      const days = Object.entries(p.d.byDay || {}).sort((a, b) => (Number(b[1].micros) || 0) - (Number(a[1].micros) || 0));
+      const who = emails.get(p.id) ? `${clean(emails.get(p.id))} (\`${clean(p.id)}\`)` : `\`${clean(p.id)}\``;
+      const last = p.d.lastAt && typeof p.d.lastAt.toDate === 'function' ? p.d.lastAt.toDate().toISOString().slice(0, 16).replace('T', ' ') : '';
+      lines.push(`| ${who} | ${dollars(p.d.micros)} | ${all ? Math.round(((Number(p.d.micros) || 0) / all) * 100) : 0}% | ${num(p.d.calls)} | ${num(p.d.units)} | ${kinds[0] ? `${clean(kinds[0][0])} ${dollars(kinds[0][1].micros)}` : ''} | ${days[0] ? `${month}-${clean(days[0][0])} ${dollars(days[0][1].micros)}` : ''} | ${last} |`);
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+async function main() {
+  const target = decideTarget(process.argv.slice(2), process.env);
+  if (!target.ok) {
+    console.error(target.reason);
+    process.exit(1);
+  }
+  if (target.emulatorHost) process.env.FIRESTORE_EMULATOR_HOST = target.emulatorHost;
+  const functionsDir = path.join(__dirname, '..', 'functions');
+  const fromFunctions = (id) => require(require.resolve(id, { paths: [functionsDir] }));
+  const { initializeApp, applicationDefault } = fromFunctions('firebase-admin/app');
+  const { getFirestore } = fromFunctions('firebase-admin/firestore');
+  const { caps } = require(path.join(functionsDir, 'lib', 'ledger.js'));
+  const options = { projectId: target.project };
+  if (target.real) options.credential = applicationDefault();
+  const app = initializeApp(options, 'ai-costs');
+  const db = getFirestore(app);
+  const monthRef = db.collection('aiCosts').doc(target.month); // read only
+  const [monthSnap, peopleSnap, globalSnap] = await Promise.all([monthRef.get(), monthRef.collection('people').get(),
+    db.collection('usage').doc(`_global_${target.month}`).get()]);
+  const g = globalSnap.exists ? globalSnap.data() : {};
+  const people = peopleSnap.docs.map((x) => ({ id: x.id, data: x.data() }));
+  const emails = new Map();
+  if (target.real || process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+    try {
+      const { getAuth } = fromFunctions('firebase-admin/auth');
+      const sorted = people.slice().sort((a, b) => (Number(b.data.micros) || 0) - (Number(a.data.micros) || 0)).slice(0, target.top);
+      for (let i = 0; i < sorted.length; i += 100) {
+        const r = await getAuth(app).getUsers(sorted.slice(i, i + 100).map((p) => ({ uid: p.id })));
+        for (const u of r.users) if (u.email) emails.set(u.uid, u.email);
+      }
+    } catch (e) {
+      console.error('Could not look up account emails; the report shows uids only.', (e && e.code) || '');
+    }
+  }
+  const md = render({ month: target.month, monthDoc: monthSnap.exists ? monthSnap.data() : null, people,
+    ceiling: { spentMicros: g.spentMicros, capMicros: caps(g).spendMicros }, emails, top: target.top });
+  fs.mkdirSync(path.dirname(target.out), { recursive: true });
+  fs.writeFileSync(target.out, md);
+  const d = monthSnap.exists ? monthSnap.data() : {};
+  console.log(`${target.month}: spend limit ${dollars(g.spentMicros)} of ${dollars(caps(g).spendMicros)}; logged ${dollars(d.micros)} over ${num(d.calls)} calls by ${people.length} account(s).`);
+  console.log(`Report: ${target.out}`);
+}
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error('ai-costs failed:', (e && (e.code || e.message)) || e);
+    process.exit(1);
+  });
+}
+
+module.exports = { decideTarget, render, daysOf };

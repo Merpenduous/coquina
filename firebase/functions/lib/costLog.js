@@ -1,0 +1,139 @@
+// Todd's change (2026-12-01): "Start tracking all the costs in detail. I want to be sure we don't get clobbered by
+// someone with 10000 recipes". Every paid-for model call (aiRequest, ideas moderation) is written to a cost ledger
+// the app never sees (no rule matches aiCosts/*, so clients can neither read nor write it):
+//
+//   aiCosts/{YYYY-MM}                       the month: micros, calls, units, tokens, byKind, bySource, byDay
+//   aiCosts/{YYYY-MM}/people/{uid}          one account's month: the same, plus byDay and lastAt
+//
+// micros = US$ x 1e6 from the API's own token usage x MODEL_PRICES (quota.costMicros), the same number the spend
+// ceiling uses. units = recipes in a batch Clean up, else 1, so cost per recipe can be read off. No payload, answer,
+// email or name is ever written here: only numbers, the kind and the uid.
+'use strict';
+
+const { AI_LIMITS } = require('../config');
+
+const COLLECTION = 'aiCosts';
+
+/** "2026-12" and "01" for the UTC month and day of [now]. */
+function keys(now) {
+  const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const day = String(now.getUTCDate()).padStart(2, '0');
+  return { month, day };
+}
+
+/** Token counts of one or more API usages, summed (non-numbers and negatives count as 0). */
+function tokensOf(usages) {
+  const n = (x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : 0);
+  const t = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  for (const u of usages || []) {
+    const v = u || {};
+    t.input += n(v.input_tokens);
+    t.output += n(v.output_tokens);
+    t.cacheRead += n(v.cache_read_input_tokens);
+    t.cacheWrite += n(v.cache_creation_input_tokens);
+  }
+  return t;
+}
+
+/** A Firestore-safe map key: letters, digits, _ and - only (a kind or source is one of our own words anyway). */
+function safeKey(s) {
+  const k = String(s == null ? 'unknown' : s).toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 40);
+  return k || 'unknown';
+}
+
+/**
+ * Pure: the increments one request adds, as a plain description { micros, calls, units, tokens, kind, source, day }.
+ * [calls] is how many API calls it took (a retry is 2). Exported for tests.
+ */
+function entryOf({ kind, source, micros, usages, units, now }) {
+  return {
+    micros: Math.max(0, Math.round(Number(micros) || 0)),
+    calls: Math.max(1, (usages || []).length),
+    units: Math.max(1, Math.round(Number(units) || 1)),
+    tokens: tokensOf(usages),
+    kind: safeKey(kind),
+    source: safeKey(source),
+    day: keys(now).day,
+  };
+}
+
+/** The merge-set body for one doc, using [inc] (FieldValue.increment) for every number. */
+function bodyOf(e, inc, extra = {}) {
+  return {
+    micros: inc(e.micros),
+    calls: inc(e.calls),
+    units: inc(e.units),
+    tokens: { input: inc(e.tokens.input), output: inc(e.tokens.output), cacheRead: inc(e.tokens.cacheRead),
+      cacheWrite: inc(e.tokens.cacheWrite) },
+    byKind: { [e.kind]: { micros: inc(e.micros), calls: inc(e.calls), units: inc(e.units) } },
+    bySource: { [e.source]: { micros: inc(e.micros), calls: inc(e.calls) } },
+    byDay: { [e.day]: { micros: inc(e.micros), calls: inc(e.calls) } },
+    ...extra,
+  };
+}
+
+/** Is [before] -> [before + add] the call that crosses [limit]? (So a warning is logged once, not on every call.) */
+function crosses(before, add, limit) {
+  return limit > 0 && before < limit && before + add >= limit;
+}
+
+/**
+ * Writes one request's cost. [uid] null = not one person's (moderation). Never throws: a failed write is logged and
+ * the request carries on (the spend ceiling's own counter is written separately and is what stops spending).
+ * Logs a warning the first time one account's month passes AI_LIMITS.costWarnPersonDollars, or the app's day passes
+ * AI_LIMITS.costWarnDayDollars, so a runaway account shows up in the Cloud Functions log the same day.
+ */
+async function recordCost(db, FieldValue, { uid, kind, source, micros, usages, units, now = new Date() }) {
+  const e = entryOf({ kind, source, micros, usages, units, now });
+  if (e.micros <= 0) return;
+  const inc = (x) => FieldValue.increment(x);
+  const { month, day } = keys(now);
+  const monthRef = db.collection(COLLECTION).doc(month);
+  const personRef = uid ? monthRef.collection('people').doc(String(uid)) : null;
+  try {
+    // Read the totals before this call's increments, for the once-only warnings (not a transaction: a warning that
+    // two parallel calls both miss or both log is acceptable; the counts themselves are exact increments).
+    const [monthSnap, personSnap] = await Promise.all([monthRef.get(), personRef ? personRef.get() : null]);
+    const writes = [monthRef.set(bodyOf(e, inc, { month, updatedAt: FieldValue.serverTimestamp() }), { merge: true })];
+    if (personRef) {
+      writes.push(personRef.set(bodyOf(e, inc, { uid: String(uid), month, lastAt: FieldValue.serverTimestamp() }),
+        { merge: true }));
+    }
+    await Promise.all(writes);
+    const dayBefore = monthSnap.exists ? Number((monthSnap.get('byDay') || {})[day]?.micros) || 0 : 0;
+    const personBefore = personSnap && personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0;
+    const dayLimit = Math.round(AI_LIMITS.costWarnDayDollars * 1e6);
+    const personLimit = Math.round(AI_LIMITS.costWarnPersonDollars * 1e6);
+    if (crosses(dayBefore, e.micros, dayLimit)) {
+      console.warn('aiCosts: the app passed its daily cost warning', { day: `${month}-${day}`, dollars: AI_LIMITS.costWarnDayDollars });
+    }
+    if (uid && crosses(personBefore, e.micros, personLimit)) {
+      console.warn('aiCosts: one account passed its monthly cost warning', { uid: String(uid), month,
+        dollars: AI_LIMITS.costWarnPersonDollars });
+    }
+  } catch (err) {
+    console.error('aiCosts not recorded', e.micros, err && err.code);
+  }
+}
+
+/**
+ * Cook mode's natural voice (speak): Google Cloud Text-to-Speech bills by characters synthesized, not tokens, so the
+ * ledger keeps the characters (a cache hit costs nothing and is not recorded). Same docs, under tts. Never throws.
+ */
+async function recordTts(db, FieldValue, { uid, chars, now = new Date() }) {
+  const n = Math.max(0, Math.round(Number(chars) || 0));
+  if (n <= 0) return;
+  const inc = (x) => FieldValue.increment(x);
+  const { month, day } = keys(now);
+  const monthRef = db.collection(COLLECTION).doc(month);
+  const body = { tts: { chars: inc(n), calls: inc(1), byDay: { [day]: { chars: inc(n) } } } };
+  try {
+    const writes = [monthRef.set({ ...body, month }, { merge: true })];
+    if (uid) writes.push(monthRef.collection('people').doc(String(uid)).set({ ...body, uid: String(uid), month }, { merge: true }));
+    await Promise.all(writes);
+  } catch (err) {
+    console.error('aiCosts tts not recorded', n, err && err.code);
+  }
+}
+
+module.exports = { COLLECTION, keys, tokensOf, safeKey, entryOf, bodyOf, crosses, recordCost, recordTts };

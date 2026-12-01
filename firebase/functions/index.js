@@ -28,6 +28,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { getStorage } = require('firebase-admin/storage');
 const { deleteUserData, deletePhotosAndUser } = require('./lib/deleteAccount');
 const ledger = require('./lib/ledger');
+const costLog = require('./lib/costLog');
 const { applyRevenueCatEvent } = require('./lib/revenueCat');
 
 initializeApp();
@@ -297,16 +298,23 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
   // The real cost of this call goes on the month's spend (usage/_global_YYYY-MM spentMicros) whether or not the answer
   // passes its checks: the tokens were paid for either way.
   let spend = 0;
-  const onUsage = ({ model, usage, fallback }) => { spend += quota.costMicros(usage, model, fallback); };
+  const usages = []; // Todd's change (2026-12-01): every API call's token usage, for the cost ledger (lib/costLog.js)
+  const onUsage = ({ model, usage, fallback }) => {
+    spend += quota.costMicros(usage, model, fallback);
+    usages.push(usage || {});
+  };
   // Todd's change (1.0.25 server): a paid request's cost goes on the paid counters (month + this person's day), not on
   // the $50 free/family counter; a warning is logged when a counter passes 80% of its cap.
   const addSpend = () => {
     if (spend <= 0) return Promise.resolve();
     const fail = (e) => console.error('aiRequest spend not recorded', spend, e && e.code);
+    // The detailed ledger: who, which feature, how many recipes, which tokens (never the payload or the answer).
+    const logged = costLog.recordCost(db, FieldValue, { uid: auth.uid, kind, source: taken.paidRefs ? 'paid' : String(source),
+      micros: spend, usages, units: kind === 'tidybatch' ? ledger.batchSize(payload) : 1, now });
     if (!taken.paidRefs) {
-      return globalRef.set({ spentMicros: FieldValue.increment(spend) }, { merge: true }).catch(fail);
+      return Promise.all([globalRef.set({ spentMicros: FieldValue.increment(spend) }, { merge: true }).catch(fail), logged]);
     }
-    return recordPaidSpend(taken.paidRefs, spend).catch(fail);
+    return Promise.all([recordPaidSpend(taken.paidRefs, spend).catch(fail), logged]);
   };
 
   let text;
@@ -609,7 +617,11 @@ const moderateIdeas = onSchedule({ schedule: '0 3 * * *', timeZone: 'America/Chi
         messages: [{ role: 'user', content: moderation.userMessage(batch) }],
       });
       const spend = quota.costMicros(response.usage || {}, response.model || moderation.MODEL, false);
-      if (spend > 0) await globalRef.set({ spentMicros: FieldValue.increment(spend) }, { merge: true });
+      if (spend > 0) {
+        await globalRef.set({ spentMicros: FieldValue.increment(spend) }, { merge: true });
+        await costLog.recordCost(db, FieldValue, { uid: null, kind: 'moderation', source: 'app', micros: spend,
+          usages: [response.usage || {}], units: batch.length, now });
+      }
       const text = (response.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
       verdicts = response.stop_reason === 'end_turn' ? moderation.parseVerdicts(text, batch.length)
         : moderation.parseVerdicts('', batch.length);
@@ -768,6 +780,8 @@ const speak = onCall({ ...aiCallableOptions(), timeoutSeconds: 60 }, async (requ
     await file.save(audio, { contentType: 'audio/mpeg', resumable: false }).catch((e) => {
       console.error('speak cache write failed', (e && e.code) || 'error');
     });
+    // Todd's change (2026-12-01): the characters synthesized go on the cost ledger too (lib/costLog.js).
+    await costLog.recordTts(db, FieldValue, { uid: auth.uid, chars: text.length, now });
   }
   if (charged) {
     await readRef.set({ uid: auth.uid, at: FieldValue.serverTimestamp() }).catch(() => {});
