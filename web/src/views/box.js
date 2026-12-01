@@ -144,10 +144,12 @@ export function renderBox(main) {
         }),
         h('a.btn', { href: '#/add' }, '+ Add a recipe'),
         // Todd (2026-12-01): everyone else's recipes in the family, to pull a copy from.
-        state.familyId ? h('a.btn.ghost', { href: '#/familybox' }, 'Family box') : null,
-        h('select', { 'aria-label': 'Sort', onchange: (e) => { ui.sort = e.target.value; draw(); } },
-          SORTS.map(([v, l]) => h('option', { value: v, selected: ui.sort === v ? true : null }, l))))),
-    chips, count, grid);
+        state.familyId ? h('a.btn.ghost', { href: '#/familybox' }, 'Family box') : null)),
+    // Todd (2026-12-01): the sort sits at the far right of the pill bar, which keeps the header on one line.
+    h('div.pillbar', chips,
+      h('select.sort', { 'aria-label': 'Sort', onchange: (e) => { ui.sort = e.target.value; draw(); } },
+        SORTS.map(([v, l]) => h('option', { value: v, selected: ui.sort === v ? true : null }, l)))),
+    count, grid);
   if (!state.loaded.recipes) grid.append(h('div.empty', 'Loading your recipes…'));
   else draw();
 }
