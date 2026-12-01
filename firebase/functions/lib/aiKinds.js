@@ -2,7 +2,7 @@
 //
 // The answer for each kind is exactly the stub's shape minus "stub" (plus "kind"), so the app sees the same fields
 // whether the stub or Claude answered. Only `simplify` is parsed by the app today
-// (AiBackedRecipeAi.parseSteps: {"steps": [string | {"text", "detail", "section"}]}, unknown keys ignored);
+// (AiBackedRecipeAi.parseSteps: {"steps": [string | {"text", "section"} ("detail" no longer sent since 2026-12-01)]}, unknown keys ignored);
 // the other kinds have no caller in the app yet, so their shapes follow the stub and can change with the app.
 //
 // Effort: 'low' for every kind. These are short cooking tasks whose output is fully pinned by a schema, and the app
@@ -77,11 +77,13 @@ const KINDS = Object.freeze({
       + 'The payload may have "sections", one heading per step in the same order ("" when a step has none). '
       + 'When it does, simplify each section on its own: keep the sections in their order, never merge steps from '
       + 'different sections into one step, give every section at least one step, and copy its heading exactly. '
+      // Todd 2026-12-01 ("build all your recommendations", item 7): no per-step "detail" (the ingredients a step
+      // uses) any more. The app works that list out itself from the recipe's ingredients (StepLinker), so asking the
+      // model to write it only cost output tokens. Older apps simply show no ingredient line under a simplified step.
       + 'Each step has "text" (one '
-      + 'or two short sentences), "detail" (the ingredients that step uses, comma-separated and lowercase, or "" '
-      + 'when there are none) and "section" (the heading of the section it belongs to, exactly as given, or "" '
+      + 'or two short sentences) and "section" (the heading of the section it belongs to, exactly as given, or "" '
       + 'when the payload has no sections or the step had none). If there are no steps, return an empty list.',
-    schema: obj({ steps: { type: 'array', items: obj({ text: str, detail: str, section: str }) } }),
+    schema: obj({ steps: { type: 'array', items: obj({ text: str, section: str }) } }),
   },
   ask: {
     effort: 'low',

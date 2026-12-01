@@ -934,7 +934,8 @@ test('simplify: sections are sent, kept and checked; a lost section is asked onc
   const content = buildRequest('simplify', recipe).messages[0].content;
   assert.match(content, /Keep its 2 sections: "For the crust", "For the filling"/);
   assert.match(KINDS.simplify.prompt, /never merge steps from\s+different sections/);
-  assert.deepEqual(KINDS.simplify.schema.properties.steps.items.required, ['text', 'detail', 'section']);
+  // 2026-12-01 (item 7): no "detail" any more; the app links each step's ingredients itself.
+  assert.deepEqual(KINDS.simplify.schema.properties.steps.items.required, ['text', 'section']);
 
   const st = (text, section) => ({ text, detail: '', section });
   const good = { steps: [st('Mix and chill the dough.', 'For the crust'), st('Cook the apples.', 'For the filling'),
