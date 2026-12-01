@@ -31,8 +31,21 @@ test("cleanFields drops the adder's own marks and phone-only photos; refuses unt
 test('entryOf and chunk', () => {
   assert.deepEqual(R.entryOf('a', { title: 'Soup', prepMinutes: 5, cookMinutes: 10, servings: 2, tags: ['easy'] }, 'u', true),
     { i: 'a', t: 'Soup', by: 'u', tg: ['easy'], m: 15, s: 2, ph: true });
+  // v 2: ingredient names (deduplicated, at most 20) and when it was added
+  assert.deepEqual(R.entryOf('b', { title: 'Stew', ingredients: [{ raw: '2 Onions', name: 'Onion' }, '1 cup rice', { name: 'onion' }] }, 'u', false, 1234.5),
+    { i: 'b', t: 'Stew', by: 'u', g: ['onion', 'cup rice'], a: 1234 });
+  const lots = Array.from({ length: 30 }, (_, k) => ({ name: `thing ${String.fromCharCode(97 + (k % 26))}${k}` }));
+  assert.equal(R.entryOf('c', { title: 'Lots', ingredients: lots }, 'u', false).g.length, 20);
   const many = Array.from({ length: R.INDEX_PART + 1 }, (_, k) => ({ i: String(k).padStart(5, '0') }));
   assert.deepEqual(R.chunk(many).map((p) => p.length), [R.INDEX_PART, 1]);
+});
+
+test('decideEdit: the same people as remove, with its own sentence', () => {
+  const family = { memberUids: ['a', 'b', 'c'] };
+  assert.deepEqual(R.decideEdit({ family, uid: 'b', addedBy: 'b', ownerUid: 'a' }), { ok: true });
+  assert.deepEqual(R.decideEdit({ family, uid: 'a', addedBy: 'b', ownerUid: 'a' }), { ok: true });
+  assert.match(R.decideEdit({ family, uid: 'c', addedBy: 'b', ownerUid: 'a' }).message, /can change it/);
+  assert.match(R.decideEdit({ family, uid: 'z', addedBy: 'b', ownerUid: 'a' }).message, /not in that family/);
 });
 
 test('decideRemove: the adder or the owner', () => {
