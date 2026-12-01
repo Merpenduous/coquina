@@ -1,22 +1,37 @@
 // Friend Group (Todd, 2026-12-01: "functionally a family group, but no one can limit or use each other's advanced
 // features", then "Friend Group doesn't share meal plan or grocery list (only recipe box)"): a families/{fid} doc with
-// kind 'friends'. Its page (#/friends/<fid>) is its shared recipe box, then invite, members and leave underneath; one
-// recipe opens at #/friends/<fid>/<recipeId>. Membership goes through the family callables with the group's id
+// kind 'friends'. Its recipe box is #/friends/<fid> (reached from its pill on Recipes; one recipe opens at
+// #/friends/<fid>/<recipeId>). Clicking it under Groups opens #/friendgroup/<fid>, laid out like the family page (Todd,
+// 2026-12-01: "it shouldn't show you the recipe stuff... it should just be the same as family"): invite, invite
+// someone in Coquina, members and leave. Membership goes through the family callables with the group's id
 // (familyInvite, leaveFamily); the server keeps it in familyMembers/{uid}.friendGroupIds, apart from the family.
 // No advanced-feature switches and no approval queue here: nobody limits anyone in a friend group.
-import { h, toast, confirmDialog, dialog } from '../dom.js';
+import { h, add, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
 import { call, renameFamily } from '../firebase.js';
-import { familyOwner } from '../model.js';
-import { renderFamilyBox, familyBoxCount, copyAllFamilyRecipes } from './family_box.js';
+import { familyOwner, invitablePeople } from '../model.js';
+import { renderFamilyBox, familyBoxCount, copyAllFamilyRecipes, watchBoxOf } from './family_box.js';
+import { inviteInAppSection } from './groups.js';
 
 const invites = new Map(); // fid -> {code, expiresAt}
 
 const plainMessage = (e) => String(e?.message || '').replace(/^.*?:\s*/, '').replace(/\s*\[\d+\]\s*$/, '');
 
+/** #/friends/<fid>[/<recipeId>]: the group's recipe box (or one recipe in it). */
 export function renderFriendGroup(main, fid, recipeId) {
+  renderFamilyBox(main, recipeId, fid, null);
+}
+
+/** #/friendgroup/<fid>: the group itself, like the family page: invite, members, leave. */
+export function renderFriendGroupPage(main, fid) {
   const g = fid ? state.friendGroups.get(fid) : null;
-  renderFamilyBox(main, recipeId, fid, g && !recipeId ? manage(fid, g) : null);
+  if (!g) {
+    add(main, h('p.crumb', h('a', { href: '#/groups' }, '← Groups')),
+      h('div.empty', state.loaded.friendGroups ? "You're not in that friend group." : 'Loading…'));
+    return;
+  }
+  watchBoxOf(fid); // so Leave knows how many recipes it could copy first
+  add(main, manage(fid, g));
 }
 
 function manage(fid, g) {
@@ -41,15 +56,15 @@ function manage(fid, g) {
         }, 'Share…') : null));
   };
   drawInvite();
-  return h('div.friend-manage',
-    h('section.panel',
-      h('div.row', h('h2', g.name || 'Friend group'), h('span.gc-kind', 'Friend Group'),
-        h('button.btn.ghost.small', { style: 'margin-left:auto', onclick: () => rename(fid, g.name) }, 'Rename')),
-      h('p.muted', 'Everyone shares one recipe box: add from your own box, and copy anything into yours. '
-        + 'Meal plans and grocery lists stay your own, and everyone keeps their own advanced features.')),
+  return h('div.friend-page',
+    h('p.crumb', h('a', { href: '#/groups' }, '← Groups')),
+    h('div.page-head', h('h1', g.name || 'Friend group'),
+      h('div.tools', h('button.btn.ghost.small', { onclick: () => rename(fid, g.name) }, 'Rename'))),
+    h('p.muted', 'A friend group shares one recipe box (its pill on Recipes). Meal plans and grocery lists stay your own, '
+      + 'and everyone keeps their own advanced features.'),
     h('section.panel',
       h('h2', 'Invite someone'),
-      h('p.muted', 'Anyone in the group can invite. Joining never takes anyone out of their family.'),
+      h('p.muted', 'Anyone in the group can invite. Each person signs in with their own Google or Apple account, and joining never takes anyone out of their family.'),
       h('button.btn', {
         onclick: async (e) => {
           const b = e.currentTarget;
@@ -58,7 +73,14 @@ function manage(fid, g) {
           b.disabled = false;
         },
       }, invites.has(fid) ? 'Make a new invite' : 'Make an invite'),
-      inviteBox),
+      inviteBox,
+      // As in a family, only the one who started it invites inside Coquina (familyInviteTo / inviteByEmail).
+      iOwn ? inviteInAppSection({
+        people: invitablePeople([...(state.groups?.values() || [])], null, g.memberUids || [], uid()),
+        inviteOne: (toUid) => call('familyInviteTo', { familyId: fid, toUid }),
+        inviteEmail: (email) => call('inviteByEmail', { family: true, familyId: fid, email }),
+        note: 'They see the invite on their Groups page, here or in the app, with Join or No thanks.',
+      }) : h('p.muted.small', 'Only the person who started the group can invite people inside Coquina. Anyone can share a code.')),
     h('section.panel',
       h('h2', `Members (${members.length})`),
       h('ul.members', members.map((m) => h('li',
@@ -67,6 +89,8 @@ function manage(fid, g) {
           m.id === owner ? h('span.muted', ' · started it') : null),
         iOwn && m.id !== uid() ? h('button.btn.ghost.small', { onclick: () => removeMember(fid, m) }, 'Remove') : null)))),
     h('section.panel',
+      h('h2', 'Leave the group'),
+      h('p.muted', 'Your own recipes stay in My box. You can be invited back any time.'),
       h('button.btn.ghost.danger-text', { onclick: () => leave(fid, g, members.length) }, `Leave ${g.name || 'the group'}`)));
 }
 
