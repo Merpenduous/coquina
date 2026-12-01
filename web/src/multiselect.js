@@ -54,10 +54,11 @@ const live = new Set();
 export function makeSelection(name, ids, redraw) {
   const s = {
     name, ids, anchor: null, order: [], redraw,
-    setOrder(order) {
+    /** [prune]: false keeps picked items a search or filter has hidden (the recipe box); [exists] still drops gone ones. */
+    setOrder(order, { prune = true, exists = null } = {}) {
       s.order = order;
       const shown = new Set(order);
-      for (const id of [...ids]) if (!shown.has(id)) ids.delete(id);
+      for (const id of [...ids]) if (prune ? !shown.has(id) : exists && !exists(id)) ids.delete(id);
       if (s.anchor != null && !shown.has(s.anchor)) s.anchor = null;
     },
     clear() {
@@ -75,23 +76,27 @@ export function makeSelection(name, ids, redraw) {
 const CONTROL = 'button, input, select, textarea, a, label';
 const KEEP_NATIVE = 'a, select, textarea, input:not([type=checkbox])';
 
-/** Makes the row [el] for item [id] selectable and draggable; returns [el]. */
-export function selectable(el, s, id) {
+/**
+ * Makes the row [el] for item [id] selectable and (unless [drag] is false) draggable; returns [el]. [native]: what
+ * keeps its own Ctrl-click; the recipe box passes one without links, so Ctrl-clicking a recipe card selects it.
+ */
+export function selectable(el, s, id, { drag = true, native = KEEP_NATIVE } = {}) {
+  const KEEP = native;
   const on = s.ids.has(id);
   el.classList.add('ms-item');
   el.classList.toggle('selected', on);
   el.setAttribute('aria-selected', on ? 'true' : 'false');
   el.dataset.msList = s.name;
-  el.draggable = true;
+  if (drag) el.draggable = true;
   // Shift- or Ctrl-click would otherwise select text across the rows.
   el.addEventListener('mousedown', (ev) => {
-    if ((multiKey(ev) || ev.shiftKey) && !ev.target.closest(KEEP_NATIVE)) ev.preventDefault();
+    if ((multiKey(ev) || ev.shiftKey) && !ev.target.closest(KEEP)) ev.preventDefault();
   });
   // Capture: ahead of the row's own buttons and checkboxes, so Ctrl-clicking "Out" or an item's name selects it
   // instead of changing it. Links, menus and text boxes keep their own Ctrl-click.
   el.addEventListener('click', (ev) => {
     const ctrl = multiKey(ev);
-    if (ev.target.closest(KEEP_NATIVE)) return;
+    if (ev.target.closest(KEEP)) return;
     if (!ctrl && !ev.shiftKey) {
       // A plain click on the row itself, not on one of its controls, is a click away from the selection.
       if (s.ids.size && !ev.target.closest(CONTROL)) s.clear();
@@ -105,7 +110,7 @@ export function selectable(el, s, id) {
     s.anchor = next.anchor;
     s.redraw();
   }, true);
-  el.addEventListener('dragstart', (ev) => {
+  if (drag) el.addEventListener('dragstart', (ev) => {
     if (ev.target !== el) return; // a link inside the row drags as a link
     const moving = s.ids.has(id) ? s.order.filter((x) => s.ids.has(x)) : [id];
     ev.dataTransfer.setData(DRAG, JSON.stringify({ list: s.name, ids: moving }));
@@ -182,6 +187,18 @@ export async function moveItems(items, field, to, label, write) {
   });
 }
 
+/** Runs fn(item) over [items], [size] at a time, calling onProgress(done) after each run. Returns the items it failed on. */
+export async function inChunks(items, fn, { size = 25, onProgress = null } = {}) {
+  const failed = [];
+  for (let i = 0; i < items.length; i += size) {
+    await Promise.all(items.slice(i, i + size).map(async (x) => {
+      try { await fn(x); } catch { failed.push(x); }
+    }));
+    onProgress?.(Math.min(items.length, i + size));
+  }
+  return failed;
+}
+
 /** How to select, for when nothing is selected. */
 export function selectionHint(what = 'items') {
   return `${MOD_KEY}-click ${what} to pick several, Shift-click for a run of them, then drag them onto a category or use Move to.`;
@@ -197,7 +214,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener('click', (ev) => {
     if (ev.button !== 0) return;
     const t = ev.target;
-    if (!(t instanceof Element) || !t.isConnected || t.closest('.ms-item, .ms-bar, dialog, #toasts, .ctx-menu')) return;
+    if (!(t instanceof Element) || !t.isConnected || t.closest('.ms-item, .ms-bar, .ms-keep, dialog, #toasts, .ctx-menu')) return;
     for (const s of live) s.clear();
   });
 }
