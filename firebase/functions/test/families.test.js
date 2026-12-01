@@ -39,8 +39,13 @@ test('decideFamilyJoin: valid, already a member, expired, unknown, in another fa
   assert.equal(F.decideFamilyJoin({ invite, family: full, uid: 'b', now }).code, 'resource-exhausted');
 });
 
-test('decideLeave: any member removes any member but the owner; the last one out', () => {
-  assert.deepEqual(F.decideLeave({ family: fam('a', 'b', 'c'), uid: 'b', target: 'c' }), { ok: true, lastOne: false });
+// Todd (2026-12-01, server #63): only the family's owner removes people; anyone may leave; nobody removes the owner.
+test('decideLeave: only the owner removes a member; anyone leaves; the owner is never removed; the last one out', () => {
+  const refused = F.decideLeave({ family: fam('a', 'b', 'c'), uid: 'b', target: 'c' });
+  assert.equal(refused.code, 'permission-denied');
+  assert.equal(refused.message, "Only the family's owner can remove someone.");
+  assert.deepEqual(F.decideLeave({ family: fam('a', 'b', 'c'), uid: 'a', target: 'c' }), { ok: true, lastOne: false });
+  assert.deepEqual(F.decideLeave({ family: fam('a', 'b', 'c'), uid: 'b', target: 'b' }), { ok: true, lastOne: false });
   assert.deepEqual(F.decideLeave({ family: fam('a', 'b'), uid: 'a', target: 'b' }), { ok: true, lastOne: false });
   assert.equal(F.decideLeave({ family: fam('a', 'b'), uid: 'b', target: 'a' }).code, 'permission-denied');
   assert.deepEqual(F.decideLeave({ family: fam('a', 'b'), uid: 'a', target: 'a' }), { ok: true, lastOne: false });

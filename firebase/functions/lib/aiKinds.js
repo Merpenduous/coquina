@@ -39,17 +39,26 @@ const KINDS = Object.freeze({
       + 'actions (for example preheating with the first prep, or adding several ingredients in a row) into one step, '
       + 'and cut filler words. Aim for roughly half as many steps as the original (for example 11 steps become '
       + '5 or 6), but keep each step a separate, distinct stage of cooking: never put the whole recipe into one or '
-      + 'two giant steps, and never use more steps than the original. '
+      + 'two giant steps. Never use more steps than the original, except that a recipe of 1 to 3 long steps may '
+      // Todd 2026-12-01: a recipe written as 2 or 3 long paragraphs could never get shorter steps (the count rule
+      // refused every answer), so up to 5 short steps are allowed there.
+      + 'become up to 5 short ones when each original step holds several separate actions. '
       // Todd's change (1.0.26): "stronger" Simplify AND Standardize, still keeping every amount, temperature and time.
       + 'Be bold: drop repeated or obvious instructions, merge steps that happen at the same time, and use the '
       + 'shortest clear wording. Standardize as you go: one name for each ingredient throughout, units written the '
       + 'same way every time (tsp, tbsp, cup, oz, lb, g, ml, °F or °C as the recipe uses), and ingredients mentioned '
       + 'in the order the steps use them. Keep the cooking order, every ingredient, amount, temperature, time and '
       + 'food-safety instruction exactly (never change, round or convert a number); do not add ingredients. '
-      + 'If the payload has "pass": 2 or 3, its steps were ALREADY simplified: go further (pass 3 furthest): fewer '
-      + 'and shorter steps again, with the same rules; if they truly cannot get simpler, return them unchanged. '
-      // Todd's change (1.0.29): the last Go further pass is "ruthless" and assumes basic cooking knowledge.
-      + 'Pass 3 is the final, ruthless pass for a cook who knows the basics: cut every explanation of a basic '
+      // Todd 2026-11-30/12-01: the app's three strengths, each ONE answer from the recipe's own steps: no "pass" is
+      // Simplify, "pass": 2 is Aggressive Simplify, "pass": 3 is Ruthless Simplify. They must come out clearly different.
+      + 'The payload may name a strength with "pass". No "pass" is SIMPLIFY: the rules above, about half as many '
+      + 'steps. "pass": 2 is AGGRESSIVE SIMPLIFY: noticeably shorter than plain Simplify, about a third as many steps '
+      + 'as the original (for example 12 steps become 4), merging every run of related actions, dropping anything '
+      + 'repeated, obvious or explained twice, and keeping each step to one short sentence where it can. '
+      + 'If the steps you are given already look simplified, still make them shorter at the strength asked; if they '
+      + 'truly cannot get simpler, return them unchanged. '
+      // Todd's change (1.0.29): the ruthless strength assumes basic cooking knowledge.
+      + '"pass": 3 is RUTHLESS SIMPLIFY, for a cook who knows the basics: everything Aggressive does, and cut every explanation of a basic '
       + 'technique (how to chop, dice, preheat, grease a pan, whisk, boil or drain), the size of every bowl, pan or '
       + 'dish ("put in the dish", not "put in a large 9x13 baking dish"), every "until" description a cook would '
       + 'know, and every tip, reason or reassurance; name ingredients by group where a cook would ("whisk the dry '
