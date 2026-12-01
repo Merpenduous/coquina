@@ -44,8 +44,11 @@ export function pulledSource(fields) {
 /** The person's own recipe as sent to addToFamilyBox (the server drops their own marks again). */
 export function recipeForFamily(r) {
   const fields = {};
-  for (const [k, v] of Object.entries(r || {})) if (k !== 'id' && k !== '_ts' && k !== '_m' && v !== undefined) fields[k] = v;
-  return { fields, photoRef: typeof r.photoRef === 'string' ? r.photoRef : null, move: false };
+  for (const [k, v] of Object.entries(r || {})) if (k !== 'id' && k !== '_ts' && k !== '_m' && k !== '_fromBox' && v !== undefined) fields[k] = v;
+  const out = { fields, photoRef: typeof r.photoRef === 'string' ? r.photoRef : null, move: false };
+  // A copy from another family or friend group box (2026-12-01): the server brings that box's photo along.
+  if (r && r._fromBox) out.fromBox = r._fromBox;
+  return out;
 }
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
