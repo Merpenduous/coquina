@@ -43,6 +43,8 @@ const SAMPLES = {
   standardize: { ingredients: [{ from: 1, line: '2 eggs' }, { from: 0, line: '1/2 cup flour' }], changes: ['Wrote the units one way.'] },
   filecollections: { recipes: [{ id: 'a', path: 'Soups/Winter' }] },
   compare: { summary: 'Version 2 bakes longer.', differences: [{ point: 'Time', detail: 'Version 2 bakes 5 minutes longer.' }] },
+  // Todd 2026-12-01: the barcode scanner's label read.
+  label: { name: "Hunt's Diced Tomatoes" },
 };
 
 /** organize and tidy answers are checked against their payload, so they need a real one. */
@@ -59,6 +61,7 @@ const PAYLOADS = {
     steps: ['Brown the beef.', 'Add the beans and simmer 20 minutes.'], preferences: ['Use chicken instead of beef'] }),
   standardize: JSON.stringify({ title: 'Pancakes', ingredients: ['½ C. flour', 'two eggs'], steps: ['Beat the eggs.', 'Stir in the flour.'] }),
   filecollections: JSON.stringify({ collections: [], recipes: [{ id: 'a', title: 'Soup', ingredients: [], tags: [], source: '' }] }),
+  label: JSON.stringify({ images: [{ mediaType: 'image/jpeg', data: 'A'.repeat(200) }] }),
   compare: JSON.stringify({ recipes: [{ label: 'Version 1', title: 'Bread', ingredients: [], steps: ['Bake 30 minutes.'] }, { label: 'Version 2', title: 'Bread', ingredients: [], steps: ['Bake 35 minutes.'] }] }),
 };
 const payloadFor = (kind) => PAYLOADS[kind] || '{"title":"Soup"}';
@@ -144,8 +147,8 @@ test('request shape follows the Opus 5.5 rules', () => {
     assert.ok(req.max_tokens > 0 && req.max_tokens <= 16000, 'non-streaming: stay under ~16K');
     assert.equal(req.messages.length, 1);
     assert.equal(req.messages[0].role, 'user', 'no assistant prefill');
-    if (kind === 'scan') {
-      // Todd's change (app 1.0.10): a scan is content blocks (photos + the payload text).
+    if (kind === 'scan' || kind === 'label') {
+      // Todd's change (app 1.0.10): a scan is content blocks (photos + the payload text); a label read too.
       assert.ok(Array.isArray(req.messages[0].content));
     } else {
       assert.match(req.messages[0].content, /^<payload>\n\{"title":"Soup"\}\n<\/payload>$/);
