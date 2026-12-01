@@ -1,6 +1,6 @@
 // Coquina on the web: shell, sign-in and routing.
 import { h, clear, toast } from './dom.js';
-import { state, setUser, onStateChange } from './store.js';
+import { state, setUser, onStateChange, hiddenFeatures } from './store.js';
 import { dialog } from './dom.js';
 import { browserBanner, maybeFirstNotice } from './views/browser_saving.js';
 import { watchUser, signInGoogle, signInApple, appleEnabled, isEmulator, familyEnabled } from './firebase.js';
@@ -23,6 +23,8 @@ import { openFeedback } from './views/feedback.js';
 const root = document.getElementById('app');
 let authKnown = false;
 
+// Experience (2026-12-01): the app's hidden tabs leave the nav too.
+const NAV_FEATURE = { '#/plan': 'plan', '#/pantry': 'pantry', '#/grocery': 'list', '#/groups': 'groups' };
 const NAV = [
   ['#/box', 'Recipes'],
   ['#/plan', 'Meal plan'],
@@ -84,7 +86,7 @@ function shell(content, current) {
   return [
     h('header.top.no-print',
       h('a.brand', { href: boxHome() }, 'Coquina'),
-      h('nav', NAV.map(([href, label]) => h('a', { href: href === '#/box' ? boxHome() : href, class: href === `#/${current}` ? 'on' : '', 'aria-current': href === `#/${current}` ? 'page' : null }, label))),
+      h('nav', NAV.filter(([href]) => !hiddenFeatures().has(NAV_FEATURE[href])).map(([href, label]) => h('a', { href: href === '#/box' ? boxHome() : href, class: href === `#/${current}` ? 'on' : '', 'aria-current': href === `#/${current}` ? 'page' : null }, label))),
       // The app's "Feedback" pill at the far right of the top bar.
       h('button.feedback-pill', { type: 'button', onclick: () => openFeedback(route().name) }, 'Feedback')),
     state.error ? h('div.banner.no-print', { role: 'alert' }, state.error) : null,
