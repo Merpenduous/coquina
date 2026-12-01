@@ -39,6 +39,8 @@ const SAMPLES = {
   // Todd's change (1.0.21): "Adapt to my preferences".
   adapt: { verdict: 'adaptable', reason: '', unmetPreferences: [], title: 'Chicken Chili', ingredients: ['1 lb ground chicken', '1 can beans'],
     steps: ['Brown the chicken to 165°F.', 'Add the beans and simmer 20 minutes.'], changes: ['Swapped the beef for chicken.'] },
+  // Todd 2026-12-01 (item 8): Standardize ingredients.
+  standardize: { ingredients: [{ from: 1, line: '2 eggs' }, { from: 0, line: '1/2 cup flour' }], changes: ['Wrote the units one way.'] },
 };
 
 /** organize and tidy answers are checked against their payload, so they need a real one. */
@@ -53,6 +55,7 @@ const PAYLOADS = {
   scan: JSON.stringify({ mode: 'cookbook', text: 'Gran Pie 2 cups flour Bake 40 minutes' }),
   adapt: JSON.stringify({ title: 'Beef Chili', ingredients: ['1 lb ground beef', '1 can beans'],
     steps: ['Brown the beef.', 'Add the beans and simmer 20 minutes.'], preferences: ['Use chicken instead of beef'] }),
+  standardize: JSON.stringify({ title: 'Pancakes', ingredients: ['½ C. flour', 'two eggs'], steps: ['Beat the eggs.', 'Stir in the flour.'] }),
 };
 const payloadFor = (kind) => PAYLOADS[kind] || '{"title":"Soup"}';
 

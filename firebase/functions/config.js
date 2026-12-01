@@ -91,7 +91,9 @@ const AI_KINDS = Object.freeze(['simplify', 'ask', 'substitute', 'tags', 'remix'
   // Todd's change (1.0.38): batch Clean up, up to 6 recipes per call (1 action per recipe, unchanged ones given back).
   'tidybatch',
   // Todd's change (1.0.21): "Adapt to my preferences" (swaps per the cook's wishes, saved as a copy; 1 use).
-  'adapt']);
+  'adapt',
+  // Todd 2026-12-01 (item 8): "Standardize ingredients" on one recipe: house style, names, order of use (1 use).
+  'standardize']);
 
 /** Firestore paths, so rules, functions and tests agree. */
 const PATHS = Object.freeze({
