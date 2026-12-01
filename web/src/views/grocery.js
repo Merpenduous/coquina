@@ -109,8 +109,8 @@ export function renderGrocery(main) {
   };
 
   add(main,
-    familyToggle(),
-    h('div.page-head', h('h1', 'Grocery list'), h('div.tools', h('button.btn.ghost', { onclick: () => window.print() }, 'Print list'))),
+    // Todd (2026-12-01): no page title; the Me | family toggle takes its place on the left.
+    h('div.page-head', familyToggle(), h('div.tools', h('button.btn.ghost', { onclick: () => window.print() }, 'Print list'))),
     h('div.chips', [['', 'All'], ...stores.map((s) => [s, s])].map(([v, label]) => dropTarget(
       h('button.chip', {
         class: ui.list === v ? 'on' : '',
