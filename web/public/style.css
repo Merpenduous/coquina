@@ -643,3 +643,13 @@ a.group-card:hover { border-color: var(--accent); }
 .card-wrap.ms-item.selected { background: none; box-shadow: none; outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 16px; }
 .card-wrap.ms-item.selected::after { content: '✓'; position: absolute; top: 8px; left: 8px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 800; pointer-events: none; }
 .box-selbar { max-width: none; }
+/* My collection (2026-12-01): dashboard cards, cuisine bars, time machine list. */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+.stat { background: var(--paper-2); border: 1px solid var(--rule); border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 2px; }
+.stat strong { font-size: 28px; }
+.bars { display: grid; gap: 10px; max-width: 720px; }
+.bar-label { display: flex; justify-content: space-between; gap: 12px; }
+.bar-track { height: 8px; border-radius: 4px; background: var(--paper-3); overflow: hidden; margin-top: 4px; }
+.bar-fill { height: 8px; border-radius: 4px; background: var(--accent); }
+.bar-fill.unsorted { background: var(--rule); }
+.tm-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
