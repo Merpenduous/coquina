@@ -309,6 +309,29 @@ const KINDS = Object.freeze({
     schema: obj({ verdict: { type: 'string', enum: ['adaptable', 'partly', 'not'] }, reason: str,
       unmetPreferences: strArray, title: str, ingredients: strArray, steps: strArray, changes: strArray }),
   },
+  // Todd 2026-12-01 (item 8): standardize ONE recipe's ingredient list (1 use). The answer names each line's place in
+  // the payload ("from"), so the order may change but no line can be lost, merged or invented; aiGuards.js puts back
+  // the original text of any line whose numbers, units or diet words changed.
+  standardize: {
+    effort: 'low',
+    maxTokens: 6000,
+    prompt: 'The payload is ONE recipe: {"title", "ingredients": [lines], "steps": [step text]}, and maybe '
+      + '"sections": one heading per ingredient line, in the same order ("" when a line has none). Standardize the '
+      + 'ingredient list only, in this HOUSE STYLE: amounts in digits with fractions written 1/2, 1/3, 1 1/2 (never ½ '
+      + 'or a number word, so "two eggs" becomes "2 eggs"); units as tsp, tbsp, cup or cups, oz, lb, g, kg, ml and l '
+      + '(never Tbsp, T., teaspoons, ounces, grams or c.); the amount first, then the unit, then the ingredient\'s '
+      + 'name, then any preparation after a comma (for example "2 cups all-purpose flour, sifted"); and one clear, '
+      + 'common name for each ingredient, the same name the steps use for it. Then put the lines in the order the steps '
+      + 'first use them (lines the steps never mention go last, in their original order), keeping every line inside '
+      + 'its own section: never move a line to another section. Return every line exactly once, in the new order, as '
+      + '{"from": the line\'s index in the payload list, counting from 0, "line": the standardized text}. Never merge, '
+      + 'split, drop or add a line. Keep every number and amount with the same value and the same unit: writing it in '
+      + 'the house style is not changing it, but never convert, round, add or remove one, and keep both ends of a '
+      + 'range. Keep diet and allergy words exactly as they are, and never add one. A line that already follows the '
+      + 'house style is returned unchanged. "changes": at most 4 short plain sentences saying what you changed, or an '
+      + 'empty list when nothing needed changing.',
+    schema: obj({ ingredients: { type: 'array', items: obj({ from: { type: 'integer' }, line: str }) }, changes: strArray }),
+  },
 });
 
 function systemPrompt(kind) {

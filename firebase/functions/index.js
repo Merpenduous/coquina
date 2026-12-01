@@ -353,7 +353,8 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
   // Todd's change (1.0.25): a Clean up answer that changes nothing worth having (every edit was trivial or undone by
   // the checks) is free: the use is given back and the app shows the recipe as already tidy.
   // Todd's change (1.0.26): a "Go further" Simplify pass that changed nothing is free too.
-  if ((kind === 'tidy' || kind === 'simplify') && unchangedAnswer(text)) {
+  // Todd 2026-12-01 (item 8): a Standardize that changed nothing is free too.
+  if (((kind === 'tidy' || kind === 'simplify') && unchangedAnswer(text)) || (kind === 'standardize' && unchangedAnswer(text))) {
     await charge().catch(() => {});
     return { ok: true, text, counted: false, ...taken.refunded };
   }

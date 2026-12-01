@@ -476,7 +476,8 @@ function tidyBatchProblem(p, answer) {
   return null;
 }
 
-const REPAIRS = Object.freeze({ organize: repairOrganize, tidy: repairTidy, tidybatch: repairTidyBatch });
+const REPAIRS = Object.freeze({ organize: repairOrganize, tidy: repairTidy, tidybatch: repairTidyBatch,
+  standardize: (p, answer) => repairStandardize(p, answer) });
 
 /** The answer with what can be repaired repaired (see above); the schema-valid answer as it was for other kinds. */
 function repairAnswer(kind, payload, answer) {
@@ -531,11 +532,81 @@ function adaptProblem(p, answer) {
 
 // ---------------------------------------------------------------------------------------------------------- entry
 
+// ----------------------------------------------------------------------------------------------------- standardize
+// Todd 2026-12-01 (item 8): "Standardize ingredients". Each answer line says which payload line it is ("from"), so
+// the list may be reordered (within its section only) but never shortened, merged or padded. A rewritten line keeps
+// its text only when every number, unit and diet or allergy word survived (the same checks as Clean up); otherwise
+// the original line goes back. An answer whose order is unusable keeps the original order.
+
+function standardizePayloadProblem(p) {
+  if (typeof p.title !== 'string' || !isStrings(p.ingredients)) return 'standardize payload is malformed';
+  if (!p.ingredients.length) return 'standardize payload has no ingredients';
+  if (p.steps !== undefined && !isStrings(p.steps)) return 'standardize payload is malformed';
+  if (p.sections !== undefined && !(isStrings(p.sections) && p.sections.length === p.ingredients.length)) {
+    return 'standardize payload sections do not match its ingredients';
+  }
+  return null;
+}
+
+const sectionOf = (p, i) => (Array.isArray(p.sections) ? String(p.sections[i] || '').trim() : '');
+
+/** Payload line indexes in the answer's order, or null unless every line appears exactly once, each in its section. */
+function standardizeOrder(p, answer) {
+  const n = p.ingredients.length;
+  const items = Array.isArray(answer.ingredients) ? answer.ingredients : [];
+  if (items.length !== n) return null;
+  const order = items.map((it) => (isObj(it) ? it.from : null));
+  if (!order.every((i) => Number.isInteger(i) && i >= 0 && i < n) || new Set(order).size !== n) return null;
+  return order.every((from, at) => sectionOf(p, from) === sectionOf(p, at)) ? order : null;
+}
+
+const NUMBER_WORDS = Object.freeze({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12 });
+/** "two eggs" read as "2 eggs": the house style writes small number words as digits, which is not a change. */
+const withDigits = (s) => s.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
+  (w) => String(NUMBER_WORDS[w.toLowerCase()]));
+
+function goodStandardLine(before, after) {
+  return typeof after === 'string' && Boolean(after.trim()) === Boolean(before.trim())
+    && (sameNumbers(before, after) || sameNumbers(withDigits(before), after)) && sameClaims(before, after);
+}
+
+function repairStandardize(p, answer) {
+  if (!isObj(p) || !isStrings(p.ingredients) || !isObj(answer)) return null;
+  const items = Array.isArray(answer.ingredients) ? answer.ingredients : [];
+  const byFrom = new Map();
+  for (const it of items) {
+    if (isObj(it) && Number.isInteger(it.from) && !byFrom.has(it.from)) byFrom.set(it.from, it.line);
+  }
+  const usable = standardizeOrder(p, answer);
+  const order = usable || p.ingredients.map((_, i) => i);
+  let undone = !usable;
+  const ingredients = order.map((from) => {
+    const before = p.ingredients[from];
+    const after = byFrom.get(from);
+    if (goodStandardLine(before, after)) return { from, line: after };
+    undone = true;
+    return { from, line: before };
+  });
+  const unchanged = ingredients.every((it, at) => it.from === at && it.line === p.ingredients[at]);
+  const changes = unchanged || undone || !isStrings(answer.changes) ? [] : answer.changes.slice(0, 4);
+  return { ...answer, ingredients, changes, ...(unchanged ? { unchanged: true } : {}) };
+}
+
+function standardizeProblem(p, answer) {
+  if (!standardizeOrder(p, answer)) return 'standardize lost, repeated or moved a line out of its section';
+  for (const it of answer.ingredients) {
+    if (!goodStandardLine(p.ingredients[it.from], it.line)) return 'standardize changed a number, unit or diet word';
+  }
+  return null;
+}
+
 const GUARDS = Object.freeze({
   organize: { payload: organizePayloadProblem, answer: organizeProblem },
   tidy: { payload: tidyPayloadProblem, answer: tidyProblem },
   tidybatch: { payload: tidyBatchPayloadProblem, answer: tidyBatchProblem },
   adapt: { payload: adaptPayloadProblem, answer: adaptProblem },
+  standardize: { payload: standardizePayloadProblem, answer: standardizeProblem },
 });
 
 function parse(payload) {
