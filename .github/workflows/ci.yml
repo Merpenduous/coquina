@@ -37,6 +37,12 @@ jobs:
           cache-dependency-path: firebase/functions/package-lock.json
       - run: npm ci
       - run: node --test test/*.test.js
+      # Lint (audit item 13): its own folder and lock (tools/lint); fails on errors only.
+      - name: Lint
+        working-directory: .
+        run: |
+          npm ci --prefix tools/lint --no-audit --no-fund
+          npx --prefix tools/lint eslint -c tools/lint/eslint.config.mjs firebase
 
   emulator:
     name: Rules + callables (emulators)
