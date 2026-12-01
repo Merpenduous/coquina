@@ -13,8 +13,8 @@ const { createModel, buildRequest, makeIdentityTokenProvider, realModelAllowed, 
 
 /** A good answer per kind, shaped as the schema requires. */
 const SAMPLES = {
-  simplify: { steps: [{ text: 'Heat the oven to 350°F.', detail: '' },
-    { text: 'Mix the dry ingredients, then stir in the eggs.', detail: 'flour, salt, eggs' }] },
+  simplify: { steps: [{ text: 'Heat the oven to 350°F.', detail: '', section: '' },
+    { text: 'Mix the dry ingredients, then stir in the eggs.', detail: 'flour, salt, eggs', section: '' }] },
   ask: { answer: 'Rest the steak for five minutes before slicing.' },
   substitute: { substitute: 'Use plain yogurt in place of sour cream, one for one.' },
   tags: { tags: ['Dinner', 'Chicken', 'Under 30'] },
@@ -359,7 +359,7 @@ test('the production client factory builds a WIF client without sending anything
 test('simplify: fewer separate steps accepted; more steps or one blob refused', async () => {
   const recipe = (n) => JSON.stringify({ title: 'Cake', ingredients: ['flour'],
     steps: Array.from({ length: n }, (_, i) => `Step ${i + 1}.`) });
-  const answer = (m) => ({ steps: Array.from({ length: m }, (_, i) => ({ text: `Do ${i + 1}.`, detail: '' })) });
+  const answer = (m) => ({ steps: Array.from({ length: m }, (_, i) => ({ text: `Do ${i + 1}.`, detail: '', section: '' })) });
   let next;
   const client = fakeClient(() => okResponse(next));
   const { callModel } = createModel({ clientFactory: () => client, forceReal: true });
@@ -379,7 +379,7 @@ test('simplify: fewer separate steps accepted; more steps or one blob refused', 
 test('simplify: the step range goes with the payload; a wrong count is retried once, then refused', async () => {
   const recipe = (n) => JSON.stringify({ title: 'Cake', ingredients: ['flour'],
     steps: Array.from({ length: n }, (_, i) => `Step ${i + 1}.`) });
-  const answer = (m) => ({ steps: Array.from({ length: m }, (_, i) => ({ text: `Do ${i + 1}.`, detail: '' })) });
+  const answer = (m) => ({ steps: Array.from({ length: m }, (_, i) => ({ text: `Do ${i + 1}.`, detail: '', section: '' })) });
   assert.match(buildRequest('simplify', recipe(3)).messages[0].content, /at least 1 and at most 5 steps/);
   assert.match(buildRequest('simplify', recipe(6)).messages[0].content, /at least 2 and at most 6 steps/);
   assert.doesNotMatch(buildRequest('ask', recipe(6)).messages[0].content, /at most/);
@@ -885,9 +885,49 @@ test('a Go further pass that changed nothing is marked unchanged (free); a real 
   assert.equal(unchangedFurtherPass(p(2), { steps: [{ text: 'Mix the flour, then bake 20 minutes.', detail: '' }] }), false);
   assert.equal(unchangedFurtherPass(p(undefined), { steps: [{ text: 'Mix the flour.', detail: '' }, { text: 'Bake 20 minutes.', detail: '' }] }), false,
     'the first Simplify is never "unchanged"');
-  const client = fakeClient(() => okResponse({ steps: [{ text: 'Mix the flour.', detail: '' }, { text: 'Bake 20 minutes.', detail: '' }] }));
+  const client = fakeClient(() => okResponse({ steps: [{ text: 'Mix the flour.', detail: '', section: '' }, { text: 'Bake 20 minutes.', detail: '', section: '' }] }));
   const { callModel } = createModel({ clientFactory: () => client, forceReal: true });
   assert.equal(JSON.parse(await callModel('simplify', p(3))).unchanged, true);
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.js'), 'utf8');
   assert.match(src, /\(kind === 'tidy' \|\| kind === 'simplify'\) && unchangedAnswer\(text\)/);
+});
+// Todd 2026-12-01 (item 2): section headings ("For the sauce") go with the steps and come back, so parts never merge.
+test('simplify: sections are sent, kept and checked; a lost section is asked once more', async () => {
+  const recipe = JSON.stringify({ title: 'Pie', ingredients: ['flour'],
+    steps: ['Mix the dough.', 'Chill it.', 'Cook the apples.', 'Fill and bake.'],
+    sections: ['For the crust', 'For the crust', 'For the filling', ''] });
+  const content = buildRequest('simplify', recipe).messages[0].content;
+  assert.match(content, /Keep its 2 sections: "For the crust", "For the filling"/);
+  assert.match(KINDS.simplify.prompt, /never merge steps from\s+different sections/);
+  assert.deepEqual(KINDS.simplify.schema.properties.steps.items.required, ['text', 'detail', 'section']);
+
+  const st = (text, section) => ({ text, detail: '', section });
+  const good = { steps: [st('Mix and chill the dough.', 'For the crust'), st('Cook the apples.', 'For the filling'),
+    st('Fill and bake.', 'Made up')] };
+  const lost = { steps: [st('Make the dough and filling.', 'For the crust'), st('Fill and bake.', '')] };
+  const answers = [lost, good];
+  const sent = [];
+  const client = { beta: { messages: { create: async (req) => { sent.push(req); return okResponse(answers.shift()); } } } };
+  const { callModel } = createModel({ clientFactory: () => client, forceReal: true });
+  const out = JSON.parse(await callModel('simplify', recipe));
+  assert.equal(sent.length, 2, 'asked once more');
+  assert.match(sent[1].messages[0].content, /left out a section/);
+  assert.deepEqual(out.steps.map((s) => s.section), ['For the crust', 'For the filling', ''], 'an unknown heading becomes ""');
+
+  const again = createModel({ clientFactory: () => fakeClient(() => okResponse(lost)), forceReal: true });
+  await assert.rejects(again.callModel('simplify', recipe), /lost a section/);
+
+  // No sections sent (an older app): whatever the model says, every section comes back "".
+  const plain = JSON.stringify({ title: 'Pie', ingredients: [], steps: ['Mix.', 'Bake.'] });
+  const p2 = createModel({ clientFactory: () => fakeClient(() => okResponse({ steps: [st('Mix.', 'Dough'), st('Bake.', '')] })), forceReal: true });
+  assert.deepEqual(JSON.parse(await p2.callModel('simplify', plain)).steps.map((s) => s.section), ['', '']);
+  assert.doesNotMatch(buildRequest('simplify', plain).messages[0].content, /section/);
+});
+
+test('simplify: sections that do not line up with the steps are ignored; every section keeps a step', () => {
+  const { sectionNames } = require('../lib/model');
+  assert.deepEqual(sectionNames({ steps: ['a', 'b'], sections: ['X'] }), []);
+  assert.deepEqual(sectionNames({ steps: ['a', 'b', 'c'], sections: [' X ', 'X', 'Y'] }), ['X', 'Y']);
+  const three = JSON.stringify({ title: 'x', ingredients: [], steps: ['a', 'b', 'c', 'd', 'e'], sections: ['A', 'B', 'C', 'C', 'C'] });
+  assert.match(buildRequest('simplify', three).messages[0].content, /at least 3 and at most 5 steps/);
 });

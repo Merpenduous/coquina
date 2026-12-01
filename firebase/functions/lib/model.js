@@ -130,10 +130,53 @@ function stepRangeNote(payload) {
   try { p = JSON.parse(payload || '{}'); } catch (e) { return ''; }
   const n = p && Array.isArray(p.steps) ? p.steps.length : 0;
   if (n === 0) return '';
-  const [least, most] = stepRange(n);
+  const [least, most] = simplifyRange(p);
+  const names = sectionNames(p);
   const word = (k) => (k === 1 ? 'step' : 'steps');
   return `\nThe payload has ${n} ${word(n)}. Answer with at least ${least} and at most ${most} ${word(most)}`
-    + (most > n ? ': split a long step only where it holds separate actions.' : ': when a step is long, shorten its wording rather than splitting it into more steps.');
+    + (most > n ? ': split a long step only where it holds separate actions.' : ': when a step is long, shorten its wording rather than splitting it into more steps.')
+    + (names.length > 0 ? `\nKeep its ${names.length} ${names.length === 1 ? 'section' : 'sections'}: ${names.map((s) => JSON.stringify(s)).join(', ')}.` : '');
+}
+
+/**
+ * Todd 2026-12-01 (item 2): the step headings the app sent in "sections" (one per step, "" for none), distinct and
+ * in order. Empty when there are none, or when the list does not line up with the steps (then it is ignored).
+ */
+function sectionNames(p) {
+  if (!p || !Array.isArray(p.steps) || !Array.isArray(p.sections) || p.sections.length !== p.steps.length) return [];
+  const out = [];
+  for (const s of p.sections) {
+    const t = typeof s === 'string' ? s.trim() : '';
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
+/** stepRange, raised so every section can keep at least one step. */
+function simplifyRange(p) {
+  const n = p && Array.isArray(p.steps) ? p.steps.length : 0;
+  const [least, most] = stepRange(n);
+  return [Math.min(Math.max(least, sectionNames(p).length), most), most];
+}
+
+const SECTIONS_LOST = 'simplify lost a section of the recipe';
+
+/**
+ * Sections in a Simplify answer: a heading the payload did not have becomes "" (and every step's is "" when it had
+ * none), and an answer that dropped one of the payload's headings is refused (asked once more, like a wrong count).
+ */
+function keepSections(payload, parsed) {
+  let p;
+  try { p = JSON.parse(payload); } catch (e) { p = null; }
+  const names = sectionNames(p);
+  const steps = parsed.steps.map((st) => {
+    if (!st || typeof st !== 'object') return st;
+    const t = typeof st.section === 'string' ? st.section.trim() : '';
+    return { ...st, section: names.includes(t) ? t : '' };
+  });
+  const kept = new Set(steps.map((st) => (st && typeof st === 'object' ? st.section : '')));
+  if (names.some((s) => !kept.has(s))) throw new ModelAnswerError(SECTIONS_LOST, 'sections');
+  return { ...parsed, steps };
 }
 
 /**
@@ -213,12 +256,18 @@ function unchangedFurtherPass(payload, parsed) {
 
 const STEP_COUNT_REFUSED = 'simplify returned an unusable number of steps';
 
+/** Simplify answers refused for these reasons are asked for once more, with the note (still one use). */
+const RETRY_NOTES = Object.freeze({
+  [STEP_COUNT_REFUSED]: 'Your last answer had the wrong number of steps. Keep to the range above.',
+  [SECTIONS_LOST]: 'Your last answer left out a section. Keep every section listed above, each with its heading.',
+});
+
 function sensibleStepCount(payload, parsed) {
   let input;
   try { input = JSON.parse(payload); } catch (e) { return true; }
   if (!input || !Array.isArray(input.steps) || input.steps.length === 0) return true;
   if (!Array.isArray(parsed.steps)) return false;
-  const [least, most] = stepRange(input.steps.length);
+  const [least, most] = simplifyRange(input);
   const m = parsed.steps.length;
   return m >= least && m <= most;
 }
@@ -288,8 +337,8 @@ function createModel(opts = {}) {
     } catch (e) {
       // Todd's report (2026-11-30): a Simplify answer with the wrong number of steps is asked for once more, with the
       // count repeated. Still one use for the person; both calls go on the month's spend through onUsage.
-      if (kind !== 'simplify' || !(e instanceof ModelAnswerError) || e.message !== STEP_COUNT_REFUSED) throw e;
-      return askOnce(kind, payload, onUsage, 'Your last answer had the wrong number of steps. Keep to the range above.');
+      if (kind !== 'simplify' || !(e instanceof ModelAnswerError) || !RETRY_NOTES[e.message]) throw e;
+      return askOnce(kind, payload, onUsage, RETRY_NOTES[e.message]);
     }
   }
 
@@ -347,6 +396,7 @@ function createModel(opts = {}) {
       // one step when the original had 4+, is refused (the use is given back).
       throw new ModelAnswerError(STEP_COUNT_REFUSED, response.stop_reason);
     }
+    if (kind === 'simplify') parsed = keepSections(payload, parsed);
     // Todd's change (1.0.25): repair what can be repaired (a bad line keeps its original text, junk or diet tags are
     // dropped) before the checks, so one line no longer refuses the whole answer.
     parsed = repairAnswer(kind, payload, parsed);
@@ -374,5 +424,5 @@ function callModel(kind, payload, onUsage) {
 module.exports = {
   callModel, createModel, buildRequest, makeIdentityTokenProvider, realModelAllowed, matchesSchema,
   ModelAnswerError, CANNED, METADATA_IDENTITY_URL, withTimeout, errorInfo, defaultClientFactory, userContent, scanPayloadProblem,
-  unchangedFurtherPass, stepRange,
+  unchangedFurtherPass, stepRange, sectionNames, keepSections,
 };
