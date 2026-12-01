@@ -135,7 +135,8 @@ function panel(fs, recipes, set, toggleIn, changed) {
 
   return h('div.fpanel',
     h('div.fpanel-head', h('strong', 'Filters'), h('span.spacer'),
-      filterCount(q) ? h('button.btn.ghost.small', { type: 'button', onclick: () => { fs.q = clearFilters(q); changed(); } }, 'Clear all') : null),
+      // Todd (2026-12-01): Clear all also empties the search box and closes the panel (Favorites, the heart, stays).
+      filterCount(q) || q.text ? h('button.btn.ghost.small', { type: 'button', onclick: () => { fs.q = { ...clearFilters(q), text: '' }; fs.open = false; changed(); } }, 'Clear all') : null),
     section('Course', courses),
     section('Ease', ease),
     section('Time', time),
