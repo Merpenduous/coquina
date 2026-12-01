@@ -164,6 +164,8 @@ export function renderBox(main) {
           oninput: (e) => { ui.q = e.target.value; draw(); },
         }),
         h('a.btn', { href: '#/add' }, '+ Add a recipe'),
+        // My collection (2026-12-01): the dashboard and time machine, as in the app.
+        h('a.btn.ghost', { href: '#/collection' }, 'My collection'),
         h('select.sort', { 'aria-label': 'Sort', onchange: (e) => { ui.sort = e.target.value; draw(); } },
           SORTS.map(([v, l]) => h('option', { value: v, selected: ui.sort === v ? true : null }, l))))),
     count, all.length ? bar : null, grid);
