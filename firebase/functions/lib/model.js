@@ -15,7 +15,12 @@
 // Every failure (refusal, max_tokens, bad JSON, network/API error) throws, and index.js gives the help back.
 'use strict';
 
-const { AI_ENABLED, ANTHROPIC, AI_LIMITS } = require('../config');
+const { AI_ENABLED, ANTHROPIC, AI_LIMITS, AI_MODELS, MODELS_WITHOUT_FALLBACK } = require('../config');
+
+/** Todd 2026-12-01: the model a kind uses unless config/ai says otherwise (config.js AI_MODELS; else Opus 5.5). */
+function modelFor(kind) {
+  return AI_MODELS[kind] || ANTHROPIC.model;
+}
 const { KINDS, systemPrompt } = require('./aiKinds');
 const { payloadProblem, answerProblem, repairAnswer } = require('./aiGuards');
 const adaptLib = require('./adapt');
@@ -219,11 +224,11 @@ function scanPayloadProblem(payload, maxImages) {
 }
 
 /** The request body for one kind. No thinking field (adaptive is the default), no temperature/top_p, no prefill. */
-function buildRequest(kind, payload, retryNote = '') {
+function buildRequest(kind, payload, retryNote = '', model = modelFor(kind)) {
   const k = KINDS[kind];
   const content = userContent(kind, payload);
   const req = {
-    model: ANTHROPIC.model,
+    model,
     max_tokens: k.maxTokens,
     // Todd's change (2026-12-01, cut the running cost): the system prompt is the same for every call of a kind, so it
     // is cached (5-minute TTL). Within a run of calls (Tidy everything, a batch Clean up) the repeats are billed as cache
@@ -233,7 +238,7 @@ function buildRequest(kind, payload, retryNote = '') {
     output_config: { effort: k.effort, format: { type: 'json_schema', schema: k.schema } },
     messages: [{ role: 'user', content: retryNote && typeof content === 'string' ? `${content}\n${retryNote}` : content }],
   };
-  if (ANTHROPIC.serverSideFallback) {
+  if (ANTHROPIC.serverSideFallback && !MODELS_WITHOUT_FALLBACK.includes(model)) {
     req.betas = [ANTHROPIC.fallbackBeta];
     req.fallbacks = 'default';
   }
@@ -378,8 +383,10 @@ function createModel(opts = {}) {
 
   /** [onUsage] ({model, usage, fallback}) runs once the API has answered, before any check of the answer, so a call
    *  that is later refused (bad JSON, guards) is still paid for in the monthly spend. Not called for the stub. */
-  async function callModel(kind, payload, onUsage) {
+  async function callModel(kind, payload, onUsage, callOpts = {}) {
     if (!KINDS[kind]) throw new Error(`No model route for kind ${kind}`);
+    // Todd 2026-12-01: config/ai may name another priced model for this kind (index.js passes it in).
+    const model = callOpts.model || modelFor(kind);
     if (!useReal()) {
       // Todd's change (1.0.22): the emulator suite can ask the stand-in for an adapt verdict (lib/adapt.js).
       const env = opts.env || process.env;
@@ -393,22 +400,22 @@ function createModel(opts = {}) {
 
     if (!client) client = clientFactory(); // lazily, once per instance
     try {
-      return await askOnce(kind, payload, onUsage, '');
+      return await askOnce(kind, payload, onUsage, '', model);
     } catch (e) {
       // Todd's report (2026-11-30): a Simplify answer with the wrong number of steps is asked for once more, with the
       // count repeated. Still one use for the person; both calls go on the month's spend through onUsage.
       if (kind !== 'simplify' || !(e instanceof ModelAnswerError) || !RETRY_NOTES[e.message]) throw e;
-      return askOnce(kind, payload, onUsage, e.retryNote || RETRY_NOTES[e.message]);
+      return askOnce(kind, payload, onUsage, e.retryNote || RETRY_NOTES[e.message], model);
     }
   }
 
-  async function askOnce(kind, payload, onUsage, retryNote) {
+  async function askOnce(kind, payload, onUsage, retryNote, model) {
     const started = Date.now();
     let response;
     try {
-      response = await client.beta.messages.create(buildRequest(kind, payload, retryNote));
+      response = await client.beta.messages.create(buildRequest(kind, payload, retryNote, model));
     } catch (e) {
-      logUsage({ kind, model: ANTHROPIC.model, ok: false, ...errorInfo(e), latencyMs: Date.now() - started });
+      logUsage({ kind, model, ok: false, ...errorInfo(e), latencyMs: Date.now() - started });
       throw e;
     }
     const usage = response.usage || {};
@@ -419,7 +426,7 @@ function createModel(opts = {}) {
     logUsage({
       ...(kind === 'adapt' ? { verdict: v ? v.verdict : 'none' } : {}),
       kind,
-      model: response.model || ANTHROPIC.model,
+      model: response.model || model,
       stop_reason: response.stop_reason,
       input_tokens: usage.input_tokens,
       output_tokens: usage.output_tokens,
@@ -430,7 +437,7 @@ function createModel(opts = {}) {
     });
     if (typeof onUsage === 'function') {
       try {
-        onUsage({ model: response.model || ANTHROPIC.model, usage,
+        onUsage({ model: response.model || model, usage,
           fallback: (response.content || []).some((b) => b.type === 'fallback') });
       } catch (e) { /* spend accounting never breaks an answer */ }
     }
@@ -487,12 +494,12 @@ const defaultModel = createModel();
  * @param {string} payload the kind-specific JSON string from the app
  * @returns {Promise<string>} the model's answer, as JSON text
  */
-function callModel(kind, payload, onUsage) {
-  return defaultModel.callModel(kind, payload, onUsage);
+function callModel(kind, payload, onUsage, callOpts) {
+  return defaultModel.callModel(kind, payload, onUsage, callOpts);
 }
 
 module.exports = {
-  numbersIn, lostNumbers,
+  modelFor, numbersIn, lostNumbers,
   callModel, createModel, buildRequest, makeIdentityTokenProvider, realModelAllowed, matchesSchema,
   ModelAnswerError, CANNED, METADATA_IDENTITY_URL, withTimeout, errorInfo, defaultClientFactory, userContent, scanPayloadProblem,
   unchangedFurtherPass, stepRange, sectionNames, keepSections,

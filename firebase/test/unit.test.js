@@ -93,6 +93,9 @@ test('spend: real dollars per call, and $175 a month stops everyone (Plus too)',
   // unknown model or a fallback answer: the dearest row
   assert.equal(quota.costMicros({ input_tokens: 1000, output_tokens: 1000 }, 'claude-something-new'), 5000 + 25000);
   assert.equal(quota.costMicros({ input_tokens: 1000, output_tokens: 1000 }, 'claude-opus-5-5', true), 30000);
+  // Todd 2026-12-01: the routed models (and nightly moderation on Haiku) are priced at their own rows.
+  assert.equal(quota.costMicros({ input_tokens: 1000, output_tokens: 1000 }, 'claude-haiku-5-5'), 100 + 500);
+  assert.equal(quota.costMicros({ input_tokens: 1000, output_tokens: 1000, cache_read_input_tokens: 1000 }, 'claude-sonnet-5-5'), 2000 + 10000 + 100);
   assert.equal(quota.costMicros(null, 'claude-opus-5-5'), 0);
   assert.equal(quota.costMicros({ input_tokens: -5, output_tokens: 'x' }, 'claude-opus-5-5'), 0);
   assert.equal(quota.decide({ userCount: 0, globalCount: 0, plus: true, spentMicros: 174999999 }).allowed, true);
@@ -254,4 +257,16 @@ test('isBulk: only a family account, only marked everything, only a Tidy kind', 
   assert.equal(quota.bulkUsesLeft(174990000, 175000000), 0);
   assert.equal(quota.bulkUsesLeft(180000000, 175000000), 0);
   assert.equal(quota.bulkUsesLeft(undefined, 30000), 1);
+});
+
+test('per-account month cap (Todd 2026-12-01): $10 by default, uses left by spend, the message', () => {
+  assert.equal(AI_LIMITS.accountMonthlyDollars, 10);
+  assert.equal(quota.accountCapMicros(), 10000000);
+  assert.equal(quota.accountCapReached(9999999), false);
+  assert.equal(quota.accountCapReached(10000000), true);
+  assert.equal(quota.accountCapReached(undefined), false);
+  assert.equal(quota.accountUsesLeft(0), Math.floor(10000000 / Math.round(AI_LIMITS.useEstimateDollars * 1e6)));
+  assert.equal(quota.accountUsesLeft(10000000), 0);
+  assert.equal(quota.accountMessage(new Date(Date.UTC(2026, 11, 15))),
+    "You've used this month's advanced features on your account. They come back on January 1.");
 });

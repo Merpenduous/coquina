@@ -1,14 +1,15 @@
 // Coquina Cloud Functions (v2, plain JavaScript, Node 22).
 //
-// EMULATOR ONLY for now: project demo-coquina, started with `firebase emulators:start` from Claude/firebase.
-// Nothing here is deployed anywhere without Todd's OK.
+// Deployed to recipe-14bb2 by .github/workflows/deploy.yml on every merge to main (functions + firestore.rules).
+// Tests run against the emulators as project demo-coquina.
 //
-//   aiRequest({kind, payload})  -> {ok:true, text, remaining}  |  {ok:false, reason, message, remaining, resetsOn}
+//   aiRequest({kind, payload, requestId?})  -> {ok:true, text, remaining}  |  {ok:false, reason, message, remaining, resetsOn}
 //   getQuota()                  -> {used, limit, remaining, plus, source: 'family'|'play'|null, resetsOn}
 //   deleteAccount()             -> {ok:true, deleted:{...counts}}  (all the caller's cloud data, then the Auth user)
 //
-// Both need a signed-in user. App Check is enforced in production; the emulator has no App Check, so enforcement
-// is switched off only when FUNCTIONS_EMULATOR is set (the Android debug build never sends an App Check token).
+// All need a signed-in user. App Check is NOT enforced on any callable (AI_ENFORCE_APP_CHECK = false in config.js,
+// reused by every callable): Todd's GrapheneOS phone never passes Play Integrity and the website has no App Check.
+// Sign-in, the per-account and app-wide spend caps, and the rules are the protection.
 'use strict';
 
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
@@ -29,6 +30,8 @@ const { getStorage } = require('firebase-admin/storage');
 const { deleteUserData, deletePhotosAndUser } = require('./lib/deleteAccount');
 const ledger = require('./lib/ledger');
 const costLog = require('./lib/costLog');
+const aiConfig = require('./lib/aiConfig');
+const aiReplies = require('./lib/aiReplies');
 const { applyRevenueCatEvent } = require('./lib/revenueCat');
 
 initializeApp();
@@ -42,8 +45,9 @@ function callableOptions() {
 }
 
 /**
- * aiRequest + getQuota only: App Check is off on purpose (why: AI_ENFORCE_APP_CHECK in config.js). Sign-in is still
- * required and the per-person and app-wide quotas cap the spend.
+ * What EVERY callable in this codebase uses (families, groups, boxes and boxMarks build the same thing from
+ * AI_ENFORCE_APP_CHECK): App Check is off on purpose (why: config.js). Sign-in is still required and the
+ * per-account and app-wide spend caps bound the cost. callableOptions() above is the enforced variant, used by none.
  */
 function aiCallableOptions() {
   return { ...callableOptions(), enforceAppCheck: AI_ENFORCE_APP_CHECK && !inEmulator };
@@ -73,6 +77,11 @@ function usageRefs(auth, now) {
   };
 }
 
+/** Todd 2026-12-01: this account's month in the cost ledger (lib/costLog.js); its `micros` is what the account cap reads. */
+function accountCostRef(uid, now) {
+  return db.collection(costLog.COLLECTION).doc(quota.monthKey(now)).collection('people').doc(uid);
+}
+
 function countsFrom(snap, now) {
   const d = snap && snap.exists ? snap.data() : null;
   return { month: (d && Number(d.count)) || 0, day: quota.dayCountOf(d, now) };
@@ -98,18 +107,25 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     // the month's spend ceiling stops it (the same check as below).
     const uses = kind === 'tidybatch' ? ledger.batchSize(payload) : 1;
     const { userRef, identityRef } = usageRefs(auth, now);
+    const personRef = accountCostRef(auth.uid, now);
     const outcome = await db.runTransaction(async (tx) => {
-      const globalSnap = await tx.get(globalRef);
+      const [globalSnap, personSnap] = await Promise.all([tx.get(globalRef), tx.get(personRef)]);
       const g = globalSnap.exists ? globalSnap.data() : {};
       const c = ledger.caps(g);
       const spent = Number(g.spentMicros) || 0;
       if (spent >= c.spendMicros) return { allowed: false, left: 0 };
+      // Todd 2026-12-01: one account's own month cap (AI_LIMITS.accountMonthlyDollars), Tidy everything included.
+      const mine = personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0;
+      if (quota.accountCapReached(mine)) return { allowed: false, account: true, left: 0 };
       const add = { bulkCount: FieldValue.increment(uses), month: quota.monthKey(now), updatedAt: FieldValue.serverTimestamp() };
       tx.set(userRef, { ...add, plus, uid: auth.uid }, { merge: true });
       if (identityRef) tx.set(identityRef, add, { merge: true });
       tx.set(globalRef, add, { merge: true });
-      return { allowed: true, left: quota.bulkUsesLeft(spent, c.spendMicros) };
+      return { allowed: true, left: Math.min(quota.bulkUsesLeft(spent, c.spendMicros), quota.accountUsesLeft(mine)) };
     });
+    if (!outcome.allowed && outcome.account) {
+      return { refused: { ok: false, reason: 'limit', message: quota.accountMessage(now), remaining: 0, resetsOn } };
+    }
     if (!outcome.allowed) {
       return { refused: { ok: false, reason: 'global', message: quota.globalMessage(now), remaining: 0, resetsOn } };
     }
@@ -131,9 +147,11 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       : (AI_LIMITS.usesPerKind && AI_LIMITS.usesPerKind[kind]) || 1;
     const today = quota.dayKey(now);
     const { userRef, identityRef } = usageRefs(auth, now);
+    const personRef = accountCostRef(auth.uid, now);
     const outcome = await db.runTransaction(async (tx) => {
-      const [userSnap, identitySnap, globalSnap] = await Promise.all([
-        tx.get(userRef), identityRef ? tx.get(identityRef) : Promise.resolve(null), tx.get(globalRef)]);
+      const [userSnap, identitySnap, globalSnap, personSnap] = await Promise.all([
+        tx.get(userRef), identityRef ? tx.get(identityRef) : Promise.resolve(null), tx.get(globalRef), tx.get(personRef)]);
+      const mine = personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0;
       const u = countsFrom(userSnap, now);
       const id = countsFrom(identitySnap, now);
       const userCount = Math.max(u.month, id.month);
@@ -144,7 +162,9 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       const c = ledger.caps(g);
       // App-wide uses left this month: what a family account (no monthly cap of its own) is told it has left. With no
       // count cap (2026-12-01), the uses the spend ceiling still allows.
-      const room = c.count == null ? quota.usesLeftBySpend(spentMicros, c.spendMicros) : Math.max(0, c.count - globalCount);
+      const appRoom = c.count == null ? quota.usesLeftBySpend(spentMicros, c.spendMicros) : Math.max(0, c.count - globalCount);
+      // Todd 2026-12-01: and never more than this account's own month cap still allows.
+      const room = Math.min(appRoom, quota.accountUsesLeft(mine));
       // Needs room for every use it counts as: judged as if the uses before the last one were already spent.
       const decision = quota.decide({ userCount: userCount + uses - 1, globalCount: 0, plus, source,
         dayCount: dayCount + uses - 1, spentMicros: 0 });
@@ -152,6 +172,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       if ((c.count != null && globalCount + uses > c.count) || spentMicros >= c.spendMicros) {
         return { allowed: false, reason: 'global', limit: decision.limit, userCount, room };
       }
+      if (quota.accountCapReached(mine)) return { allowed: false, reason: 'account', limit: decision.limit, userCount, room: 0 };
       const counter = { count: userCount + uses, day: today, dayCount: dayCount + uses, month: quota.monthKey(now),
         updatedAt: FieldValue.serverTimestamp() };
       tx.set(userRef, { ...counter, plus, uid: auth.uid }, { merge: true });
@@ -163,6 +184,9 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     });
     // Uses left this month (+ [back] given back): to the person's cap, or with none (family) to the app-wide count.
     const left = (back = 0) => Math.max(0, (outcome.limit == null ? outcome.room : outcome.limit - outcome.userCount) + back);
+    if (!outcome.allowed && outcome.reason === 'account') {
+      return { refused: { ok: false, reason: 'limit', message: quota.accountMessage(now), remaining: 0, resetsOn } };
+    }
     if (!outcome.allowed) {
       const message = outcome.reason === 'global' ? quota.globalMessage(now)
         : outcome.reason === 'daily' ? quota.dailyMessage(outcome.dailyLimit)
@@ -268,7 +292,14 @@ async function adaptSave(auth, payload) {
 }
 
 // timeoutSeconds sits above the model client's timeout x (retries + 1) (config.js ANTHROPIC).
+// Todd 2026-12-01: a repeat of the same requestId gets the first answer back instead of being charged again
+// (lib/aiReplies.js). Requests without one run as before.
 const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_TIMEOUT_SECONDS }, async (request) => {
+  const auth = requireUser(request);
+  return aiReplies.withReplyCache(db, FieldValue, auth.uid, (request.data || {}).requestId, () => handleAiRequest(request));
+});
+
+async function handleAiRequest(request) {
   const auth = requireUser(request);
   const data = request.data || {};
   const kind = typeof data.kind === 'string' ? data.kind.trim().toLowerCase() : '';
@@ -279,6 +310,9 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
   if (await require('./families').advancedOffByOwner(auth.uid)) {
     return { ok: false, reason: 'familyOff', message: "Your family's owner has turned advanced features off for you.", counted: false };
   }
+  // Todd 2026-12-01: config/ai {off: true} pauses AI without a deploy; nothing is counted (lib/aiConfig.js).
+  const settings = await aiConfig.aiSettings(db);
+  if (settings.off) return { ok: false, reason: 'paused', message: aiConfig.PAUSED_MESSAGE, counted: false };
   const payload = data.payload == null ? '' : String(data.payload);
   const maxChars = kind === 'scan' ? AI_LIMITS.scanMaxPayloadChars
     : kind === 'learnformat' ? AI_LIMITS.learnFormatMaxPayloadChars : AI_LIMITS.maxPayloadChars;
@@ -320,7 +354,7 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
 
   let text;
   try {
-    text = await callModel(kind, payload, onUsage);
+    text = await callModel(kind, payload, onUsage, { model: settings.models[kind] });
     await addSpend();
   } catch (e) {
     await addSpend();
@@ -373,7 +407,7 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
     }
   }
   return { ok: true, text, ...answerExtra };
-});
+}
 
 async function recordPaidSpend(refs, spend) {
   const month = Math.round(PAID_LIMITS.monthlyCapDollars * 1e6);
@@ -418,8 +452,10 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
     return { used: 0, limit: balance, remaining: balance, plus: false, source: null, resetsOn, ledger: true, balance };
   }
   const { userRef, identityRef, globalRef } = usageRefs(auth, now);
-  const [userSnap, identitySnap, globalSnap] = await Promise.all([userRef.get(),
-    identityRef ? identityRef.get() : null, globalRef.get()]);
+  const [userSnap, identitySnap, globalSnap, personSnap] = await Promise.all([userRef.get(),
+    identityRef ? identityRef.get() : null, globalRef.get(), accountCostRef(auth.uid, now).get()]);
+  // Todd 2026-12-01: what this account's own month cap still allows (Infinity with no cap).
+  const accountLeft = quota.accountUsesLeft(personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0);
   const u = countsFrom(userSnap, now);
   const id = countsFrom(identitySnap, now);
   const used = Math.max(u.month, id.month);
@@ -430,7 +466,7 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
   // Todd's change (2026-12-01): Tidy everything asks with {bulk: 'everything'}; for a family account it is told the uses
   // the spend ceiling still allows and no daily numbers.
   if (quota.isBulk(request.data, 'tidy', plus, source)) {
-    const left = quota.bulkUsesLeft(g.spentMicros, ledger.caps(g).spendMicros);
+    const left = Math.min(quota.bulkUsesLeft(g.spentMicros, ledger.caps(g).spendMicros), accountLeft);
     return { used, limit: used + left, remaining: left, plus, source: String(source).toLowerCase(), resetsOn,
       ledger: true, balance, bulk: true };
   }
@@ -438,7 +474,8 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
   if (limit == null) {
     // Todd's change (2026-12-01): with no app-wide count cap either, the room is what the spend ceiling still allows.
     const c = ledger.caps(g);
-    const room = c.count == null ? quota.usesLeftBySpend(g.spentMicros, c.spendMicros) : Math.max(0, c.count - (Number(g.count) || 0));
+    const room = Math.min(accountLeft,
+      c.count == null ? quota.usesLeftBySpend(g.spentMicros, c.spendMicros) : Math.max(0, c.count - (Number(g.count) || 0)));
     limit = used + room;
   }
   // No daily cap (null since 2026-12-01): usedToday/dailyLimit go as null, which the app reads as "no daily numbers".

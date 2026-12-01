@@ -33,6 +33,10 @@ const AI_LIMITS = Object.freeze({
    *  reached can pass it by a few cents. Todd's change (2026-11-30): "cap coquina at 175 spend limit across the app",
    *  raised from 50 the same day the family monthly cap went. Pack sales still add packSpendPerActionDollars each. */
   monthlySpendDollars: 175,
+  /** Todd 2026-12-01 ("do your recommendations"): what ONE family or Plus account's AI may cost per calendar month
+   *  (UTC), from the cost ledger (aiCosts/{YYYY-MM}/people/{uid}), so one huge Tidy everything cannot use up the whole
+   *  app's month. Paid pack use is not counted against it (it has its own $5/day backstop). null = no per-account cap. */
+  accountMonthlyDollars: 10,
   /** Longest payload (characters of JSON) accepted from the app. A recipe is a few KB. */
   maxPayloadChars: 20000,
   /** Todd's change (app 1.0.10): a "scan" payload carries up to [scanMaxImages] downscaled JPEG photos (base64). */
@@ -88,7 +92,29 @@ const MODEL_PRICES = Object.freeze({
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
   'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  // Todd 2026-12-01 ("do your recommendations"): the cheaper models some kinds now use (AI_MODELS below), and nightly
+  // ideas moderation (Haiku), which until now was priced at the dearest row above.
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 });
+
+/**
+ * Todd 2026-12-01 ("do your recommendations", after the side-by-side test on 12 of his recipes): the model each kind
+ * uses. Clean up and Organize gave the same answers on Haiku 5.5 at about a twentieth of the cost; Simplify and
+ * Standardize matched Opus on Sonnet 5.5 at about half (Haiku lost numbers and added words there). A kind not listed
+ * uses ANTHROPIC.model (Opus 5.5): Snap, Adapt, learnformat and the rest. config/ai {models: {kind: id}} overrides
+ * this without a deploy (lib/aiConfig.js); only ids with a MODEL_PRICES row are accepted there.
+ */
+const AI_MODELS = Object.freeze({
+  tidy: 'claude-haiku-5-5',
+  tidybatch: 'claude-haiku-5-5',
+  organize: 'claude-haiku-5-5',
+  simplify: 'claude-sonnet-5-5',
+  standardize: 'claude-sonnet-5-5',
+});
+
+/** Models the server-side refusal fallback (ANTHROPIC.fallbackBeta) is not offered on: requests to them go without it. */
+const MODELS_WITHOUT_FALLBACK = Object.freeze(['claude-haiku-5-5']);
 
 /** Server-side kinds. The app's AiKind enum maps onto these in FunctionsAiGateway. */
 const AI_KINDS = Object.freeze(['simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain',
@@ -144,10 +170,12 @@ const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.w
 /**
  * Kill switch for the real model. false = every aiRequest gets the canned stub answer ("stub": true) and the app
  * keeps its offline rules. Flip to false and redeploy aiRequest to roll back without touching any other code.
+ * For a pause WITHOUT a deploy, set config/ai {off: true} in the Firebase console instead (lib/aiConfig.js).
  */
 const AI_ENABLED = true;
 
-// App Check on aiRequest + getQuota only (every other callable still enforces it). OFF on purpose since 2026-11-24.
+// App Check on every callable (all of them read this flag; corrected 2026-12-01, this line used to say aiRequest +
+// getQuota only). OFF on purpose since 2026-11-24, and kept off by Todd's decision of 2026-12-01.
 // Todd: "make the AI work, and assume that we aren't giving enough usage to make it worth someone's time to hack the
 // app". His phone runs GrapheneOS, which Play Integrity does not certify. Sign-in and AI_LIMITS are the protection:
 // raising those limits or opening the app to the public is the time to revisit this.
@@ -190,4 +218,4 @@ const AI_FUNCTION_TIMEOUT_SECONDS = 180;
  */
 const REVENUECAT_WEBHOOK_ENABLED = true; // 2026-11-27 02:35Z: secret set (Secret Manager v1), webhook deployed
 
-module.exports = { WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
+module.exports = { AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };

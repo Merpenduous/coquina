@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { AI_KINDS, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS } = require('../config');
+const { AI_KINDS, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS, AI_MODELS, MODEL_PRICES } = require('../config');
 const { KINDS } = require('../lib/aiKinds');
 const model = require('../lib/model');
 
@@ -129,7 +129,8 @@ for (const kind of AI_KINDS) {
 test('request shape follows the Opus 5.5 rules', () => {
   for (const kind of AI_KINDS) {
     const req = buildRequest(kind, '{"title":"Soup"}');
-    assert.equal(req.model, 'claude-opus-5-5');
+    // Todd 2026-12-01: Clean up and Organize on Haiku, Simplify and Standardize on Sonnet, the rest on Opus 5.5.
+    assert.equal(req.model, AI_MODELS[kind] || 'claude-opus-5-5');
     assert.equal(req.thinking, undefined, 'no thinking field: adaptive is the default');
     assert.equal(req.temperature, undefined);
     assert.equal(req.top_p, undefined);
@@ -150,9 +151,36 @@ test('request shape follows the Opus 5.5 rules', () => {
     assert.equal(req.system[0].type, 'text');
     assert.match(req.system[0].text, /data/);
     assert.deepEqual(req.system[0].cache_control, { type: 'ephemeral' });
-    assert.equal(req.fallbacks, 'default');
-    assert.deepEqual(req.betas, ['server-side-fallback-2026-07-01']);
+    if (req.model === 'claude-haiku-5-5') {
+      // Haiku has no server-side refusal fallback: the beta and the field are left out.
+      assert.equal(req.fallbacks, undefined);
+      assert.equal(req.betas, undefined);
+    } else {
+      assert.equal(req.fallbacks, 'default');
+      assert.deepEqual(req.betas, ['server-side-fallback-2026-07-01']);
+    }
   }
+});
+
+test('model routing (Todd 2026-12-01): the default per kind, an override, and every routed model is priced', () => {
+  assert.equal(model.modelFor('tidy'), 'claude-haiku-5-5');
+  assert.equal(model.modelFor('tidybatch'), 'claude-haiku-5-5');
+  assert.equal(model.modelFor('organize'), 'claude-haiku-5-5');
+  assert.equal(model.modelFor('simplify'), 'claude-sonnet-5-5');
+  assert.equal(model.modelFor('standardize'), 'claude-sonnet-5-5');
+  for (const k of ['scan', 'adapt', 'learnformat', 'ask']) assert.equal(model.modelFor(k), ANTHROPIC.model);
+  for (const id of Object.values(AI_MODELS)) assert.ok(MODEL_PRICES[id], `${id} has a price row`);
+  assert.equal(buildRequest('simplify', '{"title":"Soup","steps":[]}', '', 'claude-opus-5-5').model, 'claude-opus-5-5');
+});
+
+test('callModel sends the model it is given, and onUsage reports the one that answered', async () => {
+  const fake = fakeClient((req) => okResponse(SAMPLES.ask, { model: req.model }));
+  const seen = [];
+  const m = createModel({ clientFactory: () => fake, forceReal: true });
+  await m.callModel('ask', '{}', (u) => seen.push(u.model), { model: 'claude-sonnet-5-5' });
+  await m.callModel('ask', '{}', (u) => seen.push(u.model));
+  assert.deepEqual(fake.calls.map((c) => c.model), ['claude-sonnet-5-5', ANTHROPIC.model]);
+  assert.deepEqual(seen, ['claude-sonnet-5-5', ANTHROPIC.model]);
 });
 
 test('every schema object is closed (additionalProperties false, all keys required)', () => {
