@@ -22,6 +22,7 @@ let config;
 if (emulator) {
   config = {
     emulator: true,
+    persistentCache: process.argv.includes('--persistent-cache'),
     appleEnabled: true,
     familyEnabled: true,
     // The web's own emulator set (emulator\firebase.json), on ports apart from the app thread's emulators.
