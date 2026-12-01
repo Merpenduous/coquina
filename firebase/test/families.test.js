@@ -387,6 +387,19 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal((await read(`${F}/familyBoxIndex/0`)), null);
     });
 
+    it('family box: a photo only on the phone comes along in the add, through approval, and back out on pull', { skip: process.env.FIREBASE_STORAGE_EMULATOR_HOST ? false : 'no storage emulator' }, async () => {
+      await seedFamily();
+      const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]).toString('base64');
+      const add = await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Photo soup' }, photoJpeg: jpg }] }, { uid: 'bob' });
+      const id = add.body.result.results[0].id;
+      assert.equal(add.body.result.results[0].outcome, 'pending');
+      assert.equal((await callCallable('familyBoxPending', {}, { uid: 'ann' })).body.result.pending[0].ph, true);
+      await callCallable('decideFamilyBoxPending', { all: true, approve: true }, { uid: 'ann' });
+      const pull = await callCallable('familyBoxRecipe', { id, photo: true }, { uid: 'ann' });
+      assert.equal(pull.body.result.photo, jpg);
+      assert.equal((await read(`${F}/familyBoxIndex/0`)).entries[0].ph, true);
+    });
+
     it('leaveFamily: you leave; any member removes another; the last one out deletes the family and its data', async () => {
       await seedFamily();
       await seed(async (f) => {
