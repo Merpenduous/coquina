@@ -169,7 +169,9 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
     h('div.pillbar', boxPills(cur.friends ? `friends:${cur.fid}` : 'family'),
       h('div.tools',
         h('input.search', { type: 'search', placeholder: `Search the ${cur.word} box`, value: ui.q, 'aria-label': 'Search',
-          oninput: (e) => { ui.q = e.target.value; draw(); } }))),
+          oninput: (e) => { ui.q = e.target.value; draw(); } }),
+        // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
+        items.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(cur.friends ? `friends:${cur.fid}` : 'family')}` }, 'Make a cookbook') : null)),
     h('p.muted', members.length ? `Added by ${members.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
       'Open a recipe to look, then copy it into your box or a group.'),
     pendingPanel(),
@@ -417,6 +419,27 @@ export async function copyAllFamilyRecipes(onProgress, groupId = null) {
     after = page?.next || null;
   } while (after);
   return copied;
+}
+
+/** Every recipe in the family box (or friend group [groupId]'s), for a cookbook (Todd, 2026-12-01: groups make
+ *  cookbooks too). Read through the export pages, so a big box is a few calls; the photos come later through
+ *  familyPhotoUrl, one batch per 12. Each recipe carries _familyId for that. Nobody's marks: the server keeps them out. */
+export async function familyBoxRecipes(groupId = null, onProgress) {
+  const fid = groupId || state.familyId;
+  if (!fid) return [];
+  const out = [];
+  let after = null;
+  do {
+    const page = await call('familyBoxExport', after ? { familyId: fid, after } : { familyId: fid });
+    for (const x of page?.recipes || []) {
+      const f = x?.fields;
+      if (!f || typeof x.id !== 'string') continue;
+      out.push({ ...f, id: x.id, photoRef: null, notes: '', _familyId: fid });
+    }
+    onProgress?.(out.length);
+    after = page?.next || null;
+  } while (after);
+  return out;
 }
 
 /** Starts reading a box's titles without showing it (the friend group page asks how many before Leave). */

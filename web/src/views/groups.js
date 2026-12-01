@@ -32,6 +32,13 @@ function watchRecipes(gid) {
   ui.unsub = watchGroupRecipes(gid, (docs) => { ui.recipes = docs; ui.recipesLoaded = true; dispatchEvent(new HashChangeEvent('hashchange')); }, () => {});
 }
 
+/** A Cooking Class's shared recipes for a cookbook (Todd, 2026-12-01: groups make cookbooks too): starts watching
+ *  them if need be; the page redraws when they arrive. */
+export function groupRecipesNow(gid) {
+  watchRecipes(gid);
+  return { loaded: ui.recipesLoaded, recipes: [...ui.recipes.values()] };
+}
+
 function myName() {
   return state.user?.displayName?.split(' ')[0] || state.user?.email?.split('@')[0] || 'Me';
 }
@@ -327,7 +334,9 @@ export function renderGroupRecipes(main, gid) {
   add(main,
     h('div.pillbar', boxPills(gid),
       h('div.tools', h('input.search', { type: 'search', placeholder: `Search ${g.name || 'the group'}`, value: gr.q, 'aria-label': 'Search',
-        oninput: (e) => { gr.q = e.target.value; draw(); } }))),
+        oninput: (e) => { gr.q = e.target.value; draw(); } }),
+      // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
+      all.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(`group:${gid}`)}` }, 'Make a cookbook') : null)),
     count, grid);
   if (!ui.recipesLoaded) grid.append(h('div.empty', 'Loading…'));
   else draw();
