@@ -12,13 +12,24 @@ import {
 import { normalizeInviteCode, formatCodeInput, newRecipeFields, looksLikeEmail, emailInviteSent, invitablePeople } from '../model.js';
 import { offerMerge } from './family.js';
 import { photoInto } from './box.js';
+import { renderGroupRecipe } from './group_recipe.js';
 import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.js';
 import { MEAL_TRAINS_ON } from '../features.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { addFieldsToFamily } from './family_box.js';
 import { pulledSource } from '../family_box.js';
 
-const ui = { groupId: null, recipes: new Map(), recipesFor: null, unsub: null };
+const ui = { groupId: null, recipes: new Map(), recipesFor: null, recipesLoaded: false, unsub: null };
+
+/** The group's shared recipes, kept live while its pages are open. */
+function watchRecipes(gid) {
+  if (ui.recipesFor === gid) return;
+  ui.unsub?.();
+  ui.recipes = new Map();
+  ui.recipesLoaded = false;
+  ui.recipesFor = gid;
+  ui.unsub = watchGroupRecipes(gid, (docs) => { ui.recipes = docs; ui.recipesLoaded = true; dispatchEvent(new HashChangeEvent('hashchange')); }, () => {});
+}
 
 function myName() {
   return state.user?.displayName?.split(' ')[0] || state.user?.email?.split('@')[0] || 'Me';
@@ -179,6 +190,13 @@ export function renderGroups(main, arg, rest = []) {
     if (!g) { add(main, h('div.empty', state.loaded.groups ? "You're not in that group." : 'Loading…')); return; }
     return renderTrain(main, g, rest[1]);
   }
+  // One shared recipe on the recipe page (Todd, 2026-12-01), with your vote and everyone else's at the bottom.
+  if (arg && arg !== 'join' && rest[0] === 'recipe' && rest[1]) {
+    const g = state.groups?.get(arg);
+    if (!g) { add(main, h('p.crumb', h('a', { href: '#/groups' }, '← Groups')), h('div.empty', state.loaded.groups ? "You're not in that group." : 'Loading…')); return; }
+    watchRecipes(arg);
+    return renderGroupRecipe(main, g, rest[1], ui.recipes, ui.recipesLoaded, (r) => copyShared(arg, r));
+  }
   if (arg && arg !== 'join') return renderGroup(main, arg);
   const groups = [...(state.groups?.values() || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const friends = friendGroupList();
@@ -228,12 +246,7 @@ function renderGroup(main, gid) {
     add(main, h('p.crumb', h('a', { href: '#/groups' }, '← Groups')), h('div.empty', state.loaded.groups ? "You're not in that group." : 'Loading…'));
     return;
   }
-  if (ui.recipesFor !== gid) {
-    ui.unsub?.();
-    ui.recipes = new Map();
-    ui.recipesFor = gid;
-    ui.unsub = watchGroupRecipes(gid, (docs) => { ui.recipes = docs; dispatchEvent(new HashChangeEvent('hashchange')); }, () => {});
-  }
+  watchRecipes(gid);
   const owner = g.ownerUid === uid();
   const members = Object.entries(g.members || {}).map(([id, m]) => ({ id, ...m }))
     .sort((a, b) => (a.role === 'owner' ? -1 : 0) - (b.role === 'owner' ? -1 : 0) || (a.name || '').localeCompare(b.name || ''));
@@ -266,7 +279,7 @@ function renderGroup(main, gid) {
     h('section.panel', h('h2', `Shared recipes (${shared.length})`),
       shared.length ? h('ul.shared-recipes', shared.map((r) => h('li',
         photoInto(h('span.sr-tile'), r),
-        h('span', h('strong', r.title || 'Untitled'), h('span.muted.small', r.ownerUid === uid() ? ' yours' : r.ownerName ? ` shared by ${r.ownerName}` : '')),
+        h('span', h('a', { href: `#/groups/${encodeURIComponent(gid)}/recipe/${encodeURIComponent(r.id)}` }, h('strong', r.title || 'Untitled')), h('span.muted.small', r.ownerUid === uid() ? ' yours' : r.ownerName ? ` shared by ${r.ownerName}` : '')),
         h('button.btn.ghost.small', { onclick: () => copyShared(gid, r) }, 'Copy to…'))))
         : h('p.muted', 'Nothing shared yet. Recipes are shared to a group from the app.')),
     MEAL_TRAINS_ON ? groupTrainsSection(g) : null,

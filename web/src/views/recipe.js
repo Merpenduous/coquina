@@ -99,7 +99,9 @@ export function renderRecipe(main, id) {
  * own, with your own voting on it and the family's at the bottom, as the app's RecipeScreen with a SharedRecipeHost).
  * [r] is what to show (for a family recipe: the family's copy with your own marks laid over it). A host:
  *   { back: [href, label], photo: element | null, byline, setMarks(patch), others: null | [{uid, name, rating,
- *     easeRating, favorite}], canChange, edit(), remove(), removeLabel, actions: [elements] }
+ *     easeRating, favorite}], ratingNote?, canChange, canRemove? (else canChange), canPlan? (else in the family space),
+ *     edit(), remove(), removeLabel, actions: [elements] }
+ * No Cook mode on the website (Todd, 2026-12-01: "no one is using a laptop to cook"); the app keeps it.
  */
 export function recipePage(main, r, host) {
   let photo = host?.photo || null;
@@ -129,6 +131,8 @@ export function recipePage(main, r, host) {
   const back = host?.back || ['#/box', '← Recipe box'];
   const inFamily = inFamilySpace();
   const mayChange = !host || host.canChange;
+  const mayRemove = !host || (host.canRemove ?? host.canChange);
+  const mayPlan = !host || (host.canPlan ?? inFamily);
 
   add(main,
     h('p.crumb', h('a', { href: back[0] }, back[1])),
@@ -149,19 +153,19 @@ export function recipePage(main, r, host) {
           // Todd (2026-11-30): "Taste" stars and "Ease of Cooking" faces, as on the phone.
           h('div.marks',
             h('div.mark-row', h('span.mark-label', 'Taste'), starRow(r.rating, (n) => mark({ rating: n }))),
+            host?.ratingNote ? h('p.muted.small', host.ratingNote) : null,
             h('div.mark-row', h('span.mark-label', 'Ease of Cooking'), easeRow(r.easeRating, (e) => mark({ easeRating: e })))),
           h('div.row.wrap',
             h('button.btn', { class: r.favorite ? 'on' : 'ghost', 'aria-pressed': r.favorite ? 'true' : 'false',
               onclick: () => mark({ favorite: !r.favorite }) }, r.favorite ? '♥ Favorite' : '♡ Favorite'),
-            (r.steps || []).length ? h('button.btn', { onclick: () => cookMode(r, factor) }, 'Cook mode') : null,
             inFamily ? h('button.btn.ghost', { onclick: () => soundsGood(r) }, '👍 Sounds good') : null,
             // A family recipe isn't in your box, so it goes on the family's plan (with its snapshot), as in the app.
-            !host || inFamily ? h('button.btn', { onclick: () => planRecipeDialog(r) }, 'Add to meal plan') : null,
+            mayPlan ? h('button.btn', { onclick: () => planRecipeDialog(r) }, 'Add to meal plan') : null,
             ...(host?.actions || []),
             host ? null : h('button.btn.ghost', { onclick: () => { location.hash = `#/cookbook?recipe=${encodeURIComponent(r.id)}`; } },
               'Save as PDF'),
             mayChange ? h('button.btn.ghost', { onclick: () => (host ? host.edit() : editDialog(r)) }, 'Edit') : null,
-            mayChange ? h('button.btn.ghost.danger-text', { onclick: () => (host ? host.remove() : remove(r)) },
+            mayRemove ? h('button.btn.ghost.danger-text', { onclick: () => (host ? host.remove() : remove(r)) },
               host ? host.removeLabel : 'Delete') : null))),
       recipeBody(r, factor, servingsControl),
       h('section.notes-box', h('h2', 'Notes'), notes, h('div.row.end', notesBtn)),
@@ -172,8 +176,8 @@ export function recipePage(main, r, host) {
 /** Todd (2026-12-01): everyone else's stars, faces and hearts at the bottom of a family recipe (notes never shared). */
 function othersSection(others) {
   const head = h('h2', 'Everyone else');
-  if (others == null) return h('section.others', head, h('p.muted', 'Loading the family’s votes…'));
-  if (!others.length) return h('section.others', head, h('p.muted', 'Nobody else in the family has rated it yet.'));
+  if (others == null) return h('section.others', head, h('p.muted', 'Loading everyone’s votes…'));
+  if (!others.length) return h('section.others', head, h('p.muted', 'Nobody else has rated it yet.'));
   return h('section.others', head,
     h('ul.plain.others-list', others.map((p) => h('li.mark-row',
       h('span.others-name', p.name),
@@ -244,43 +248,6 @@ export function editRecipeDialog(r) {
   }, { wide: true });
 }
 
-/** Cook mode: one big step at a time, arrows or buttons to move, the screen kept awake where the browser allows. */
-async function cookMode(r, factor) {
-  const steps = r.steps || [];
-  let i = 0;
-  let lock = null;
-  try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not offered: fine */ }
-  const d = h('dialog.cook');
-  const num = h('div.cook-num');
-  const sec = h('div.cook-sec');
-  const text = h('p.cook-text');
-  const prev = h('button.btn.ghost', { onclick: () => go(-1) }, '← Back');
-  const next = h('button.btn', { onclick: () => go(1) }, 'Next →');
-  const close = () => { lock?.release?.().catch(() => {}); d.close(); d.remove(); removeEventListener('keydown', keys); };
-  const go = (dir) => {
-    i = Math.max(0, Math.min(steps.length - 1, i + dir));
-    num.textContent = `Step ${i + 1} of ${steps.length}`;
-    sec.textContent = steps[i].section || '';
-    text.textContent = steps[i].text;
-    prev.disabled = i === 0;
-    next.textContent = i === steps.length - 1 ? 'Done' : 'Next →';
-    next.onclick = i === steps.length - 1 ? close : () => go(1);
-  };
-  const keys = (e) => {
-    if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); if (i < steps.length - 1) go(1); }
-    if (e.key === 'ArrowLeft') go(-1);
-  };
-  d.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
-  d.append(h('div.cook-body',
-    h('div.cook-top', h('strong', r.title), h('button.icon', { 'aria-label': 'Close cook mode', onclick: close }, '×')),
-    h('div.cook-main',
-      h('aside.cook-ings', h('h3', 'Ingredients'), h('ul', (r.ingredients || []).map((x) => h('li', ingredientLine(x, factor))))),
-      h('div.cook-step', num, sec, text, h('div.row', prev, next)))));
-  document.body.append(d);
-  d.showModal();
-  addEventListener('keydown', keys);
-  go(0);
-}
 async function remove(r) {
   const ok = await confirmDialog('Delete this recipe?', `"${r.title}" goes from your recipe box on every device.`,
     'Delete', true);
