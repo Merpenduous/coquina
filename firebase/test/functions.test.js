@@ -429,7 +429,7 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       await setLedger(u, { balance: 5, bought: 75 });
       const ok = (await ask(u, { emulator: "Hunt's Diced Tomatoes" })).body.result;
       assert.equal(ok.ok, true);
-      assert.deepEqual(JSON.parse(ok.text), { kind: 'label', name: "Hunt's Diced Tomatoes" });
+      assert.equal(ok.text, "Hunt's Diced Tomatoes", 'text is the plain name (coquina-app LabelRead.name)');
       const two = await callCallable('aiRequest', { kind: 'label', payload: labelPayload({}, 2) }, u);
       assert.equal(two.body.error?.status, 'INVALID_ARGUMENT');
       const none = await callCallable('aiRequest', { kind: 'label', payload: labelPayload({}, 0) }, u);
@@ -441,12 +441,12 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       assert.equal(await dayCount(u), 1);
     });
 
-    it('the stub answers {name: ""} (the app asks the person to type or say it)', async () => {
+    it('the stub answers "" (the app asks the person to type or say it); digits become ""', async () => {
       const u = newUser();
       await setLedger(u, { balance: 1, bought: 75 });
       const r = (await ask(u)).body.result;
-      assert.deepEqual(JSON.parse(r.text), { stub: true, kind: 'label', name: '' });
-      assert.equal(JSON.parse((await ask(u, { emulator: '0123456789' })).body.result.text).name, '', 'digits -> ""');
+      assert.deepEqual({ ok: r.ok, text: r.text }, { ok: true, text: '' });
+      assert.equal((await ask(u, { emulator: '0123456789' })).body.result.text, '', 'digits -> ""');
     });
 
     it('a never-paid account is refused with the buy-a-pack reason, even with a balance; nothing counted', async () => {
@@ -467,7 +467,7 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [u.email], uids: [] }));
       const r = (await ask(u, { emulator: 'Jif Peanut Butter' })).body.result;
       assert.equal(r.ok, true);
-      assert.equal(JSON.parse(r.text).name, 'Jif Peanut Butter');
+      assert.equal(r.text, 'Jif Peanut Butter');
       assert.equal(await ledgerOf(u), null, 'family never touches a ledger');
       await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [] }));
     });

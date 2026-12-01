@@ -4,8 +4,8 @@
 //
 //   request   aiRequest({kind: 'label', payload: JSON {"images": [{"mediaType": "image/jpeg", "data": <base64>}]},
 //             requestId}) : exactly ONE photo, payload at most AI_LIMITS.labelMaxPayloadChars characters.
-//   answer    {ok: true, text: '{"kind":"label","name":"Hunt\'s Diced Tomatoes"}', remaining, ...}; name "" when the
-//             photo shows no readable product.
+//   answer    {ok: true, text: "Hunt's Diced Tomatoes", remaining, balance, labelReadsLeftInBlock}: `text` is the plain
+//             name on one line (what the app's LabelRead.name reads), "" when the photo shows no readable product.
 //
 // Charging (Todd: "anything I have to pay for becomes an advanced feature", then "do something like 50 scans per
 // action"): only pack buyers (actions doc bought > 0) and the family allowlist. A pack buyer pays 1 action on the read
@@ -78,9 +78,19 @@ function emulatorAnswer(payload) {
   return JSON.stringify({ kind: 'label', name: cleanName(t) });
 }
 
+/** The `text` aiRequest answers: the plain name from the model's JSON answer ({kind, name}, or the stub's), else "". */
+function answerText(json) {
+  try {
+    const p = JSON.parse(json);
+    return p && !p.stub ? cleanName(p.name) : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 /** True for a never-paid ledger: the label read is an advanced feature (needs a bought pack or the family allowlist). */
 function neverPaid(actionsData) {
   return !((Number(actionsData && actionsData.bought) || 0) > 0);
 }
 
-module.exports = { MAX_NAME, DAILY_MESSAGE, dayUsageId, labelPayloadProblem, readCost, readsLeftInBlock, cleanName, neverPaid, emulatorAnswer };
+module.exports = { MAX_NAME, DAILY_MESSAGE, dayUsageId, labelPayloadProblem, readCost, readsLeftInBlock, cleanName, neverPaid, emulatorAnswer, answerText };

@@ -103,6 +103,15 @@ test('real path: two photos are never sent (refused before the API)', async () =
   assert.equal(client.calls.length, 0);
 });
 
+test('answerText: what aiRequest sends as `text` is the plain name on one line (coquina-app LabelRead.name)', () => {
+  assert.equal(label.answerText(JSON.stringify({ kind: 'label', name: "Hunt's Diced Tomatoes" })), "Hunt's Diced Tomatoes");
+  assert.equal(label.answerText(JSON.stringify({ kind: 'label', name: '041196010725' })), '');
+  assert.equal(label.answerText(JSON.stringify({ stub: true, kind: 'label', name: '' })), '');
+  assert.equal(label.answerText(JSON.stringify({ stub: true, kind: 'label', name: 'Not real' })), '', 'never a stub name');
+  assert.equal(label.answerText('not json'), '');
+  assert.equal(label.answerText(JSON.stringify({ name: 'A\nB' })).includes('\n'), false, 'one line');
+});
+
 test('stub and emulator stand-in', async () => {
   const { callModel } = model.createModel({ env: {}, enabled: false });
   assert.deepEqual(JSON.parse(await callModel('label', '{}')), { stub: true, kind: 'label', name: '' });

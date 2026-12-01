@@ -412,6 +412,9 @@ async function handleAiRequest(request) {
     const f = modelFailure(e);
     throw new HttpsError(f.code, f.message, f.details);
   }
+  // Todd 2026-12-01: the app's "Read the label" (coquina-app LabelRead.name) uses `text` as the name itself: one plain
+  // line, "" when nothing usable was read (the stub too). Still counted: the read was made.
+  if (kind === 'label') text = labelLib.answerText(text);
   // Todd's change (1.0.22): the adapt verdict. "not" = a refusal, "partly" = free until Save; both give the use back.
   if (kind === 'adapt') {
     const v = adaptLib.verdictOf(text);
