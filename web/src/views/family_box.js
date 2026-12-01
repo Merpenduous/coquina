@@ -53,6 +53,11 @@ function errText(e) {
   return "Couldn't reach Coquina right now. Check the connection and try again.";
 }
 
+/** Import into the family box: recipe fields that are not in anyone's box yet (40 a call). A sentence for a toast. */
+export function addFieldsToFamily(fieldsList, onProgress) {
+  return addToFamily(fieldsList.map((f) => ({ ...f })), onProgress);
+}
+
 /** Add the picked recipes of the person's own box (40 a call). Returns a sentence for a toast. */
 export async function addToFamily(recipes, onProgress) {
   let added = 0; let updated = 0; let pending = 0; let failed = 0;
