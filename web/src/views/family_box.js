@@ -20,7 +20,7 @@ import { recipePage, editRecipeDialog } from './recipe.js';
 function familyPhotoInto(box, id, title, { lazy = true } = {}) {
   box.classList.add('photo-box');
   box.append(letterTile(title));
-  const fid = state.familyId;
+  const fid = cur.fid;
   const load = () => familyPhotoUrl(fid, id).then((url) => {
     if (!url) return;
     const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, referrerpolicy: 'no-referrer' });
@@ -34,6 +34,19 @@ function familyPhotoInto(box, id, title, { lazy = true } = {}) {
 }
 
 const ui = { q: '', picked: new Set() };
+// The box on screen: the current family's (#/familybox) or a friend group's (#/friends/<fid>, Todd 2026-12-01: a Friend
+// Group shares only a recipe box). [word] names it in the page's sentences; [base] is its address.
+const cur = { fid: null, doc: null, friends: false, base: '#/familybox', word: 'family' };
+
+/** Points this module at the current family's box, or at friend group [fid]. */
+function useBox(fid) {
+  if (fid) {
+    Object.assign(cur, { fid, doc: state.friendGroups?.get(fid) || null, friends: true,
+      base: `#/friends/${encodeURIComponent(fid)}`, word: 'group' });
+  } else {
+    Object.assign(cur, { fid: state.familyId, doc: state.family, friends: false, base: '#/familybox', word: 'family' });
+  }
+}
 const watching = { fid: null, unsub: null, parts: [], loaded: false };
 const opened = new Map(); // id -> {fields, addedBy, addedByName} | {error} | {loading}
 const queue = { fid: null, owner: false, pending: [], loaded: false, busy: false };
@@ -60,11 +73,11 @@ function watch(fid) {
 
 /** What waits for the owner: all of it for the owner, a member's own for them. */
 export async function refreshPending() {
-  const fid = state.familyId;
+  const fid = cur.fid;
   if (!fid) return;
   try {
     const d = await call('familyBoxPending', { familyId: fid });
-    if (state.familyId !== fid) return;
+    if (cur.fid !== fid) return;
     Object.assign(queue, { fid, owner: d?.owner === true, pending: Array.isArray(d?.pending) ? d.pending : [], loaded: true });
     changed();
   } catch {
@@ -79,19 +92,21 @@ function errText(e) {
 }
 
 /** Import into the family box: recipe fields that are not in anyone's box yet (40 a call). A sentence for a toast. */
-export function addFieldsToFamily(fieldsList, onProgress) {
-  return addToFamily(fieldsList.map((f) => ({ ...f })), onProgress);
+export function addFieldsToFamily(fieldsList, onProgress, groupId = null) {
+  return addToFamily(fieldsList.map((f) => ({ ...f })), onProgress, groupId);
 }
 
-/** Add the picked recipes of the person's own box (40 a call). Returns a sentence for a toast. */
-export async function addToFamily(recipes, onProgress) {
+/** Add the picked recipes of the person's own box (40 a call) to the family's box, or to friend group [groupId]'s.
+ *  Returns a sentence for a toast. */
+export async function addToFamily(recipes, onProgress, groupId = null) {
+  useBox(groupId);
   let added = 0; let updated = 0; let pending = 0; let failed = 0;
   const dups = [];
   for (let at = 0; at < recipes.length; at += 40) {
     const batch = recipes.slice(at, at + 40);
     let d;
     try {
-      d = await call('addToFamilyBox', { familyId: state.familyId, recipes: batch.map(recipeForFamily) });
+      d = await call('addToFamilyBox', { familyId: cur.fid, recipes: batch.map(recipeForFamily) });
     } catch (e) {
       failed += recipes.length - at;
       if (added + updated + pending === 0) throw e;
@@ -108,24 +123,32 @@ export async function addToFamily(recipes, onProgress) {
   }
   refreshPending();
   const bits = [];
-  if (added) bits.push(`${added} added to the family box.`);
-  if (updated) bits.push(`${updated} updated in the family box.`);
+  if (added) bits.push(`${added} added to the ${cur.word} box.`);
+  if (updated) bits.push(`${updated} updated in the ${cur.word} box.`);
   if (pending) bits.push(`${pending} sent to the family's owner for approval.`);
-  if (dups.length) bits.push(`Already in the family box from someone else: ${dups.slice(0, 3).join(', ')}${dups.length > 3 ? ` and ${dups.length - 3} more` : ''}.`);
+  if (dups.length) bits.push(`Already in the ${cur.word} box from someone else: ${dups.slice(0, 3).join(', ')}${dups.length > 3 ? ` and ${dups.length - 3} more` : ''}.`);
   if (failed) bits.push(`${failed} didn't go; try those again.`);
   return bits.join(' ') || 'Nothing to send.';
 }
 
-export function renderFamilyBox(main, id) {
-  watch(state.familyId);
-  if (!state.familyId || !state.family) {
+/** #/familybox[/<id>] (the current family's box), or friend group [groupId]'s box (#/friends/<fid>[/<id>]); [after]
+ *  goes under the box (the friend group page's members and invite). */
+export function renderFamilyBox(main, id, groupId = null, after = null) {
+  useBox(groupId);
+  watch(cur.fid);
+  if (cur.friends && !cur.doc) {
+    add(main, h('p.crumb', h('a', { href: '#/groups' }, '← Groups')),
+      h('div.empty', state.loaded.friendGroups ? "You're not in that friend group." : 'Loading…'));
+    return;
+  }
+  if (!cur.fid || !cur.doc) {
     add(main, h('div.page-head', h('h1', 'Family box')),
       h('div.empty', state.loaded.family ? 'Join or start a family in Groups to share a family recipe box.' : 'Loading…'));
     return;
   }
   if (id) { renderOne(main, id); return; }
-  const items = familyBoxItems(watching.parts, state.family);
-  const members = familyBoxMembers(watching.parts, state.family).filter((m) => m.count !== null);
+  const items = familyBoxItems(watching.parts, cur.doc);
+  const members = familyBoxMembers(watching.parts, cur.doc).filter((m) => m.count !== null);
   const grid = h('div.grid');
   const count = h('p.muted');
   const draw = () => {
@@ -138,20 +161,20 @@ export function renderFamilyBox(main, id) {
     count.textContent = list.length === items.length ? `${items.length} recipes` : `${list.length} of ${items.length} recipes`;
     if (!list.length) {
       grid.append(h('div.empty', items.length ? 'Nothing matches. Try another word.'
-        : 'Nothing in the family box yet. In your recipe box, Ctrl-click recipes (or Select all) and choose Add to family.'));
+        : `Nothing in the ${cur.word} box yet. In your recipe box, Ctrl-click recipes (or Select all) and choose Add to ${cur.friends ? (cur.doc.name || 'the group') : 'family'}.`));
     }
   };
   add(main,
     // Todd (2026-12-01): no page title; the whose-recipes pills say where you are and lead back to your own box.
-    h('div.pillbar', boxPills('family'),
+    h('div.pillbar', boxPills(cur.friends ? `friends:${cur.fid}` : 'family'),
       h('div.tools',
-        h('input.search', { type: 'search', placeholder: 'Search the family box', value: ui.q, 'aria-label': 'Search',
+        h('input.search', { type: 'search', placeholder: `Search the ${cur.word} box`, value: ui.q, 'aria-label': 'Search',
           oninput: (e) => { ui.q = e.target.value; draw(); } }))),
     h('p.muted', members.length ? `Added by ${members.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
       'Open a recipe to look, then copy it into your box or a group.'),
     pendingPanel(),
-    count, grid);
-  if (!watching.loaded) grid.append(h('div.empty', 'Loading the family box…'));
+    count, grid, after);
+  if (!watching.loaded) grid.append(h('div.empty', `Loading the ${cur.word} box…`));
   else draw();
 }
 
@@ -184,7 +207,7 @@ async function decide(o) {
   let approved = 0; let declined = 0; const dups = [];
   try {
     for (let guard = 0; guard < 100; guard++) {
-      const body = o.all ? { familyId: state.familyId, all: true, approve: o.approve } : { familyId: state.familyId, ids: o.ids.slice(guard * 150, guard * 150 + 150), approve: o.approve };
+      const body = o.all ? { familyId: cur.fid, all: true, approve: o.approve } : { familyId: cur.fid, ids: o.ids.slice(guard * 150, guard * 150 + 150), approve: o.approve };
       if (!o.all && !body.ids.length) break;
       const r = await call('decideFamilyBoxPending', body);
       approved += r.approved || 0; declined += r.declined || 0; dups.push(...(r.duplicates || []));
@@ -207,7 +230,7 @@ async function decide(o) {
 function card(x) {
   const mins = x.entry.m ? minutesText(x.entry.m) : null;
   return h('div.card-wrap',
-    h('a.card', { href: `#/familybox/${encodeURIComponent(x.key)}` },
+    h('a.card', { href: `${cur.base}/${encodeURIComponent(x.key)}` },
       x.entry.ph ? familyPhotoInto(h('div.card-photo'), x.key, x.entry.t) : h('div.card-photo.photo-box', letterTile(x.entry.t)),
       h('div.card-text',
         h('div.card-title', { title: x.entry.t }, x.entry.t),
@@ -233,7 +256,7 @@ function watchMine(key) {
 function loadOthers(id) {
   if (others.has(id)) return;
   others.set(id, null);
-  call('boxMarks', { box: 'family', boxId: state.familyId, recipeId: id })
+  call('boxMarks', { box: 'family', boxId: cur.fid, recipeId: id })
     .then((d) => others.set(id, othersFrom(d)), () => others.set(id, []))
     .finally(changed);
 }
@@ -247,17 +270,17 @@ function setMarks(id, key, patch, done) {
     .then(() => { if (done) toast(done); })
     .catch(() => toast("Couldn't save. Check your connection and try again."));
   if ('rating' in patch || 'easeRating' in patch || 'favorite' in patch) {
-    call('setBoxMarks', { box: 'family', boxId: state.familyId, recipeId: id, rating: next.rating, easeRating: next.easeRating, favorite: next.favorite })
+    call('setBoxMarks', { box: 'family', boxId: cur.fid, recipeId: id, rating: next.rating, easeRating: next.easeRating, favorite: next.favorite })
       .catch(() => {});
   }
 }
 
 function renderOne(main, id) {
-  const head = h('p.crumb', h('a', { href: '#/familybox' }, '← Family box'));
+  const head = h('p.crumb', h('a', { href: cur.base }, cur.friends ? `← ${cur.doc?.name || 'Friend group'}` : '← Family box'));
   const got = opened.get(id);
   if (!got) {
     opened.set(id, { loading: true });
-    call('familyBoxRecipe', { familyId: state.familyId, id, photo: false })
+    call('familyBoxRecipe', { familyId: cur.fid, id, photo: false })
       .then((d) => opened.set(id, { fields: d?.recipe || null, addedBy: d?.addedBy || null, addedByName: d?.addedByName || 'a member' }),
         (e) => opened.set(id, { error: errText(e) }))
       .finally(changed);
@@ -265,7 +288,7 @@ function renderOne(main, id) {
   if (!got || got.loading) { add(main, head, h('div.empty', 'Loading…')); return; }
   if (got.error || !got.fields) { add(main, head, h('div.empty', got.error || 'This recipe is not available.')); return; }
   const base = got.fields;
-  const key = familyMarkKey(state.familyId, id);
+  const key = familyMarkKey(cur.fid, id);
   watchMine(key);
   loadOthers(id);
   const m = mine.key === key ? mine.marks : NO_MARKS;
@@ -274,19 +297,19 @@ function renderOne(main, id) {
   const r = { ...base, id, photoRef: null, photo: typeof base.photo === 'string' && /^https?:\/\//.test(base.photo) ? base.photo : null,
     rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, cookedCount: 0 };
   const same = [...state.recipes.values()].some((x) => fingerprint(x) === fingerprint(base));
-  const entry = familyBoxItems(watching.parts, state.family).find((x) => x.key === id)?.entry;
+  const entry = familyBoxItems(watching.parts, cur.doc).find((x) => x.key === id)?.entry;
   const btn = h('button.btn.ghost', { type: 'button', onclick: () => copyTo(id, btn, !!entry?.ph, base) }, 'Copy to…');
-  const canChange = got.addedBy === uid() || familyOwner(state.family) === uid();
+  const canChange = got.addedBy === uid() || familyOwner(cur.doc) === uid();
   recipePage(main, r, {
-    back: ['#/familybox', '← Family box'],
+    back: [cur.base, cur.friends ? `← ${cur.doc?.name || 'Friend group'}` : '← Family box'],
     photo: entry?.ph ? familyPhotoInto(h('div.hero-photo'), id, r.title, { lazy: false }) : null,
-    byline: `In the family box, added by ${got.addedByName}.${same ? ' My box already has this recipe.' : ''}`,
+    byline: `In ${cur.friends ? (cur.doc?.name || 'the group box') : 'the family box'}, added by ${got.addedByName}.${same ? ' My box already has this recipe.' : ''}`,
     setMarks: (patch, done) => setMarks(id, key, patch, done),
     others: others.get(id) ?? null,
     canChange,
     edit: () => editFamily(id, base),
     remove: () => remove(id),
-    removeLabel: 'Remove from family recipes',
+    removeLabel: cur.friends ? 'Remove from the group box' : 'Remove from family recipes',
     actions: [btn],
   });
 }
@@ -296,11 +319,11 @@ async function editFamily(id, base) {
   const res = await editRecipeDialog(base);
   if (!res) return;
   try {
-    const d = await call('updateFamilyBoxRecipe', { familyId: state.familyId, id, fields: { ...recipeForFamily(base).fields, ...res } });
+    const d = await call('updateFamilyBoxRecipe', { familyId: cur.fid, id, fields: { ...recipeForFamily(base).fields, ...res } });
     if (d?.outcome === 'updated') {
       opened.delete(id);
       changed();
-      toast('Saved to the family box.');
+      toast(`Saved to the ${cur.word} box.`);
     } else {
       refreshPending();
       toast("Sent to the family's owner for approval.");
@@ -311,12 +334,12 @@ async function editFamily(id, base) {
 }
 
 async function remove(id) {
-  const ok = await confirmDialog('Remove from family recipes?', 'It leaves the family box for everyone. Copies people already made stay in their boxes.', 'Remove', true);
+  const ok = await confirmDialog(`Remove from ${cur.friends ? 'the group box' : 'family recipes'}?`, `It leaves the ${cur.word} box for everyone. Copies people already made stay in their boxes.`, 'Remove', true);
   if (!ok) return;
   try {
-    await call('removeFromFamilyBox', { familyId: state.familyId, ids: [id] });
-    toast('Removed from the family box.');
-    location.hash = '#/familybox';
+    await call('removeFromFamilyBox', { familyId: cur.fid, ids: [id] });
+    toast(`Removed from the ${cur.word} box.`);
+    location.hash = cur.base;
   } catch (e) {
     toast(errText(e));
   }
@@ -324,7 +347,9 @@ async function remove(id) {
 
 /** Copy to… (Todd, 2026-12-01): My box (photo too) or one of your groups. Skips a box that already has it. */
 async function copyTo(id, btn, withPhoto, fields) {
-  const key = await pickDestination('family');
+  const here = cur.friends ? { friends: cur.fid } : 'family';
+  const back = cur.friends ? cur.fid : null;
+  const key = await pickDestination(here);
   if (!key) return;
   if (key === 'mine') {
     if (inMyBox(fields)) { toast('My box already has this recipe, so it was skipped.'); return; }
@@ -334,6 +359,13 @@ async function copyTo(id, btn, withPhoto, fields) {
   btn.disabled = true;
   btn.textContent = 'Copying…';
   try {
+    // The family box or a friend group's box (2026-12-01): through Add, as from My box.
+    if (key === 'family' || key.startsWith('friends:')) {
+      const target = key === 'family' ? null : key.slice('friends:'.length);
+      toast(await addFieldsToFamily([newRecipeFields(pulledSource(fields), Date.now())], null, target));
+      useBox(back);
+      return;
+    }
     toast(await copyToGroup(key.slice('group:'.length), fields));
   } catch (e) {
     if (!e?.handled) toast(errText(e));
@@ -349,7 +381,7 @@ async function pull(id, btn, withPhoto) {
   try {
     // A photo can only be kept in the account (not "saved in this browser"), so it is asked for only then.
     const photo = withPhoto && !state.browserSaving;
-    const d = await call('familyBoxRecipe', { familyId: state.familyId, id, photo });
+    const d = await call('familyBoxRecipe', { familyId: cur.fid, id, photo });
     const fields = newRecipeFields(pulledSource(d?.recipe), Date.now());
     const mine = await createDoc(uid(), 'recipes', fields);
     if (photo && typeof d?.photo === 'string') {
@@ -366,11 +398,12 @@ async function pull(id, btn, withPhoto) {
 }
 
 /** Leaving: every family recipe the person doesn't already have, into their own box (no photos). Returns how many. */
-export async function copyAllFamilyRecipes(onProgress) {
+export async function copyAllFamilyRecipes(onProgress, groupId = null) {
+  useBox(groupId);
   const have = new Set([...state.recipes.values()].map(fingerprint));
   let after = null; let copied = 0;
   do {
-    const page = await call('familyBoxExport', after ? { familyId: state.familyId, after } : { familyId: state.familyId });
+    const page = await call('familyBoxExport', after ? { familyId: cur.fid, after } : { familyId: cur.fid });
     for (const x of page?.recipes || []) {
       const fp = fingerprint(x.fields);
       if (have.has(fp)) continue;
@@ -385,6 +418,7 @@ export async function copyAllFamilyRecipes(onProgress) {
 }
 
 /** How many family recipes there are now (for the leave question). */
-export function familyBoxCount() {
-  return familyBoxItems(watching.fid === state.familyId ? watching.parts : [], state.family).length;
+export function familyBoxCount(groupId = null) {
+  useBox(groupId);
+  return familyBoxItems(watching.fid === cur.fid ? watching.parts : [], cur.doc).length;
 }

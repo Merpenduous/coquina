@@ -240,10 +240,10 @@ async function deleteUserData(db, uid, { email = null } = {}) {
   counts.familyLeft = 0;
   counts.familyDeleted = 0;
   const membership = await db.collection('familyMembers').doc(uid).get();
-  // App 1.0.41: every family they are in (familyIds), not only the current one.
+  // App 1.0.41: every family they are in (familyIds), not only the current one; 2026-12-01: and every friend group.
   const fids = [];
   if (membership.exists) {
-    for (const id of [...(membership.get('familyIds') || []), membership.get('familyId')]) {
+    for (const id of [...(membership.get('familyIds') || []), membership.get('familyId'), ...(membership.get('friendGroupIds') || [])]) {
       if (typeof id === 'string' && id && !fids.includes(id)) fids.push(id);
     }
   }

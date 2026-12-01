@@ -15,6 +15,7 @@ import { renderPantry } from './views/pantry.js';
 import { renderFamily } from './views/family.js';
 import { renderGroups } from './views/groups.js';
 import { renderFamilyBox } from './views/family_box.js';
+import { renderFriendGroup } from './views/friends.js';
 import { boxHome } from './views/box_pills.js';
 import { openFeedback } from './views/feedback.js';
 
@@ -167,10 +168,11 @@ function render(fromData = false) {
     family: () => (familyEnabled ? renderFamily(main, r.arg) : renderGroups(main)),
     groups: () => renderGroups(main, r.arg, r.rest),
     familybox: () => renderFamilyBox(main, r.arg),
+    friends: () => renderFriendGroup(main, r.arg, r.rest[0]),
   };
   (views[r.name] || views.box)();
   const here = location.hash;
-  const tab = r.name === 'recipe' || r.name === 'add' || r.name === 'familybox' ? 'box' : r.name === 'family' ? 'groups' : r.name;
+  const tab = r.name === 'recipe' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' ? 'box' : r.name === 'family' ? 'groups' : r.name;
   keepFocus(() => clear(root, shell(main, tab)));
   if (state.browserSaving) maybeFirstNotice();
   if (here !== lastRoute) {

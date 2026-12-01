@@ -464,6 +464,8 @@ body.offline .top::after { content: 'Offline: changes are saved here and sync wh
 .side-item.wish { background: var(--breakfast); }
 
 /* groups */
+/* Friend Group page: its invite, members and leave sit under its recipe box. */
+.friend-manage { margin-top: 28px; }
 .group-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-bottom: 20px; }
 .group-card { display: grid; gap: 4px; padding: 16px 18px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-2); color: inherit; text-decoration: none; max-width: 760px; }
 a.group-card:hover { border-color: var(--accent); }

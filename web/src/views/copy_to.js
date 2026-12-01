@@ -5,16 +5,18 @@
 // addToFamilyBox call as Add, so the owner still approves what a member sends. A group gets a copy shared by you,
 // with only a web photo (as the app shares one).
 import { h, dialog } from '../dom.js';
-import { state, uid } from '../store.js';
+import { state, uid, friendGroupList } from '../store.js';
 import { pushFields, watchGroupRecipes } from '../firebase.js';
 import { newId, newRecipeFields } from '../model.js';
 import { fingerprint, pulledSource } from '../family_box.js';
 
-/** Where a copy can go, leaving out [here] ('mine' | 'family' | {group: id}). */
+/** Where a copy can go, leaving out [here] ('mine' | 'family' | {group: id} | {friends: id}). */
 export function copyDestinations(here) {
   const out = [];
   if (here !== 'mine') out.push({ key: 'mine', label: 'My box' });
   if (state.familyId && state.family && here !== 'family') out.push({ key: 'family', label: 'Family box' });
+  // Friend Groups (2026-12-01): each one's shared box.
+  for (const g of friendGroupList()) if (typeof here === 'string' || here.friends !== g.id) out.push({ key: `friends:${g.id}`, label: g.name || 'Friend group' });
   const groups = [...(state.groups?.values() || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   for (const g of groups) if (typeof here === 'string' || here.group !== g.id) out.push({ key: `group:${g.id}`, label: g.name || 'Group' });
   return out;

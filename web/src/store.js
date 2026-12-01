@@ -20,7 +20,7 @@ export const state = {
   groups: new Map(), // groups/{g} the person is in (cooking classes)
   invites: { groups: [], family: [] }, // in-app invites to the person (groupInvites, familyInvitesTo), 2026-12-01
   familyRecipes: new Map(), // families/{fid}/recipes: snapshots shared by members, by their box id
-  loaded: { recipes: false, plan: false, grocery: false, family: false },
+  loaded: { recipes: false, plan: false, grocery: false, family: false, friendGroups: false },
   error: null,
   // Cloud sync needs a pack (server rule): true once the server refused a save of the person's own data and the
   // ledger shows no pack. The page then works view-only for recipes, plan, pantry and grocery.
@@ -34,6 +34,10 @@ export const state = {
   familyIds: [], // app 1.0.41+: every family the person is in (familyMembers/{uid}.familyIds); familyId is the current one
   familyNames: new Map(), // family id -> name, for the Me | Family toggle
   family: null, // families/{fid} data
+  // Friend Groups (Todd, 2026-12-01): families/{fid} docs with kind 'friends' that share only a recipe box. They are
+  // listed in familyMembers/{uid}.friendGroupIds, never become the current family, and never touch plan or grocery.
+  friendGroupIds: [],
+  friendGroups: new Map(), // fid -> families/{fid} data, live
   space: null, // 'users/{uid}' or 'families/{fid}': where plan and grocery live right now
 };
 
@@ -109,6 +113,29 @@ function watchFamily(fid) {
   call('familyStatus', {}).catch(() => {});
 }
 
+const friendUnsubs = new Map(); // fid -> unsubscribe
+/** Keeps one live watch per friend group the person is in, and drops the rest. */
+function watchFriendGroups(ids) {
+  for (const [fid, u] of friendUnsubs) {
+    if (!ids.includes(fid)) { u(); friendUnsubs.delete(fid); state.friendGroups.delete(fid); }
+  }
+  for (const fid of ids) {
+    if (friendUnsubs.has(fid)) continue;
+    friendUnsubs.set(fid, watchDoc(`families/${fid}`, (data) => {
+      if (data && (data.memberUids || []).includes(state.user?.uid)) state.friendGroups.set(fid, data);
+      else state.friendGroups.delete(fid);
+      changed();
+    }, () => { state.friendGroups.delete(fid); changed(); }));
+  }
+  state.loaded.friendGroups = true;
+}
+
+/** The friend groups the person is in, by name. */
+export function friendGroupList() {
+  return [...state.friendGroups.entries()].map(([id, d]) => ({ id, ...d }))
+    .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+}
+
 /** Reads a family's name once (a member may read families/{fid}). */
 function loadFamilyName(id) {
   if (state.familyNames.has(id)) return;
@@ -142,7 +169,7 @@ export function setUser(user) {
   state.user = user;
   state.recipes = new Map();
   state.pantry = new Map();
-  state.loaded = { recipes: false, plan: false, grocery: false, family: !familyEnabled, groups: false };
+  state.loaded = { recipes: false, plan: false, grocery: false, family: !familyEnabled, groups: false, friendGroups: !familyEnabled };
   state.groups = new Map();
   state.invites = { groups: [], family: [] };
   state.error = null;
@@ -156,6 +183,9 @@ export function setUser(user) {
   state.familyIds = [];
   state.familyNames = new Map();
   state.family = null;
+  watchFriendGroups([]);
+  state.loaded.friendGroups = !familyEnabled;
+  state.friendGroupIds = [];
   state.space = undefined;
   useSpace(null);
   if (user) {
@@ -188,6 +218,8 @@ export function setUser(user) {
           : (fid ? [fid] : []);
         if (fid) localStorage.setItem(`coquina.lastFamily.${user.uid}`, fid);
         for (const id of state.familyIds) loadFamilyName(id);
+        state.friendGroupIds = Array.isArray(data?.friendGroupIds) ? data.friendGroupIds.filter((x) => typeof x === 'string' && x) : [];
+        watchFriendGroups(state.friendGroupIds);
         if (fid !== state.familyId || !state.loaded.family) {
           state.familyId = fid;
           watchFamily(fid);

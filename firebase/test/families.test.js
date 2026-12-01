@@ -205,6 +205,46 @@ describe('family: rules and callables', { skip }, () => {
       assert.deepEqual((await read('families/f2')).memberUids, ['cat']);
     });
 
+    it('Friend Group: sits beside the family, shares a box without approval, and nobody limits anyone', async () => {
+      await seedFamily();
+      await seed(async (f) => { await setDoc(doc(f, 'users/ann/entitlements/actions'), { bought: 75, used: 0, balance: 75 }); });
+      // Ann (in f1) starts one: her family and current family stay; the group goes in its own list.
+      const made = await callCallable('createFamily', { name: 'Life Together', kind: 'friends' }, { uid: 'ann', email: 'ann@example.com' });
+      const gid = made.body.result.familyId;
+      assert.equal(made.body.result.kind, 'friends');
+      const g = await read(`families/${gid}`);
+      assert.equal(g.kind, 'friends');
+      assert.equal(g.ownerUid, 'ann');
+      assert.deepEqual(await read('familyMembers/ann'), { familyId: 'f1', friendGroupIds: [gid] });
+      // Bob (also in f1, no keep flag) joins with an invite and stays in his family too.
+      const inv = (await callCallable('familyInvite', { familyId: gid }, { uid: 'ann' })).body.result;
+      assert.equal((await read(`familyInvites/${inv.code}`)).familyId, gid);
+      const joined = await callCallable('joinFamily', { code: inv.code }, { uid: 'bob', email: 'bob@example.com' });
+      assert.deepEqual(joined.body.result, { familyId: gid, name: 'Life Together', alreadyMember: false, kind: 'friends' });
+      const bob = await read('familyMembers/bob');
+      assert.equal(bob.familyId, 'f1');
+      assert.deepEqual(bob.friendGroupIds, [gid]);
+      // A friend group is never the current family, and its owner can't switch anyone's advanced features off.
+      const sw = await callCallable('switchFamily', { familyId: gid }, { uid: 'bob' });
+      assert.equal(sw.body.error?.status, 'NOT_FOUND');
+      assert.match(sw.body.error?.message, /friend group/);
+      const off = await callCallable('setMemberAdvanced', { familyId: gid, uid: 'bob', on: false }, { uid: 'ann' });
+      assert.equal(off.body.error?.status, 'FAILED_PRECONDITION');
+      // Bob (not the owner) adds straight in: no approval in a friend group.
+      const add = await callCallable('addToFamilyBox', { familyId: gid, recipes: [{ fields: { title: 'Chili', ingredients: [{ name: 'beans' }] } }] }, { uid: 'bob' });
+      assert.equal(add.body.result.added, 1);
+      assert.equal(add.body.result.pending || 0, 0);
+      const st = await callCallable('familyStatus', { familyId: gid }, { uid: 'bob' });
+      assert.equal(st.body.result.kind, 'friends');
+      // Bob leaves the group: his family is untouched. Ann leaves last: the group is gone, f1 stays hers.
+      assert.equal((await callCallable('leaveFamily', { familyId: gid }, { uid: 'bob' })).body.result.left, true);
+      assert.deepEqual(await read('familyMembers/bob'), { familyId: 'f1', familyIds: ['f1'], friendGroupIds: [] });
+      const last = await callCallable('leaveFamily', { familyId: gid }, { uid: 'ann' });
+      assert.equal(last.body.result.familyDeleted, true);
+      assert.equal(await read(`families/${gid}`), null);
+      assert.equal((await read('familyMembers/ann')).familyId, 'f1');
+    });
+
     it('all of them need sign-in', async () => {
       for (const name of ['createFamily', 'familyInvite', 'joinFamily', 'leaveFamily', 'familyStatus', 'switchFamily', 'setMemberAdvanced']) {
         const r = await callCallable(name, {}, null);
@@ -251,7 +291,7 @@ describe('family: rules and callables', { skip }, () => {
     it('joinFamily joins once (any case, dash), and the new member reads the shared plan', async () => {
       await seedFamily();
       const r = await callCallable('joinFamily', { code: 'famk-2345' }, { uid: 'cat', email: 'cat@example.com' });
-      assert.deepEqual(r.body.result, { familyId: 'f1', name: 'Clarks', alreadyMember: false });
+      assert.deepEqual(r.body.result, { familyId: 'f1', name: 'Clarks', alreadyMember: false, kind: 'family' });
       const fam = await read(F);
       assert.deepEqual(fam.memberUids, ['ann', 'bob', 'cat']);
       assert.equal((await read('familyMembers/cat')).familyId, 'f1');

@@ -1,9 +1,10 @@
-// Groups (app 1.0.32): the family card on top, then your other groups; "Create a group" asks Family, Cooking Class or
-// Meal Train; one "Join with a code" box takes a family invite or a group invite (family first, as the app does).
+// Groups (app 1.0.32): the family card on top, then your other groups; "Create a group" asks Family, Friend Group,
+// Cooking Class or Meal Train (Friend Group, 2026-12-01: a families/{fid} doc with kind 'friends' that shares only a
+// recipe box; its page is views/friends.js); one "Join with a code" box takes a family invite or a group invite (family first, as the app does).
 // Family = the families/{fid} model (callables). Cooking Class = the long-standing groups/{g} docs (client batches under
 // the existing rules; joining one uses the joinGroup callable). Meal Train arrives with app 1.0.33.
 import { h, add, toast, dialog, confirmDialog } from '../dom.js';
-import { state, uid } from '../store.js';
+import { state, uid, friendGroupList } from '../store.js';
 import {
   call, createGroup, rotateGroupInvite, leaveGroup, deleteGroup, renameGroup, watchGroupRecipes, createDoc, familyEnabled,
   dismissInvite,
@@ -33,6 +34,8 @@ export async function joinWithCode(raw, kind = null) {
     try {
       const res = await call('joinFamily', { code });
       toast(res.alreadyMember ? `You're already in ${res.name}.` : `Welcome to ${res.name}!`);
+      // A friend group shares only recipes: no plan or list to bring along.
+      if (res.kind === 'friends') { location.hash = `#/friends/${encodeURIComponent(res.familyId)}`; return true; }
       if (!res.alreadyMember) offerMerge(res.familyId);
       location.hash = '#/family';
       return true;
@@ -65,6 +68,8 @@ async function createDialog() {
   const kind = await dialog('Create a group', (close) => h('div.kinds',
     familyEnabled ? h('button.kind', { onclick: () => close('family'), disabled: state.familyId ? true : null },
       h('strong', 'Family'), h('span', state.familyId ? "You're already in a family." : 'One shared meal plan, grocery list and meal wishes for your household.')) : null,
+    familyEnabled ? h('button.kind', { onclick: () => close('friends') },
+      h('strong', 'Friend Group'), h('span', 'One shared recipe box with friends. Everyone keeps their own meal plan, grocery list and advanced features.')) : null,
     h('button.kind', { onclick: () => close('class') },
       h('strong', 'Cooking Class'), h('span', 'Share recipes with a group, rate them together and cook along.')),
     MEAL_TRAINS_ON ? h('button.kind', { onclick: () => close('train') },
@@ -72,7 +77,8 @@ async function createDialog() {
   if (kind === 'train' && MEAL_TRAINS_ON) { createTrainDialog(null); return; }
   if (!kind) return;
   const name = await dialog(kind === 'family' ? 'Name your family' : 'Name your group', (close) => {
-    const i = h('input', { maxlength: kind === 'family' ? 60 : 40, required: true, placeholder: kind === 'family' ? 'e.g. The Clarks' : 'e.g. Tuesday cooking class' });
+    const i = h('input', { maxlength: kind === 'family' || kind === 'friends' ? 60 : 40, required: true,
+      placeholder: kind === 'family' ? 'e.g. The Clarks' : kind === 'friends' ? 'e.g. Life Together' : 'e.g. Tuesday cooking class' });
     setTimeout(() => i.focus());
     return h('form.form', { onsubmit: (e) => { e.preventDefault(); if (i.value.trim()) close(i.value.trim()); } },
       i, h('div.row.end', h('button.btn', { type: 'submit' }, 'Create')));
@@ -83,6 +89,10 @@ async function createDialog() {
       await call('createFamily', { name });
       toast(`${name} is ready. Invite someone next.`);
       location.hash = '#/family';
+    } else if (kind === 'friends') {
+      const res = await call('createFamily', { name, kind: 'friends' });
+      toast(`${name} is ready. Invite someone, then add recipes from your box.`);
+      location.hash = `#/friends/${encodeURIComponent(res.familyId)}`;
     } else {
       const id = await createGroup(name, { uid: uid(), name: myName(), photoUrl: state.user?.photoURL || null });
       toast(`${name} is ready. Share its invite code.`);
@@ -168,6 +178,7 @@ export function renderGroups(main, arg, rest = []) {
   }
   if (arg && arg !== 'join') return renderGroup(main, arg);
   const groups = [...(state.groups?.values() || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const friends = friendGroupList();
   // maxlength was 12, which cut off a pasted link; the hyphen goes in by itself as you type (Todd 2026-12-01).
   const code = h('input', { placeholder: 'ABCD-2345', maxlength: 300, 'aria-label': 'Invite code', autocapitalize: 'characters', 'data-keep': 'g-code' });
   code.addEventListener('input', () => { const f = formatCodeInput(code.value); if (f !== code.value) code.value = f; });
@@ -179,12 +190,19 @@ export function renderGroups(main, arg, rest = []) {
     invitesPanel(),
     familyCard(),
     h('h2.groups-head', 'Your groups'),
-    groups.length ? h('div.group-list', groups.map((g) => {
-      const n = (g.memberUids || []).length;
-      return h('a.group-card', { href: `#/groups/${encodeURIComponent(g.id)}` },
-        h('span.gc-kind', 'Cooking Class'), h('strong.gc-name', g.name || 'Group'),
-        h('span.muted', `${n} member${n === 1 ? '' : 's'}${g.ownerUid === uid() ? ' · you run it' : ''}`));
-    })) : h('p.muted', state.loaded.groups ? 'No other groups yet.' : 'Loading…'),
+    groups.length || friends.length ? h('div.group-list',
+      friends.map((g) => {
+        const n = (g.memberUids || []).length;
+        return h('a.group-card', { href: `#/friends/${encodeURIComponent(g.id)}` },
+          h('span.gc-kind', 'Friend Group'), h('strong.gc-name', g.name || 'Friends'),
+          h('span.muted', `${n} member${n === 1 ? '' : 's'} · sharing one recipe box`));
+      }),
+      groups.map((g) => {
+        const n = (g.memberUids || []).length;
+        return h('a.group-card', { href: `#/groups/${encodeURIComponent(g.id)}` },
+          h('span.gc-kind', 'Cooking Class'), h('strong.gc-name', g.name || 'Group'),
+          h('span.muted', `${n} member${n === 1 ? '' : 's'}${g.ownerUid === uid() ? ' · you run it' : ''}`));
+      })) : h('p.muted', state.loaded.groups ? 'No other groups yet.' : 'Loading…'),
     h('section.panel', h('h2', 'Join with a code'),
       h('p.muted', 'A family invite or a group invite. Type the code with its hyphen, like ABCD-2345 (the hyphen goes in by itself), or paste the link you were sent.'),
       h('form.addbar', {
@@ -293,8 +311,8 @@ async function copyShared(gid, r) {
     if (key === 'mine') {
       if (inMyBox(r)) toast('My box already has this recipe, so it was skipped.');
       else await saveToBox(r);
-    } else if (key === 'family') {
-      toast(await addFieldsToFamily([newRecipeFields(pulledSource(r), Date.now())]));
+    } else if (key === 'family' || key.startsWith('friends:')) {
+      toast(await addFieldsToFamily([newRecipeFields(pulledSource(r), Date.now())], null, key === 'family' ? null : key.slice('friends:'.length)));
     } else {
       toast(await copyToGroup(key.slice('group:'.length), r));
     }
