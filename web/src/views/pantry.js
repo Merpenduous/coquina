@@ -88,9 +88,19 @@ function gauge(item) {
     h('button.chip.small', { type: 'button', class: n === 0 ? 'on' : '', onclick: () => setBars(item, 0) }, 'Out'));
 }
 
+/** Todd (2026-12-01): a Bars | Cans / boxes switch on every item, as on the phone. */
+function typeSwitch(item) {
+  const cans = item.count !== null;
+  const pill = (label, on, pick) => h('button.type-pill', {
+    type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', 'aria-label': `${item.name}: ${label}`,
+    onclick: () => { if (!on) setCounted(item, pick); },
+  }, label);
+  return h('span.type-switch', pill('Bars', !cans, false), pill('Cans / boxes', cans, true));
+}
+
 function row(item) {
   return h('li.pantry-row',
-    h('span.pantry-name', item.name, item.note ? h('span.muted.small', ` · ${item.note}`) : null),
+    h('span.pantry-name', item.name, item.note ? h('span.muted.small', ` · ${item.note}`) : null, typeSwitch(item)),
     gauge(item),
     h('span.row',
       item.level === 'LOW' || item.level === 'OUT'
@@ -162,7 +172,7 @@ async function editDialog(item) {
       },
     },
     h('label', 'Name', name), h('label', 'Category', cat), h('label', 'Note', note),
-    h('label.check', counted, 'Count it (cans, boxes, bottles) instead of bars'),
+    h('label.check', counted, 'Count it (cans, boxes) instead of bars'),
     h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save')));
   });
 }
