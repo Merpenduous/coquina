@@ -26,7 +26,7 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
   list" (sources `plan:<entry id>`, like the app's Make list).
 - Add a recipe: typed in, or from a recipe page's link (`/api/import` in the Worker reads its schema.org JSON-LD; needs a
   Firebase ID token; honest user agent, so sites that block bots say so and the person pastes instead). Full recipe edit
-  (unchanged ingredient / step lines keep the app's original objects), servings scaling, cook mode.
+  (unchanged ingredient / step lines keep the app's original objects), servings scaling (no cook mode on the website: Todd, 2026-12-01).
 - Grocery: edit an item (text + aisle), print the list. Offline notice, error toasts, "/" to search, web app manifest.
 - Family (behind `"familyEnabled": true` in config\firebase-web.json, OFF in production until the family rules and
   callables are deployed): Family page (start, invite code/link, join by code or /family/CODE link, members, remove,

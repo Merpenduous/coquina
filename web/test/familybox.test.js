@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   familyBoxItems, familyBoxMembers, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+  groupMarkKey, votesFrom, groupAverage, groupOthers,
 } from '../src/family_box.js';
 import { newRecipeFields } from '../src/model.js';
 
@@ -56,5 +57,19 @@ test('everyone else\'s votes come from boxMarks, anything unusable left out', ()
   assert.deepEqual(othersFrom({ people: [{ uid: 'a', name: 'Ann', rating: 5, easeRating: 2, favorite: true }, { name: 'no uid' }, { uid: 'b', rating: 0 }] }), [
     { uid: 'a', name: 'Ann', rating: 5, easeRating: 2, favorite: true },
     { uid: 'b', name: 'Member', rating: null, easeRating: null, favorite: false },
+  ]);
+});
+
+test('a group recipe: votes from the ratings docs, average, and everyone else by vote then name', () => {
+  assert.equal(groupMarkKey('g1', 'r1'), 'g_g1_r1');
+  const votes = votesFrom([['me', { stars: 2 }], ['ann', { stars: 5 }], ['bob', { stars: 9 }], ['gone', { stars: 4 }]]);
+  assert.deepEqual([...votes], [['me', 2], ['ann', 5], ['gone', 4]]);
+  assert.equal(groupAverage(votes), 11 / 3);
+  assert.equal(groupAverage(new Map()), null);
+  const names = new Map([['me', 'Me'], ['ann', 'Ann'], ['cat', 'Cat']]);
+  const rows = [{ uid: 'cat', name: 'x', rating: 3, easeRating: 4, favorite: true }, { uid: 'ann', name: 'x', rating: null, easeRating: 1, favorite: false }];
+  assert.deepEqual(groupOthers(rows, votes, names, 'me'), [
+    { uid: 'ann', name: 'Ann', rating: 5, easeRating: 1, favorite: false },
+    { uid: 'cat', name: 'Cat', rating: null, easeRating: 4, favorite: true },
   ]);
 });
