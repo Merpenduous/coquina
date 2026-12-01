@@ -6,13 +6,17 @@ import { createDoc } from '../firebase.js';
 import { fieldsFromImported, alreadyInBox } from '../fileimport_map.js';
 import { addFieldsToFamily } from './family_box.js';
 
-const APPS = 'Paprika, Recipe Keeper, RecipeSage, Plan to Eat, Mealie, Tandoor, MasterCook, Meal-Master, Copy Me That, '
-  + 'Living Cookbook, a Coquina export, recipe data files, or plain text';
-
 export function filePanel() {
   const status = h('p.muted', { role: 'status' });
   const results = h('div');
   const input = h('input', { type: 'file', 'aria-label': 'Recipe file' });
+  // Todd (2026-12-01): pick the recipe box first, at the top. The family box takes them straight (the owner approves a
+  // member's), with no copy left in your own box.
+  let dest = 'me';
+  let relabel = () => {};
+  const destPick = state.familyId ? h('div.row.wrap', h('strong', 'Recipe box: '),
+    ...[['me', 'My box'], ['family', 'Family box']].map(([v, l]) => h('label.check',
+      h('input', { type: 'radio', name: 'import-dest', value: v, checked: v === dest ? true : null, onchange: () => { dest = v; relabel(); } }), ` ${l}`))) : null;
 
   const read = async (file, treatAsText = false) => {
     results.replaceChildren();
@@ -43,14 +47,9 @@ export function filePanel() {
     });
     const count = () => boxes.filter((b) => b.cb.checked).length;
     const go = h('button.btn', { type: 'button' });
-    // Todd (2026-12-01): ask where they go. Into the family box, they go there straight (the owner approves a
-    // member's), with no copy left in your own box.
-    let dest = 'me';
-    const destPick = state.familyId ? h('div.row.wrap', h('strong', 'Import into: '),
-      ...[['me', 'My box'], ['family', 'Family box']].map(([v, l]) => h('label.check',
-        h('input', { type: 'radio', name: 'import-dest', value: v, checked: v === dest ? true : null, onchange: () => { dest = v; label(); } }), ` ${l}`))) : null;
     const label = () => { const n = count(); go.textContent = `${dest === 'family' ? 'Add to the family box: ' : 'Add '}${n} recipe${n === 1 ? '' : 's'}`; go.disabled = !n; };
     for (const b of boxes) b.cb.addEventListener('change', label);
+    relabel = label;
     label();
     const all = (on) => () => { for (const b of boxes) b.cb.checked = on; label(); };
     go.onclick = async () => {
@@ -85,7 +84,6 @@ export function filePanel() {
       }
     };
     results.replaceChildren(
-      destPick,
       h('div.row.wrap', h('button.btn.small.ghost', { type: 'button', onclick: all(true) }, 'Tick all'),
         h('button.btn.small.ghost', { type: 'button', onclick: all(false) }, 'Untick all')),
       h('div.import-list', boxes.map((b) => b.row)),
@@ -96,6 +94,8 @@ export function filePanel() {
   input.addEventListener('change', () => { if (input.files?.[0]) read(input.files[0]); input.value = ''; });
   return h('section.panel.wide',
     h('h2', 'From a file'),
-    h('p.muted', `An export from another recipe app: ${APPS}. It's read here in your browser; nothing is uploaded.`),
+    destPick,
+    // Todd (2026-12-01): no list of apps or formats; people should try any file they have.
+    h('p.muted', "Pick any file with recipes in it. It's read here in your browser; nothing is uploaded."),
     input, status, results);
 }
