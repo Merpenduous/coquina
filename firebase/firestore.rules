@@ -168,6 +168,21 @@ service cloud.firestore {
         allow create, update: if collection in ['plan', 'grocery', 'mealWishes', 'recipes'] && isFamilyMember(fid);
         allow delete: if false;
       }
+
+      // Family recipe box (Todd, 2026-12-01): each member's own LIST of their recipes (titles, tags, ids; never the
+      // recipes themselves), doc id <their uid>_<part>. Every current member reads every list; a member writes and
+      // deletes only their own. Opening or pulling a recipe goes through the familyRecipe callable, which re-checks
+      // membership; nobody reads another person's users/{uid}/recipes.
+      match /boxes/{listId} {
+        allow read: if isFamilyMember(fid);
+        allow create, update: if isFamilyMember(fid)
+          && listId.matches('^' + request.auth.uid + '_[0-9]{1,2}$')
+          && request.resource.data.keys().hasOnly(['owner', 'part', 'parts', 'entries', 'at'])
+          && request.resource.data.owner == request.auth.uid
+          && request.resource.data.entries is list
+          && request.resource.data.entries.size() <= 1000;
+        allow delete: if isFamilyMember(fid) && resource.data.owner == request.auth.uid;
+      }
     }
 
     // ------------------------------------------------------------------ AI usage counters (functions only)

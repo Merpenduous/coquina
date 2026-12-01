@@ -36,7 +36,8 @@ const INVITE_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Todd (18:36Z): invite links point at the web app; the old recipe-14bb2.web.app/family/ links still open the app.
 const LINK_BASE = 'https://coquina.classical.coffee/family/';
-const DATA_COLLECTIONS = ['plan', 'grocery', 'mealWishes', 'recipes'];
+// 'boxes' (2026-12-01): each member's family recipe box list (familyBox.js).
+const DATA_COLLECTIONS = ['plan', 'grocery', 'mealWishes', 'recipes', 'boxes'];
 
 /** 'anyMemberEntitled' (Todd's choice) or 'always' (every family syncs). One switch, mirrored in the app. */
 const FAMILY_SYNC_POLICY = 'anyMemberEntitled';
@@ -375,6 +376,8 @@ const leaveFamily = onCall(callOpts, async (request) => {
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
   if (result.lastOne) await deleteFamilyData(fid).catch((e) => console.error('family data cleanup failed', e && e.code));
+  // 2026-12-01: their recipe list leaves the family box with them.
+  else await require('./familyBox').deleteBoxOf(fid, target).catch((e) => console.error('family box cleanup failed', e && e.code));
   return { left: true, familyDeleted: result.lastOne };
 });
 
