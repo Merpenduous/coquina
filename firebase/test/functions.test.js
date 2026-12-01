@@ -186,14 +186,15 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     assert.equal(q.source, 'family');
     // Todd's change (2026-11-30): no monthly cap for family, so the app is told the app-wide room left this month.
     const g0 = (await read(`usage/${quota.globalUsageId()}`)) || {};
-    const room0 = ledger.caps(g0).count - (g0.count || 0);
+    // ...and since 2026-12-01 (no app-wide count), the uses the spend ceiling still allows.
+    const room0 = quota.usesLeftBySpend(g0.spentMicros, ledger.caps(g0).spendMicros);
     assert.equal(q.used, 15);
     assert.equal(q.limit, 15 + room0);
     assert.equal(q.remaining, room0);
     assert.equal(q.ledger, true);
     const r = (await callCallable('aiRequest', { kind: 'remix', payload: '{}' }, u)).body.result;
     assert.equal(r.ok, true);
-    assert.equal(r.remaining, room0 - 1);
+    assert.equal(r.remaining, room0 - 1, 'one use off the estimate');
     assert.equal(await read(`users/${u.uid}/entitlements/actions`), null, 'family never touches a ledger');
     // same email but unverified: not family, so no actions = refused
     const unverified = newUser({ email: u.email, emailVerified: false });
@@ -201,34 +202,33 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, unverified)).body.result.reason, 'balance');
   });
 
-  it('family: no monthly cap (an allowlisted uid goes past 300), but 60 a day still stops it', async () => {
+  // Todd's change (2026-12-01): "Lift limits on daily and monthly advanced features".
+  it('family: no monthly cap and no daily cap (1,000 this month, 500 today still goes; still counted)', async () => {
     const u = newUser();
     await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [u.uid] }));
     const userPath = `usage/${u.uid}_${month()}`;
-    await seed((f) => setDoc(doc(f, userPath), { count: 1000 }));
+    const today = quota.dayKey(new Date());
+    await seed((f) => setDoc(doc(f, userPath), { count: 1000, day: today, dayCount: 500 }));
     const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, u)).body.result;
     assert.equal(r.ok, true);
-    assert.equal((await read(userPath)).count, 1001);
-    await seed((f) => setDoc(doc(f, userPath), { count: 1001, day: quota.dayKey(new Date()), dayCount: AI_LIMITS.plusPerDay }));
-    const d = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, u)).body.result;
-    assert.equal(d.ok, false);
-    assert.equal(d.reason, 'daily');
-    assert.equal(d.message, quota.dailyMessage(60));
-    assert.equal(typeof d.remaining, 'number');
+    const after = await read(userPath);
+    assert.deepEqual({ count: after.count, dayCount: after.dayCount }, { count: 1001, dayCount: 501 });
+    const q = (await callCallable('getQuota', null, u)).body.result;
+    assert.deepEqual({ usedToday: q.usedToday, dailyLimit: q.dailyLimit }, { usedToday: null, dailyLimit: null });
   });
 
-  it('family: a new uid for the same verified email keeps the day used', async () => {
+  it('family: a new uid for the same verified email carries on the identity count', async () => {
     const email = `same${Date.now().toString(36)}@example.com`;
     await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [email], uids: [] }));
     const key = quota.identityKey({ email, email_verified: true });
     const idPath = `usage/${quota.identityUsageId(key, new Date())}`;
-    await seed((f) => setDoc(doc(f, idPath), { count: 500, day: quota.dayKey(new Date()), dayCount: AI_LIMITS.plusPerDay }));
+    await seed((f) => setDoc(doc(f, idPath), { count: 500, day: quota.dayKey(new Date()), dayCount: 80 }));
     const b = newUser({ email: ` ${email.toUpperCase()} ` });
     const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, b)).body.result;
-    assert.equal(r.ok, false);
-    assert.equal(r.reason, 'daily');
-    assert.equal(await read(`usage/${b.uid}_${month()}`), null, 'refusal is not counted');
+    assert.equal(r.ok, true);
+    assert.equal((await read(`usage/${b.uid}_${month()}`)).count, 501);
     const idDoc = await read(idPath);
+    assert.equal(idDoc.count, 501);
     assert.equal(idDoc.uid, undefined);
     assert.equal(idDoc.email, undefined);
   });
@@ -274,30 +274,25 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     }
   });
 
-  it('daily soft cap with Plus: 60 a day; tomorrow is a new day', async () => {
+  it('no daily cap with Plus (2026-12-01): 999 today still goes', async () => {
     const today = quota.dayKey(new Date());
     const p = newUser();
     await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [p.uid] }));
-    await seed((f) => setDoc(doc(f, `usage/${p.uid}_${month()}`), { count: 15, day: today, dayCount: 15 }));
+    await seed((f) => setDoc(doc(f, `usage/${p.uid}_${month()}`), { count: 999, day: today, dayCount: 999 }));
     assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, p)).body.result.ok, true);
-    await seed((f) => setDoc(doc(f, `usage/${p.uid}_${month()}`), { count: 60, day: today, dayCount: AI_LIMITS.plusPerDay }));
-    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, p)).body.result.reason, 'daily');
-    const q = (await callCallable('getQuota', null, p)).body.result;
-    assert.deepEqual({ usedToday: q.usedToday, dailyLimit: q.dailyLimit }, { usedToday: 60, dailyLimit: AI_LIMITS.plusPerDay });
-    await seed((f) => setDoc(doc(f, `usage/${p.uid}_${month()}`), { count: 60, day: '2000-01-01', dayCount: 99 }));
-    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, p)).body.result.ok, true);
+    assert.equal((await read(`usage/${p.uid}_${month()}`)).dayCount, 1000);
   });
 
-  it('global count cap: family use stops once the app-wide month is spent; paid actions do not', async () => {
+  it('no app-wide count cap (2026-12-01): a busy month does not stop family or paid use', async () => {
     const globalPath = `usage/${quota.globalUsageId()}`;
     const saved = await read(globalPath);
     try {
-      await seed((f) => setDoc(doc(f, globalPath), { count: AI_LIMITS.globalPerMonth }));
+      await seed((f) => setDoc(doc(f, globalPath), { count: 100000 }));
       const fam = newUser();
       await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [fam.uid] }));
       const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, fam)).body.result;
-      assert.equal(r.ok, false);
-      assert.equal(r.reason, 'global');
+      assert.equal(r.ok, true);
+      assert.equal((await read(globalPath)).count, 100001, 'still counted');
       const u = newUser();
       await giveActions(u, 5);
       assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, u)).body.result.ok, true);

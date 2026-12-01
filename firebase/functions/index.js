@@ -109,13 +109,14 @@ async function takeUses(auth, kind, payload, now, plus, source) {
       const globalCount = Number(g.count) || 0;
       const spentMicros = Number(g.spentMicros) || 0;
       const c = ledger.caps(g);
-      // App-wide uses left this month: what a family account (no monthly cap of its own) is told it has left.
-      const room = Math.max(0, c.count - globalCount);
+      // App-wide uses left this month: what a family account (no monthly cap of its own) is told it has left. With no
+      // count cap (2026-12-01), the uses the spend ceiling still allows.
+      const room = c.count == null ? quota.usesLeftBySpend(spentMicros, c.spendMicros) : Math.max(0, c.count - globalCount);
       // Needs room for every use it counts as: judged as if the uses before the last one were already spent.
       const decision = quota.decide({ userCount: userCount + uses - 1, globalCount: 0, plus, source,
         dayCount: dayCount + uses - 1, spentMicros: 0 });
       if (!decision.allowed) return { ...decision, userCount, room };
-      if (globalCount + uses > c.count || spentMicros >= c.spendMicros) {
+      if ((c.count != null && globalCount + uses > c.count) || spentMicros >= c.spendMicros) {
         return { allowed: false, reason: 'global', limit: decision.limit, userCount, room };
       }
       const counter = { count: userCount + uses, day: today, dayCount: dayCount + uses, month: quota.monthKey(now),
@@ -386,13 +387,17 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
   // number, so it gets the app-wide uses left this month as its room: limit = used + room, remaining = room.
   let limit = quota.limitFor(plus, source);
   if (limit == null) {
+    // Todd's change (2026-12-01): with no app-wide count cap either, the room is what the spend ceiling still allows.
     const g = globalSnap && globalSnap.exists ? globalSnap.data() : {};
-    limit = used + Math.max(0, ledger.caps(g).count - (Number(g.count) || 0));
+    const c = ledger.caps(g);
+    const room = c.count == null ? quota.usesLeftBySpend(g.spentMicros, c.spendMicros) : Math.max(0, c.count - (Number(g.count) || 0));
+    limit = used + room;
   }
+  // No daily cap (null since 2026-12-01): usedToday/dailyLimit go as null, which the app reads as "no daily numbers".
   return { used, limit, remaining: Math.max(0, limit - used), plus,
     // "family" | "play" | null: the app's PlusEntitlementService maps this to AiQuota.plusSource.
     source: String(source).toLowerCase(),
-    resetsOn, usedToday: Math.max(u.day, id.day), dailyLimit, ledger: true, balance };
+    resetsOn, usedToday: dailyLimit == null ? null : Math.max(u.day, id.day), dailyLimit, ledger: true, balance };
 });
 
 /** The project's default bucket (FIREBASE_CONFIG storageBucket), or null when none is named. */

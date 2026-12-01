@@ -17,10 +17,14 @@ const AI_LIMITS = Object.freeze({
   familyPerMonth: null,
   /** Soft daily cap without Plus (UTC day): stops one person burning the month in an afternoon. */
   freePerDay: 15,
-  /** Soft daily cap with Plus (UTC day). */
-  plusPerDay: 60,
-  /** Hard ceiling for the whole app per calendar month (UTC): the bill can never run away. */
-  globalPerMonth: 2000,
+  /** Soft daily cap with Plus (UTC day); null = none. Todd's change (2026-12-01): "Lift limits on daily and monthly
+   *  advanced features" (60 until then). */
+  plusPerDay: null,
+  /** App-wide count of Plus/family helps per calendar month (UTC), raised by pack actions sold; null = none (2000
+   *  until 2026-12-01, same change). Without it, monthlySpendDollars below is what stops runaway cost. */
+  globalPerMonth: null,
+  /** With no count cap, "uses left" is the spend ceiling's room / this (the app's measured average, ~2.9c a use). */
+  useEstimateDollars: 0.03,
   /** Real-dollar ceiling for ALL AI (free + Plus/family) per calendar month (UTC), from each call's token usage x
    *  MODEL_PRICES (Todd, 2026-11-25: "make it so they add up to $50 a month"). Calls already running when it is
    *  reached can pass it by a few cents. Todd's change (2026-11-30): "cap coquina at 175 spend limit across the app",

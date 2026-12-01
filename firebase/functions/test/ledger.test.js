@@ -41,9 +41,10 @@ describe('ledger', () => {
     assert.equal(ledger.decideLedger({ balance: 9, cost: 1, globalCount: 0, spentMicros: cap }).reason, 'global');
     assert.equal(ledger.decideLedger({ balance: 9, cost: 1, globalCount: 0, spentMicros: cap,
       globalData: { bonusMicros: ledger.bonusMicrosFor(75) } }).allowed, true);
-    assert.equal(ledger.decideLedger({ balance: 9, cost: 1, globalCount: AI_LIMITS.globalPerMonth, spentMicros: 0 }).reason, 'global');
-    assert.equal(ledger.decideLedger({ balance: 9, cost: 1, globalCount: AI_LIMITS.globalPerMonth, spentMicros: 0,
-      globalData: { packActions: 75 } }).allowed, true);
+    // Todd's change (2026-12-01): no app-wide count cap (globalPerMonth null), so any count passes; spend still stops.
+    assert.equal(AI_LIMITS.globalPerMonth, null);
+    assert.equal(ledger.caps({ packActions: 75 }).count, null);
+    assert.equal(ledger.decideLedger({ balance: 9, cost: 1, globalCount: 1000000, spentMicros: 0 }).allowed, true);
   });
 
   it('messages', () => {

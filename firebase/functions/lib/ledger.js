@@ -48,13 +48,16 @@ function batchSize(payload) {
   }
 }
 
-/** This month's caps, raised by packs sold this month (Phase 8: "globalPerMonth scaled with packs sold"). */
+/**
+ * This month's caps, raised by packs sold this month (Phase 8: "globalPerMonth scaled with packs sold").
+ * count is null when there is no count cap (globalPerMonth null since 2026-12-01): only spendMicros stops it then.
+ */
 function caps(globalSnapData) {
   const d = globalSnapData || {};
   const packActionsSold = Math.max(0, Number(d.packActions) || 0);
   const bonusMicros = Math.max(0, Number(d.bonusMicros) || 0);
   return {
-    count: AI_LIMITS.globalPerMonth + packActionsSold,
+    count: AI_LIMITS.globalPerMonth == null ? null : AI_LIMITS.globalPerMonth + packActionsSold,
     spendMicros: Math.round(AI_LIMITS.monthlySpendDollars * 1e6) + bonusMicros,
   };
 }
@@ -72,7 +75,7 @@ function decideLedger({ balance, cost, globalCount, spentMicros, globalData }) {
   const b = Number(balance) || 0;
   if (b < cost) return { allowed: false, reason: 'balance' };
   const c = caps(globalData);
-  if ((Number(globalCount) || 0) + cost > c.count || (Number(spentMicros) || 0) >= c.spendMicros) {
+  if ((c.count != null && (Number(globalCount) || 0) + cost > c.count) || (Number(spentMicros) || 0) >= c.spendMicros) {
     return { allowed: false, reason: 'global' };
   }
   return { allowed: true };
