@@ -15,6 +15,7 @@ import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, 
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { stampedWrite, newId, isLive } from './model.js';
+import { votesFrom } from './family_box.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
 
 /* global __COQUINA_CONFIG__ */
@@ -521,4 +522,18 @@ export function saveSharedMark(uid, key, m) {
   const ref = doc(db, `users/${uid}/sharedMarks/${key}`);
   if (!m) return deleteDocHard(ref);
   return setDoc(ref, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, at: Date.now() });
+}
+
+// ------------------------------------------------------------------ Cooking Class votes (2026-12-01)
+
+/** A group recipe's votes, live: groups/{g}/recipes/{id}/ratings/{uid} {stars, at}; [onChange] gets uid -> stars. */
+export function watchGroupRatings(gid, recipeId, onChange) {
+  return onSnapshot(collection(db, `groups/${gid}/recipes/${recipeId}/ratings`),
+    (snap) => onChange(votesFrom(snap.docs.map((d) => [d.id, d.data()]))), () => onChange(new Map()));
+}
+
+/** Your vote (1..5), or null to take it back. */
+export function setGroupVote(gid, recipeId, me, stars) {
+  const ref = doc(db, `groups/${gid}/recipes/${recipeId}/ratings/${me}`);
+  return stars == null ? deleteDocHard(ref) : setDoc(ref, { stars, at: Date.now() });
 }

@@ -90,3 +90,34 @@ export function othersFrom(d) {
   return people.filter((p) => p && typeof p.uid === 'string')
     .map((p) => ({ uid: p.uid, name: typeof p.name === 'string' ? p.name : 'Member', rating: star(p.rating), easeRating: star(p.easeRating), favorite: p.favorite === true }));
 }
+
+// A Cooking Class recipe (2026-12-01): your stars are your vote (groups/{g}/recipes/{id}/ratings/{uid}); the face,
+// heart and notes are your own marks, as for a family recipe.
+
+/** The sharedMarks doc id of a group recipe, as the app names it. */
+export const groupMarkKey = (gid, id) => `g_${gid}_${id}`;
+
+/** The ratings docs as uid -> stars (1..5 only). */
+export function votesFrom(docs) {
+  const m = new Map();
+  for (const [u, d] of docs) if (star(d && d.stars) !== null) m.set(u, d.stars);
+  return m;
+}
+
+/** The group's average of [votes] (a Map uid -> stars), or null with none. */
+export function groupAverage(votes) {
+  const vs = [...votes.values()];
+  return vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
+}
+
+/** Everyone else's row: their vote from the ratings, face and heart from boxMarks; current members only, best first. */
+export function groupOthers(rows, votes, names, me) {
+  const by = new Map();
+  for (const p of rows || []) if (p.uid !== me && names.has(p.uid)) by.set(p.uid, { ...p, name: names.get(p.uid) });
+  for (const [u, v] of votes) {
+    if (u === me || !names.has(u)) continue;
+    by.set(u, { uid: u, name: names.get(u), easeRating: null, favorite: false, ...by.get(u), rating: v });
+  }
+  return [...by.values()].map((p) => ({ ...p, rating: votes.get(p.uid) ?? null }))
+    .sort((a, b) => (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name));
+}
