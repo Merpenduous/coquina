@@ -13,7 +13,7 @@ import { renderAccount, LEGAL } from './views/account.js';
 import { renderAdd } from './views/add.js';
 import { renderPantry } from './views/pantry.js';
 import { renderFamily } from './views/family.js';
-import { renderGroups } from './views/groups.js';
+import { renderGroups, renderGroupRecipes } from './views/groups.js';
 import { renderFamilyBox } from './views/family_box.js';
 import { renderFriendGroup, renderFriendGroupPage } from './views/friends.js';
 import { renderCollection } from './views/collection.js';
@@ -173,11 +173,12 @@ function render(fromData = false) {
     familybox: () => renderFamilyBox(main, r.arg),
     friends: () => renderFriendGroup(main, r.arg, r.rest[0]),
     friendgroup: () => renderFriendGroupPage(main, r.arg),
+    grouprecipes: () => renderGroupRecipes(main, r.arg),
     collection: () => renderCollection(main),
   };
   (views[r.name] || views.box)();
   const here = location.hash;
-  const tab = r.name === 'recipe' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' || r.name === 'collection' ? 'box' : r.name === 'family' || r.name === 'friendgroup' ? 'groups' : r.name;
+  const tab = r.name === 'recipe' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' || r.name === 'collection' || r.name === 'grouprecipes' ? 'box' : r.name === 'family' || r.name === 'friendgroup' ? 'groups' : r.name;
   keepFocus(() => clear(root, shell(main, tab)));
   if (state.browserSaving) maybeFirstNotice();
   if (here !== lastRoute) {

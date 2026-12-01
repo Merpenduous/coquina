@@ -12,6 +12,7 @@ import {
 import { normalizeInviteCode, formatCodeInput, newRecipeFields, looksLikeEmail, emailInviteSent, invitablePeople } from '../model.js';
 import { offerMerge } from './family.js';
 import { photoInto } from './box.js';
+import { boxPills } from './box_pills.js';
 import { renderGroupRecipe } from './group_recipe.js';
 import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.js';
 import { MEAL_TRAINS_ON } from '../features.js';
@@ -276,12 +277,9 @@ function renderGroup(main, gid) {
         inviteEmail: (email) => call('inviteByEmail', { groupId: g.id, email }),
         note: 'They see the invite on their Groups page, here or in the app, with Join or No thanks.',
       }) : null),
-    h('section.panel', h('h2', `Shared recipes (${shared.length})`),
-      shared.length ? h('ul.shared-recipes', shared.map((r) => h('li',
-        photoInto(h('span.sr-tile'), r),
-        h('span', h('a', { href: `#/groups/${encodeURIComponent(gid)}/recipe/${encodeURIComponent(r.id)}` }, h('strong', r.title || 'Untitled')), h('span.muted.small', r.ownerUid === uid() ? ' yours' : r.ownerName ? ` shared by ${r.ownerName}` : '')),
-        h('button.btn.ghost.small', { onclick: () => copyShared(gid, r) }, 'Copy to…'))))
-        : h('p.muted', 'Nothing shared yet. Recipes are shared to a group from the app.')),
+    // Todd (2026-12-01): the recipes live under the group's pill on Recipes; this page is only the group itself.
+    h('p.muted', `${shared.length} shared recipe${shared.length === 1 ? '' : 's'}: `,
+      h('a', { href: `#/grouprecipes/${encodeURIComponent(gid)}` }, `see them under Recipes`), '.'),
     MEAL_TRAINS_ON ? groupTrainsSection(g) : null,
     h('section.panel', h('h2', `Members (${members.length})`),
       h('ul.members', members.map((m) => h('li',
@@ -297,6 +295,42 @@ function renderGroup(main, gid) {
 
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast(text, { ms: 10000 }); }
+}
+
+/** #/grouprecipes/<gid> (Todd, 2026-12-01: "on group recipes, don't show any of the settings stuff, that should stay on
+ * group page"): a Cooking Class's shared recipes under its pill, with nothing about the group itself. */
+const gr = { q: '' };
+export function renderGroupRecipes(main, gid) {
+  const g = state.groups?.get(gid);
+  if (!g) {
+    add(main, boxPills(gid), h('div.empty', state.loaded.groups ? "You're not in that group." : 'Loading…'));
+    return;
+  }
+  watchRecipes(gid);
+  const all = [...ui.recipes.values()].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+  const grid = h('div.grid');
+  const count = h('p.muted');
+  const draw = () => {
+    const words = gr.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = all.filter((r) => words.every((w) => `${r.title || ''} ${r.ownerName || ''}`.toLowerCase().includes(w)));
+    grid.replaceChildren(...list.map((r) => h('div.card-wrap',
+      h('a.card', { href: `#/groups/${encodeURIComponent(gid)}/recipe/${encodeURIComponent(r.id)}` },
+        photoInto(h('div.card-photo'), r),
+        h('div.card-text',
+          h('div.card-title', { title: r.title || '' }, r.title || 'Untitled'),
+          h('div.card-meta', h('span', r.ownerUid === uid() ? 'yours' : (r.ownerName || '')),
+            h('button.btn.ghost.small', { type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); copyShared(gid, r); } }, 'Copy to…')))))));
+    const n = (k) => `${k} recipe${k === 1 ? '' : 's'}`;
+    count.textContent = list.length === all.length ? n(all.length) : `${list.length} of ${n(all.length)}`;
+    if (!list.length) grid.append(h('div.empty', all.length ? 'Nothing matches. Try another word.' : 'Nothing shared yet. Recipes are shared to a group from the app.'));
+  };
+  add(main,
+    h('div.pillbar', boxPills(gid),
+      h('div.tools', h('input.search', { type: 'search', placeholder: `Search ${g.name || 'the group'}`, value: gr.q, 'aria-label': 'Search',
+        oninput: (e) => { gr.q = e.target.value; draw(); } }))),
+    count, grid);
+  if (!ui.recipesLoaded) grid.append(h('div.empty', 'Loading…'));
+  else draw();
 }
 
 async function renameDialog(g) {

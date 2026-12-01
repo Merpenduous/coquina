@@ -49,7 +49,7 @@ function loadShared(gid, id) {
 
 /** [recipes]: the group's shared recipes (groups.js keeps them live); [copyTo](r): its Copy to…. */
 export function renderGroupRecipe(main, g, id, recipes, recipesLoaded, copyTo) {
-  const back = [`#/groups/${encodeURIComponent(g.id)}`, `← ${g.name || 'Group'}`];
+  const back = [`#/grouprecipes/${encodeURIComponent(g.id)}`, `← ${g.name || 'Group'}`];
   const r0 = recipes.get(id);
   if (!r0) {
     add(main, h('p.crumb', h('a', { href: back[0] }, back[1])),
@@ -136,7 +136,7 @@ async function takeOut(g, id, isMine) {
   try {
     await pushFields(`groups/${g.id}`, 'recipes', id, { isDeleted: true });
     toast('Taken out of the group.');
-    location.hash = `#/groups/${encodeURIComponent(g.id)}`;
+    location.hash = `#/grouprecipes/${encodeURIComponent(g.id)}`;
   } catch {
     toast("Couldn't take it out. Try again.");
   }

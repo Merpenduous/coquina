@@ -33,5 +33,5 @@ export function boxPills(current) {
     pill('me', '#/box', 'Me'),
     family ? pill('family', '#/familybox', family) : null,
     friends.map((g) => pill(`friends:${g.id}`, `#/friends/${encodeURIComponent(g.id)}`, g.name || 'Friends')),
-    groups.map((g) => pill(g.id, `#/groups/${encodeURIComponent(g.id)}`, g.name || 'Group')));
+    groups.map((g) => pill(g.id, `#/grouprecipes/${encodeURIComponent(g.id)}`, g.name || 'Group')));
 }
