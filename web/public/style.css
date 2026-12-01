@@ -579,3 +579,14 @@ a.group-card:hover { border-color: var(--accent); }
 .starter-grid .starter-item { display: flex; flex-direction: row; gap: 6px; align-items: center; margin: 0; }
 .starter-grid .starter-item input { width: auto; margin: 0; }
 .can-make { columns: 2 260px; margin: 4px 0 12px; }
+
+/* Ctrl/Shift-click selection and moving it to another category (multiselect.js, 2026-12-01). */
+.ms-item.selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.pantry-row.ms-item { padding-left: 8px; padding-right: 4px; border-radius: 8px; }
+.ms-item.dragging { opacity: .45; }
+.ms-target.over { outline: 2px dashed var(--accent); outline-offset: 2px; background: var(--accent-soft); }
+.chip.ms-target.over { outline-offset: 1px; }
+.ms-drag { position: fixed; top: -100px; left: -100px; padding: 6px 12px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: 14px; }
+.ms-hint { margin: 0 0 10px; }
+.selbar strong { font-weight: 800; }
+@media print { .ms-hint { display: none !important; } }

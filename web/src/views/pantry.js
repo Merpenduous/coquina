@@ -6,9 +6,12 @@ import { h, add, toast, dialog } from '../dom.js';
 import { state, uid, recipeList, space } from '../store.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId, newGroceryFields } from '../model.js';
+import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 
 let core = null; // pantry_core.js once loaded
-const ui = { q: '', starterOpen: false, more: false };
+const ui = { q: '', starterOpen: false, more: false, sel: new Set() };
+// Ctrl/Shift-click to pick several items, then move them to another category (Todd, 2026-12-01; multiselect.js).
+const sel = makeSelection('pantry', ui.sel, () => rerender());
 
 export function renderPantry(main) {
   if (!core) {
@@ -19,6 +22,7 @@ export function renderPantry(main) {
   }
   const items = [...state.pantry.values()].filter((d) => d.name).map(core.asPantryItem);
   const view = core.pantryView(items, ui.q);
+  sel.setOrder(view.groups.flatMap(([, list]) => list.map((i) => i.id)));
 
   add(main,
     h('div.page-head',
@@ -33,10 +37,11 @@ export function renderPantry(main) {
     h('p.muted', 'What you have at home. The grocery list shows these apart as "At home", and "You can make" checks your recipes against them.'),
     !items.length || ui.starterOpen ? starterPanel(items) : null,
     items.length ? canMakePanel(items) : null,
+    items.length && view.groups.length ? selectionBar(items) : null,
     items.length ? h('div.pantry-groups', view.groups.length
-      ? view.groups.map(([cat, list]) => h('section.panel.pantry-group',
+      ? view.groups.map(([cat, list]) => dropTarget(h('section.panel.pantry-group',
         h('h2', label(core.PANTRY_CATEGORY_LABELS, cat)),
-        h('ul.pantry-list', list.map(row))))
+        h('ul.pantry-list', list.map(row))), sel, (ids) => moveTo(items.filter((i) => ids.includes(i.id)), cat)))
       : h('div.empty', 'Nothing in your pantry matches that.')) : null);
 }
 
@@ -88,15 +93,32 @@ function gauge(item) {
     h('button.chip.small', { type: 'button', class: n === 0 ? 'on' : '', onclick: () => setBars(item, 0) }, 'Out'));
 }
 
+/** How many are picked, Move to and Clear; with none picked, how to pick them. */
+function selectionBar(items) {
+  const picked = items.filter((i) => ui.sel.has(i.id));
+  if (!picked.length) return h('p.muted.small.ms-hint', selectionHint('items'));
+  return h('div.selbar.ms-bar', { role: 'toolbar', 'aria-label': 'Selected pantry items' },
+    h('strong', `${picked.length} selected`),
+    h('span.selbar-actions',
+      moveMenu(core.PANTRY_CATEGORY_LABELS, (cat) => moveTo(picked, cat)),
+      h('button.btn.ghost.small', { onclick: () => sel.clear() }, 'Clear')));
+}
+
+/** A category change, saved as the Edit dialog saves one, for each item; Undo puts them back. */
+function moveTo(list, cat) {
+  moveItems(list, 'category', cat, label(core.PANTRY_CATEGORY_LABELS, cat),
+    (id, v) => pushFields(uid(), 'pantry', id, { category: v, updatedAt: Date.now() }));
+}
+
 function row(item) {
-  return h('li.pantry-row',
+  return selectable(h('li.pantry-row',
     h('span.pantry-name', item.name, item.note ? h('span.muted.small', ` · ${item.note}`) : null),
     gauge(item),
     h('span.row',
       item.level === 'LOW' || item.level === 'OUT'
         ? h('button.btn.small.ghost', { onclick: () => toGrocery(item) }, 'Add to list') : null,
       h('button.icon', { title: 'Edit', 'aria-label': `Edit ${item.name}`, onclick: () => editDialog(item) }, '✎'),
-      h('button.icon', { title: 'Remove', 'aria-label': `Remove ${item.name}`, onclick: () => remove(item) }, '×')));
+      h('button.icon', { title: 'Remove', 'aria-label': `Remove ${item.name}`, onclick: () => remove(item) }, '×'))), sel, item.id);
 }
 
 function toGrocery(item) {
