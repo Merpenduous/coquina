@@ -130,10 +130,20 @@ function stepRangeNote(payload) {
   try { p = JSON.parse(payload || '{}'); } catch (e) { return ''; }
   const n = p && Array.isArray(p.steps) ? p.steps.length : 0;
   if (n === 0) return '';
-  const least = n >= 4 ? 2 : 1;
+  const [least, most] = stepRange(n);
   const word = (k) => (k === 1 ? 'step' : 'steps');
-  return `\nThe payload has ${n} ${word(n)}. Answer with at least ${least} and at most ${n} ${word(n)}: `
-    + 'when a step is long, shorten its wording rather than splitting it into more steps.';
+  return `\nThe payload has ${n} ${word(n)}. Answer with at least ${least} and at most ${most} ${word(most)}`
+    + (most > n ? ': split a long step only where it holds separate actions.' : ': when a step is long, shorten its wording rather than splitting it into more steps.');
+}
+
+/**
+ * The step counts a Simplify answer may have for an n-step recipe: at most n (Todd: fewer steps, never 11 short
+ * ones for 11 long ones), except that 1 to 3 long steps may become up to 5 (Todd 2026-12-01: paragraph recipes
+ * could never be simplified); at least 2 when the recipe has 4 or more, so it is never one blob. The app checks
+ * the same range (packages/core AiBackedRecipeAi.acceptableStepCount).
+ */
+function stepRange(n) {
+  return [n >= 4 ? 2 : 1, n <= 3 ? 5 : n];
 }
 
 function userContent(kind, payload) {
@@ -208,9 +218,9 @@ function sensibleStepCount(payload, parsed) {
   try { input = JSON.parse(payload); } catch (e) { return true; }
   if (!input || !Array.isArray(input.steps) || input.steps.length === 0) return true;
   if (!Array.isArray(parsed.steps)) return false;
-  const n = input.steps.length;
+  const [least, most] = stepRange(input.steps.length);
   const m = parsed.steps.length;
-  return m >= 1 && m <= n && !(n >= 4 && m < 2);
+  return m >= least && m <= most;
 }
 
 /** Minimal check that a parsed answer matches the kind's schema (objects, arrays, strings). */
@@ -364,5 +374,5 @@ function callModel(kind, payload, onUsage) {
 module.exports = {
   callModel, createModel, buildRequest, makeIdentityTokenProvider, realModelAllowed, matchesSchema,
   ModelAnswerError, CANNED, METADATA_IDENTITY_URL, withTimeout, errorInfo, defaultClientFactory, userContent, scanPayloadProblem,
-  unchangedFurtherPass,
+  unchangedFurtherPass, stepRange,
 };
