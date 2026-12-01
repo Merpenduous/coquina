@@ -30,6 +30,7 @@ const { deleteUserData, deletePhotosAndUser } = require('./lib/deleteAccount');
 const ledger = require('./lib/ledger');
 const costLog = require('./lib/costLog');
 const aiConfig = require('./lib/aiConfig');
+const aiReplies = require('./lib/aiReplies');
 const { applyRevenueCatEvent } = require('./lib/revenueCat');
 
 initializeApp();
@@ -269,7 +270,14 @@ async function adaptSave(auth, payload) {
 }
 
 // timeoutSeconds sits above the model client's timeout x (retries + 1) (config.js ANTHROPIC).
+// Todd 2026-12-01: a repeat of the same requestId gets the first answer back instead of being charged again
+// (lib/aiReplies.js). Requests without one run as before.
 const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_TIMEOUT_SECONDS }, async (request) => {
+  const auth = requireUser(request);
+  return aiReplies.withReplyCache(db, FieldValue, auth.uid, (request.data || {}).requestId, () => handleAiRequest(request));
+});
+
+async function handleAiRequest(request) {
   const auth = requireUser(request);
   const data = request.data || {};
   const kind = typeof data.kind === 'string' ? data.kind.trim().toLowerCase() : '';
@@ -377,7 +385,7 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
     }
   }
   return { ok: true, text, ...answerExtra };
-});
+}
 
 async function recordPaidSpend(refs, spend) {
   const month = Math.round(PAID_LIMITS.monthlyCapDollars * 1e6);
