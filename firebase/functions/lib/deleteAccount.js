@@ -258,7 +258,7 @@ async function deleteUserData(db, uid, { email = null } = {}) {
       return false;
     });
     if (last) {
-      for (const c of ['plan', 'grocery', 'mealWishes', 'recipes', 'boxes', 'familyBox', 'familyBoxIndex']) {
+      for (const c of ['plan', 'grocery', 'mealWishes', 'recipes', 'boxes', 'familyBox', 'familyBoxIndex', 'familyBoxPending']) {
         const docs = await famRef.collection(c).listDocuments();
         await commitInChunks(db, docs.map((d) => (bt) => bt.delete(d)));
       }

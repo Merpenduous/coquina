@@ -42,3 +42,9 @@ test('decideRemove: the adder or the owner', () => {
   assert.equal(R.decideRemove({ family, uid: 'c', addedBy: 'b', ownerUid: 'a' }).code, 'permission-denied');
   assert.equal(R.decideRemove({ family, uid: 'z', addedBy: 'z', ownerUid: 'a' }).code, 'permission-denied');
 });
+
+test('visiblePending: the owner sees all, a member only their own', () => {
+  const rows = [{ id: '1', submittedBy: 'a' }, { id: '2', submittedBy: 'b' }];
+  assert.deepEqual(R.visiblePending(rows, 'b', false).map((r) => r.id), ['2']);
+  assert.deepEqual(R.visiblePending(rows, 'z', true).map((r) => r.id), ['1', '2']);
+});
