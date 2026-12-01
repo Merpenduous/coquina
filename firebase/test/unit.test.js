@@ -29,7 +29,7 @@ test('decide: daily soft cap comes after the monthly limit and before the global
   assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: true, dayCount: 15 }).allowed, true);
   assert.equal(quota.decide({ userCount: 3, globalCount: 0, plus: true, source: 'FAMILY', dayCount: 5000 }).allowed, true);
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false, dayCount: 15 }).reason, 'limit');
-  assert.equal(quota.decide({ userCount: 3, globalCount: 2000, plus: false, dayCount: 15 }).reason, 'daily');
+  assert.equal(quota.decide({ userCount: 3, globalCount: 2325, plus: false, dayCount: 15 }).reason, 'daily');
   assert.equal(quota.dayKey(NOV), '2026-11-22');
   assert.equal(quota.dayCountOf({ day: '2026-11-22', dayCount: 4 }, NOV), 4);
   assert.equal(quota.dayCountOf({ day: '2026-11-21', dayCount: 4 }, NOV), 0);
@@ -80,7 +80,7 @@ test('decide: free, plus and global cap', () => {
   assert.equal(quota.decide({ userCount: 300, globalCount: 0, plus: true }).reason, 'limit');
   assert.equal(quota.decide({ userCount: 0, globalCount: 100000, plus: true, source: 'FAMILY' }).allowed, true, 'no count cap');
   // a person already at their own limit hears about their limit, not the global one
-  assert.equal(quota.decide({ userCount: 15, globalCount: 2000, plus: false }).reason, 'limit');
+  assert.equal(quota.decide({ userCount: 15, globalCount: 2325, plus: false }).reason, 'limit');
 });
 
 test('spend: real dollars per call, and $175 a month stops everyone (Plus too)', () => {
@@ -236,4 +236,22 @@ test('no daily or app-wide count cap: only the spend ceiling stops family use; u
   assert.equal(quota.usesLeftBySpend(0, 175000000), 5833);
   assert.equal(quota.usesLeftBySpend(174990000, 175000000), 0);
   assert.equal(quota.usesLeftBySpend(200000000, 175000000), 0);
+});
+
+// Todd's change (2026-12-01): "if someone is trying to run a tidy everything, let them".
+test('isBulk: only a family account, only marked everything, only a Tidy kind', () => {
+  const e = { bulk: 'everything' };
+  for (const k of ['tidy', 'tidybatch', 'organize', 'simplify']) assert.equal(quota.isBulk(e, k, true, 'FAMILY'), true, k);
+  assert.equal(quota.isBulk(e, 'ask', true, 'FAMILY'), false);
+  assert.equal(quota.isBulk(e, 'scan', true, 'FAMILY'), false);
+  assert.equal(quota.isBulk(e, 'tidy', true, 'PLAY'), false);
+  assert.equal(quota.isBulk(e, 'tidy', false, 'NONE'), false);
+  assert.equal(quota.isBulk({ bulk: true }, 'tidy', true, 'FAMILY'), false);
+  assert.equal(quota.isBulk({}, 'tidy', true, 'FAMILY'), false);
+  assert.equal(quota.isBulk(null, 'tidy', true, 'FAMILY'), false);
+  // uses left under the spend ceiling at 3c a use
+  assert.equal(quota.bulkUsesLeft(0, 175000000), 5833);
+  assert.equal(quota.bulkUsesLeft(174990000, 175000000), 0);
+  assert.equal(quota.bulkUsesLeft(180000000, 175000000), 0);
+  assert.equal(quota.bulkUsesLeft(undefined, 30000), 1);
 });

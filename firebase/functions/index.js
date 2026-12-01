@@ -84,14 +84,46 @@ function countsFrom(snap, now) {
  * the same way. Answers {refused} (the ok:false answer to send) or {giveBack, extra, refunded}: giveBack() returns the
  * request, extra = what an ok answer adds (remaining, balance), refunded = the same numbers once given back.
  */
-async function takeUses(auth, kind, payload, now, plus, source) {
+async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
   const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
   const resetsOn = quota.isoDate(quota.resetDate(now));
   let charge; // how to give the request back if the model call fails
   let answerExtra; // what an ok answer adds (remaining, balance)
   let refunded;
   let paidRefs = null; // Todd's change (1.0.25 server): where a paid request's real cost is counted
-  if (plus) {
+  if (plus && bulk) {
+    // Todd's change (2026-12-01): a family Tidy everything request (quota.isBulk) skips the daily cap and the app-wide
+    // monthly count, and is counted in bulkCount instead of count/dayCount, so it uses up nobody's day or month. Only
+    // the month's spend ceiling stops it (the same check as below).
+    const uses = kind === 'tidybatch' ? ledger.batchSize(payload) : 1;
+    const { userRef, identityRef } = usageRefs(auth, now);
+    const outcome = await db.runTransaction(async (tx) => {
+      const globalSnap = await tx.get(globalRef);
+      const g = globalSnap.exists ? globalSnap.data() : {};
+      const c = ledger.caps(g);
+      const spent = Number(g.spentMicros) || 0;
+      if (spent >= c.spendMicros) return { allowed: false, left: 0 };
+      const add = { bulkCount: FieldValue.increment(uses), month: quota.monthKey(now), updatedAt: FieldValue.serverTimestamp() };
+      tx.set(userRef, { ...add, plus, uid: auth.uid }, { merge: true });
+      if (identityRef) tx.set(identityRef, add, { merge: true });
+      tx.set(globalRef, add, { merge: true });
+      return { allowed: true, left: quota.bulkUsesLeft(spent, c.spendMicros) };
+    });
+    if (!outcome.allowed) {
+      return { refused: { ok: false, reason: 'global', message: quota.globalMessage(now), remaining: 0, resetsOn } };
+    }
+    charge = (n = uses) => {
+      const k = Math.max(0, Math.min(uses, n));
+      const giveBack = { bulkCount: FieldValue.increment(-k) };
+      return Promise.all([
+        userRef.update(giveBack),
+        identityRef ? identityRef.update(giveBack) : Promise.resolve(),
+        globalRef.update(giveBack),
+      ]);
+    };
+    answerExtra = { remaining: Math.max(0, outcome.left - uses), resetsOn };
+    refunded = { remaining: outcome.left, resetsOn };
+  } else if (plus) {
     // A photo scan counts as two uses (Todd's change, app 1.0.10); everything else as one.
     // Todd's change (1.0.38): a batch Clean up counts one use per recipe.
     const uses = kind === 'tidybatch' ? ledger.batchSize(payload)
@@ -258,7 +290,7 @@ const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_T
   }
   const { plus, source } = await resolvePlus(db, auth);
   const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
-  const taken = await takeUses(auth, kind, payload, now, plus, source);
+  const taken = await takeUses(auth, kind, payload, now, plus, source, quota.isBulk(data, kind, plus, source));
   if (taken.refused) return taken.refused;
   const charge = taken.giveBack;
   const answerExtra = taken.extra;
@@ -385,10 +417,17 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
   const dailyLimit = quota.dailyLimitFor(plus);
   // Todd's change (2026-11-30): a family account has no monthly cap of its own (limitFor = null). The app needs a
   // number, so it gets the app-wide uses left this month as its room: limit = used + room, remaining = room.
+  const g = globalSnap && globalSnap.exists ? globalSnap.data() : {};
+  // Todd's change (2026-12-01): Tidy everything asks with {bulk: 'everything'}; for a family account it is told the uses
+  // the spend ceiling still allows and no daily numbers.
+  if (quota.isBulk(request.data, 'tidy', plus, source)) {
+    const left = quota.bulkUsesLeft(g.spentMicros, ledger.caps(g).spendMicros);
+    return { used, limit: used + left, remaining: left, plus, source: String(source).toLowerCase(), resetsOn,
+      ledger: true, balance, bulk: true };
+  }
   let limit = quota.limitFor(plus, source);
   if (limit == null) {
     // Todd's change (2026-12-01): with no app-wide count cap either, the room is what the spend ceiling still allows.
-    const g = globalSnap && globalSnap.exists ? globalSnap.data() : {};
     const c = ledger.caps(g);
     const room = c.count == null ? quota.usesLeftBySpend(g.spentMicros, c.spendMicros) : Math.max(0, c.count - (Number(g.count) || 0));
     limit = used + room;

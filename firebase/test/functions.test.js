@@ -217,6 +217,37 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     assert.deepEqual({ usedToday: q.usedToday, dailyLimit: q.dailyLimit }, { usedToday: null, dailyLimit: null });
   });
 
+  // Todd's change (2026-12-01): Tidy everything's bulk mark, now that there is no daily or count cap to skip.
+  it('family Tidy everything (bulk) counts apart and meets the spend cap; a buyer is unaffected', async () => {
+    const globalPath = `usage/${quota.globalUsageId()}`;
+    const saved = await read(globalPath);
+    try {
+      const u = newUser();
+      await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [u.uid] }));
+      const userPath = `usage/${u.uid}_${month()}`;
+      await seed((f) => setDoc(doc(f, userPath), { count: 400, day: quota.dayKey(new Date()), dayCount: 300 }));
+      await seed((f) => setDoc(doc(f, globalPath), { count: 5000, spentMicros: 0 }));
+      const r = (await callCallable('aiRequest', { kind: 'tidy', payload: '{}', bulk: 'everything' }, u)).body.result;
+      assert.equal(r.ok, true);
+      assert.equal(r.remaining, quota.bulkUsesLeft(0, quota.spendCapMicros()) - 1);
+      const after = await read(userPath);
+      assert.deepEqual({ count: after.count, dayCount: after.dayCount, bulkCount: after.bulkCount }, { count: 400, dayCount: 300, bulkCount: 1 });
+      const q = (await callCallable('getQuota', { bulk: 'everything' }, u)).body.result;
+      assert.equal(q.bulk, true);
+      assert.equal(q.remaining, quota.bulkUsesLeft(0, quota.spendCapMicros()));
+      await seed((f) => setDoc(doc(f, globalPath), { count: 0, spentMicros: quota.spendCapMicros() }));
+      const s = (await callCallable('aiRequest', { kind: 'tidy', payload: '{}', bulk: 'everything' }, u)).body.result;
+      assert.deepEqual({ ok: s.ok, reason: s.reason }, { ok: false, reason: 'global' });
+      const buyer = newUser();
+      await giveActions(buyer, 3);
+      await seed((f) => setDoc(doc(f, globalPath), { count: 0, spentMicros: 0 }));
+      assert.equal((await callCallable('aiRequest', { kind: 'tidy', payload: '{}', bulk: 'everything' }, buyer)).body.result.ok, true);
+      assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 2);
+    } finally {
+      await seed((f) => (saved ? setDoc(doc(f, globalPath), saved) : deleteDoc(doc(f, globalPath))));
+    }
+  });
+
   it('family: a new uid for the same verified email carries on the identity count', async () => {
     const email = `same${Date.now().toString(36)}@example.com`;
     await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [email], uids: [] }));

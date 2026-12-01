@@ -152,7 +152,21 @@ function decide({ userCount, globalCount, plus, source, dayCount = 0, freeGlobal
   return { allowed: true, limit, dailyLimit };
 }
 
+/**
+ * Todd's change (2026-12-01): is this a Tidy everything ("fix everything in one go") request that skips the daily cap
+ * and the app-wide monthly count? Only a family account's, only marked bulk: 'everything', only a Tidy kind.
+ */
+function isBulk(data, kind, plus, source) {
+  return !!(data && data.bulk === 'everything' && plus === true && source === 'FAMILY' && AI_LIMITS.bulkKinds.includes(kind));
+}
+
+/** Uses a bulk run can still expect this month: what is left under the spend ceiling at the estimated cost a use. */
+function bulkUsesLeft(spentMicros, capMicros) {
+  return Math.max(0, Math.floor((capMicros - (Number(spentMicros) || 0)) / Math.round(AI_LIMITS.useEstimateDollars * 1e6)));
+}
+
 module.exports = {
+  isBulk, bulkUsesLeft,
   monthKey, resetDate, isoDate, userUsageId, globalUsageId, freeGlobalUsageId, costMicros, spendCapMicros, limitFor, limitMessage, globalMessage, decide, MONTHS,
   dayKey, identityKey, identityUsageId, dailyLimitFor, dayCountOf, dailyMessage, usesLeftBySpend,
 };
