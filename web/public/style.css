@@ -576,6 +576,9 @@ a.group-card:hover { border-color: var(--accent); }
 .gauge .bar.on.l1 { background: #E8A33D; border-color: #E8A33D; }
 .gauge .chip { margin-left: 6px; padding: 2px 8px; font-size: 12px; }
 .counter { display: inline-flex; align-items: center; gap: 6px; }
+.type-switch { display: flex; gap: 6px; margin-top: 4px; }
+.type-pill { padding: 1px 10px; border: 1px solid var(--rule); border-radius: 999px; background: transparent; font-size: 12px; cursor: pointer; color: inherit; }
+.type-pill.on { border-color: var(--brand); background: var(--paper-2); font-weight: 700; cursor: default; }
 .counter .count-btn { width: 26px; height: 26px; padding: 0; border: 1px solid var(--rule); border-radius: 50%; background: var(--paper-2); color: var(--brand); font-weight: 700; cursor: pointer; line-height: 1; }
 .counter .count-btn:disabled { opacity: .4; cursor: default; }
 .counter .count-n { min-width: 34px; text-align: center; font-weight: 700; }
