@@ -56,3 +56,17 @@ test('jpegBytes: a JPEG under 512 KB; anything else is refused', () => {
   assert.equal(R.jpegBytes(Buffer.concat([jpg, Buffer.alloc(600 * 1024)]).toString('base64')), null);
   assert.equal(R.jpegBytes(null), null);
 });
+
+test('familyBoxPhotos: only box ids, no repeats, at most 12; only https website photos', () => {
+  const id = (n) => n.toString(16).padStart(24, '0');
+  const asked = [id(1), id(1), 'nope', 5, ...Array.from({ length: 20 }, (_, i) => id(i + 2))];
+  const got = R.photoIdsOf({ ids: asked });
+  assert.equal(got.length, R.PHOTOS_MAX);
+  assert.equal(got[0], id(1));
+  assert.equal(new Set(got).size, got.length);
+  assert.deepEqual(R.photoIdsOf({}), []);
+  assert.equal(R.webPhotoOf('https://example.com/a.jpg'), 'https://example.com/a.jpg');
+  assert.equal(R.webPhotoOf('http://example.com/a.jpg'), null);
+  assert.equal(R.webPhotoOf('file:///x.jpg'), null);
+  assert.equal(R.webPhotoOf(null), null);
+});

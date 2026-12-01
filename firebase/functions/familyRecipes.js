@@ -324,6 +324,53 @@ const familyBoxRecipe = onCall(callOpts, async (request) => {
   return out;
 });
 
+/** Photos asked for in one familyBoxPhotos call (each at most 512 KB, so a reply stays well under 10 MB). */
+const PHOTOS_MAX = 12;
+
+/** Pure: a website photo's https address, or null (anything else is never handed out). */
+function webPhotoOf(p) {
+  if (typeof p !== 'string' || p.length > 2048 || !/^https:\/\//i.test(p)) return null;
+  try { return new URL(p).protocol === 'https:' ? p : null; } catch { return null; }
+}
+
+/** Pure: the ids a familyBoxPhotos call may ask for (box ids only, no repeats, at most PHOTOS_MAX). */
+function photoIdsOf(data) {
+  const ids = Array.isArray((data || {}).ids) ? data.ids : [];
+  return [...new Set(ids.filter((x) => typeof x === 'string' && /^[0-9a-f]{24}$/.test(x)))].slice(0, PHOTOS_MAX);
+}
+
+/**
+ * Family box photos to show (Todd, 2026-12-01: the imported recipes showed no photos). A member asks for the photos
+ * of up to 12 family recipes and gets {photos: {id: {h, b} | {u}}}: h = the stored file's content hash (its name), b =
+ * the JPEG in base64; u = a website photo's address (nothing stored). Membership is checked here, as for every family
+ * box call: the Storage objects stay server-only, no rule changes. The phone and the website keep each photo, so one
+ * is fetched once.
+ */
+const familyBoxPhotos = onCall(callOpts, async (request) => {
+  const { ref: famRef } = await familyOf(request);
+  const ids = photoIdsOf(request.data);
+  if (!ids.length) return { photos: {} };
+  const snaps = await db().getAll(...ids.map((id) => famRef.collection(BOX).doc(id)), { fieldMask: ['photoPath', 'fields.photo'] });
+  const { getStorage } = require('firebase-admin/storage');
+  const bucket = getStorage().bucket();
+  const photos = {};
+  await Promise.all(snaps.map(async (s) => {
+    const path = s.exists ? s.get('photoPath') : null;
+    const web = s.exists ? webPhotoOf(s.get('fields.photo')) : null;
+    if (!path && web) { photos[s.id] = { u: web }; return; }
+    if (typeof path !== 'string' || !path.startsWith(`${famRef.path}/${BOX}/`)) return;
+    try {
+      const [bytes] = await bucket.file(path).download();
+      if (bytes.length > 0 && bytes.length <= MAX_PHOTO_BYTES) {
+        photos[s.id] = { h: path.slice(path.lastIndexOf('/') + 1).replace(/\.jpg$/, ''), b: bytes.toString('base64') };
+      }
+    } catch (e) {
+      console.warn('family box photo not sent', e && e.code);
+    }
+  }));
+  return { photos };
+});
+
 /** Pure: the owner sees every waiting recipe, a member only their own. */
 function visiblePending(rows, uid, isOwner) {
   return rows.filter((r) => isOwner || r.submittedBy === uid);
@@ -417,7 +464,7 @@ async function deleteFamilyBoxPhotos(fid) {
 }
 
 module.exports = {
-  addToFamilyBox, removeFromFamilyBox, familyBoxRecipe, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
-  visiblePending, PENDING, DECIDE_MAX,
+  addToFamilyBox, removeFromFamilyBox, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
+  visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX,
   fingerprintOf, idOf, cleanFields, jpegBytes, entryOf, chunk, decideRemove, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };

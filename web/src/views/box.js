@@ -55,7 +55,7 @@ export function matches(r, q) {
  */
 const waiting = new WeakMap();
 let nearScreen = null;
-function whenNearScreen(box, load) {
+export function whenNearScreen(box, load) {
   if (typeof IntersectionObserver !== 'function') { load(); return; }
   nearScreen ??= new IntersectionObserver((entries) => {
     for (const e of entries) {
