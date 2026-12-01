@@ -498,6 +498,33 @@ export function formatCodeInput(s) {
   return raw.length > 4 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw;
 }
 
+// ------------------------------------------------------------------ in-app invites (2026-12-01)
+
+/** Same test as the server's inviteByEmail (functions/invites.js). */
+export function looksLikeEmail(s) {
+  const e = String(s || '').trim();
+  return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+}
+
+/** What the page says after an invite by email, whether or not that person has an account (the server never says). */
+export const emailInviteSent = (email) =>
+  `If ${email} uses Coquina, they'll see your invite in the app. To be sure it reaches them, send the link too.`;
+
+/**
+ * People you could invite from inside Coquina: members of [groups] (groups/{g} docs) and of [family] (a families doc),
+ * minus [exclude] (already in) and [me]. [{uid, name}], by name.
+ */
+export function invitablePeople(groups, family, exclude, me) {
+  const people = new Map();
+  const addFrom = (members) => {
+    for (const [id, m] of Object.entries(members || {})) if (!people.has(id)) people.set(id, (m && m.name) || 'Member');
+  };
+  for (const g of groups || []) addFrom(g.members);
+  if (family) addFrom(family.members);
+  for (const id of [...people.keys()]) if (id === me || (exclude || []).includes(id)) people.delete(id);
+  return [...people].map(([uid, name]) => ({ uid, name })).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+}
+
 // ------------------------------------------------------------------ meal trains (groups/{g}/mealTrains, app 1.0.33)
 
 /** Bit 0 = Monday .. bit 6 = Sunday (MealTrainLogic.maskBit). weekdayOf gives 0 = Sunday. */

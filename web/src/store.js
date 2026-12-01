@@ -5,7 +5,7 @@
 // the personal users/{uid}/plan|grocery. The recipe box is always personal.
 import {
   watchCollection, watchDoc, familyEnabled, call, watchGroups, onSyncRefused, watchEntitlement, setLocalMode, onLocalMode,
-  probeCloudSync, moveLocalToCloud, localModeUid, watchAdvanced,
+  probeCloudSync, moveLocalToCloud, localModeUid, watchAdvanced, watchInvites,
 } from './firebase.js';
 import { hasLocal } from './localstore.js';
 import { toast } from './dom.js';
@@ -18,6 +18,7 @@ export const state = {
   pantry: new Map(), // users/{uid}/pantry (always the person's own, as on the phone): the grocery list's "At home"
   wishes: new Map(),
   groups: new Map(), // groups/{g} the person is in (cooking classes)
+  invites: { groups: [], family: [] }, // in-app invites to the person (groupInvites, familyInvitesTo), 2026-12-01
   familyRecipes: new Map(), // families/{fid}/recipes: snapshots shared by members, by their box id
   loaded: { recipes: false, plan: false, grocery: false, family: false },
   error: null,
@@ -143,6 +144,7 @@ export function setUser(user) {
   state.pantry = new Map();
   state.loaded = { recipes: false, plan: false, grocery: false, family: !familyEnabled, groups: false };
   state.groups = new Map();
+  state.invites = { groups: [], family: [] };
   state.error = null;
   state.syncBlocked = false;
   state.entitled = null;
@@ -175,6 +177,10 @@ export function setUser(user) {
     unsubs.push(watchAdvanced(user.uid, (d) => { state.advanced = d; changed(); }));
     unsubs.push(watchGroups(user.uid, (groups) => { state.groups = groups; state.loaded.groups = true; changed(); },
       () => { state.loaded.groups = true; changed(); }));
+    unsubs.push(watchInvites(user.uid, 'groupInvites', (l) => { state.invites = { ...state.invites, groups: l }; changed(); }));
+    if (familyEnabled) {
+      unsubs.push(watchInvites(user.uid, 'familyInvitesTo', (l) => { state.invites = { ...state.invites, family: l }; changed(); }));
+    }
     if (familyEnabled) {
       unsubs.push(watchDoc(`familyMembers/${user.uid}`, (data) => {
         const fid = data?.familyId || null;

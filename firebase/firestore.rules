@@ -166,6 +166,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // In-app family invites (2026-12-01), written ONLY by the familyInviteTo / inviteByEmail callables (Admin SDK).
+    // The invitee reads them (`where toUid == me`) and deletes one when they join or say no thanks. Nobody else reads
+    // them, and no client writes one. Same shape as groupInvites below.
+    match /familyInvitesTo/{inviteId} {
+      allow read, delete: if signedIn() && resource.data.toUid == request.auth.uid;
+      allow create, update: if false;
+    }
+
     match /families/{fid} {
       allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
       // A member may rename it. Only the owner (Todd, 2026-12-01) switches advanced features off or on for the whole
