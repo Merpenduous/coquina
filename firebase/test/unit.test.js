@@ -93,6 +93,9 @@ test('spend: real dollars per call, and $175 a month stops everyone (Plus too)',
   // unknown model or a fallback answer: the dearest row
   assert.equal(quota.costMicros({ input_tokens: 1000, output_tokens: 1000 }, 'claude-something-new'), 5000 + 25000);
   assert.equal(quota.costMicros({ input_tokens: 1000, output_tokens: 1000 }, 'claude-opus-5-5', true), 30000);
+  // Todd 2026-12-01: the routed models (and nightly moderation on Haiku) are priced at their own rows.
+  assert.equal(quota.costMicros({ input_tokens: 1000, output_tokens: 1000 }, 'claude-haiku-5-5'), 100 + 500);
+  assert.equal(quota.costMicros({ input_tokens: 1000, output_tokens: 1000, cache_read_input_tokens: 1000 }, 'claude-sonnet-5-5'), 2000 + 10000 + 100);
   assert.equal(quota.costMicros(null, 'claude-opus-5-5'), 0);
   assert.equal(quota.costMicros({ input_tokens: -5, output_tokens: 'x' }, 'claude-opus-5-5'), 0);
   assert.equal(quota.decide({ userCount: 0, globalCount: 0, plus: true, spentMicros: 174999999 }).allowed, true);

@@ -88,7 +88,29 @@ const MODEL_PRICES = Object.freeze({
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
   'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  // Todd 2026-12-01 ("do your recommendations"): the cheaper models some kinds now use (AI_MODELS below), and nightly
+  // ideas moderation (Haiku), which until now was priced at the dearest row above.
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 });
+
+/**
+ * Todd 2026-12-01 ("do your recommendations", after the side-by-side test on 12 of his recipes): the model each kind
+ * uses. Clean up and Organize gave the same answers on Haiku 5.5 at about a twentieth of the cost; Simplify and
+ * Standardize matched Opus on Sonnet 5.5 at about half (Haiku lost numbers and added words there). A kind not listed
+ * uses ANTHROPIC.model (Opus 5.5): Snap, Adapt, learnformat and the rest. config/ai {models: {kind: id}} overrides
+ * this without a deploy (lib/aiConfig.js); only ids with a MODEL_PRICES row are accepted there.
+ */
+const AI_MODELS = Object.freeze({
+  tidy: 'claude-haiku-5-5',
+  tidybatch: 'claude-haiku-5-5',
+  organize: 'claude-haiku-5-5',
+  simplify: 'claude-sonnet-5-5',
+  standardize: 'claude-sonnet-5-5',
+});
+
+/** Models the server-side refusal fallback (ANTHROPIC.fallbackBeta) is not offered on: requests to them go without it. */
+const MODELS_WITHOUT_FALLBACK = Object.freeze(['claude-haiku-5-5']);
 
 /** Server-side kinds. The app's AiKind enum maps onto these in FunctionsAiGateway. */
 const AI_KINDS = Object.freeze(['simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain',
@@ -190,4 +212,4 @@ const AI_FUNCTION_TIMEOUT_SECONDS = 180;
  */
 const REVENUECAT_WEBHOOK_ENABLED = true; // 2026-11-27 02:35Z: secret set (Secret Manager v1), webhook deployed
 
-module.exports = { WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
+module.exports = { AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
