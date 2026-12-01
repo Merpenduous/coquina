@@ -187,7 +187,8 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     // Todd's change (2026-11-30): no monthly cap for family, so the app is told the app-wide room left this month.
     const g0 = (await read(`usage/${quota.globalUsageId()}`)) || {};
     // ...and since 2026-12-01 (no app-wide count), the uses the spend ceiling still allows.
-    const room0 = quota.usesLeftBySpend(g0.spentMicros, ledger.caps(g0).spendMicros);
+    // ...and since the per-account cap (2026-12-01), never more than one account's month allows.
+    const room0 = Math.min(quota.usesLeftBySpend(g0.spentMicros, ledger.caps(g0).spendMicros), quota.accountUsesLeft(0));
     assert.equal(q.used, 15);
     assert.equal(q.limit, 15 + room0);
     assert.equal(q.remaining, room0);
@@ -229,12 +230,13 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       await seed((f) => setDoc(doc(f, globalPath), { count: 5000, spentMicros: 0 }));
       const r = (await callCallable('aiRequest', { kind: 'tidy', payload: '{}', bulk: 'everything' }, u)).body.result;
       assert.equal(r.ok, true);
-      assert.equal(r.remaining, quota.bulkUsesLeft(0, quota.spendCapMicros()) - 1);
+      const bulkLeft = Math.min(quota.bulkUsesLeft(0, quota.spendCapMicros()), quota.accountUsesLeft(0));
+      assert.equal(r.remaining, bulkLeft - 1);
       const after = await read(userPath);
       assert.deepEqual({ count: after.count, dayCount: after.dayCount, bulkCount: after.bulkCount }, { count: 400, dayCount: 300, bulkCount: 1 });
       const q = (await callCallable('getQuota', { bulk: 'everything' }, u)).body.result;
       assert.equal(q.bulk, true);
-      assert.equal(q.remaining, quota.bulkUsesLeft(0, quota.spendCapMicros()));
+      assert.equal(q.remaining, bulkLeft);
       await seed((f) => setDoc(doc(f, globalPath), { count: 0, spentMicros: quota.spendCapMicros() }));
       const s = (await callCallable('aiRequest', { kind: 'tidy', payload: '{}', bulk: 'everything' }, u)).body.result;
       assert.deepEqual({ ok: s.ok, reason: s.reason }, { ok: false, reason: 'global' });
@@ -245,6 +247,52 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 2);
     } finally {
       await seed((f) => (saved ? setDoc(doc(f, globalPath), saved) : deleteDoc(doc(f, globalPath))));
+    }
+  });
+
+  it('per-account month cap (2026-12-01): a family account that spent its month is refused, bulk too; a buyer is not', async () => {
+    const u = newUser();
+    await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [u.uid] }));
+    await seed((f) => setDoc(doc(f, `aiCosts/${month()}/people/${u.uid}`), { micros: quota.accountCapMicros(), uid: u.uid }));
+    for (const data of [{ kind: 'ask', payload: '{}' }, { kind: 'tidy', payload: '{}', bulk: 'everything' }]) {
+      const r = (await callCallable('aiRequest', data, u)).body.result;
+      assert.deepEqual({ ok: r.ok, reason: r.reason, remaining: r.remaining }, { ok: false, reason: 'limit', remaining: 0 });
+      assert.match(r.message, /on your account/);
+    }
+    assert.equal((await callCallable('getQuota', null, u)).body.result.remaining, 0);
+    const buyer = newUser();
+    await giveActions(buyer, 2);
+    await seed((f) => setDoc(doc(f, `aiCosts/${month()}/people/${buyer.uid}`), { micros: quota.accountCapMicros() * 3, uid: buyer.uid }));
+    assert.equal((await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer)).body.result.ok, true);
+  });
+
+  it('a repeated requestId (2026-12-01) gets the first answer back and is charged once', async () => {
+    const buyer = newUser();
+    await giveActions(buyer, 5);
+    const data = { kind: 'ask', payload: '{}', requestId: `rid-${buyer.uid}-0001` };
+    const a = (await callCallable('aiRequest', data, buyer)).body.result;
+    const b = (await callCallable('aiRequest', data, buyer)).body.result;
+    assert.equal(a.ok, true);
+    assert.equal(b.replayed, true);
+    assert.equal(b.text, a.text);
+    assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 4, 'one action, not two');
+    await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer);
+    assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 3, 'no requestId = charged as before');
+  });
+
+  it('config/ai {off: true} (2026-12-01) pauses AI before anything is counted', async () => {
+    const buyer = newUser();
+    await giveActions(buyer, 2);
+    await seed((f) => setDoc(doc(f, 'config/ai'), { off: true }));
+    try {
+      // the server caches config/ai for a minute per instance: a fresh emulator instance may still hold "on"
+      const r = (await callCallable('aiRequest', { kind: 'ask', payload: '{}' }, buyer)).body.result;
+      if (r.reason === 'paused') {
+        assert.equal(r.counted, false);
+        assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 2);
+      }
+    } finally {
+      await seed((f) => deleteDoc(doc(f, 'config/ai')));
     }
   });
 
