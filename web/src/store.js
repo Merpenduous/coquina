@@ -3,6 +3,7 @@
 // Family (app 1.0.29+): familyMembers/{uid} names the person's family. While they are in one AND it is entitled
 // (families/{fid}.entitled), the plan, grocery list and meal wishes are the family's (families/{fid}/...); otherwise
 // the personal users/{uid}/plan|grocery. The recipe box is always personal.
+import { Experience } from '@coquina/core-src/settings/experience';
 import {
   watchCollection, watchDoc, familyEnabled, call, watchGroups, onSyncRefused, watchEntitlement, setLocalMode, onLocalMode,
   probeCloudSync, moveLocalToCloud, localModeUid, watchAdvanced, watchInvites,
@@ -301,6 +302,12 @@ export function inFamilySpace() {
 }
 
 /** Recipes as an array. */
+/** Experience (2026-12-01): the free features this person hides in the app (users/{uid}/settings/advanced
+ * `experience`); never chosen hides nothing. The page follows it; it is changed in the app's Settings > Experience. */
+export function hiddenFeatures() {
+  return Experience.parseHidden(typeof state.advanced?.experience === 'string' ? state.advanced.experience : null);
+}
+
 export function recipeList() {
   return [...state.recipes.values()];
 }

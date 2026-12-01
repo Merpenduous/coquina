@@ -1,7 +1,7 @@
 // Recipe box: search, course and favourite filters, cards.
 import { boxPills } from './box_pills.js';
 import { h, add, clear, letterTile, toast, confirmDialog, dialog } from '../dom.js';
-import { state, recipeList, uid, friendGroupList } from '../store.js';
+import { state, recipeList, uid, friendGroupList, hiddenFeatures } from '../store.js';
 import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
 import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
@@ -165,7 +165,7 @@ export function renderBox(main) {
         }),
         h('a.btn', { href: '#/add' }, '+ Add a recipe'),
         // My collection (2026-12-01): the dashboard and time machine, as in the app.
-        h('a.btn.ghost', { href: '#/collection' }, 'My collection'),
+        hiddenFeatures().has('collection') ? null : h('a.btn.ghost', { href: '#/collection' }, 'My collection'),
         h('select.sort', { 'aria-label': 'Sort', onchange: (e) => { ui.sort = e.target.value; draw(); } },
           SORTS.map(([v, l]) => h('option', { value: v, selected: ui.sort === v ? true : null }, l))))),
     count, all.length ? bar : null, grid);
