@@ -10,7 +10,7 @@ import { h, add, toast, dialog } from '../dom.js';
 import { state, uid, space, hiddenFeatures, pantrySide, setPantrySide, pantryOwner, pantryDocs, inFamilySpace } from '../store.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId } from '../model.js';
-import { addItems, itemFields, itemFromPantry } from '../grocery_core.js';
+import { addItems, itemFields, itemFromPantry, pantryItemsToList } from '../grocery_core.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 
 let core = null; // pantry_core.js once loaded
@@ -313,18 +313,16 @@ function lowCard(low) {
     h('button.btn.small', { type: 'button', onclick: (e) => { e.currentTarget.disabled = true; lowToList(low); } }, 'Add'));
 }
 
-/** The card's Add: every low item onto the grocery list, the same list Add to list uses for one (toGrocery). An item
- *  already on that list waiting to be bought isn't added twice (the app's list merges it). */
+/** The card's Add: every low item onto the grocery list, the same list Add to list uses for one (toGrocery), merged
+ *  the same way (grocery_core.js pantryItemsToList: an item already waiting on that list merges into its line). */
 function lowToList(low) {
   const own = pantrySide() === 'me' && inFamilySpace();
-  const onList = new Set(own ? [] : [...state.grocery.values()].filter((g) => !g.checked && g.name).map((g) => String(g.name).trim().toLowerCase()));
-  const fresh = low.filter((it) => !onList.has(it.name.trim().toLowerCase()));
-  let max = 0;
-  for (const g of state.grocery.values()) if (Number.isInteger(g.sortOrder) && g.sortOrder > max) max = g.sortOrder;
-  const base = own ? Math.floor(Date.now() / 1000) : max + 1;
+  const writes = pantryItemsToList(own ? [] : [...state.grocery.values()], low, { own });
   const n = String(low.length);
-  Promise.all(fresh.map((it, i) => createDoc(own ? uid() : space(), 'grocery', newGroceryFields({ name: it.name, sortOrder: base + i, brand: it.brand }))))
-    .then(() => toast(own ? `Added ${n} to your own list. Switch the List page to Me to see it.`
+  const save = own
+    ? Promise.all(writes.map((w) => createDoc(uid(), 'grocery', w.fields)))
+    : Promise.all(writes.map((w) => pushFields(space(), 'grocery', w.id, w.fields)));
+  save.then(() => toast(own ? `Added ${n} to your own list. Switch the List page to Me to see it.`
       : inFamilySpace() ? `Added ${n} to the family list.` : `Added ${n} to your list.`))
     .catch(() => toast("Couldn't add them all. Check your connection."));
 }

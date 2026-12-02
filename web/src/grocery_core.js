@@ -155,6 +155,20 @@ export const itemFromTyped = (typed, store = null) => itemFromText(String(typed 
 /** A pantry item's "Add to list" (the phone's pantryGroceryItem: its name and brand, hand-added). */
 export const itemFromPantry = (p) => pantryGroceryItem(pantryOf(p));
 
+/**
+ * The pantry's "Probably low: ... Add" (#148): every low item as the phone's pantryGroceryItem (its name and brand,
+ * hand-added), merged into the list [docs] the way one item's Add to list is (addItems), so an item already waiting on
+ * the list merges into its line instead of being added twice. [own] = onto your own list while the family's is shown
+ * (not loaded here): the items are merged among themselves and created after anything that list may hold ([now] ms).
+ * Answers [{id, fields, create}].
+ */
+export function pantryItemsToList(docs, pantryItems, { own = false, now = Date.now() } = {}) {
+  const lines = (pantryItems || []).map(itemFromPantry);
+  if (!own) return addItems(docs || [], lines).writes;
+  const base = Math.floor(now / 1000);
+  return GroceryLists.merge([], lines).map((g, i) => ({ id: g.id, fields: itemFields(g, base + i), create: true }));
+}
+
 // ------------------------------------------------------------------------------------------------ the pantry
 
 /** A synced pantry document (with its id) as the core's PantryItem, reconciled as the phone stores it (a count or
