@@ -26,6 +26,8 @@ let ready = false;
  * @param o.above  nodes between the pill bar and the finder (the approval list)
  * @param o.below  nodes under the grid
  * @param o.bar    a node kept under the count (My box's selection bar); [o.onDraw(list, all)] fills it
+ * @param o.first  (searchText) => nodes put first in the grid whatever the sort and filters (the family box's recipes
+ *                 waiting for approval, Todd 2026-12-02: "it should come up in the top left of the family box")
  * @returns {{redraw: Function}}
  */
 export function renderBoxFinder(main, o) {
@@ -67,9 +69,10 @@ export function renderBoxFinder(main, o) {
 
   function draw() {
     const list = narrow(finderResults(fs, all));
-    grid.replaceChildren(...list.map(o.card));
+    const first = o.first ? o.first(fs.q.text || '') : [];
+    grid.replaceChildren(...first, ...list.map(o.card));
     o.onDraw?.(list, all);
-    if (!list.length && !(readyOn() && !readyIds)) {
+    if (!list.length && !(readyOn() && !readyIds) && !(first.length && !all.length)) {
       grid.append(h('div.empty', all.length
         ? (readyOn() ? 'Nothing you have everything for yet. Turn off Have everything to see them all.' : 'Nothing matches. Try another word or filter.')
         : o.empty));
