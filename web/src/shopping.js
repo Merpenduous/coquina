@@ -9,6 +9,7 @@
 import { storeChainOf, SUGGESTED_STORES as CORE_SUGGESTED } from '@coquina/core-src/grocery/storeBook';
 import { MeijerSearch } from '@coquina/core-src/grocery/meijerSearch';
 import { stepShopUrl, StepShop as CoreStepShop } from '@coquina/core-src/grocery/stepShop';
+import * as stepShopCore from '@coquina/core-src/grocery/stepShop';
 import { KrogerMatch as CoreKrogerMatch, KrogerProducts } from '@coquina/core-src/grocery/krogerMatch';
 import { brandedQuery as coreBrandedQuery } from '@coquina/core-src/grocery/brandQuery';
 import { KrogerSearch } from '@coquina/core-src/grocery/groceryList';
@@ -63,6 +64,25 @@ export function searchUrl(chain, item) {
 /** Step-through shopping: a trip through the stops ([{item}]) on Meijer, Walmart or Azure Standard (the phone's
  * StepShop). `added` holds the ids of what the person said they added. */
 export const StepShop = CoreStepShop;
+
+// Todd 2026-12-02: "make sure user is logged in" at Azure Standard. The phone checks in its own panel; the website opens
+// Azure in the person's own tab, so it can't tell. It says so before the first item, with a link to Azure's sign-in
+// page that goes on to item 1's search (the phone's AzureSignIn: the same address and words).
+// Stand-in until web/coquina-core.ref reaches coquina-app#178, whose core has AzureSignIn: the same address and words,
+// checked against the core by test/shopping.test.js whenever the core has it. Drop it when the ref moves.
+const AZURE_SIGN_IN_STAND_IN = Object.freeze({
+  signInUrl(next) {
+    const m = next === undefined ? null : /^https?:\/\/(?:www\.)?azurestandard\.com(\/[^#]*)/i.exec(String(next).trim());
+    return m === null ? 'https://www.azurestandard.com/sign-in' : `https://www.azurestandard.com/sign-in?next=${encodeURIComponent(m[1])}`;
+  },
+  text: Object.freeze({ webReminder: 'Sign in to Azure Standard first, so items go into your cart.', webLink: 'Sign in to Azure Standard' }),
+});
+/** Azure Standard's sign-in page and the words before the first item: the core's, or the stand-in above. */
+export const AzureSignIn = stepShopCore.AzureSignIn ?? AZURE_SIGN_IN_STAND_IN;
+export const azureSignInStandIn = AZURE_SIGN_IN_STAND_IN;
+
+/** Azure's sign-in page, going on to the first item's search once signed in. */
+export const azureSignInUrl = (firstItem) => AzureSignIn.signInUrl(firstItem ? searchUrl('azure', firstItem) : undefined);
 
 // ---- Kroger: products and best guesses (the phone's krogerMatch.ts) ----
 
