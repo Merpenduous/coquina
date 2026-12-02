@@ -6,7 +6,12 @@
 #     --config-from-file firebase/tools/appcheck-metric.yaml
 #
 # Counts every callable request that arrived WITHOUT a valid App Check token, labelled by callable (fn), why
-# (appcheck = missing | invalid), where from (client = app | web) and what happened (action = allowed | rejected).
+# (appcheck = missing | invalid), where from (client = app | web), what happened (action = allowed | rejected) and,
+# since the minimum-version gate (2026-12-02), which build sent it (platform = android | ios | web | unknown, build =
+# the app's build number or the website's build stamp, unknown for builds before it). If the metric already exists,
+# add the two new labels with: gcloud logging metrics update coquina_appcheck_unverified --project recipe-14bb2 \
+#   --config-from-file firebase/tools/appcheck-metric.yaml
+# For counts by build over the last hours, without the metric: node firebase/tools/appcheck-report.js (read-only).
 # Chart it in Monitoring > Metrics Explorer: logging/user/coquina_appcheck_unverified, grouped by fn and client, next to
 # run.googleapis.com/request_count for the same services (the total).
 description: Coquina callables called without a valid App Check token (marker coquina.appcheck)
@@ -17,6 +22,8 @@ labelExtractors:
   appcheck: EXTRACT(jsonPayload.appcheck)
   client: EXTRACT(jsonPayload.client)
   action: EXTRACT(jsonPayload.action)
+  platform: EXTRACT(jsonPayload.platform)
+  build: EXTRACT(jsonPayload.build)
 metricDescriptor:
   metricKind: DELTA
   valueType: INT64
@@ -29,3 +36,7 @@ metricDescriptor:
       description: app or web (Origin header present)
     - key: action
       description: allowed (monitor) or rejected (enforced)
+    - key: platform
+      description: android, ios, web or unknown (the caller's _client)
+    - key: build
+      description: the app's build number or the website's build stamp; unknown for builds that do not send it

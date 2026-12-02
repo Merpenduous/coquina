@@ -6,5 +6,6 @@
   "messagingSenderId": "235618445593",
   "appId": "1:235618445593:web:e115cc7d0bde4441aefd88",
   "appleEnabled": true,
-  "familyEnabled": true
+  "familyEnabled": true,
+  "appCheckSiteKey": ""
 }

@@ -105,6 +105,10 @@ OPS_ALERT_EMAIL='<the address the budget alerts go to>' node firebase/tools/ops-
 node firebase/tools/ops-setup.js alerts --channel <channel id> --apply
 ```
 
+The same command also creates the **scale reminder**: the log metric `coquina_scale_alerts` and the policy
+**Coquina: scale reminder**, which emails the next step when the daily `scaleWatch` job sees a metric pass 70% or 90%
+of its limit for the first time in a month (docs/SCALE.md, "Automatic reminders").
+
 If no email channel with that address exists, it stops and says so. Add the channel once in Monitoring > Alerting >
 *Edit notification channels*, then re-run. A new event added to `OPS_EVENTS`/`ALERTS` in opsLog.js gets its alert the
 next time `alerts --apply` runs (the unit test fails if an event has no alert).
@@ -141,7 +145,8 @@ well under 1 GiB today.
 | PITR (7 days of versions) | ~$0.15 per GiB-month of database | ~$0.15/month |
 | Daily backups kept 30 days | ~$0.03 per GiB-month per backup kept (~30 kept) | ~$0.90/month |
 | Restore drill | $0.20 per GiB restored, once, plus the drill DB's storage until it is deleted | ~$0.20 per drill |
-| Log metric `coquina_ops_events` | inside the 150 MiB/month free allotment | $0 |
-| 4 alert policies | free until alerting pricing starts (not before 2027-09-01), then $0.35/condition-month | $0 now, ~$1.40/month later |
+| Log metrics `coquina_ops_events`, `coquina_scale_alerts` | inside the 150 MiB/month free allotment | $0 |
+| 5 alert policies | free until alerting pricing starts (not before 2027-09-01), then $0.35/condition-month | $0 now, ~$1.75/month later |
+| `scaleWatch` job | ~60 Firestore reads and a Cloud Scheduler job a day (3 jobs free per billing account, then $0.10/month) | ~$0.10/month at most |
 
 These costs count toward the $100 budget, but they are small against it.

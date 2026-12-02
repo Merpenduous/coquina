@@ -10,6 +10,8 @@ key cannot call the callables or read and write Firestore and Storage directly. 
 | Website | `web/src/firebase.js`, key `appCheckSiteKey` in `web/config/firebase-web.json` | Off until Todd adds the reCAPTCHA site key (step 1d), then sends tokens |
 | Phone app | `coquina-app` NATIVE PR (`@react-native-firebase/app-check`) | Sends tokens from the next **store build** on (App Attest + DeviceCheck fallback on iPhone, Play Integrity on Android) |
 | Firestore, Storage | Firebase console | Unenforced (console default). Todd turns them on in step 3 |
+| Minimum-version gate | Firestore doc `config/app`; app `src/ui/UpdateGate.tsx`, website `web/src/update_gate.js`, server `firebase/functions/lib/appVersion.js` | Nothing asked until Todd writes `config/app` (section 4) |
+| Readiness report | `firebase/tools/appcheck-report.js` (read-only) | Todd runs it before each switch step (section 5) |
 
 The old Flutter builds already sent App Check tokens. React Native store build 1012 and every OTA on it send **none**,
 so until the App Check store build has replaced 1012 on nearly every phone, enforcing anything would lock those phones out.
@@ -76,7 +78,8 @@ bundle id, so some of this may already be done: check each item rather than redo
    `run.googleapis.com/request_count` (the total per function). Today nearly every call shows as `missing`. After the
    App Check store build rolls out, the app's share should fall towards zero; what is left is old builds, the website
    until step 1d, and anything calling the endpoints by hand.
-3. Logs Explorer, to see single requests: `jsonPayload.message="coquina.appcheck"`.
+3. Logs Explorer, to see single requests: `jsonPayload.message="coquina.appcheck"`. Counts by build for the last
+   hours, without the metric: `node firebase/tools/appcheck-report.js` (section 5).
 4. Firestore and Storage: Firebase console > App Check > **APIs** > Cloud Firestore / Cloud Storage show verified,
    unverified-outdated-client and unverified-invalid requests. This is the go / no-go for step 3.
 
@@ -85,14 +88,105 @@ metric shows no `missing` from current builds, and Todd's own phone (GrapheneOS)
 
 ## 3. Enforce (only when step 2 says so; each step can be undone)
 
-1. Callables, one at a time: in `firebase/functions/config.js` set `APP_CHECK = { mode: 'monitor', enforce: ['aiRequest'] }`
-   (the costly one first), merge (deploys by itself), watch `action="rejected"` in the metric for a day. Then
-   `mode: 'enforce'` for every callable. Undo: revert the commit.
-   Before enforcing `deleteAccount` and the family callables, the website must be sending tokens (step 1d), or web users
-   cannot use them.
+1. Callables: follow the switch sequence in section 6 (`enforce: ['aiRequest', 'getQuota']` first, then
+   `mode: 'enforce'`). Undo: set `mode` back to `'monitor'` with `enforce: []`.
 2. Firestore: App Check > APIs > Cloud Firestore > **Enforce**. Takes effect within about 15 minutes. Undo: **Unenforce**.
 3. Storage: App Check > APIs > Cloud Storage > **Enforce**. Same undo.
 4. Authentication (optional, later): the same page can enforce on Firebase Auth sign-ups.
 
 Leave `AI_ENFORCE_APP_CHECK` in config.js at `false`: it is firebase-functions' own flag, which refuses before anything
 is logged. `APP_CHECK` is the switch.
+
+## 4. Minimum-version gate (config/app, no deploy)
+
+Built 2026-12-02 ("only the real app can call the AI"): the way to move phones off builds that send no App Check token
+(store build 1012) before anything is enforced, and to tell a refused old build to update instead of failing quietly.
+
+**The doc.** Firebase console > Firestore > `config` > `app` (create it the first time; every field is optional, and a
+missing or malformed field asks nothing). Anyone can read it (the app and the website read it before sign-in:
+`firestore.rules`, PR "NEEDS TODD'S OK (rules): config/app"), nobody writes it from a client. Only numbers and a short
+public message go in it.
+
+| Field | Type | Effect |
+|---|---|---|
+| `minBuild` | map `{android: number, ios: number}` | A phone on a lower build gets a screen that stays until it updates: "Time to update Coquina", one **Update** button to Google Play / the App Store. Nothing on the phone is deleted or changed. |
+| `recommendBuild` | map `{android: number, ios: number}` | A lower build gets "A new version of Coquina is ready", **Update** or **Not now** (asked again next launch). |
+| `minWeb` | number | The website's build stamp (yyyymmddHHMM, UTC) below which an open page is blocked until reloaded. |
+| `recommendWeb` | number | Below it, an open page is asked to reload (**Reload** or **Not now**). |
+| `message` | string, up to 300 characters | Optional words shown above the usual ones on all four prompts ("This one fixes sign-in."). |
+
+- Numbers must be whole numbers (Firestore type **number**, not string). Android and iPhone are separate on purpose:
+  a store review can hold one platform back.
+- The website's build stamp is on its Account page ("Coquina website, build 202612021530") and in `/build.txt`. Every
+  deploy gets a new stamp; set `minWeb` to the current one to make every open tab reload.
+- When it is looked at: on launch and when the app / tab comes back to the front (at most once an hour; every time
+  while blocked). One Firestore read each time: about 2 to 4 reads per active person per day, so 100,000 daily users
+  is roughly 300,000 reads a day, a few dollars a month at Firestore's read price.
+- **Fails open**: offline, no doc, the rules PR not merged yet, any read error = nothing is asked.
+- Lowering a number lifts the block on the next look (the phone comes back to the front, the tab is shown again).
+- The app part is JavaScript only and ships over the air to store build 1012 (its runtime fingerprint is unchanged), so
+  1012 itself can be shown the update screen. A 1012 phone that never took that update has no gate and sends no build.
+
+**Callables carry the build.** Every callable request from the app and the website carries
+`_client: {build, platform}` in its data. The server takes it off before the function runs (no function sees it) and
+logs it in the App Check marker line (`platform`, `build`; `unknown` for requests without it). Two server switches use
+`config/app` (read only when something might be refused, cached 5 minutes per instance):
+- When App Check refuses a request (section 6) whose build is below `minBuild` / `minWeb`, the answer is
+  `failed-precondition` with details `{reason: 'updateRequired'}` instead of "could not be verified", and the app / the
+  website show their update screen.
+- `VERSION_GATE = { refuseBelowMin: true }` in `firebase/functions/config.js` (off) refuses builds below the minimum on
+  every callable even with a valid token (marker `coquina.appversion`). Requests that carry no build are never refused
+  by this switch; App Check is what stops those.
+
+## 5. Readiness report (read-only)
+
+    node firebase/tools/appcheck-report.js                  # last 24 hours
+    node firebase/tools/appcheck-report.js --hours 72 --totals
+
+Needs Node 22 and gcloud signed in as someone who can read logs on recipe-14bb2 (Owner can; or `roles/logging.viewer`).
+It only reads (Logging API entries.list with gcloud's access token) and prints requests WITHOUT a valid token by
+callable x client x platform x build x status x action, the same grouped by build, and with `--totals` each callable's
+total POSTs and the share without a token. Valid requests are not logged (Cloud Logging cost), so an empty table means
+"every request had a token", unless nothing called the callables: `--totals` tells them apart. `--json` for a
+spreadsheet. Reading many lines is slow (about 60,000 a minute); `--limit` caps it.
+
+The metric's two new labels (`platform`, `build`): if `coquina_appcheck_unverified` already exists, run
+`gcloud logging metrics update coquina_appcheck_unverified --project recipe-14bb2 --config-from-file firebase/tools/appcheck-metric.yaml`.
+
+## 6. Switch sequence for the callables
+
+Each step is a one-line change in `firebase/functions/config.js` (`APP_CHECK`), merged as its own PR (merging deploys).
+Run the report (section 5) before each step and again a day after.
+
+**Before step 1, all of these must be true:**
+1. **Website tokens valid.** The reCAPTCHA site key is in `web/config/firebase-web.json` (`"appCheckSiteKey"`, the
+   empty entry is its place) and deployed; the report shows no `client web` rows with status `missing` or `invalid`
+   (open the site, sign in, use an advanced feature, then run `--hours 1`).
+2. **New store build tokens valid.** The App Check store build (coquina-app PR #169, the first build after 1012) is
+   live on Google Play AND the App Store, and the report shows no rows for that build number on either platform.
+3. **GrapheneOS / sandboxed Google Play phones.** Todd's own phone, on the new build installed from Play, uses an
+   advanced feature; the report run right after shows no new `android <new build>` row at that time (or Logs
+   Explorer: `jsonPayload.message="coquina.appcheck"` at that minute). If it does show: check the Play Integrity
+   settings in step 1a (device integrity "no requirement", Play-recognized app) before going on. A phone without
+   Google Play services at all can never get a token; enforcing locks it out of the enforced callables.
+4. **Old builds sent to the update screen first.** In `config/app`: `recommendBuild` = the new build for about a week,
+   then `minBuild` = the new build on both platforms once most phones have it (Play Console / App Store Connect show
+   the share). From then on old builds that took the over-the-air update see "Time to update Coquina" on launch, and
+   their callables are told "update required" once enforced. Check the report: what is left without tokens should be
+   only `build unknown` (1012 that never updated, or scripts) and old builds you are content to block.
+
+**Steps:**
+1. `APP_CHECK = { mode: 'monitor', enforce: ['aiRequest', 'getQuota'] }`: the two that cost or gate cost first. Watch
+   `action rejected` rows for a day: they should be only old builds and unknowns.
+2. `APP_CHECK = { mode: 'enforce', enforce: [] }`: every callable. Watch a day. (Before this the website must send
+   tokens, item 1, or web users cannot delete their account or use the family callables.)
+3. Firestore and Storage in the console (section 3, items 2 and 3), when their own verified share is high enough.
+   Enforcing Firestore also stops builds without tokens from reading `config/app`, so from then on they no longer get
+   the update screen (they fail open): do it only after `minBuild` has moved most of them.
+
+**Rollback** (any step, any time): set `APP_CHECK = { mode: 'monitor', enforce: [] }` and merge; the deploy takes a few
+minutes and nothing is refused after it. Firestore / Storage: **Unenforce** in the console (about 15 minutes). The
+version prompts roll back without a deploy: lower or delete `minBuild` / `minWeb` in `config/app`.
+
+Leave `AI_ENFORCE_APP_CHECK` at `false` throughout (see the end of section 3).
+

@@ -19,13 +19,13 @@ function fakeIdToken(uid) {
   return `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url(payload)}.`;
 }
 
-/** getQuota with extra headers (an App Check header). */
-async function getQuota(uid, headers) {
+/** getQuota with extra headers (an App Check header) and the data the caller sends (null, as store build 1012 does). */
+async function getQuota(uid, headers, data = null) {
   const host = process.env.FUNCTIONS_EMULATOR_HOST || '127.0.0.1:5001';
   const res = await fetch(`http://${host}/${PROJECT_ID}/us-central1/getQuota`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${fakeIdToken(uid)}`, ...headers },
-    body: JSON.stringify({ data: null }),
+    body: JSON.stringify({ data }),
   });
   return { status: res.status, body: await res.json() };
 }
@@ -46,6 +46,17 @@ describe('App Check monitor on the callables (nothing is refused)', { skip }, ()
     // A well-formed but unsigned JWT is invalid too.
     const unsigned = await getQuota(uid, { 'X-Firebase-AppCheck': `${b64url({ alg: 'none' })}.${b64url({ app_id: 'x' })}.` });
     assert.equal(unsigned.status, 200, JSON.stringify(unsigned.body));
+  });
+
+  it('the build in the data (_client, the minimum-version gate) changes nothing in the answer', async () => {
+    const uid = `appver${Date.now().toString(36)}`;
+    const plain = await getQuota(uid, {});
+    for (const data of [{ _client: { build: 1012, platform: 'android' } }, { _client: { build: 202612021530, platform: 'web' } },
+      { _client: { build: 'x', platform: 'nope' } }]) {
+      const r = await getQuota(uid, {}, data);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual(Object.keys(r.body.result).sort(), Object.keys(plain.body.result).sort());
+    }
   });
 
   it('signed out is still refused by sign-in, not by App Check', async () => {

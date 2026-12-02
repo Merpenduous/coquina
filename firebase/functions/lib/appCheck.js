@@ -18,13 +18,26 @@
 //   enforce: [...]   names of callables refused while mode is still 'monitor' (turn enforcement on one at a time)
 //
 // The emulator never refuses (it has no App Check), whatever the switch says.
+//
+// The minimum-version gate (2026-12-02, lib/appVersion.js): the app and the website send their build in the data
+// (`_client`). It is taken off before the handler runs and logged with the marker (platform, build: "unknown" for a
+// request without it, such as store build 1012 before its over-the-air update), so the metric and
+// tools/appcheck-report.js show WHICH builds still lack tokens. When App Check refuses a build that is also below
+// config/app's minimum, the answer is "update required" (the app and the website show their update screen) instead of
+// "could not be verified". With VERSION_GATE.refuseBelowMin (config.js, off) builds below the minimum are refused even
+// with a valid token (marker `coquina.appversion`).
 'use strict';
 
 const https = require('firebase-functions/v2/https');
 const logger = require('firebase-functions/logger');
-const { APP_CHECK } = require('../config');
+const { APP_CHECK, VERSION_GATE } = require('../config');
+const appVersion = require('./appVersion');
 
 const MARKER = 'coquina.appcheck';
+const VERSION_MARKER = 'coquina.appversion';
+
+/** A log label: the value as a string, or 'unknown'. */
+const label = (v) => (v === null || v === undefined ? 'unknown' : String(v));
 
 /** The App Check status of a callable request: 'valid' | 'missing' | 'invalid'. */
 function appCheckStatus(request) {
@@ -56,26 +69,53 @@ function callableName(env = process.env) {
 }
 
 /**
- * Checks one request. Logs a missing / invalid token under the marker; throws 'unauthenticated' only when [name] is
- * enforced and this is not the emulator. Returns the status.
+ * Checks one request. Logs a missing / invalid token under the marker (with the caller's [client] build, if known);
+ * throws only when [name] is enforced and this is not the emulator: 'update required' when the build is [tooOld],
+ * otherwise 'unauthenticated'. Returns the status.
  */
-function gate(request, name, { cfg, inEmulator = false, log = logger } = {}) {
+function gate(request, name, { cfg, inEmulator = false, log = logger, client = null, tooOld = false } = {}) {
   const status = appCheckStatus(request);
   if (status === 'valid') return status;
   const enforce = shouldEnforce(name, cfg) && !inEmulator;
-  log.warn(MARKER, { appcheck: status, fn: name, client: clientOf(request), action: enforce ? 'rejected' : 'allowed' });
+  log.warn(MARKER, { appcheck: status, fn: name, client: clientOf(request), platform: label(client && client.platform),
+    build: label(client && client.build), action: enforce ? 'rejected' : 'allowed' });
+  if (enforce && tooOld) throw appVersion.updateRequiredError(https.HttpsError);
   if (enforce) throw new https.HttpsError('unauthenticated', 'This app could not be verified. Update Coquina and try again.');
   return status;
 }
 
-/** onCall with the App Check gate in front of [handler]. Same signature as firebase-functions' onCall. */
+/**
+ * Everything in front of a callable: takes the build off the data (appVersion.takeClient), reads config/app's minimums
+ * only when something might be refused, runs the App Check gate, then the version switch ([versionCfg], config.js
+ * VERSION_GATE). [settings] gives config/app's minimums (tests pass their own). Returns the App Check status.
+ */
+async function guard(request, name, { cfg, versionCfg, inEmulator = false, log = logger, settings = defaultSettings } = {}) {
+  const client = appVersion.takeClient(request);
+  const status = appCheckStatus(request);
+  const enforceAppCheck = status !== 'valid' && shouldEnforce(name, cfg) && !inEmulator;
+  const refuseOld = Boolean(versionCfg && versionCfg.refuseBelowMin === true);
+  const tooOld = (enforceAppCheck || refuseOld) && client.build !== null && appVersion.isBelowMin(client, await settings());
+  gate(request, name, { cfg, inEmulator, log, client, tooOld });
+  if (refuseOld && tooOld) {
+    log.warn(VERSION_MARKER, { fn: name, client: clientOf(request), platform: label(client.platform), build: label(client.build),
+      action: 'rejected' });
+    throw appVersion.updateRequiredError(https.HttpsError);
+  }
+  return status;
+}
+
+function defaultSettings() {
+  return appVersion.versionSettings(require('firebase-admin/firestore').getFirestore());
+}
+
+/** onCall with the App Check gate (and the version gate) in front of [handler]. Same signature as firebase-functions'. */
 function onCall(opts, handler) {
   if (typeof opts === 'function') return onCall({}, opts);
   const inEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
-  return https.onCall(opts, (request, response) => {
-    gate(request, callableName(), { cfg: APP_CHECK, inEmulator });
+  return https.onCall(opts, async (request, response) => {
+    await guard(request, callableName(), { cfg: APP_CHECK, versionCfg: VERSION_GATE, inEmulator });
     return handler(request, response);
   });
 }
 
-module.exports = { MARKER, appCheckStatus, shouldEnforce, clientOf, callableName, gate, onCall };
+module.exports = { MARKER, VERSION_MARKER, appCheckStatus, shouldEnforce, clientOf, callableName, gate, guard, onCall };
