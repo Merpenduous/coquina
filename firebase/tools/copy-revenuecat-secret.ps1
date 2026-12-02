@@ -1,7 +1,7 @@
 # Copies the RevenueCat webhook Authorization value to the clipboard, without showing it, for pasting into
 # app.revenuecat.com > Coquina > Project settings > Integrations > Webhooks > (the webhook) > Authorization header.
 #
-#   pwsh -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\copy-revenuecat-secret.ps1
+#   pwsh -NoProfile -File <path-to-repo>\firebase\tools\copy-revenuecat-secret.ps1
 #
 # The value is the bare secret (no "Bearer "): revenueCatWebhook compares the whole Authorization header with the
 # Secret Manager secret REVENUECAT_WEBHOOK_AUTH byte for byte. The PC copy is the DPAPI blob

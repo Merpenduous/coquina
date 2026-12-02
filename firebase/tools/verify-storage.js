@@ -1,13 +1,13 @@
 // Read-only: live storage rules vs local, bucket location/access/soft delete, IAM public check, functions SA rights; plus unauthenticated probe.
 const path = require('path'), fs = require('fs');
-const { GoogleAuth } = require(path.join('D:/VS_Claude/BluegrassDigital/Recipe/Claude/firebase/functions/node_modules/google-auth-library'));
+const { GoogleAuth } = require(path.join(__dirname, '..', 'functions', 'node_modules', 'google-auth-library'));
 const B = 'recipe-14bb2.firebasestorage.app';
 (async () => {
   const c = await new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] }).getClient();
   try {
     const rel = await c.request({ url: 'https://firebaserules.googleapis.com/v1/projects/recipe-14bb2/releases/' + 'firebase.storage/' + B });
     const rs = await c.request({ url: 'https://firebaserules.googleapis.com/v1/' + rel.data.rulesetName });
-    console.log('rules', rel.data.updateTime, 'identical:', rs.data.source.files[0].content === fs.readFileSync('D:/VS_Claude/BluegrassDigital/Recipe/Claude/firebase/storage.rules', 'utf8'));
+    console.log('rules', rel.data.updateTime, 'identical:', rs.data.source.files[0].content === fs.readFileSync(path.join(__dirname, '..', 'storage.rules'), 'utf8'));
   } catch (e) { console.log('rules ERR', e.response ? e.response.status : e.message); }
   try {
     const b = (await c.request({ url: 'https://storage.googleapis.com/storage/v1/b/' + B })).data;

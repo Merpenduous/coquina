@@ -73,11 +73,11 @@ changed; the in-app theme, colours and the splash screen are untouched.
 ## 1.0.44 (2026-11-28): open feedback round 2: 5 bars after a scan, bought = full in the pantry
 
 Todd 22:19Z "build and ship all open feedback". Two new items, both Todd's (app 1.0.41):
-- **vAIRXAvOdDjO73spu2f5 "After scanning a barcode, ask how much you have with 5 bars"**: the pantry scan screen
+- **"After scanning a barcode, ask how much you have with 5 bars"**: the pantry scan screen
   shows "How much <item> is there?" with 5 tappable bars for the item just scanned (default 5 = full; n bars =
   fraction n/5; the camera keeps going). `scanIntoPantry` (returns line, id, name; `addScannedToPantry` wraps it),
   `setScannedAmount`, `_AmountBars` (keys scan-amount-1..5) in barcode_scan_screen.dart.
-- **50G7uMGbGmzB2tTJq9QA "When you mark something as bought from the store, add it to the pantry as full"**:
+- **"When you mark something as bought from the store, add it to the pantry as full"**:
   `lib/features/grocery/restock.dart`: a check-off fills the pantry item that is the same thing (pantryDuplicateOf,
   else PantryMatcher.bestFor) or adds it full; GroceryController remembers what each check-off did this session and
   the check-back undoes it (`undoRestock`). The only check-off path is GroceryController.setChecked.
@@ -86,7 +86,7 @@ Todd 22:19Z "build and ship all open feedback". Two new items, both Todd's (app 
 ## 1.0.43 (2026-11-28): open feedback: in-app group invites, Share recipes on the group page, advanced hidden until read
 
 Todd 17:50Z "Build and ship all open feedback". Three new items, all from one tester (Galaxy S21, app 1.0.40):
-- **rn6tEHKwllnbVmHG5yrd "Friend invite should come through the app"**: NEW callable `inviteToGroup({groupId,
+- **"Friend invite should come through the app"**: NEW callable `inviteToGroup({groupId,
   toUid})` (functions/groups.js, `decideInvite` pure + `sharesWith`): a member invites someone they already share a
   group or family with (no email lookup, no directory). Writes `groupInvites/{toUid}_{groupId}` {toUid, groupId,
   groupName, fromUid, fromName, code, createdAt}. **Rules**: invitee reads/deletes only; no client create/update.
@@ -98,11 +98,11 @@ Todd 17:50Z "Build and ship all open feedback". Three new items, all from one te
   dismissInvite. UI: group page "Invite someone you know" (picker: members of your other groups + your current
   family, minus this group and you); Groups tab shows "X invited you to Y" cards (Join / No thanks). Until Todd
   deploys: invite answers "In-app invites aren't ready yet. Use Share invite..." and the card list stays empty.
-- **syz3YiYaQNFzoDTlE0xQ "recipes did not automatically synchronize, nor was there a button for sharing"**: group
+- **"recipes did not automatically synchronize, nor was there a button for sharing"**: group
   page "Share recipes" (ShareRecipesDialog: Select all, Share N; recipes already in the group left out); the join
   message now says where the group's recipes are ("Its recipes are under Recipes > X. Share yours with Share
   recipes."). Recipes are never shared automatically (a person's whole box is theirs to pick from).
-- **cr5is5EEjjb8iBdOudaW "When advanced features are turned off, don't show them"**: every entry point was already
+- **"When advanced features are turned off, don't show them"**: every entry point was already
   gated; the gap was `advancedFeaturesOn` answering ON while the setting loads (so a cold start flashed Simplify,
   Adapt, handwritten cards, the use count). Now hidden until read (`?? false`; featureOn also waits for the
   per-feature list). Cook mode's seed-then-correct for simplified steps is unchanged (it must start from what was
@@ -112,8 +112,8 @@ Todd 17:50Z "Build and ship all open feedback". Three new items, all from one te
   family-toggle-family) instead of the dropdown. The family side names the current family, or from Me the one last
   shown on this phone (`FamilyService.lastFamilyId`, else the first); with several families it has a ▾ menu. Same
   switchTo calls as 1.0.41 (no server change). Test: family_plan_test.dart "Me | family toggle".
-- Already shipped, to mark: VRhr5Ju5cnmWcazMCuHy (1.0.29), cpzXBnaijocgiqzPRWTC (1.0.37), ocoxDtU095Yq52vsdGI0 and
-  gwbbr4MyZfvJ1C9PIdz1 (1.0.42); qfS6pZNAfPUpZVoE0pfn has no content.
+- Already shipped, to mark: one item from 1.0.29, one from 1.0.37 and two from 1.0.42; one more item has no
+  content.
 
 ## 1.0.42 (2026-11-28): families list, barcode pantry (exact amounts, running low, store memory, folded sections)
 
@@ -133,20 +133,20 @@ Todd 17:50Z "Build and ship all open feedback". Three new items, all from one te
   DatabaseTooNewException; the note syncs everywhere and older apps just show it). A rescan sets full, uses 0, and
   replaces only the size in the note. **Running low**: PantryDraw takes exactly what a recipe used from an item with a
   pack (same unit kind, scaled by servings, uncapped, any category); items without one draw exactly as before (Kotlin
-  parity tests unchanged). **Package size** field in the pantry Add/Edit dialog (Todd's inventory idea, feedback
-  gwbbr4MyZfvJ1C9PIdz1) writes the same note. **Store memory**: a List scan goes to the store the item was last pushed
+  parity tests unchanged). **Package size** field in the pantry Add/Edit dialog (Todd's inventory idea, from
+  feedback) writes the same note. **Store memory**: a List scan goes to the store the item was last pushed
   to (StoreBook.suggest); the scan screen has "Put scans on the master list" (`scansToMaster` in grocery-stores.json,
   per phone). `BarcodeLookup.lookup` returns `BarcodeProduct(name, package)` (was `nameOf`).
 - **Pantry sections fold by default**; a heading (`pantry-section-<category>`, "SPICES · 3") opens it; an item added,
   restored by Undo or moved to another category opens its section; a search shows every match open. Tests seeding
   items first call `openPantrySections(tester)` (harness). Goldens: 09-pantry (folded), new 09b-pantry-open.
-- **Scan screen Done above the system bar** (feedback ocoxDtU095Yq52vsdGI0, SafeArea).
-- Feedback: VRhr5Ju5cnmWcazMCuHy (average cook time) shipped in 1.0.29 and cpzXBnaijocgiqzPRWTC (family notify) in
-  1.0.37 (dry runs clean, Todd runs the real marks); qfS6pZNAfPUpZVoE0pfn ("I am", signed out) has no content.
+- **Scan screen Done above the system bar** (from feedback, SafeArea).
+- Feedback: the average cook time item shipped in 1.0.29 and family notify in 1.0.37 (dry runs clean, Todd runs the
+  real marks); one item ("I am", signed out) has no content.
 
 ## 1.0.40 (2026-11-28): Scan button on List and Pantry, Protein you can pick
 
-- **Scan button** (Todd, last night + David's request; Todd couldn't find the 1.0.35 scanner, a small QR icon in the
+- **Scan button** (Todd, last night + a tester's request; Todd couldn't find the 1.0.35 scanner, a small QR icon in the
   List top bar): a red "Scan" floating button bottom right on List and Pantry (`lib/features/grocery/scan_fab.dart`;
   the top-bar icon is gone, key `grocery-scan` kept on the new button). Pantry scans go to `/scan-pantry`
   (`BarcodeScanScreen(target: ScanTarget.pantry)`, `addScannedToPantry`): the product goes in full; the same thing
@@ -672,7 +672,7 @@ keeps a client's work in `Claude\`. Todd agreed 2026-11-24.
 ## Build and test
 
 ```powershell
-cd D:\VS_Claude\BluegrassDigital\Recipe\Claude\coquina_flutter
+cd <path-to-repo>\coquina_flutter
 powershell -File tools\test-locked.ps1 flutter analyze     # must be clean
 powershell -File tools\test-locked.ps1 flutter test        # no Gradle; one test run at a time
 powershell -File tools\test-locked.ps1 dart test test/domain   # plain-VM backstop: fails if dart:ui is reachable
@@ -1086,7 +1086,7 @@ harness became `final` (no assertion changed).
 
 ### 5. Release signing
 
-`android\keystore.properties` (git-ignored): storeFile `C:/Users/todd/keys/coquina-upload.jks`, keyAlias
+`android\keystore.properties` (git-ignored): storeFile `<your-key-file>` (the upload keystore), keyAlias
 `coquina-upload`, passwordSecret `coquina-upload-keystore` (the DPAPI name; no password). R8 / resource shrinking stay
 **off** (Kotlin release is not minified).
 
@@ -1964,28 +1964,25 @@ Needs Todd:
 Replaces FLUTTER-HANDOVER section 5 and two earlier same-day drafts ($9.99 unlock; $2 of AI expiring in 2 weeks).
 **The app is free; only AI is sold**, as packs of "AI actions" (never dollars of credit on screen).
 
-| | Price | AI actions | Model cost (est.) | Kept after 15% |
-|---|---|---|---|---|
-| Free app, every non-AI feature | free | 15 once, on first sign-in (per person: identity-keyed) | ~$0.21 | - |
-| Small pack | $4.99 | 75 | ~$1.05 | ~$3.20 |
-| Medium pack | $9.99 | 175 | ~$2.45 | ~$6.05 |
-| Large pack ("best value") | $19.99 | 400 | ~$5.60 | ~$11.40 |
+| | Price | AI actions |
+|---|---|---|
+| Free app, every non-AI feature | free | 15 once, on first sign-in (per person: identity-keyed) |
+| Small pack | $4.99 | 75 |
+| Medium pack | $9.99 | 175 |
+| Large pack ("best value") | $19.99 | 400 |
 
 - 1 action = one tidied recipe, one small help (simplify, ask, substitute, tags, remix, cleanup, meal ideas); filing
-  (organize) = 3 actions per 20 recipes; scan a handwritten card (not built yet) = 2 (estimate ~3c with the image).
+  (organize) = 3 actions per 20 recipes; scan a handwritten card (not built yet) = 2.
 - Packs: consumable on Play and the App Store; actions **never expire** (App Store 3.1.1). Buying needs sign-in; the
   balance lives per Firebase account on our server (clients never write it), so it follows the person across Android,
   iPhone and new phones (no Restore button needed). Family allowlist keeps unlimited AI.
-- **Measured cost on Opus 5.5** (Todd's own box, Cloud Logging `jsonPayload.event="aiModel"`, 2026-11-24/25, 46 calls,
-  none failed, no cache hits): organize 3.5c per call of 20 recipes (~0.17c/recipe; ~640 recipes for $1.11), tidy
-  1.4c per recipe (10-recipe sample), simplify 1.3c. A whole-box cleanup of ~640 recipes ~ 740 actions.
 - **$50 a month for ALL AI, live 2026-11-25** (deployed with Todd's OK, aiRequest updated 20:43 UTC):
   `AI_LIMITS.monthlySpendDollars` = 50; each real call's token cost (`MODEL_PRICES`, dearest row for fallbacks or unknown
   models) is added to `usage/_global_YYYY-MM.spentMicros`, refused answers included; at $50 every help (family too)
-  gets the "taking a rest" message until the 1st. Started at $0 (November's earlier ~$1.30 not counted).
+  gets the "taking a rest" message until the 1st. Started at $0.
 - **Interim protection, live 2026-11-25** (`Recipe/Claude/firebase/functions`, not in git; deployed with Todd's OK):
   free accounts 15 helps a month (was 30) and an app-wide free pool `AI_LIMITS.freeGlobalPerMonth` = 300 a month
-  (`usage/_global_free_YYYY-MM`), so all free people together cost at most ~$5-10 a month; Plus/family never count
+  (`usage/_global_free_YYYY-MM`), which caps what free use can cost in a month; Plus/family never count
   in it. 16 unit + 135 emulator + 45 functions tests pass. Phase 8 replaces the monthly free 15 with the one-time
   starter and the action ledger.
 - To build: action ledger + per-kind debit in `aiRequest`; a RevenueCat (or store) webhook that credits packs;
@@ -2009,7 +2006,7 @@ Phase 5 (**done 2026-11-25**, see "Phase 6 prep"; so is the sync Fable-pass P2).
 
 ## Open for Todd
 
-1. `D:\VS_Claude\BluegrassDigital\.claude\settings.local.json` is still invalid JSON: a trailing comma at the end of
+1. The workspace's `.claude\settings.local.json` is still invalid JSON: a trailing comma at the end of
    line 18, before the `]` on line 19. Permission config, so Todd's to fix (PowerShell 7's `ConvertFrom-Json` accepts
    it; a strict parser does not).
 2. The remaining FLUTTER-HANDOVER section 9 decisions (pricing, Apple enrolment, GitHub + Codemagic) and the Fable-pass
@@ -2060,7 +2057,7 @@ is ever needed (copy `flutter-locked.ps1`'s `$args` handling, abandoned-lock wai
 - **2026-11-24** Todd's decisions: versionCode 100; Kotlin frozen (freeze manifest + test, notice in
   `Recipe\CLAUDE.md`); cook-timer changes into Flutter; inverse slots to my recommendation (`schemeFromTokens` takes the
   opposite theme; `inverse_slots_test.dart`, 6 tests incl. a real SnackBar in both themes); plaintext
-  `C:\Users\todd\keys\coquina-play.json` deleted after the DPAPI copy matched byte for byte (row updated in
+  `<your-key-file>` (the Play key) deleted after the DPAPI copy matched byte for byte (row updated in
   `Recipe\HANDOVER.md`); `gradle-locked.ps1` left as is (probe results under Open for Todd). Design + architecture
   tests: 32 pass, analyze clean.
 - **2026-11-24** Phase 2 importer ported (lean mode, two agents). Accepted deviations to carry into PORTING.md if a

@@ -19,7 +19,7 @@ Nothing in this folder has been deployed. Deploying rules or functions needs Tod
 
 ## Run
 ```powershell
-cd D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase
+cd <path-to-repo>\firebase
 npm install; npm --prefix functions install          # once
 npm run test:unit                                    # pure tests, no emulator
 firebase emulators:exec --only firestore,functions,auth,storage --project demo-coquina "npm test"   # everything
@@ -69,7 +69,7 @@ Use the global `firebase` command, never `npx firebase-tools`. Only one emulator
     20 s (`FunctionsAiGateway.ASK_TIMEOUT_SECONDS`).
   - Tests: `functions/test/model.test.js` (`npm test` in `functions/`, fake client, no network).
   - Deploy (needs Todd's OK): from `Claude\firebase\`,
-    `powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 firebase deploy --only functions:aiRequest --project recipe-14bb2`
+    `powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 firebase deploy --only functions:aiRequest --project recipe-14bb2`
 
 ## Plus on the server
 Plus = the family allowlist **or** a verified Play subscription record.

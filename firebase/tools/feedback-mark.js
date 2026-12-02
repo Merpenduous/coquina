@@ -3,7 +3,7 @@
 //   status: "shipped", shippedIn: "<app version>", shippedAt: <server timestamp>, archived: true
 // and, for a doc that needs no change in the app, status "closed" with closedReason instead of shippedIn.
 //
-//   powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 ^
+//   powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 ^
 //     node tools/feedback-mark.js --project recipe-14bb2 --shipped 1.0.2 <id> <id> ...
 //   ... --closed "no action: jailbroken phones fail App Check by design" <id>
 //   --note "<text>" adds a note field. Add --dry-run to print what would change without writing. Emulator: --emulator [host:port] with a demo-* project.
