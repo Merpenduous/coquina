@@ -266,7 +266,8 @@ describe('paid month cap scales with net pack revenue', () => {
   it('index.js: the paid path reads the month doc and passes the scaled cap to decidePaid and the 80% warning', () => {
     const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.js'), 'utf8');
     // DM-4 (#142): read as the shard total outside the transaction (the pack fields stay on the base doc it includes).
-    assert.match(src, /ledger\.paidCapMicros\(await counters\.total\(db, globalRef\)\)/);
+    // (2026-12-02: the same total is kept as globalNow, which the starter's free-ceiling check reads too.)
+    assert.match(src, /const globalNow = await counters\.total\(db, globalRef\);\n\s*const monthCapMicros = ledger\.paidCapMicros\(globalNow\)/);
     assert.match(src, /accountSpentMicros: [^\n]*monthCapMicros \}\)/);
     assert.match(src, /const month = Number\(refs\.monthCapMicros\) > 0/);
     assert.doesNotMatch(src, /PAID_LIMITS\.monthlyCapDollars/);
