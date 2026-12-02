@@ -10,6 +10,7 @@ import { pantryDocs, hiddenFeatures } from '../store.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
 import { haveEverythingOffered, onlyReady, readyRunner } from '../have_everything.js';
 import { rateButton } from './rate.js';
+import { tidyLink } from './tidy.js';
 
 const fs = finderState('coquina.boxSort');
 const readyWork = readyRunner(() => import('../pantry_core.js'));
@@ -83,7 +84,7 @@ export function renderBoxFinder(main, o) {
   }
 
   add(main,
-    h('div.pillbar.ms-keep', boxPills(o.boxKey), h('div.tools', ...(o.tools || []).filter(Boolean))),
+    h('div.pillbar.ms-keep', boxPills(o.boxKey), h('div.tools', ...(o.tools || []).filter(Boolean), tidyLink(o.boxKey))),
     ...(o.above || []).filter(Boolean),
     wrap, o.bar || null, grid, ...(o.below || []).filter(Boolean));
   if (!o.loaded) grid.append(h('div.empty', o.loading || 'Loading…'));
