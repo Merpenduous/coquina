@@ -50,8 +50,28 @@ const PHRASES = ['at room temperature', 'room temperature', 'or to taste', 'to t
   'for garnish', 'for frying', 'for greasing', 'if desired', 'plus more', 'or more'];
 const HEADS = ['tomato', 'almond', 'olive'];
 
+/**
+ * Todd (2026-12-01): use the brand in shopping searches. "brand product" when the item has a brand ("lawry's seasoned
+ * salt"), the product alone otherwise; the brand is left off when the product words already hold it. The phone's
+ * grocery/brandQuery.ts brandedQuery. No second search without the brand: none had a fallback before.
+ */
+export function brandedQuery(brand, product) {
+  const b = String(brand ?? '').replace(/\s+/g, ' ').trim();
+  const q = String(product ?? '').replace(/\s+/g, ' ').trim();
+  if (!b) return q;
+  const lb = b.toLowerCase();
+  if (q.toLowerCase().includes(lb)) return q;
+  return q ? `${lb} ${q}` : lb;
+}
+
+/** The words a store's search gets for an item: its brand (if any) and its product words. */
+export const searchQuery = (item) => brandedQuery(item?.brand, productQuery(item));
+
+/** The Kroger product search's words (the cart guesses): the brand (if any) and krogerMatch's four product words. */
+export const krogerTerm = (item) => brandedQuery(item?.brand, KrogerMatch.searchTerm(item?.name ?? '') || productQuery(item));
+
 /** Plain product words for a search box: "Roma tomatoes, diced (about 2)" -> "roma tomatoes". Never blank. */
-export function searchQuery(item) {
+export function productQuery(item) {
   let s = String(item?.name || '').replace(/ /g, ' ').toLowerCase();
   s = s.replace(/\([^)]*\)?/g, ' ').split(',')[0].split(';')[0];
   for (const p of PHRASES) s = s.replace(new RegExp(`\\b${p}\\b`, 'g'), ' ');

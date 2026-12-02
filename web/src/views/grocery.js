@@ -9,6 +9,7 @@ import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, groceryKey, listOf, newGr
 import { familyToggle } from './family_toggle.js';
 import { splitAtHome, atHomeLeftovers } from '../pantry.js';
 import { chainOf, SITES, storeChoices } from '../shopping.js';
+import { groceryDetailLine } from '../pantry_containers.js';
 import { krogerStatus, krogerCart, stepShop, searchLink } from './shop.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 
@@ -47,7 +48,9 @@ function itemRow(g, stores, chain = 'other') {
         onchange: (e) => pushFields(space(), 'grocery', g.id, { checked: e.target.checked })
           .catch(() => toast("Couldn't save. Check your connection.")),
       }),
-      h('span.gname', g.name, amt ? h('span.gamt', ` ${amt}`) : null)),
+      h('span.gname', g.name, amt ? h('span.gamt', ` ${amt}`) : null,
+        // Todd (2026-12-01): the brand (and the person's note) small under the name.
+        groceryDetailLine(g) ? h('span.gbrand', groceryDetailLine(g)) : null)),
     // As the phone: the pantry's note first ("From your pantry: out"), else the recipes it came from.
     g.pantryNote ? h('span.gfrom', /^From your pantry/.test(g.pantryNote) ? g.pantryNote : `Pantry: ${g.pantryNote}`)
       : (g.fromRecipes || []).length ? h('span.gfrom', g.fromRecipes.join(', ')) : null,
@@ -229,15 +232,23 @@ async function editItem(g) {
     const amt = amountText(g.amount, g.unit, g.unitText);
     const text = h('input', { value: amt ? `${amt} ${g.name}` : g.name, maxlength: 200, required: true });
     const aisle = h('select', AISLES.map(([w, l]) => h('option', { value: w, selected: (g.category || 'OTHER') === w ? true : null }, l)));
+    // Todd (2026-12-01): the brand (used in store searches) and a note of the person's own.
+    const brand = h('input', { value: g.brand || '', maxlength: 60, placeholder: "e.g. Lawry's" });
+    const note = h('input', { value: g.note || '', maxlength: 200, placeholder: 'e.g. the big one' });
     return h('form.form', {
-      onsubmit: (e) => { e.preventDefault(); if (text.value.trim()) close({ text: text.value.trim(), category: aisle.value }); },
-    }, h('label', 'Item', text), h('label', 'Aisle', aisle),
+      onsubmit: (e) => {
+        e.preventDefault();
+        if (text.value.trim()) close({ text: text.value.trim(), category: aisle.value, brand: brand.value.replace(/\s+/g, ' ').trim() || null, note: note.value.trim() || null });
+      },
+    }, h('label', 'Item', text), h('label', 'Aisle', aisle), h('div.row.wrap', h('label', 'Brand', brand), h('label', 'Note', note)),
     h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save')));
   });
   if (!res) return;
   const amt = amountText(g.amount, g.unit, g.unitText);
   const original = amt ? `${amt} ${g.name}` : g.name;
   const fields = { category: res.category };
+  if (res.brand !== (g.brand ?? null)) fields.brand = res.brand;
+  if (res.note !== (g.note ?? null)) fields.note = res.note;
   if (res.text !== original) {
     const q = parseQuantity(res.text);
     Object.assign(fields, { name: displayName(q.name), key: groceryKey(q.name), amount: q.amount, unit: null, unitText: q.unitText });
