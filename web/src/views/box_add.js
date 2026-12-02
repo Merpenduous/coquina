@@ -5,6 +5,7 @@
 // list, picking recipes from My box for a shared box).
 import { h, dialog, toast } from '../dom.js';
 import { boxesNow, resolveBox } from '../box_choice.js';
+import { snapOn } from './add_snap.js';
 
 /** The ways in, as the app's Add a recipe lists them (Browse is the app's in-app browser: a website can't show
  *  another site inside it, so on the web it is "Import from a recipe site"). */
@@ -14,6 +15,15 @@ export const ADD_WAYS = [
   ['type', 'Type it in', 'Write your own, field by field'],
   ['file', 'Import from another app', 'Any file with recipes in it'],
 ];
+
+/** The app's Snap rows (EditRecipeScreen Choose), after Import from a recipe site. "Scan a handwritten card" needs
+ *  Advanced features; on the website reading any photo does (add_snap.js), so off, the cookbook row says so on the page. */
+export function snapWays(on) {
+  return [
+    ['snap-cookbook', 'Snap a cookbook page', on ? 'Claude reads the page; keeps the photo' : 'Needs Advanced features on the website'],
+    ...(on ? [['snap-handwritten', 'Scan a handwritten card', 'Advanced features read it; keeps the original']] : []),
+  ];
+}
 
 /** #/add for box [key], opened on [way]. */
 export const addHref = (key, way) => `#/add?to=${encodeURIComponent(key)}&from=${way}`;
@@ -29,7 +39,7 @@ export function addFab(key, o = {}) {
     const shared = target && target.kind !== 'me';
     const picked = await dialog(`Add to ${name}`, (close) => h('div.copy-to',
       h('div.pick-list.add-ways',
-        ADD_WAYS.map(([way, label, note]) => h('button.pick', { type: 'button', onclick: () => close(way) },
+        [ADD_WAYS[0], ...snapWays(snapOn()), ...ADD_WAYS.slice(1)].map(([way, label, note]) => h('button.pick', { type: 'button', onclick: () => close(way) },
           h('strong', label), h('span.muted.small', note))),
         shared && target.kind !== 'class' ? h('button.pick', { type: 'button', onclick: () => close('mine') },
           h('strong', 'Pick from My box'), h('span.muted.small', `Ctrl-click recipes in My box, then Add to ${target.kind === 'family' ? 'family' : name}`)) : null,

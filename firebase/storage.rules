@@ -4,6 +4,8 @@ rules_version = '2';
 //
 //   users/{uid}/recipes/{recipeId}/{hash}.jpg   a recipe photo of one's own
 //   users/{uid}/cooks/{logId}/{hash}.jpg        an "I made this" photo
+//   .../{hash}_384.webp, .../{hash}_768.webp     its thumbnails (2026-12-02), written ONLY by the photoThumbnails
+//                                               function next to the original; the owner reads them, nobody writes
 //   feedbackImages/{uid}/{feedbackId}/{n}.jpg   a screenshot sent with feedback (Todd, 2026-11-30): the sender
 //                                               creates it once; ONLY Todd's verified account reads it
 //
@@ -22,12 +24,19 @@ service firebase.storage {
           && docId.matches('^[A-Za-z0-9_-]{1,128}$')
           && file.matches('^[0-9a-f]{32}[.]jpg$');
       }
+      // A thumbnail the server made (functions/lib/photoThumbs.js): read-only for the owner. The server deletes it
+      // with its original, so the owner never needs to.
+      function goodThumb() {
+        return kind in ['recipes', 'cooks']
+          && docId.matches('^[A-Za-z0-9_-]{1,128}$')
+          && file.matches('^[0-9a-f]{32}_(384|768)[.]webp$');
+      }
       function goodPhoto() {
         return request.resource.contentType == 'image/jpeg'
           && request.resource.size > 0
           && request.resource.size <= 512 * 1024;
       }
-      allow get: if isOwner() && goodPath();
+      allow get: if isOwner() && (goodPath() || goodThumb());
       allow create: if isOwner() && goodPath() && goodPhoto() && resource == null;
       allow delete: if isOwner() && goodPath();
       allow list, update: if false;

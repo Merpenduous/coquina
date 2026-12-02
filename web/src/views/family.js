@@ -6,6 +6,7 @@
 // through the app's callables (createFamily, familyInvite, joinFamily, leaveFamily, familyStatus); the web never
 // writes membership itself. See coquina_flutter\.claude\handover.md "Family data model for web".
 import { h, add, toast, confirmDialog, dialog } from '../dom.js';
+import { setFamilyAdvancedOff } from '../group_writes.js';
 import { state, uid, changed } from '../store.js';
 import { renderGroups, inviteInAppSection } from './groups.js';
 import { copyAllFamilyRecipes, familyBoxCount, boxMemberCounts } from './family_box.js';
@@ -142,10 +143,38 @@ export function renderFamily(main, codeFromLink) {
       })), counts),
       iOwn && members.length > 1 ? h('p.muted.small', "As the family's owner, you can turn advanced features off for "
         + "anyone here. They can't turn them back on themselves.") : null),
+    wholeFamilySwitch(fid, f, iOwn),
     h('section.panel',
       h('h2', 'Leave the family'),
       h('p.muted', 'Your own meal plan and grocery list come back as they were. The family keeps its plan and list.'),
       h('button.btn.ghost.danger-text', { onclick: () => leave(f, members.length) }, `Leave ${f.name || 'the family'}`)));
+}
+
+/** The app's "Advanced features for the whole family" (families/{fid}.advancedOff; firestore.rules let only the owner
+ *  change it): off hides the AI helpers for everyone in the family, the owner included. Others see how it stands. */
+function wholeFamilySwitch(fid, f, iOwn) {
+  const off = f.advancedOff === true;
+  const note = (off ? "Off for everyone in the family, you included. Nothing is sent from anyone's phone."
+    : 'On. Turning this off hides clean up, simplify, organize and the rest for everyone in the family, you included.')
+    + (iOwn ? '' : " Only the family's owner can change this.");
+  return h('section.panel',
+    h('label.switch-row.flush',
+      h('span.switch-text', h('strong', 'Advanced features for the whole family'), h('span.muted.small', note)),
+      iOwn ? h('input', { type: 'checkbox', role: 'switch', checked: !off, 'aria-label': 'Advanced features for the whole family',
+        onchange: (e) => setWholeFamily(fid, e.currentTarget) }) : h('strong.muted', off ? 'Off' : 'On')));
+}
+
+async function setWholeFamily(fid, input) {
+  const on = input.checked;
+  input.disabled = true;
+  try {
+    await setFamilyAdvancedOff(fid, !on);
+    toast(on ? 'Advanced features are on for the family.' : 'Advanced features are off for everyone in the family.');
+  } catch (e) {
+    input.checked = !on;
+    toast(errText(e, "Couldn't change that. Try again."));
+  }
+  input.disabled = false;
 }
 
 async function copy(text) {

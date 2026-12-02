@@ -5,12 +5,14 @@ import { state, changed, hiddenFeatures } from '../store.js';
 import { signOutNow, deleteAccountNow, providerOf, call, saveAdvanced, saveExperience } from '../firebase.js';
 import { Experience, EXPERIENCE_FEATURES, EXPERIENCE_PRESETS } from '@coquina/core-src/settings/experience';
 import { AdvancedFeatures } from '@coquina/core-src/cloud/advancedFeature';
-import { advancedSettings, encodeAdvancedOff, ownerTurnedOff, actionsLine, ADVANCED_FEATURES } from '../model.js';
+import { FamilyOwners } from '@coquina/core-src/cloud/advancedAccount';
+import { readStartBox, saveStartBox, startBoxOptions, startBoxShown } from '../start_box.js';
+import { advancedSettings, encodeAdvancedOff, actionsLine, ADVANCED_FEATURES } from '../model.js';
 import { browserSavingPanel } from './browser_saving.js';
 import { exportPanel } from './export_panel.js';
 import { LOCAL_SEGMENTS, clearLocal } from '../localstore.js';
 import { unitSystem, setUnitSystem } from '../recipe_page.js';
-import { blockedPanel } from './safety.js';
+import { blockedPeoplePanel } from '../safety.js';
 import { yourFeedbackPanel } from './your_feedback.js';
 
 // getQuota's answer for the signed-in person (Todd, 2026-11-30: the same count as the app's Settings > Your actions).
@@ -38,7 +40,7 @@ function advancedPanel(u) {
   const s = advancedSettings(state.advanced);
   const save = (next) => saveAdvanced(u.uid, { enabled: next.enabled, off: encodeAdvancedOff(next.off) })
     .catch(() => toast("Couldn't save that. Check your connection and try again."));
-  const blocked = ownerTurnedOff(state.family, u.uid);
+  const blocked = FamilyOwners.blocks(state.family, u.uid); // the owner's switch for you, or the whole family's
   const on = blocked ? false : s.enabled;
   return h('section.panel',
     h('h2', 'Advanced features'),
@@ -107,6 +109,23 @@ function unitsPanel() {
     })));
 }
 
+/** Settings > Recipe box on startup (the app's DefaultBoxRow): where Recipes opens. In this browser only, as the app's
+ *  is per phone. Hidden while Experience hides Groups (Recipes is then always My box). */
+function startBoxPanel() {
+  if (hiddenFeatures().has('groups')) return null;
+  const b = { family: !!(state.familyId && state.family), classes: [...(state.groups?.values() || [])].sort((x, y) => (x.name || '').localeCompare(y.name || '')) };
+  const options = startBoxOptions(b);
+  if (options.length < 2) return null;
+  const shown = startBoxShown(readStartBox(), b);
+  const label = options.find((o) => o.value === shown)?.label || 'My box';
+  return h('section.panel',
+    h('h2', 'Recipe box on startup'),
+    h('label.start-box',
+      h('span.muted.small', `${label}. Coquina opens Recipes on it each time you visit. In this browser only; the app on your phone has its own setting.`),
+      h('select', { 'aria-label': 'Recipe box on startup', onchange: (e) => { saveStartBox(e.currentTarget.value); changed(); } },
+        options.map((o) => h('option', { value: o.value, selected: o.value === shown ? true : null }, o.label)))));
+}
+
 export const LEGAL = {
   privacy: 'https://recipe-14bb2.web.app/privacy',
   terms: 'https://recipe-14bb2.web.app/terms',
@@ -123,14 +142,14 @@ export function renderAccount(main) {
       h('p.muted', `With ${provider === 'apple.com' ? 'Apple' : provider === 'google.com' ? 'Google' : 'your account'}. `
         + 'This is the same account as the Coquina app: changes here show up on your phone, and the other way round.'),
       h('button.btn.ghost', { onclick: () => signOutNow() }, 'Sign out')),
+    startBoxPanel(),
     browserSavingPanel(),
     exportPanel(),
     experiencePanel(u),
     unitsPanel(),
     advancedPanel(u),
-    // The app's Settings > Blocked people and Your feedback (P85). One Blocked people list: views/safety.js and
-    // ../safety.js both follow users/{uid}/blocked live, so an Unblock here also shows on the recipe pages.
-    blockedPanel(u.uid),
+    // The app's Settings > Blocked people and Your feedback (P85). One block list for the whole site (block_list.js).
+    blockedPeoplePanel(),
     yourFeedbackPanel(u.uid),
     h('section.panel',
       h('h2', 'Privacy'),

@@ -5,12 +5,14 @@
 // for the owner in My box, as in the app); a Cooking Class group as a copy shared by you (as Copy to does).
 import { h, add, toast } from '../dom.js';
 import { state, uid } from '../store.js';
-import { auth, createDoc } from '../firebase.js';
-import { newRecipeFields, ingredientsFromText, stepsFromText, ingredientsToText, stepsToText } from '../model.js';
+import { auth, pushFields, uploadRecipePhoto } from '../firebase.js';
+import { newId, newRecipeFields, ingredientsFromText, stepsFromText, ingredientsToText, stepsToText } from '../model.js';
 import { filePanel } from './add_file.js';
 import { importToBox } from './family_box.js';
 import { copyToGroup } from './copy_to.js';
 import { boxesNow, boxHref, resolveBox, shownBox, targetsOf } from '../box_choice.js';
+import { photoRow } from './add_photo.js';
+import { snapPanel, setSnapMode } from './add_snap.js';
 
 const ui = { draft: null, busy: false, url: '', dest: 'me', to: null, paste: '' };
 let destHolder = null;
@@ -42,6 +44,20 @@ export function refreshAdd() {
   if (destHolder?.isConnected) destHolder.replaceChildren(destRow());
   for (const b of document.querySelectorAll('button[data-save-label]')) b.textContent = saveLabel();
   for (const b of document.querySelectorAll('button[data-file-go]')) b.relabel?.();
+  // The photo and the duplicate check are My box's (a shared box keeps its own photos and checks its own copies).
+  const mine = photoHere();
+  for (const el of document.querySelectorAll('[data-photo-row]')) el.hidden = !mine;
+  for (const el of document.querySelectorAll('[data-dup-note]')) el.hidden = destination().target.kind !== 'me' || !el.textContent;
+}
+
+/** A photo can be added here: saving to My box, with cloud saving (a browser-only save has no Storage). */
+const photoHere = () => destination().target.kind === 'me' && !state.browserSaving;
+
+/** The app's duplicate check (add_core.js, core DuplicateChecker) of [fields] against My box: {id, title, reason} | null. */
+async function duplicateIn(fields) {
+  const { duplicateOf, duplicateLine } = await import('../add_core.js');
+  const dup = duplicateOf(fields, state.recipes.values());
+  return dup && { ...dup, line: duplicateLine(dup) };
 }
 
 function saveLabel() {
@@ -49,8 +65,9 @@ function saveLabel() {
   return target.kind === 'me' ? 'Save to my recipe box' : `Save to ${target.label}`;
 }
 
-/** Saves [fields] (one recipe) where the person is adding to; returns the page to open after. */
-async function saveTo(fields) {
+/** Saves [fields] (one recipe) where the person is adding to, with [photo] (JPEG bytes) in My box; returns the page to
+ *  open after. */
+async function saveTo(fields, photo = null) {
   const { target, fallback } = destination();
   if (target.kind === 'family' || target.kind === 'friends') {
     const said = await importToBox([fields], null, target.kind === 'friends' ? target.id : null);
@@ -61,24 +78,27 @@ async function saveTo(fields) {
     toast(await copyToGroup(target.id, fields), { ms: 8000 });
     return boxHref(target);
   }
-  const id = await createDoc(uid(), 'recipes', fields);
+  const id = newId();
+  if (photo) {
+    // The app's photo backup path (users/{uid}/recipes/{id}/{hash}.jpg) and photoRef, as the recipe page's Edit does.
+    try {
+      fields = { ...fields, photoRef: await uploadRecipePhoto(uid(), id, photo), photo: null };
+    } catch {
+      toast("Couldn't upload the photo. The recipe is saved; add the photo again with Edit.", { ms: 8000 });
+    }
+  }
+  await pushFields(uid(), 'recipes', id, fields);
   toast(fallback ? `Saved "${fields.title}" to your recipe box. ${fallback}` : `Saved "${fields.title}" to your recipe box`, { ms: fallback ? 8000 : 4000 });
   return `#/recipe/${encodeURIComponent(id)}`;
 }
 
 async function fetchRecipe(link) {
+  // The app's own importer (link_import.js, a chunk): JSON-LD, then microdata, then the page reader, in the app's words.
   const token = await auth.currentUser?.getIdToken();
-  const res = await fetch(`/api/import?url=${encodeURIComponent(link)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  const body = await res.json().catch(() => ({}));
-  if (res.ok && body.recipe) return body.recipe;
-  const why = {
-    signin: 'Please sign in again, then try once more.',
-    url: "That doesn't look like a web address. Paste the whole link, starting with https://",
-    fetch: "That site wouldn't let Coquina read the page (some sites only allow people in a browser). Copy the recipe from the page and paste it into the form below.",
-    nothtml: "That link isn't a web page.",
-    norecipe: "That page has no recipe information Coquina can read. You can type the recipe in below instead.",
-  }[body.error] || "Couldn't read that page. Try again, or type the recipe in below.";
-  throw new Error(why);
+  const { importLink } = await import('../link_import.js');
+  const r = await importLink(link, { token });
+  if (r.recipe) return r.recipe;
+  throw new Error(r.message);
 }
 
 /** The editable draft form; [src] is an imported recipe or empty. */
@@ -88,7 +108,7 @@ function draftForm(main, src) {
     prep: src.prepMinutes ?? '', cook: src.cookMinutes ?? '', courses: src.courses || [],
     ingredients: Array.isArray(src.ingredients) ? src.ingredients.join('\n') : '',
     steps: Array.isArray(src.steps) ? stepsToText(src.steps.map((s) => (typeof s === 'string' ? { text: s } : s))) : '',
-    notes: '', tags: (src.tags || []).join(', '),
+    notes: src.notes || '', tags: (src.tags || []).join(', '),
   };
   const field = (label, el) => h('label', label, el);
   const title = h('input', { value: d.title, maxlength: 200, required: true, 'data-keep': 'add-title' });
@@ -98,12 +118,32 @@ function draftForm(main, src) {
   const cook = h('input', { type: 'number', min: 0, max: 10000, value: d.cook, placeholder: 'min', 'data-keep': 'add-cook' });
   const ings = h('textarea', { rows: 10, value: d.ingredients, placeholder: '2 cups flour\n1 tsp salt\n\nFor the glaze:\n1 cup powdered sugar', 'data-keep': 'add-ings' });
   const steps = h('textarea', { rows: 10, value: d.steps, placeholder: 'One step per line', 'data-keep': 'add-steps' });
-  const notes = h('textarea', { rows: 2, value: d.notes, 'data-keep': 'add-notes' });
+  const notes = h('textarea', { rows: d.notes ? 4 : 2, value: d.notes, 'data-keep': 'add-notes' });
   const tags = h('input', { value: d.tags, placeholder: 'comma, separated', 'data-keep': 'add-tags' });
   const courses = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'].map((c) =>
     h('label.check', h('input', { type: 'checkbox', value: c, checked: d.courses.includes(c) }), c[0] + c.slice(1).toLowerCase()));
   const save = h('button.btn', { type: 'submit', 'data-save-label': '' }, saveLabel());
   const n = (el) => { const v = parseInt(el.value, 10); return Number.isInteger(v) && v > 0 ? v : null; };
+  // The app's Check screen: "You already saved this page as …" / "This looks like …. Save it anyway?" (My box only).
+  // Shown as soon as an imported, pasted or snapped recipe opens; a typed one is checked on Save, which then waits for
+  // a second press ("Save anyway").
+  const dupNote = h('p.note.warn', { role: 'status', hidden: true, 'data-dup-note': '' });
+  let warned = null;
+  const warn = (dup) => {
+    dupNote.textContent = dup ? dup.line : '';
+    dupNote.hidden = !dup || destination().target.kind !== 'me';
+  };
+  const fieldsNow = () => newRecipeFields({
+    title: title.value, description: desc.value.trim(), servings: n(servings), prepMinutes: n(prep), cookMinutes: n(cook),
+    yieldText: src.yieldText || null, photo: src._photo === 'remove' ? null : src.photo || null, sourceUrl: src.sourceUrl || null,
+    sourceName: src.sourceName || null, ingredients: ingredientsFromText(ings.value), steps: stepsFromText(steps.value),
+    notes: notes.value.trim(), tags: tags.value.split(',').map((t) => t.trim()).filter(Boolean),
+    courses: courses.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => i.value),
+    totalMinutes: src.totalMinutes || null,
+  }, Date.now());
+  if (d.title) {
+    duplicateIn(fieldsNow()).then((dup) => { if (dup) { warned = dup.id; warn(dup); } }).catch(() => {});
+  }
 
   return h('form.form.add-form', {
     onsubmit: async (e) => {
@@ -111,15 +151,20 @@ function draftForm(main, src) {
       if (!title.value.trim()) { title.focus(); return; }
       save.disabled = true;
       try {
-        const fields = newRecipeFields({
-          title: title.value, description: desc.value.trim(), servings: n(servings), prepMinutes: n(prep), cookMinutes: n(cook),
-          yieldText: src.yieldText || null, photo: src.photo || null, sourceUrl: src.sourceUrl || null,
-          sourceName: src.sourceName || null, ingredients: ingredientsFromText(ings.value), steps: stepsFromText(steps.value),
-          notes: notes.value.trim(), tags: tags.value.split(',').map((t) => t.trim()).filter(Boolean),
-          courses: courses.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => i.value),
-          totalMinutes: src.totalMinutes || null,
-        }, Date.now());
-        const next = await saveTo(fields);
+        const mine = destination().target.kind === 'me';
+        if (mine) {
+          const dup = await duplicateIn(fieldsNow()).catch(() => null);
+          if (dup && dup.id !== warned) {
+            warned = dup.id;
+            warn(dup);
+            save.textContent = 'Save anyway';
+            save.disabled = false;
+            dupNote.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+          }
+        }
+        const fields = fieldsNow();
+        const next = await saveTo(fields, photoHere() && src._photo instanceof Uint8Array ? src._photo : null);
         ui.draft = null; ui.url = ''; ui.paste = '';
         location.hash = next;
       } catch (err) {
@@ -129,7 +174,10 @@ function draftForm(main, src) {
       }
     },
   },
-  src.photo ? h('img.add-photo', { src: src.photo, alt: '', referrerpolicy: 'no-referrer' }) : null,
+  src.note ? h('p.note', src.note) : null,
+  dupNote,
+  photoHere() ? photoRow(src, () => title.value)
+    : src.photo && src._photo !== 'remove' ? h('img.add-photo', { src: src.photo, alt: '', referrerpolicy: 'no-referrer' }) : null,
   field('Title', title), field('Short description', desc),
   h('div.row.wrap', field('Servings', servings), field('Prep minutes', prep), field('Cook minutes', cook)),
   h('fieldset', h('legend', 'Meals'), h('div.row.wrap', courses)),
@@ -147,6 +195,7 @@ export function renderAdd(main, params = null) {
   const wanted = to || shownBox();
   if (ui.to !== wanted) { ui.to = wanted; ui.dest = wanted; }
   const from = params?.get('from') || null;
+  if (from === 'snap-cookbook' || from === 'snap-handwritten') setSnapMode(from.slice(5));
   const link = h('input', { type: 'url', placeholder: 'https://… a recipe page', value: ui.url, 'aria-label': 'Recipe link', 'data-keep': 'add-url' });
   const status = h('p.muted', { role: 'status' });
   const go = h('button.btn', { type: 'submit' }, 'Get recipe');
@@ -204,10 +253,17 @@ export function renderAdd(main, params = null) {
     h('h2', ui.draft ? 'Check and save' : 'Or type it in'),
     holder);
   const filePart = filePanel(() => destination());
-  // The + menu's choice comes first, right under "Adding to" (the rest stay below, in the usual order).
-  const parts = { link: linkPanel, paste: pastePanel, file: filePart, type: typePanel };
-  const order = ['link', 'paste', 'file', 'type'];
-  const first = parts[from] ? from : 'link';
+  // Snap a cookbook page / Scan a handwritten card (add_snap.js): the answer opens in the form below to check.
+  const snapPart = snapPanel((src) => {
+    ui.draft = src;
+    showDraft(src);
+    holder.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  // The + menu's choice comes first, right under "Adding to" (the rest stay below, in the app's order).
+  const parts = { link: linkPanel, snap: snapPart, paste: pastePanel, file: filePart, type: typePanel };
+  const order = ['link', 'snap', 'paste', 'file', 'type'];
+  const want = from?.startsWith('snap-') ? 'snap' : from;
+  const first = parts[want] ? want : 'link';
   add(main,
     h('p.crumb', h('a', { href: boxHref(destination().target) }, '← Recipes')),
     h('div.page-head', h('h1', 'Add a recipe')),

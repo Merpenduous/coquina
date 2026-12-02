@@ -1,0 +1,31 @@
+# Log-based metric for the App Check monitor (functions/lib/appCheck.js, docs/APP_CHECK.md step 2). Todd creates it
+# once (it changes nothing in the app; the lines it counts are already logged, and a counter this small stays inside
+# Cloud Monitoring's free monthly metric allotment):
+#
+#   gcloud logging metrics create coquina_appcheck_unverified --project recipe-14bb2 \
+#     --config-from-file firebase/tools/appcheck-metric.yaml
+#
+# Counts every callable request that arrived WITHOUT a valid App Check token, labelled by callable (fn), why
+# (appcheck = missing | invalid), where from (client = app | web) and what happened (action = allowed | rejected).
+# Chart it in Monitoring > Metrics Explorer: logging/user/coquina_appcheck_unverified, grouped by fn and client, next to
+# run.googleapis.com/request_count for the same services (the total).
+description: Coquina callables called without a valid App Check token (marker coquina.appcheck)
+filter: >-
+  resource.type="cloud_run_revision" AND jsonPayload.message="coquina.appcheck"
+labelExtractors:
+  fn: EXTRACT(jsonPayload.fn)
+  appcheck: EXTRACT(jsonPayload.appcheck)
+  client: EXTRACT(jsonPayload.client)
+  action: EXTRACT(jsonPayload.action)
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64
+  labels:
+    - key: fn
+      description: callable name (FUNCTION_TARGET)
+    - key: appcheck
+      description: missing or invalid
+    - key: client
+      description: app or web (Origin header present)
+    - key: action
+      description: allowed (monitor) or rejected (enforced)

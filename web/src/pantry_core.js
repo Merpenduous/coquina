@@ -114,3 +114,52 @@ export function makePantryItem(id, name, category, bars, now) {
 
 /** "Count it": one each for several containers, one if there is any, none if it is out. */
 export const countedFields = (p) => countFields(p.level === 'OUT' ? 0 : (p.containers?.length ?? 0) > 1 ? p.containers.length : 1);
+
+// ------------------------------------------------------------------------------------------------ Add to the pantry
+// The app's Add dialog (PantryScreens.tsx PantryItemDialog, Todd 2026-12-01: "have a field for quantity and another for
+// note"): Brand, Size and Note boxes, the size read by PantryPackage.typed, and a name already in the pantry (the app's
+// pantryDuplicateOf: Egg and Eggs are the same thing) warns with "Add anyway" instead of being refused. And the
+// "Probably low: ... Add to list?" card (PantryDraw.probablyLow through pantryView). Imported here, at the end, so this
+// file's import block stays as it was.
+import { editedPantryItem, pantryCategoryLabel } from '@coquina/core-src/pantry/pantryScreen';
+import { pantryDuplicateOf } from '@coquina/core-src/grocery/groceryList';
+
+export const PANTRY_ADD_WORDS = {
+  title: 'Add to the pantry',
+  brand: 'Brand (optional)',
+  brandHint: "like Lawry's",
+  size: 'Size (optional)',
+  sizeHint: 'like 500 g',
+  sizeNote: 'Cooking takes what each recipe uses from it.',
+  sizeBad: 'Like 500 g, 1 l or 16 oz',
+  note: 'Note (optional)',
+  add: 'Add',
+  addAnyway: 'Add anyway',
+};
+
+/** The category a new item gets: the one picked, else the app's guess (the website's "Pick for me"). */
+export const addCategory = (name, picked) => picked || SpiceStarter.categoryOf(String(name || '').trim());
+
+/** The Size box: true when something is typed that isn't a size (the app turns the box red and won't add). */
+export const sizeBad = (text) => String(text || '').trim() !== '' && PantryPackage.typed(String(text)) === null;
+
+/** "You already have Eggs in Fridge." for a name the pantry already has (any of [items], core PantryItems), else null. */
+export function addDuplicateLine(items, name, category) {
+  const dup = pantryDuplicateOf(items, String(name || ''), category);
+  return dup === null ? null : `You already have ${dup.name} in ${pantryCategoryLabel(dup.category)}.`;
+}
+
+/**
+ * The new item from the Add dialog, as the app saves it (newPantryItem, then editedPantryItem with the brand, size and
+ * note): null when the name is blank or the size can't be read.
+ */
+export function addedPantryItem(id, { name, category, bars, size = '', brand = '', note = '' }, now) {
+  if (sizeBad(size)) return null;
+  const fresh = makePantryItem(id, name, category || null, bars, now);
+  if (fresh === null) return null;
+  const pack = String(size || '').trim() === '' ? null : PantryPackage.typed(String(size));
+  return editedPantryItem(fresh, fresh.name, fresh.category, pack, String(brand || ''), String(note || '')) ?? fresh;
+}
+
+/** The Probably low card's line: "cumin, flour. Add to list?" (the app lower-cases the names). */
+export const probablyLowLine = (low) => `${low.map((it) => it.name.toLowerCase()).join(', ')}. Add to list?`;

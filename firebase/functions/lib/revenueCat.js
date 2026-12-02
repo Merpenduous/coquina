@@ -49,11 +49,16 @@ async function applyRevenueCatEvent(db, event, { resolveUid = existingUid } = {}
       tx.set(purchaseRef, { ...record, unassigned: true }, { merge: true });
       return { status: 'unassigned', id };
     }
-    tx.set(purchaseRef, record, { merge: true });
     // Todd 2026-12-01 ("add a $5 limit to testers"): a test purchase (SANDBOX: TestFlight, nobody is charged) still
     // credits its actions, so testers can try the features, but is marked (testBought / testRefunded) and never
     // raises the app-wide caps. bought still counts it, as before (cloud sync is unchanged; see the PR).
     const test = ledger.isTestEnvironment(event.environment) || ledger.isTestEnvironment(existing && existing.environment);
+    // DB review CP-1: a real purchase's net revenue raises this month's paid cap (ledger.paidCapMicros). It is kept on
+    // the purchase (netMicros), so a refund, or a reversed refund, moves the month by exactly that much.
+    const net = test || plan.delta === 0 ? 0
+      : (action === 'credit' ? ledger.netRevenueMicros(event) : Math.max(0, Number(existing && existing.netMicros) || 0));
+    if (action === 'credit' && !test && plan.delta > 0) record.netMicros = net;
+    tx.set(purchaseRef, record, { merge: true });
     if (plan.delta !== 0) {
       const field = plan.delta > 0 ? 'bought' : 'refunded';
       const change = {
@@ -66,6 +71,7 @@ async function applyRevenueCatEvent(db, event, { resolveUid = existingUid } = {}
       if (!test) {
         tx.set(globalRef, { packActions: FieldValue.increment(plan.delta),
           bonusMicros: FieldValue.increment(Math.sign(plan.delta) * ledger.bonusMicrosFor(Math.abs(plan.delta))),
+          packNetMicros: FieldValue.increment(Math.sign(plan.delta) * net),
           month: quota.monthKey(now) }, { merge: true });
       }
     }

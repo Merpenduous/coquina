@@ -213,6 +213,15 @@ test('switches: the account\'s own, the family owner\'s per-member switch and th
   assert.equal(AI.standardizeOffered({ advanced: true, own: true, doc: { ingredients: [] } }), false);
   assert.equal(AI.standardizeOffered({ advanced: true, own: false, doc: soup }), false);
   assert.equal(AI.standardizeOffered({ advanced: true, own: true, doc: soup }), true);
+  // Experience > Advanced features > "Simplify and standardize" off (coquina-app#176): no Simplify card, no Standardize.
+  const simplifyOff = AI.advancedOffSet({ off: 'simplify' });
+  assert.equal(AI.simplifyOffered({ advanced: true, off: simplifyOff }), false);
+  assert.equal(AI.simplifyOffered({ advanced: true, off: AI.advancedOffSet(null) }), true);
+  assert.equal(AI.simplifyOffered({ advanced: false, off: AI.advancedOffSet(null) }), false);
+  assert.equal(AI.simplifyOffered({ advanced: true, off }), true, 'adapt and snap off leave Simplify on');
+  assert.equal(AI.standardizeOffered({ advanced: true, off: simplifyOff, own: true, doc: soup }), false);
+  assert.equal(AI.standardizeOffered({ advanced: true, off, own: true, doc: soup }), true);
+  assert.equal(AI.adaptOffered({ advanced: true, off: simplifyOff, own: true }), true, 'Adapt has its own switch');
   assert.equal(AI.getActionsLink(null), null);
   assert.equal(AI.getActionsLink({ used: 0, limit: 0, plus: false, plusSource: 'NONE', usedToday: null, dailyLimit: null, balance: 0 }), 'button');
   assert.equal(AI.getActionsLink({ used: 0, limit: 5, plus: false, plusSource: 'NONE', usedToday: null, dailyLimit: null, balance: 5 }), 'link');

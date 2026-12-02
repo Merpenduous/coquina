@@ -17,7 +17,7 @@ import { reportDialog, SafetyText } from '../safety.js';
 import { ContentReports } from '@coquina/core-src/safety/safety';
 import {
   makeWebAi, browserFiles, AI_CONSENT, AiWords, FunctionsAiGateway, SIMPLIFY_STRENGTHS, strengthLabel, strengthOf,
-  advancedOn, advancedOffSet, adaptOffered, standardizeOffered, getActionsLink, savedUsable, simplifyCardLine,
+  advancedOn, advancedOffSet, adaptOffered, simplifyOffered, standardizeOffered, getActionsLink, savedUsable, simplifyCardLine,
   compareTitle, madeByOf, simplifyRecipe, withSimplifiedBy, standardizeRecipe, standardizedFields, restoredFields,
   StandardizeIngredients,
 } from '../ai_core.js';
@@ -122,17 +122,19 @@ const redraw = () => dispatchEvent(new HashChangeEvent('hashchange'));
 /**
  * The AI parts of the recipe page for [r] (what it shows; a shared recipe with your marks on it), [host] (null = your
  * own) and [v] (the page's remembered state: simplified, simplifying, undo, standardizing, stdUndo, localSteps).
- * Answers { advanced, ings, steps, more }: elements for under the ingredient and step headings, and the More rows.
+ * Answers { advanced, simplifyOn, ings, steps, more }: elements for under the ingredient and step headings, and the
+ * More rows. simplifyOn: Simplify and Standardize are offered (Experience's "Simplify and standardize" switch, #176).
  */
 export function aiParts(r, host, v) {
   const advanced = advancedNow();
-  if (!advanced) return { advanced, ings: null, steps: null, more: [] };
+  if (!advanced) return { advanced, simplifyOn: false, ings: null, steps: null, more: [] };
   const own = !host;
   const off = advancedOffSet(state.advanced);
-  const ings = standardizeOffered({ advanced, own, doc: r }) ? standardizeLink(r, v) : null;
+  const simplifyOn = simplifyOffered({ advanced, off });
+  const ings = standardizeOffered({ advanced, off, own, doc: r }) ? standardizeLink(r, v) : null;
   const more = adaptOffered({ advanced, off, own })
     ? [['Adapt to my preferences', '⚙', () => { location.hash = `#/adapt/${encodeURIComponent(r.id)}`; }]] : [];
-  return { advanced, ings, steps: simplifySection(r, host, v), more };
+  return { advanced, simplifyOn, ings, steps: simplifyOn ? simplifySection(r, host, v) : null, more };
 }
 
 /** The doc to work on: your own recipe as it is now, or what the page shows. */

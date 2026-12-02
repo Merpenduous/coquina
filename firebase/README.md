@@ -7,7 +7,7 @@ Nothing in this folder has been deployed. Deploying rules or functions needs Tod
 |---|---|
 | `firebase.json`, `.firebaserc` | Emulator ports: auth 9099, Firestore 8080, Functions 5001, Storage 9199, UI 4000 |
 | `firestore.rules` | Security rules (own data, entitlements, usage, family allowlist, groups, meal trains, public summaries) |
-| `storage.rules` | Photo backup (0.2.12): `users/{uid}/{recipes\|cooks}/{id}/{32 hex}.jpg`, owner get/create/delete only, image/jpeg up to 512 KB, never overwritten, no listing at all, everything else denied. Tests: `test/storage.rules.test.js` |
+| `storage.rules` | Photo backup (0.2.12): `users/{uid}/{recipes\|cooks}/{id}/{32 hex}.jpg`, owner get/create/delete only, image/jpeg up to 512 KB, never overwritten, no listing at all, everything else denied. Thumbnails beside them (`{32 hex}_384.webp`, `_768.webp`, 2026-12-02; written only by the `photoThumbnails` function): owner get only. Tests: `test/storage.rules.test.js` |
 | `functions/` | Cloud Functions v2, plain JavaScript, Node 22: `aiRequest`, `getQuota`, `deleteAccount` |
 | `functions/config.js` | **All AI limits in one place**: free 30, Plus 300, app-wide 2000 a month (UTC months); soft daily caps free 15, Plus 60 (UTC days) |
 | `test/` | `unit.test.js` (no emulator), `rules.test.js`, `functions.test.js`, `deleteAccount.test.js` (emulator; they skip without it) |
@@ -15,6 +15,7 @@ Nothing in this folder has been deployed. Deploying rules or functions needs Tod
 | `tools/feedback-digest.js` | READ-ONLY: `feedback/*` -> `Recipe/Outputs/feedback/feedback.md` (by status, then type, newest first, with ids). Real: `with-deployer.ps1 node tools/feedback-digest.js --project recipe-14bb2` (only that id). Emulator: `--project demo-coquina --emulator [host:port]`. Tests: `test/feedbackDigest.test.js` |
 | `tools/migrate-brand-field.js` | ONE-TIME (Todd 2026-12-01, after coquina-app#150): moves brands and package sizes out of `users/*/pantry` notes into `brand` / `quantity` (the phone's rule, `tools/lib/pantry-note-split.js`). Dry run by default (counts only): `with-deployer.ps1 node tools/migrate-brand-field.js --project recipe-14bb2`; write with `--apply --confirm recipe-14bb2`. Idempotent. Emulator: `--project demo-coquina --emulator [host:port]`. Tests: `test/migrateBrandField.test.js` |
 | `tools/ai-costs.js` | READ-ONLY (2026-12-01): the AI cost ledger `aiCosts/{YYYY-MM}` (+ `/people/{uid}`, written by `functions/lib/costLog.js` on every model call and Cook mode voice read) and the spend limit's counter -> `Recipe/Outputs/costs/ai-costs-<month>.md`: limit used, month-end pace, by feature with cost per recipe, by payer, by day, top accounts with email. Real: `with-deployer.ps1 node tools/ai-costs.js --project recipe-14bb2 [--month YYYY-MM] [--top N]`. Emulator: `--project demo-coquina --emulator [host:port]`. Tests: `test/aiCosts.test.js` |
+| `tools/backfill-photo-thumbs.js` | ONE-TIME, safe to re-run (2026-12-02, photos ready for scale): the 384 / 768 px WebP thumbnails (`functions/lib/photoThumbs.js`, made by the `photoThumbnails` Storage trigger for new photos) for photos uploaded before the trigger. Dry run by default (COUNTS ONLY: originals, missing a thumbnail): `with-deployer.ps1 node tools/backfill-photo-thumbs.js --project recipe-14bb2`; write with `--write --confirm recipe-14bb2`; `--prefix users/` or `families/` for one half. Emulator: `--project demo-coquina --emulator [host:port]`. Tests: `test/photoThumbs.test.js` |
 | `test/feedback.rules.test.js` | `feedback/{id}`: anyone creates with the exact schema (type bug/idea/other, message 1..2000, uid = signer or null, email null or token email, createdAt = request.time, status "new"); no client read/update/delete |
 
 ## Run
@@ -28,8 +29,10 @@ firebase emulators:start                             # leave running for the app
 Use the global `firebase` command, never `npx firebase-tools`. Only one emulator suite can hold the ports at a time.
 
 ## Callables
-- `aiRequest({kind, payload})`: sign-in required; App Check enforced in production (`enforceAppCheck` is off only
-  when `FUNCTIONS_EMULATOR` is set, because the emulator build has no App Check). `kind` is one of
+- App Check, every callable: MONITOR mode since 2026-12-02. Requests without a valid token are logged
+  (`coquina.appcheck`) and allowed; one switch in `functions/config.js` (`APP_CHECK`) enforces later, globally or per
+  callable. Steps: `../docs/APP_CHECK.md`.
+- `aiRequest({kind, payload})`: sign-in required. `kind` is one of
   `simplify, ask, substitute, tags, remix, mealplan, cleanup, mealtrain, organize, tidy` (`organize` and `tidy`
   answers are also checked against the payload in `functions/lib/aiGuards.js`); `payload` is a JSON string up to 20,000
   characters. A Firestore transaction reads `usage/{uid}_{YYYY-MM}`, the person's identity counter

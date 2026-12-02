@@ -10,7 +10,7 @@ import { h, add, toast, dialog } from '../dom.js';
 import { state, changed, uid, space, hiddenFeatures, pantrySide, setPantrySide, pantryOwner, pantryDocs, inFamilySpace } from '../store.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId } from '../model.js';
-import { addItems, itemFields, itemFromPantry } from '../grocery_core.js';
+import { addItems, itemFields, itemFromPantry, pantryItemsToList } from '../grocery_core.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 
 let core = null; // pantry_core.js once loaded
@@ -81,6 +81,8 @@ export function renderPantry(main) {
     !items.length && family ? familyEmpty() : null,
     starterOn && ((!items.length && !family) || ui.starterOpen) ? starterPanel(items) : null,
     !items.length && !family && !starterOn ? h('div.empty', 'Your pantry is empty. Add what is in your kitchen with + Add.') : null,
+    // The app's "Probably low" card (PantryScreens.tsx): not while searching.
+    items.length && !ui.q.trim() && view.probablyLow.length ? lowCard(view.probablyLow) : null,
     items.length && !nothing ? selectionBar(items) : null,
     // Todd (2026-12-01): "category, then boxes that fill in a grid left to right, top to bottom, then next category";
     // A-Z is one grid with no headings. Every card is the same size (style.css .pantry-grid).
@@ -327,6 +329,28 @@ function toGrocery(item) {
     .catch(() => toast("Couldn't add it. Check your connection."));
 }
 
+/** "Probably low: cumin, flour. Add to list?" with one Add (the app's NoteCard), for items used three times or more since
+ *  they were last filled and still marked Full or Half (core PantryDraw.probablyLow, through pantryView). */
+function lowCard(low) {
+  return h('div.note.warn.low-card', { role: 'status' },
+    h('span', h('strong', 'Probably low:'), ` ${core.probablyLowLine(low)}`),
+    h('button.btn.small', { type: 'button', onclick: (e) => { e.currentTarget.disabled = true; lowToList(low); } }, 'Add'));
+}
+
+/** The card's Add: every low item onto the grocery list, the same list Add to list uses for one (toGrocery), merged
+ *  the same way (grocery_core.js pantryItemsToList: an item already waiting on that list merges into its line). */
+function lowToList(low) {
+  const own = pantrySide() === 'me' && inFamilySpace();
+  const writes = pantryItemsToList(own ? [] : [...state.grocery.values()], low, { own });
+  const n = String(low.length);
+  const save = own
+    ? Promise.all(writes.map((w) => createDoc(uid(), 'grocery', w.fields)))
+    : Promise.all(writes.map((w) => pushFields(space(), 'grocery', w.id, w.fields)));
+  save.then(() => toast(own ? `Added ${n} to your own list. Switch the List page to Me to see it.`
+      : inFamilySpace() ? `Added ${n} to the family list.` : `Added ${n} to your list.`))
+    .catch(() => toast("Couldn't add them all. Check your connection."));
+}
+
 function remove(item) {
   deleteDoc(owner(), 'pantry', item.id).then(() => toast(`Removed ${item.name}`, {
     action: 'Undo', onAction: () => pushFields(owner(), 'pantry', item.id, { isDeleted: false }),
@@ -413,28 +437,59 @@ function categorySelect(value) {
     core.PANTRY_CATEGORY_LABELS.map(([c, l]) => h('option', { value: c, selected: c === value ? true : null }, l)));
 }
 
+/** The app's Add dialog: Name, Category, Brand, Size, Note and how much. A name the pantry already has (the app's
+ *  check: Egg and Eggs are the same thing) is said under the name, and Add becomes Add anyway (2026-12-02, parity). */
 async function addDialog() {
-  await dialog('Add to the pantry', (close) => {
+  const W = core.PANTRY_ADD_WORDS;
+  const have = [...pantryDocs().values()].filter((d) => d.name).map(core.asPantryItem);
+  await dialog(W.title, (close) => {
     const name = h('input', { placeholder: 'e.g. Cumin', maxlength: 100, 'aria-label': 'Name' });
     const cat = h('select', { 'aria-label': 'Category' }, h('option', { value: '' }, 'Pick for me'),
       core.PANTRY_CATEGORY_LABELS.map(([c, l]) => h('option', { value: c }, l)));
     const level = h('select', { 'aria-label': 'How much' }, core.PANTRY_AMOUNTS.map(([b, t]) => h('option', { value: String(b) }, t)));
-    return h('form.form', {
+    const brand = h('input', { maxlength: 60, placeholder: W.brandHint, 'aria-label': W.brand });
+    const size = h('input', { maxlength: 30, placeholder: W.sizeHint, 'aria-label': W.size, autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' });
+    const sizeLine = h('span.muted.small.size-line', W.sizeNote);
+    const note = h('textarea', { rows: 2, maxlength: 200, 'aria-label': W.note });
+    const dupLine = h('p.small.dup-line', { role: 'status', hidden: true });
+    const go = h('button.btn', { type: 'submit' }, W.add);
+    const check = () => {
+      const dup = name.value.trim() ? core.addDuplicateLine(have, name.value, core.addCategory(name.value, cat.value)) : null;
+      dupLine.textContent = dup || '';
+      dupLine.hidden = !dup;
+      const bad = core.sizeBad(size.value);
+      size.classList.toggle('bad', bad);
+      size.setAttribute('aria-invalid', bad ? 'true' : 'false');
+      sizeLine.textContent = bad ? W.sizeBad : W.sizeNote;
+      sizeLine.classList.toggle('error-line', bad);
+      go.textContent = dup ? W.addAnyway : W.add;
+      go.disabled = !name.value.trim() || bad;
+    };
+    for (const el of [name, size]) el.addEventListener('input', check);
+    cat.addEventListener('change', check);
+    check();
+    return h('form.form.pantry-add', {
       onsubmit: async (e) => {
         e.preventDefault();
-        const item = core.makePantryItem(newId(), name.value, cat.value || null, Number(level.value), Date.now());
-        if (!item) { name.focus(); return; }
-        const dup = [...pantryDocs().values()].find((d) => String(d.name).trim().toLowerCase() === item.name.toLowerCase());
-        if (dup) { toast(`${dup.name} is already in your pantry.`); return; }
+        const item = core.addedPantryItem(newId(), {
+          name: name.value, category: cat.value || null, bars: Number(level.value), size: size.value, brand: brand.value, note: note.value,
+        }, Date.now());
+        if (!item) { (name.value.trim() ? size : name).focus(); return; }
+        go.disabled = true;
         try {
           await pushFields(owner(), 'pantry', item.id, core.newPantryFields(item));
           close(true);
           toast(`Added ${item.name}`);
-        } catch { toast("Couldn't add it. Check your connection."); }
+        } catch {
+          go.disabled = false;
+          toast("Couldn't add it. Check your connection.");
+        }
       },
     },
-    h('label', 'Name', name), h('div.row.wrap', h('label', 'Category', cat), h('label', 'How much', level)),
-    h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Add')));
+    h('label', 'Name', name), dupLine, h('div.row.wrap', h('label', 'Category', cat), h('label', 'How much', level)),
+    h('div.row.wrap', h('label', W.brand, brand), h('label', W.size, size)), sizeLine,
+    h('label', W.note, note),
+    h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), go));
   });
 }
 

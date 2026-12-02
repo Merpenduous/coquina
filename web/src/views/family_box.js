@@ -19,14 +19,15 @@ import { whenNearScreen } from './box.js';
 import { recipePage, editRecipeDialog, recipeBody, metaLine } from './recipe.js';
 import { pendingTiles, matchingPending, pendingIdOf, pendingKey, pendingChanges } from '../pending_tiles.js';
 
-/** The family recipe's photo over its letter tile, asked for once [box] nears the screen (at once when [lazy] is off). */
-function familyPhotoInto(box, id, title, { lazy = true } = {}) {
+/** The family recipe's photo over its letter tile, asked for once [box] nears the screen (at once when [lazy] is off).
+ * [size] (2026-12-02): 'small' for cards, 'medium' for the recipe page (the server's thumbnails). */
+function familyPhotoInto(box, id, title, { lazy = true, size = 'small' } = {}) {
   box.classList.add('photo-box');
   box.append(letterTile(title));
   const fid = cur.fid;
-  const load = () => familyPhotoUrl(fid, id).then((url) => {
+  const load = () => familyPhotoUrl(fid, id, size).then((url) => {
     if (!url) return;
-    const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, referrerpolicy: 'no-referrer' });
+    const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, decoding: 'async', referrerpolicy: 'no-referrer' });
     i.onload = () => i.classList.add('loaded');
     i.onerror = () => i.remove();
     box.append(i);
@@ -324,12 +325,16 @@ async function decide(o) {
 
 function card(x) {
   const mins = x.entry.m ? minutesText(x.entry.m) : null;
+  // Your own heart and stars on it, as on My box's cards and the app's tiles (2026-12-02).
+  const m = marksFrom(sharedMarksNow().get(familyMarkKey(cur.fid, x.key)));
   return h('div.card-wrap',
     h('a.card', { href: `${cur.base}/${encodeURIComponent(x.key)}` },
       x.entry.ph ? familyPhotoInto(h('div.card-photo'), x.key, x.entry.t) : h('div.card-photo.photo-box', letterTile(x.entry.t)),
       h('div.card-text',
         h('div.card-title', { title: x.entry.t }, x.entry.t),
-        h('div.card-meta', h('span', x.addedByName), mins ? h('span', mins) : null))));
+        h('div.card-meta', m.favorite ? h('span.fav', { title: 'Favorite' }, '♥') : null,
+          m.rating ? h('span.stars', { title: 'Your stars' }, '★'.repeat(m.rating)) : null,
+          h('span', x.addedByName), mins ? h('span', mins) : null))));
 }
 
 /** A recipe waiting for approval: a faded tile with a badge, at the start of the grid. A change keeps its recipe's photo. */
@@ -401,7 +406,7 @@ function renderWaiting(main, id) {
     const r = { ...shown, id };
     const photo = side === 'proposed' && got.photo
       ? h('div.hero-photo', h('img', { src: `data:image/jpeg;base64,${got.photo}`, alt: '' }))
-      : curItem?.entry?.ph ? familyPhotoInto(h('div.hero-photo'), curItem.key, r.title, { lazy: false }) : h('div.hero-photo', letterTile(r.title));
+      : curItem?.entry?.ph ? familyPhotoInto(h('div.hero-photo'), curItem.key, r.title, { lazy: false, size: 'medium' }) : h('div.hero-photo', letterTile(r.title));
     body = h('article.recipe',
       h('header.recipe-head', photo,
         h('div.recipe-title',
@@ -520,7 +525,7 @@ function renderOne(main, id) {
   const canChange = got.addedBy === uid() || familyOwner(cur.doc) === uid();
   recipePage(main, r, {
     back: [cur.base, cur.friends ? `← ${cur.doc?.name || 'Friend group'}` : '← Family box'],
-    photo: entry?.ph ? familyPhotoInto(h('div.hero-photo'), id, r.title, { lazy: false }) : null,
+    photo: entry?.ph ? familyPhotoInto(h('div.hero-photo'), id, r.title, { lazy: false, size: 'medium' }) : null,
     byline: `In ${cur.friends ? (cur.doc?.name || 'the group box') : 'the family box'}, added by ${got.addedByName}.${same ? ' My box already has this recipe.' : ''}`,
     setMarks: (patch, done) => setMarks(id, key, patch, done),
     others: others.get(id) ?? null,
@@ -701,4 +706,51 @@ export function boxMemberCounts(groupId = null) {
 export function familyBoxCount(groupId = null) {
   useBox(groupId);
   return familyBoxItems(watching.fid === cur.fid ? watching.parts : [], cur.doc).length;
+}
+
+/**
+ * My box > Add to… / Move to… into the family's box, or friend group [groupId]'s (2026-12-02, the app's FamilyBox.add):
+ * the picked recipes through addToFamilyBox, 40 a call. Returns {added, updated, pending, duplicates: [title], failed,
+ * photoKept: [title], gone: [own id], moved: 0} for box_send.js sendSummary; the caller takes [gone] out of My box (and
+ * counts [moved]). A Move never takes out a recipe whose photo is only on a phone ([o.onlyHere]): the website can't
+ * send it. A family member's move waits for the owner: remembered in this browser under the same key as a waiting
+ * import, so it leaves My box once approved (settled where the family box reads what waits).
+ */
+export async function sendToBox(recipes, onProgress, groupId = null, { move = false, onlyHere = () => false } = {}) {
+  useBox(groupId);
+  const fid = cur.fid;
+  const sum = { added: 0, updated: 0, pending: 0, failed: 0, duplicates: [], photoKept: [], gone: [], moved: 0 };
+  const waiting = {};
+  for (let at = 0; at < recipes.length; at += 40) {
+    const batch = recipes.slice(at, at + 40);
+    let d;
+    try {
+      d = await call('addToFamilyBox', { familyId: fid, recipes: batch.map((r) => ({ ...recipeForFamily(r), move: move && !onlyHere(r) })) });
+    } catch (e) {
+      sum.failed += recipes.length - at;
+      if (sum.added + sum.updated + sum.pending + sum.duplicates.length === 0) throw e;
+      break;
+    }
+    batch.forEach((r, k) => {
+      const x = (d?.results || [])[k] || {};
+      const safe = !onlyHere(r);
+      if (x.outcome === 'added') sum.added++;
+      else if (x.outcome === 'updated') sum.updated++;
+      else if (x.outcome === 'pending') {
+        sum.pending++;
+        if (move && safe && x.id) waiting[x.id] = r.id;
+      } else if (x.outcome === 'duplicate') sum.duplicates.push(r.title);
+      else sum.failed++;
+      if (move && (x.outcome === 'added' || x.outcome === 'updated')) {
+        if (safe) sum.gone.push(r.id); else sum.photoKept.push(r.title);
+      }
+    });
+    onProgress?.(Math.min(at + 40, recipes.length), recipes.length);
+  }
+  if (Object.keys(waiting).length) {
+    const key = `coquina.importMoves.${uid()}.${fid}`;
+    try { localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) || '{}'), ...waiting })); } catch { /* storage off: it stays */ }
+  }
+  refreshPending();
+  return sum;
 }

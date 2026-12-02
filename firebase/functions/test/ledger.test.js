@@ -129,3 +129,97 @@ describe('paid backstops', () => {
     assert.doesNotMatch(src, /ledger\.decideLedger\(/);
   });
 });
+
+// DB review CP-1 (2026-12-02): the paid month cap grows with the month's real (PRODUCTION) net pack revenue.
+//   cap = min(monthlyCeilingDollars, monthlyCapDollars + revenueShare x max(0, packNetMicros))
+describe('paid month cap scales with net pack revenue', () => {
+  const { PAID_LIMITS, PACK_REVENUE, AI_LIMITS } = require('../config');
+  const $ = (d) => Math.round(d * 1e6);
+  const base = $(PAID_LIMITS.monthlyCapDollars);
+  const ceiling = $(PAID_LIMITS.monthlyCeilingDollars);
+  // Net revenue at which the cap reaches the ceiling: ($1,000 - $200) / 0.75 = $1,066.67.
+  const atCeiling = Math.ceil((ceiling - base) / PAID_LIMITS.revenueShare);
+
+  it('defaults Todd signs off on: $200 base, 75% of net revenue, $1,000 ceiling', () => {
+    assert.equal(PAID_LIMITS.monthlyCapDollars, 200);
+    assert.equal(PAID_LIMITS.revenueShare, 0.75);
+    assert.equal(PAID_LIMITS.monthlyCeilingDollars, 1000);
+    assert.ok(PAID_LIMITS.revenueShare > 0 && PAID_LIMITS.revenueShare < 1, 'paid AI never costs more than packs bring in');
+    assert.ok(PAID_LIMITS.monthlyCeilingDollars >= PAID_LIMITS.monthlyCapDollars);
+    assert.equal(PAID_LIMITS.perUserDailyDollars, 5, 'the per-account day backstop is unchanged');
+  });
+
+  it('no doc, no sales, junk or negative revenue (more refunds than sales): exactly the old $200', () => {
+    for (const d of [null, undefined, {}, { packNetMicros: 0 }, { packNetMicros: -$(50) }, { packNetMicros: 'x' },
+      { packNetMicros: NaN }, { packActions: 400, bonusMicros: $(12) }]) {
+      assert.equal(ledger.paidCapMicros(d), base, JSON.stringify(d));
+    }
+  });
+
+  it('adds 75 cents of room per net revenue dollar', () => {
+    assert.equal(ledger.paidCapMicros({ packNetMicros: $(1) }), base + $(0.75));
+    assert.equal(ledger.paidCapMicros({ packNetMicros: $(100) }), $(275));
+    assert.equal(ledger.paidCapMicros({ packNetMicros: $(400) }), $(500));
+  });
+
+  it('stops at the ceiling: just below, at, and far above it', () => {
+    assert.ok(ledger.paidCapMicros({ packNetMicros: atCeiling - 2 }) < ceiling);
+    assert.equal(ledger.paidCapMicros({ packNetMicros: atCeiling }), ceiling);
+    assert.equal(ledger.paidCapMicros({ packNetMicros: $(1e6) }), ceiling);
+  });
+
+  it('decidePaid pauses at the scaled cap, not at $200, and keeps every other backstop', () => {
+    const cap = ledger.paidCapMicros({ packNetMicros: $(400) }); // $500
+    assert.equal(ledger.decidePaid({ balance: 9, cost: 1, paidSpentMicros: base, monthCapMicros: cap }).allowed, true);
+    assert.equal(ledger.decidePaid({ balance: 9, cost: 1, paidSpentMicros: cap - 1, monthCapMicros: cap }).allowed, true);
+    assert.deepEqual(ledger.decidePaid({ balance: 9, cost: 1, paidSpentMicros: cap, monthCapMicros: cap }),
+      { allowed: false, reason: 'paused', which: 'month' });
+    // The order is unchanged: balance, then the tester cap, then month, then the account's day.
+    assert.equal(ledger.decidePaid({ balance: 0, cost: 1, paidSpentMicros: cap, monthCapMicros: cap }).reason, 'balance');
+    assert.equal(ledger.decidePaid({ balance: 9, cost: 1, monthCapMicros: cap, tester: true,
+      accountSpentMicros: $(AI_LIMITS.testerMonthlyDollars) }).reason, 'tester');
+    assert.deepEqual(ledger.decidePaid({ balance: 9, cost: 1, monthCapMicros: cap, userDaySpentMicros: $(PAID_LIMITS.perUserDailyDollars) }),
+      { allowed: false, reason: 'paused', which: 'day' });
+  });
+
+  it('decidePaid without a cap, or with a junk one, uses the base $200 (older callers, a missing doc)', () => {
+    for (const monthCapMicros of [undefined, null, NaN, 'x']) {
+      assert.equal(ledger.decidePaid({ balance: 9, cost: 1, paidSpentMicros: base - 1, monthCapMicros }).allowed, true);
+      assert.equal(ledger.decidePaid({ balance: 9, cost: 1, paidSpentMicros: base, monthCapMicros }).reason, 'paused');
+    }
+  });
+
+  it('net revenue: RevenueCat price minus tax and commission', () => {
+    assert.equal(ledger.netRevenueMicros({ product_id: 'coquina_pack_75', price: 4.99, tax_percentage: 0, commission_percentage: 0.15 }),
+      Math.round(4.99 * 0.85 * 1e6));
+    assert.equal(ledger.netRevenueMicros({ price: 19.99, tax_percentage: 0.1, commission_percentage: 0.15 }),
+      Math.round(19.99 * 0.75 * 1e6));
+    // Shares sent as percentages are read as such.
+    assert.equal(ledger.netRevenueMicros({ price: 10, tax_percentage: 10, commission_percentage: 15 }), $(7.5));
+  });
+
+  it('net revenue: missing price uses the list price; missing commission assumes the highest (30%)', () => {
+    assert.equal(PACK_REVENUE.fallbackCommission, 0.3);
+    assert.equal(ledger.netRevenueMicros({ product_id: 'coquina_pack_400' }), Math.round(19.99 * 0.7 * 1e6));
+    assert.equal(ledger.netRevenueMicros({ product_id: 'coquina_pack_175', price: null, commission_percentage: 0.15 }),
+      Math.round(9.99 * 0.85 * 1e6));
+    for (const p of Object.keys(PACK_REVENUE.listPriceUsd)) assert.ok(ledger.packActions(p) > 0, `${p} is a pack`);
+  });
+
+  it('net revenue is never negative and never from nothing', () => {
+    assert.equal(ledger.netRevenueMicros({ product_id: 'nope' }), 0);
+    assert.equal(ledger.netRevenueMicros({ price: -4.99, product_id: 'coquina_pack_75', commission_percentage: 0.15 }),
+      Math.round(4.99 * 0.85 * 1e6), 'a negative (refund) price falls back to the list price; refunds use netMicros');
+    assert.equal(ledger.netRevenueMicros({ price: 5, tax_percentage: 0.8, commission_percentage: 0.5 }), 0);
+    assert.equal(ledger.netRevenueMicros(null), 0);
+  });
+
+  it('index.js: the paid path reads the month doc and passes the scaled cap to decidePaid and the 80% warning', () => {
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.js'), 'utf8');
+    // DM-4 (#142): read as the shard total outside the transaction (the pack fields stay on the base doc it includes).
+    assert.match(src, /ledger\.paidCapMicros\(await counters\.total\(db, globalRef\)\)/);
+    assert.match(src, /accountSpentMicros: [^\n]*monthCapMicros \}\)/);
+    assert.match(src, /const month = Number\(refs\.monthCapMicros\) > 0/);
+    assert.doesNotMatch(src, /PAID_LIMITS\.monthlyCapDollars/);
+  });
+});

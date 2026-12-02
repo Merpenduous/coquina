@@ -171,8 +171,14 @@ export const advancedOffSet = (advancedDoc) => AdvancedFeatures.parse(typeof adv
 /** Your own recipes only, as the app's `adapt={advanced && !adaptOff && family === null ? onAdapt : null}`. */
 export const adaptOffered = ({ advanced, off, own }) => !!advanced && own && !off.has('adapt');
 
-/** The app's Standardize link: `advanced && family === null && recipe.ingredients.length > 0`. */
-export const standardizeOffered = ({ advanced, own, doc }) => !!advanced && own && Array.isArray(doc?.ingredients) && doc.ingredients.length > 0;
+/** The app's simplifyOn (coquina-app#176): Advanced features on and Experience > Advanced features > "Simplify and
+ *  standardize" not switched off (`off` has 'simplify'). Off, the recipe page shows neither Simplify nor Standardize;
+ *  saved simplified steps can still be shown with the plain Show simplified link, as with Advanced features off. */
+export const simplifyOffered = ({ advanced, off }) => !!advanced && !(off && off.has('simplify'));
+
+/** The app's Standardize link: `simplifyOn && family === null && recipe.ingredients.length > 0`. */
+export const standardizeOffered = ({ advanced, off, own, doc }) => simplifyOffered({ advanced, off }) && own
+  && Array.isArray(doc?.ingredients) && doc.ingredients.length > 0;
 
 /** GetActionsButton: shown for a known quota that isn't the family allowlist's; a button when none are left. */
 export function getActionsLink(quota) {
