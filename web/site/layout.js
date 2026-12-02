@@ -59,10 +59,13 @@ export function footer() {
 export function page({ path, title, description, body, ogType = 'website', image = '/site/og-coquina.png', ld = [], indexable = true, extraHead = '', bodyClass = '', tail = '' }) {
   const fullTitle = path === '/' ? title : `${title} | Coquina`;
   const ldTags = ld.map((o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`).join('\n');
+  // Impact's verification tag goes first in <head>, as Impact asks (see SITE.impactSiteVerification); the charset tag
+  // that follows stays well inside the first 1024 bytes.
+  const impact = SITE.impactSiteVerification ? `<meta name="impact-site-verification" value="${esc(SITE.impactSiteVerification)}">\n` : '';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
+${impact}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(fullTitle)}</title>
 <meta name="description" content="${esc(description)}">
