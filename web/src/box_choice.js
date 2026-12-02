@@ -4,6 +4,7 @@
 // Box keys are box_pills.js's: 'me', 'family', 'friends:<fid>' or a Cooking Class group's id.
 import { state, friendGroupList, hiddenFeatures } from './store.js';
 import { startingBox, targetsOf } from './box_targets.js';
+import { canAddToClass } from './class_share.js';
 
 export { targetsOf, resolveBox, boxHref, rememberedTarget } from './box_targets.js';
 
@@ -20,7 +21,9 @@ const lastKey = () => `${LAST}.${state.user?.uid || 'none'}`;
 export function noteShownBox(key) {
   shown = key;
   try { sessionStorage.setItem(KEY, key); } catch { /* storage off: this page load still knows */ }
-  const label = key === 'me' || key === 'family' ? '' : (targetsOf(boxesNow()).find((t) => t.key === key)?.label || '');
+  const b = boxesNow();
+  // A class the person doesn't teach isn't a target, but it is still the box shown: keep its name too.
+  const label = key === 'me' || key === 'family' ? '' : (targetsOf(b).find((t) => t.key === key)?.label || b.classes.find((g) => g.id === key)?.name || '');
   try { localStorage.setItem(lastKey(), JSON.stringify({ key, label })); } catch { /* storage off: only this visit knows */ }
 }
 
@@ -54,7 +57,8 @@ export function boxesNow() {
   return {
     family: !off && state.familyId && state.family ? (state.family.name || 'Family') : null,
     friends: off ? [] : friendGroupList().map((g) => ({ id: g.id, name: g.name || 'Friend group' })),
-    classes: off ? [] : [...(state.groups?.values() || [])].map((g) => ({ id: g.id, name: g.name || 'Group' })),
+    // Only a class's teacher adds to it (Todd, 2026-12-02): anyone else's new recipe goes to My recipes, and says why.
+    classes: off ? [] : [...(state.groups?.values() || [])].map((g) => ({ id: g.id, name: g.name || 'Group', canAdd: canAddToClass(g, state.user?.uid) })),
     loaded: !!(state.loaded.family && state.loaded.friendGroups && state.loaded.groups),
   };
 }

@@ -5,6 +5,25 @@
 import { cleanTidy, withMarks } from './family_box.js';
 
 const WEB_PHOTO = /^https?:\/\//i;
+
+/** Todd (2026-12-02, "cooking class - add recipe is teacher only"): only a class's teacher, its owner (ownerUid; Designate
+ *  owner hands it on), adds recipes to it. Members still see them, vote, copy them to their own box and keep their own
+ *  notes; their recipes shared before stay, and they can still update or take out their own. Twin of the app's core
+ *  Groups.canAdd / Groups.TEACHER_ONLY; firestore.rules refuse a member's new one. */
+export const TEACHER_ONLY = 'Only the teacher adds recipes to this class.';
+
+/** Pure: may [uid] add recipes to class [g] ({ownerUid})? */
+export function canAddToClass(g, uid) {
+  return !!uid && !!g && g.ownerUid === uid;
+}
+
+/** Pure: may [uid] share recipe [id] into class [g] whose recipes are [shared] (docs by id, or a list)? The teacher
+ *  always; anyone else only to update a recipe of theirs already there (shared before the change, not taken out). */
+export function maySendToClass(g, uid, id, shared) {
+  if (canAddToClass(g, uid)) return true;
+  const list = shared instanceof Map ? [...shared.values()] : (shared || []);
+  return list.some((r) => r && r.id === id && r.ownerUid === uid && r.isDeleted !== true);
+}
 /** Fields a shared copy never carries: sync bookkeeping, the private photo, flags (written apart) and the id. */
 const NOT_SHARED = new Set(['id', '_ts', '_m', 'photoRef', 'tidy', 'isDeleted']);
 
