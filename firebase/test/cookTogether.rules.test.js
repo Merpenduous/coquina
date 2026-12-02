@@ -233,7 +233,8 @@ describe('firestore.rules: Cook Together', { skip }, () => {
     // A member could write anything under groups/{g}/<other>; cookSessions must not inherit that.
     await assertFails(setDoc(doc(bob(), sessionPath('x')), { anything: true }));
     await assertFails(setDoc(doc(bob(), `${sessionPath()}/other/doc`), { anything: true }));
-    await assertSucceeds(setDoc(doc(bob(), `groups/${G}/lists/l1`), { anything: true })); // unchanged elsewhere
+    // SR-1 (2026-12-02): no other group collection is client-writable any more either.
+    await assertFails(setDoc(doc(bob(), `groups/${G}/lists/l1`), { anything: true }));
   });
 
   // ---------------------------------------------------------------- progress: write

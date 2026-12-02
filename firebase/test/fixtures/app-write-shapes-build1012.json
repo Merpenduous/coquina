@@ -1,0 +1,1584 @@
+{
+ "label": "build1012",
+ "generatedBy": "firebase/test/fixtures/appWriteShapes.gen.ts",
+ "shapes": [
+  {
+   "name": "recipe: new, every field",
+   "path": "users/{uid}/recipes/recipe-1",
+   "op": "setMerge",
+   "data": {
+    "title": "Grandma's bread",
+    "description": "Soft.",
+    "photo": "https://example.com/bread.jpg",
+    "photoRef": null,
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": true,
+    "rating": 5,
+    "notes": "Use bread flour.",
+    "boxId": "my-box",
+    "cookedCount": 3,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600000,
+    "easeRating": 2,
+    "protein": "NONE",
+    "makeSecondsTotal": 3600,
+    "makeTimedCount": 1,
+    "_ts": {
+     "title": 1764633600000,
+     "description": 1764633600000,
+     "photo": 1764633600000,
+     "photoRef": 1764633600000,
+     "prepMinutes": 1764633600000,
+     "cookMinutes": 1764633600000,
+     "totalMinutes": 1764633600000,
+     "servings": 1764633600000,
+     "yieldText": 1764633600000,
+     "sourceUrl": 1764633600000,
+     "sourceName": 1764633600000,
+     "ingredients": 1764633600000,
+     "steps": 1764633600000,
+     "simplifiedSteps": 1764633600000,
+     "tags": 1764633600000,
+     "courses": 1764633600000,
+     "favorite": 1764633600000,
+     "rating": 1764633600000,
+     "notes": 1764633600000,
+     "boxId": 1764633600000,
+     "cookedCount": 1764633600000,
+     "createdAt": 1764633600000,
+     "updatedAt": 1764633600000,
+     "easeRating": 1764633600000,
+     "protein": 1764633600000,
+     "makeSecondsTotal": 1764633600000,
+     "makeTimedCount": 1764633600000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "recipe: an edit",
+   "path": "users/{uid}/recipes/recipe-1",
+   "op": "setMerge",
+   "data": {
+    "title": "Bread",
+    "notes": "More salt.",
+    "updatedAt": 1764633600001,
+    "_ts": {
+     "title": 1764633601000,
+     "notes": 1764633601000,
+     "updatedAt": 1764633601000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "title": "Grandma's bread",
+    "description": "Soft.",
+    "photo": "https://example.com/bread.jpg",
+    "photoRef": null,
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": true,
+    "rating": 5,
+    "notes": "Use bread flour.",
+    "boxId": "my-box",
+    "cookedCount": 3,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600000,
+    "easeRating": 2,
+    "protein": "NONE",
+    "makeSecondsTotal": 3600,
+    "makeTimedCount": 1,
+    "_ts": {
+     "title": 1764633600000,
+     "description": 1764633600000,
+     "photo": 1764633600000,
+     "photoRef": 1764633600000,
+     "prepMinutes": 1764633600000,
+     "cookMinutes": 1764633600000,
+     "totalMinutes": 1764633600000,
+     "servings": 1764633600000,
+     "yieldText": 1764633600000,
+     "sourceUrl": 1764633600000,
+     "sourceName": 1764633600000,
+     "ingredients": 1764633600000,
+     "steps": 1764633600000,
+     "simplifiedSteps": 1764633600000,
+     "tags": 1764633600000,
+     "courses": 1764633600000,
+     "favorite": 1764633600000,
+     "rating": 1764633600000,
+     "notes": 1764633600000,
+     "boxId": 1764633600000,
+     "cookedCount": 1764633600000,
+     "createdAt": 1764633600000,
+     "updatedAt": 1764633600000,
+     "easeRating": 1764633600000,
+     "protein": 1764633600000,
+     "makeSecondsTotal": 1764633600000,
+     "makeTimedCount": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "recipe: photo backup sets photoRef",
+   "path": "users/{uid}/recipes/recipe-1",
+   "op": "setMerge",
+   "data": {
+    "photoRef": "users/u/recipes/r/abc.jpg",
+    "_ts": {
+     "photoRef": 1764633602000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "title": "Bread",
+    "description": "Soft.",
+    "photo": "https://example.com/bread.jpg",
+    "photoRef": null,
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": true,
+    "rating": 5,
+    "notes": "More salt.",
+    "boxId": "my-box",
+    "cookedCount": 3,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600001,
+    "easeRating": 2,
+    "protein": "NONE",
+    "makeSecondsTotal": 3600,
+    "makeTimedCount": 1,
+    "_ts": {
+     "title": 1764633601000,
+     "description": 1764633600000,
+     "photo": 1764633600000,
+     "photoRef": 1764633600000,
+     "prepMinutes": 1764633600000,
+     "cookMinutes": 1764633600000,
+     "totalMinutes": 1764633600000,
+     "servings": 1764633600000,
+     "yieldText": 1764633600000,
+     "sourceUrl": 1764633600000,
+     "sourceName": 1764633600000,
+     "ingredients": 1764633600000,
+     "steps": 1764633600000,
+     "simplifiedSteps": 1764633600000,
+     "tags": 1764633600000,
+     "courses": 1764633600000,
+     "favorite": 1764633600000,
+     "rating": 1764633600000,
+     "notes": 1764633601000,
+     "boxId": 1764633600000,
+     "cookedCount": 1764633600000,
+     "createdAt": 1764633600000,
+     "updatedAt": 1764633601000,
+     "easeRating": 1764633600000,
+     "protein": 1764633600000,
+     "makeSecondsTotal": 1764633600000,
+     "makeTimedCount": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "recipe: tombstone",
+   "path": "users/{uid}/recipes/recipe-1",
+   "op": "setMerge",
+   "data": {
+    "isDeleted": true,
+    "_ts": {
+     "isDeleted": 1764633603000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "title": "Bread",
+    "description": "Soft.",
+    "photo": "https://example.com/bread.jpg",
+    "photoRef": "users/u/recipes/r/abc.jpg",
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": true,
+    "rating": 5,
+    "notes": "More salt.",
+    "boxId": "my-box",
+    "cookedCount": 3,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600001,
+    "easeRating": 2,
+    "protein": "NONE",
+    "makeSecondsTotal": 3600,
+    "makeTimedCount": 1,
+    "_ts": {
+     "title": 1764633601000,
+     "description": 1764633600000,
+     "photo": 1764633600000,
+     "photoRef": 1764633602000,
+     "prepMinutes": 1764633600000,
+     "cookMinutes": 1764633600000,
+     "totalMinutes": 1764633600000,
+     "servings": 1764633600000,
+     "yieldText": 1764633600000,
+     "sourceUrl": 1764633600000,
+     "sourceName": 1764633600000,
+     "ingredients": 1764633600000,
+     "steps": 1764633600000,
+     "simplifiedSteps": 1764633600000,
+     "tags": 1764633600000,
+     "courses": 1764633600000,
+     "favorite": 1764633600000,
+     "rating": 1764633600000,
+     "notes": 1764633601000,
+     "boxId": 1764633600000,
+     "cookedCount": 1764633600000,
+     "createdAt": 1764633600000,
+     "updatedAt": 1764633601000,
+     "easeRating": 1764633600000,
+     "protein": 1764633600000,
+     "makeSecondsTotal": 1764633600000,
+     "makeTimedCount": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "recipe: revive",
+   "path": "users/{uid}/recipes/recipe-1",
+   "op": "setMerge",
+   "data": {
+    "isDeleted": false,
+    "_ts": {
+     "isDeleted": 1764633604000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "title": "Bread",
+    "description": "Soft.",
+    "photo": "https://example.com/bread.jpg",
+    "photoRef": "users/u/recipes/r/abc.jpg",
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": true,
+    "rating": 5,
+    "notes": "More salt.",
+    "boxId": "my-box",
+    "cookedCount": 3,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600001,
+    "easeRating": 2,
+    "protein": "NONE",
+    "makeSecondsTotal": 3600,
+    "makeTimedCount": 1,
+    "isDeleted": true,
+    "_ts": {
+     "title": 1764633601000,
+     "description": 1764633600000,
+     "photo": 1764633600000,
+     "photoRef": 1764633602000,
+     "prepMinutes": 1764633600000,
+     "cookMinutes": 1764633600000,
+     "totalMinutes": 1764633600000,
+     "servings": 1764633600000,
+     "yieldText": 1764633600000,
+     "sourceUrl": 1764633600000,
+     "sourceName": 1764633600000,
+     "ingredients": 1764633600000,
+     "steps": 1764633600000,
+     "simplifiedSteps": 1764633600000,
+     "tags": 1764633600000,
+     "courses": 1764633600000,
+     "favorite": 1764633600000,
+     "rating": 1764633600000,
+     "notes": 1764633601000,
+     "boxId": 1764633600000,
+     "cookedCount": 1764633600000,
+     "createdAt": 1764633600000,
+     "updatedAt": 1764633601000,
+     "easeRating": 1764633600000,
+     "protein": 1764633600000,
+     "makeSecondsTotal": 1764633600000,
+     "makeTimedCount": 1764633600000,
+     "isDeleted": 1764633603000
+    }
+   }
+  },
+  {
+   "name": "pantry: new, every field",
+   "path": "users/{uid}/pantry/pantry-1",
+   "op": "setMerge",
+   "data": {
+    "name": "Black pepper",
+    "category": "SPICES",
+    "level": "LOW",
+    "note": "the big tin",
+    "usesSinceRestock": 2,
+    "updatedAt": 1764633600000,
+    "fraction": 0.4,
+    "_ts": {
+     "name": 1764633600000,
+     "category": 1764633600000,
+     "level": 1764633600000,
+     "note": 1764633600000,
+     "usesSinceRestock": 1764633600000,
+     "updatedAt": 1764633600000,
+     "fraction": 1764633600000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "pantry: level change",
+   "path": "users/{uid}/pantry/pantry-1",
+   "op": "setMerge",
+   "data": {
+    "level": "HALF",
+    "updatedAt": 1764633600001,
+    "fraction": 0.6,
+    "_ts": {
+     "level": 1764633601000,
+     "updatedAt": 1764633601000,
+     "fraction": 1764633601000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "name": "Black pepper",
+    "category": "SPICES",
+    "level": "LOW",
+    "note": "the big tin",
+    "usesSinceRestock": 2,
+    "updatedAt": 1764633600000,
+    "fraction": 0.4,
+    "_ts": {
+     "name": 1764633600000,
+     "category": 1764633600000,
+     "level": 1764633600000,
+     "note": 1764633600000,
+     "usesSinceRestock": 1764633600000,
+     "updatedAt": 1764633600000,
+     "fraction": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "pantry: counted",
+   "path": "users/{uid}/pantry/pantry-1",
+   "op": "setMerge",
+   "data": {
+    "name": "Tomatoes",
+    "category": "PANTRY",
+    "level": "FULL",
+    "note": null,
+    "usesSinceRestock": 0,
+    "updatedAt": 1764633600000,
+    "fraction": 1,
+    "count": 3,
+    "_ts": {
+     "name": 1764633602000,
+     "category": 1764633602000,
+     "level": 1764633602000,
+     "note": 1764633602000,
+     "usesSinceRestock": 1764633602000,
+     "updatedAt": 1764633602000,
+     "fraction": 1764633602000,
+     "count": 1764633602000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "name": "Black pepper",
+    "category": "SPICES",
+    "level": "HALF",
+    "note": "the big tin",
+    "usesSinceRestock": 2,
+    "updatedAt": 1764633600001,
+    "fraction": 0.6,
+    "_ts": {
+     "name": 1764633600000,
+     "category": 1764633600000,
+     "level": 1764633601000,
+     "note": 1764633600000,
+     "usesSinceRestock": 1764633600000,
+     "updatedAt": 1764633601000,
+     "fraction": 1764633601000
+    }
+   }
+  },
+  {
+   "name": "pantry: tombstone",
+   "path": "users/{uid}/pantry/pantry-1",
+   "op": "setMerge",
+   "data": {
+    "isDeleted": true,
+    "_ts": {
+     "isDeleted": 1764633603000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "name": "Tomatoes",
+    "category": "PANTRY",
+    "level": "FULL",
+    "note": null,
+    "usesSinceRestock": 0,
+    "updatedAt": 1764633600000,
+    "fraction": 1,
+    "count": 3,
+    "_ts": {
+     "name": 1764633602000,
+     "category": 1764633602000,
+     "level": 1764633602000,
+     "note": 1764633602000,
+     "usesSinceRestock": 1764633602000,
+     "updatedAt": 1764633602000,
+     "fraction": 1764633602000,
+     "count": 1764633602000
+    }
+   }
+  },
+  {
+   "name": "grocery: new, every field",
+   "path": "users/{uid}/grocery/grocery-1",
+   "op": "setMerge",
+   "data": {
+    "key": "milk",
+    "name": "Milk",
+    "amount": {
+     "min": 1,
+     "max": 2
+    },
+    "unit": "GALLON",
+    "unitText": "gal",
+    "category": "DAIRY_EGGS",
+    "fromRecipes": [
+     "r1"
+    ],
+    "checked": false,
+    "manual": true,
+    "pantryNote": "low at home",
+    "sources": [
+     "Bread"
+    ],
+    "store": "Kroger",
+    "sortOrder": 7,
+    "_ts": {
+     "key": 1764633600000,
+     "name": 1764633600000,
+     "amount": 1764633600000,
+     "unit": 1764633600000,
+     "unitText": 1764633600000,
+     "category": 1764633600000,
+     "fromRecipes": 1764633600000,
+     "checked": 1764633600000,
+     "manual": 1764633600000,
+     "pantryNote": 1764633600000,
+     "sources": 1764633600000,
+     "store": 1764633600000,
+     "sortOrder": 1764633600000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "grocery: checked",
+   "path": "users/{uid}/grocery/grocery-1",
+   "op": "setMerge",
+   "data": {
+    "checked": true,
+    "_ts": {
+     "checked": 1764633601000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "key": "milk",
+    "name": "Milk",
+    "amount": {
+     "min": 1,
+     "max": 2
+    },
+    "unit": "GALLON",
+    "unitText": "gal",
+    "category": "DAIRY_EGGS",
+    "fromRecipes": [
+     "r1"
+    ],
+    "checked": false,
+    "manual": true,
+    "pantryNote": "low at home",
+    "sources": [
+     "Bread"
+    ],
+    "store": "Kroger",
+    "sortOrder": 7,
+    "_ts": {
+     "key": 1764633600000,
+     "name": 1764633600000,
+     "amount": 1764633600000,
+     "unit": 1764633600000,
+     "unitText": 1764633600000,
+     "category": 1764633600000,
+     "fromRecipes": 1764633600000,
+     "checked": 1764633600000,
+     "manual": 1764633600000,
+     "pantryNote": 1764633600000,
+     "sources": 1764633600000,
+     "store": 1764633600000,
+     "sortOrder": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "grocery: tombstone",
+   "path": "users/{uid}/grocery/grocery-1",
+   "op": "setMerge",
+   "data": {
+    "isDeleted": true,
+    "_ts": {
+     "isDeleted": 1764633602000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "key": "milk",
+    "name": "Milk",
+    "amount": {
+     "min": 1,
+     "max": 2
+    },
+    "unit": "GALLON",
+    "unitText": "gal",
+    "category": "DAIRY_EGGS",
+    "fromRecipes": [
+     "r1"
+    ],
+    "checked": true,
+    "manual": true,
+    "pantryNote": "low at home",
+    "sources": [
+     "Bread"
+    ],
+    "store": "Kroger",
+    "sortOrder": 7,
+    "_ts": {
+     "key": 1764633600000,
+     "name": 1764633600000,
+     "amount": 1764633600000,
+     "unit": 1764633600000,
+     "unitText": 1764633600000,
+     "category": 1764633600000,
+     "fromRecipes": 1764633600000,
+     "checked": 1764633601000,
+     "manual": 1764633600000,
+     "pantryNote": 1764633600000,
+     "sources": 1764633600000,
+     "store": 1764633600000,
+     "sortOrder": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "plan: new, every field",
+   "path": "users/{uid}/plan/plan-1",
+   "op": "setMerge",
+   "data": {
+    "epochDay": 20424,
+    "kind": "RECIPE",
+    "title": "Bread",
+    "recipeId": "r1",
+    "servings": 4,
+    "note": "double it",
+    "makesExtra": true,
+    "course": "DINNER",
+    "_ts": {
+     "epochDay": 1764633600000,
+     "kind": 1764633600000,
+     "title": 1764633600000,
+     "recipeId": 1764633600000,
+     "servings": 1764633600000,
+     "note": 1764633600000,
+     "makesExtra": 1764633600000,
+     "course": 1764633600000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "plan: moved",
+   "path": "users/{uid}/plan/plan-1",
+   "op": "setMerge",
+   "data": {
+    "epochDay": 20425,
+    "course": "LUNCH",
+    "_ts": {
+     "epochDay": 1764633601000,
+     "course": 1764633601000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "epochDay": 20424,
+    "kind": "RECIPE",
+    "title": "Bread",
+    "recipeId": "r1",
+    "servings": 4,
+    "note": "double it",
+    "makesExtra": true,
+    "course": "DINNER",
+    "_ts": {
+     "epochDay": 1764633600000,
+     "kind": 1764633600000,
+     "title": 1764633600000,
+     "recipeId": 1764633600000,
+     "servings": 1764633600000,
+     "note": 1764633600000,
+     "makesExtra": 1764633600000,
+     "course": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "plan: tombstone",
+   "path": "users/{uid}/plan/plan-1",
+   "op": "setMerge",
+   "data": {
+    "isDeleted": true,
+    "_ts": {
+     "isDeleted": 1764633602000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "epochDay": 20425,
+    "kind": "RECIPE",
+    "title": "Bread",
+    "recipeId": "r1",
+    "servings": 4,
+    "note": "double it",
+    "makesExtra": true,
+    "course": "LUNCH",
+    "_ts": {
+     "epochDay": 1764633601000,
+     "kind": 1764633600000,
+     "title": 1764633600000,
+     "recipeId": 1764633600000,
+     "servings": 1764633600000,
+     "note": 1764633600000,
+     "makesExtra": 1764633600000,
+     "course": 1764633601000
+    }
+   }
+  },
+  {
+   "name": "fplan: new, every field",
+   "path": "families/{fid}/plan/fplan-1",
+   "op": "setMerge",
+   "data": {
+    "epochDay": 20424,
+    "kind": "RECIPE",
+    "title": "Bread",
+    "recipeId": "r1",
+    "servings": 4,
+    "note": "double it",
+    "makesExtra": true,
+    "course": "DINNER",
+    "_ts": {
+     "epochDay": 1764633600000,
+     "kind": 1764633600000,
+     "title": 1764633600000,
+     "recipeId": 1764633600000,
+     "servings": 1764633600000,
+     "note": 1764633600000,
+     "makesExtra": 1764633600000,
+     "course": 1764633600000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "fplan: tombstone",
+   "path": "families/{fid}/plan/fplan-1",
+   "op": "setMerge",
+   "data": {
+    "isDeleted": true,
+    "_ts": {
+     "isDeleted": 1764633601000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "epochDay": 20424,
+    "kind": "RECIPE",
+    "title": "Bread",
+    "recipeId": "r1",
+    "servings": 4,
+    "note": "double it",
+    "makesExtra": true,
+    "course": "DINNER",
+    "_ts": {
+     "epochDay": 1764633600000,
+     "kind": 1764633600000,
+     "title": 1764633600000,
+     "recipeId": 1764633600000,
+     "servings": 1764633600000,
+     "note": 1764633600000,
+     "makesExtra": 1764633600000,
+     "course": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "fgrocery: new, every field",
+   "path": "families/{fid}/grocery/fgrocery-1",
+   "op": "setMerge",
+   "data": {
+    "key": "milk",
+    "name": "Milk",
+    "amount": {
+     "min": 1,
+     "max": 2
+    },
+    "unit": "GALLON",
+    "unitText": "gal",
+    "category": "DAIRY_EGGS",
+    "fromRecipes": [
+     "r1"
+    ],
+    "checked": false,
+    "manual": true,
+    "pantryNote": "low at home",
+    "sources": [
+     "Bread"
+    ],
+    "store": "Kroger",
+    "sortOrder": 3,
+    "_ts": {
+     "key": 1764633600000,
+     "name": 1764633600000,
+     "amount": 1764633600000,
+     "unit": 1764633600000,
+     "unitText": 1764633600000,
+     "category": 1764633600000,
+     "fromRecipes": 1764633600000,
+     "checked": 1764633600000,
+     "manual": 1764633600000,
+     "pantryNote": 1764633600000,
+     "sources": 1764633600000,
+     "store": 1764633600000,
+     "sortOrder": 1764633600000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "fgrocery: tombstone",
+   "path": "families/{fid}/grocery/fgrocery-1",
+   "op": "setMerge",
+   "data": {
+    "isDeleted": true,
+    "_ts": {
+     "isDeleted": 1764633601000
+    },
+    "_m": {
+     "$serverTimestamp": true
+    }
+   },
+   "seed": {
+    "key": "milk",
+    "name": "Milk",
+    "amount": {
+     "min": 1,
+     "max": 2
+    },
+    "unit": "GALLON",
+    "unitText": "gal",
+    "category": "DAIRY_EGGS",
+    "fromRecipes": [
+     "r1"
+    ],
+    "checked": false,
+    "manual": true,
+    "pantryNote": "low at home",
+    "sources": [
+     "Bread"
+    ],
+    "store": "Kroger",
+    "sortOrder": 3,
+    "_ts": {
+     "key": 1764633600000,
+     "name": 1764633600000,
+     "amount": 1764633600000,
+     "unit": 1764633600000,
+     "unitText": 1764633600000,
+     "category": 1764633600000,
+     "fromRecipes": 1764633600000,
+     "checked": 1764633600000,
+     "manual": 1764633600000,
+     "pantryNote": 1764633600000,
+     "sources": 1764633600000,
+     "store": 1764633600000,
+     "sortOrder": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "cook: new, every field",
+   "path": "users/{uid}/cooks/cook-1",
+   "op": "setMerge",
+   "data": {
+    "recipeId": "r1",
+    "cookedAt": 1764633600000,
+    "rating": 4,
+    "note": "Good",
+    "photoRef": "users/u/cooks/c/abc.jpg",
+    "_ts": {
+     "recipeId": 1764633600000,
+     "cookedAt": 1764633600000,
+     "rating": 1764633600000,
+     "note": 1764633600000,
+     "photoRef": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "cook: recipe moved",
+   "path": "users/{uid}/cooks/cook-1",
+   "op": "setMerge",
+   "data": {
+    "recipeId": "r2",
+    "_ts": {
+     "recipeId": 1764633601000
+    }
+   },
+   "seed": {
+    "recipeId": "r1",
+    "cookedAt": 1764633600000,
+    "rating": 4,
+    "note": "Good",
+    "photoRef": "users/u/cooks/c/abc.jpg",
+    "_ts": {
+     "recipeId": 1764633600000,
+     "cookedAt": 1764633600000,
+     "rating": 1764633600000,
+     "note": 1764633600000,
+     "photoRef": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "cook: photo gone",
+   "path": "users/{uid}/cooks/cook-1",
+   "op": "setMerge",
+   "data": {
+    "photoRef": null,
+    "isDeleted": true,
+    "_ts": {
+     "photoRef": 1764633602000,
+     "isDeleted": 1764633602000
+    }
+   },
+   "seed": {
+    "recipeId": "r2",
+    "cookedAt": 1764633600000,
+    "rating": 4,
+    "note": "Good",
+    "photoRef": "users/u/cooks/c/abc.jpg",
+    "_ts": {
+     "recipeId": 1764633601000,
+     "cookedAt": 1764633600000,
+     "rating": 1764633600000,
+     "note": 1764633600000,
+     "photoRef": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "family snapshot",
+   "path": "families/{fid}/recipes/r1",
+   "op": "setMerge",
+   "data": {
+    "id": "r",
+    "title": "Grandma's bread",
+    "ingredients": [
+     "1 1/2 cups flour",
+     "1 cup milk"
+    ],
+    "steps": [
+     "Mix.",
+     "Bake."
+    ],
+    "photoUrl": "https://example.com/bread.jpg",
+    "servings": 8,
+    "sourceUrl": "https://example.com/r",
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "sharedBy": "{uid}",
+    "sharedAt": 1764633600000
+   }
+  },
+  {
+   "name": "meal wish",
+   "path": "families/{fid}/mealWishes/w1",
+   "op": "setMerge",
+   "data": {
+    "id": "w1",
+    "recipeId": "r1",
+    "title": "Bread",
+    "wishedBy": "{uid}",
+    "wishedByName": "Ann",
+    "wishedAt": 1764633600000,
+    "plannedFor": null,
+    "planEntryId": null,
+    "isDeleted": false,
+    "_ts": {
+     "id": 1764633600000,
+     "recipeId": 1764633600000,
+     "title": 1764633600000,
+     "wishedBy": 1764633600000,
+     "wishedByName": 1764633600000,
+     "wishedAt": 1764633600000,
+     "plannedFor": 1764633600000,
+     "planEntryId": 1764633600000,
+     "isDeleted": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "meal wish planned (another member's wish: wishedBy unchanged)",
+   "path": "families/{fid}/mealWishes/w2",
+   "op": "setMerge",
+   "data": {
+    "id": "w2",
+    "recipeId": "r1",
+    "title": "Bread",
+    "wishedBy": "{other}",
+    "wishedByName": "Bob",
+    "wishedAt": 1764633600000,
+    "plannedFor": 20424,
+    "planEntryId": "pl1",
+    "isDeleted": false,
+    "_ts": {
+     "id": 1764633600001,
+     "recipeId": 1764633600001,
+     "title": 1764633600001,
+     "wishedBy": 1764633600001,
+     "wishedByName": 1764633600001,
+     "wishedAt": 1764633600001,
+     "plannedFor": 1764633600001,
+     "planEntryId": 1764633600001,
+     "isDeleted": 1764633600001
+    }
+   },
+   "seed": {
+    "id": "w2",
+    "recipeId": "r1",
+    "title": "Bread",
+    "wishedBy": "{other}",
+    "wishedByName": "Bob",
+    "wishedAt": 1764633600000,
+    "plannedFor": null,
+    "planEntryId": null,
+    "isDeleted": false,
+    "_ts": {
+     "id": 1764633600000,
+     "recipeId": 1764633600000,
+     "title": 1764633600000,
+     "wishedBy": 1764633600000,
+     "wishedByName": 1764633600000,
+     "wishedAt": 1764633600000,
+     "plannedFor": 1764633600000,
+     "planEntryId": 1764633600000,
+     "isDeleted": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "meal wish removed",
+   "path": "families/{fid}/mealWishes/w1",
+   "op": "setMerge",
+   "data": {
+    "isDeleted": true,
+    "_ts": {
+     "isDeleted": 1764633600002
+    }
+   },
+   "seed": {
+    "id": "w1",
+    "recipeId": "r1",
+    "title": "Bread",
+    "wishedBy": "{uid}",
+    "wishedByName": "Ann",
+    "wishedAt": 1764633600000,
+    "plannedFor": null,
+    "planEntryId": null,
+    "isDeleted": false,
+    "_ts": {}
+   }
+  },
+  {
+   "name": "account doc: AI consent",
+   "path": "users/{uid}",
+   "op": "setMerge",
+   "data": {
+    "aiConsentVersion": 1,
+    "aiConsentAt": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "account doc: terms",
+   "path": "users/{uid}",
+   "op": "setMerge",
+   "data": {
+    "termsVersion": 1,
+    "termsAcceptedAt": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "settings/advanced",
+   "path": "users/{uid}/settings/advanced",
+   "op": "setMerge",
+   "data": {
+    "enabled": true,
+    "off": "cleanUp,snap",
+    "experience": "herbStarter",
+    "updatedAt": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "settings/advanced, never chose Experience",
+   "path": "users/{uid}/settings/advanced",
+   "op": "setMerge",
+   "data": {
+    "enabled": false,
+    "off": "",
+    "updatedAt": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "settings/stores",
+   "path": "users/{uid}/settings/stores",
+   "op": "setMerge",
+   "data": {
+    "v": 1,
+    "stores": {
+     "azure standard": {
+      "name": "Azure Standard",
+      "order": 0,
+      "sort": "AISLE",
+      "path": null,
+      "deleted": false,
+      "_ts": {
+       "name": 1764633600000,
+       "order": 1764633600000,
+       "sort": 1764633600000,
+       "path": 0,
+       "deleted": 0
+      }
+     },
+     "kroger": {
+      "name": "Kroger",
+      "order": 1,
+      "sort": "PATH",
+      "path": "{\"v\":1,\"aisles\":[\"Produce\",\"Dairy\"]}",
+      "deleted": false,
+      "_ts": {
+       "name": 1764633600000,
+       "order": 1764633600000,
+       "sort": 1764633600000,
+       "path": 1764633600000,
+       "deleted": 0
+      }
+     }
+    },
+    "updatedAt": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "sharedMarks",
+   "path": "users/{uid}/sharedMarks/f_fam1_r1",
+   "op": "set",
+   "data": {
+    "rating": 4,
+    "easeRating": null,
+    "favorite": true,
+    "notes": "Less salt next time.",
+    "at": 1764633600000
+   }
+  },
+  {
+   "name": "blocked",
+   "path": "users/{uid}/blocked/someone",
+   "op": "set",
+   "data": {
+    "name": "Someone",
+    "at": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "device",
+   "path": "users/{uid}/devices/dev1",
+   "op": "set",
+   "data": {
+    "token": "fcm-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "platform": "android",
+    "familyNotify": true,
+    "updatedAt": {
+     "$serverTimestamp": true
+    }
+   }
+  },
+  {
+   "name": "foodCourt vote",
+   "path": "users/{uid}/foodCourt/{today}",
+   "op": "setMerge",
+   "data": {
+    "votes": {
+     "r:r1": "up"
+    },
+    "at": 1764633600000
+   }
+  },
+  {
+   "name": "foodCourt take back",
+   "path": "users/{uid}/foodCourt/{today}",
+   "op": "setMerge",
+   "data": {
+    "votes": {
+     "r:r1": {
+      "$deleteField": true
+     }
+    },
+    "at": 1764633600000
+   }
+  }
+ ]
+}

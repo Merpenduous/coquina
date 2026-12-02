@@ -8,7 +8,7 @@ const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const {
-  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, Timestamp, setLogLevel,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, Timestamp, setLogLevel, serverTimestamp,
 } = require('firebase/firestore');
 
 setLogLevel('silent');
@@ -96,35 +96,35 @@ describe('family: rules and callables', { skip }, () => {
 
   it('every member writes plan, grocery and wishes (create and update); nobody hard-deletes; other collections are closed', async () => {
     await seedFamily();
-    await assertSucceeds(setDoc(doc(db('bob'), `${F}/plan/p2`), { id: 'p2', title: 'Tacos', _ts: { title: 2 } }));
-    await assertSucceeds(updateDoc(doc(db('bob'), `${F}/plan/p1`), { isDeleted: true, '_ts.isDeleted': 3 }));
-    await assertSucceeds(setDoc(doc(db('ann'), `${F}/grocery/g1`), { id: 'g1', name: 'milk' }));
+    await assertSucceeds(setDoc(doc(db('bob'), `${F}/plan/p2`), { id: 'p2', title: 'Tacos', _ts: { title: 2 }, _m: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db('bob'), `${F}/plan/p1`), { isDeleted: true, '_ts.isDeleted': 3, _m: serverTimestamp() }));
+    await assertSucceeds(setDoc(doc(db('ann'), `${F}/grocery/g1`), { id: 'g1', name: 'milk', _m: serverTimestamp() }));
     await assertSucceeds(setDoc(doc(db('ann'), `${F}/mealWishes/w1`), { id: 'w1', title: 'Pie', wishedBy: 'ann' }));
     await assertSucceeds(setDoc(doc(db('bob'), `${F}/recipes/r9`), { id: 'r9', title: 'Pie', ingredients: ['1 crust'], steps: ['Bake.'] }));
     await assertSucceeds(getDoc(doc(db('ann'), `${F}/recipes/r9`)));
     await assertFails(deleteDoc(doc(db('ann'), `${F}/plan/p1`)));
     await assertFails(setDoc(doc(db('ann'), `${F}/secrets/x`), { a: 1 }));
-    await assertFails(setDoc(doc(db('cat'), `${F}/plan/p3`), { id: 'p3' }));
+    await assertFails(setDoc(doc(db('cat'), `${F}/plan/p3`), { id: 'p3', _m: serverTimestamp() }));
   });
 
   // Family pantry (Todd, 2026-12-01: "family should share a pantry"): as the family grocery list.
   it('family pantry: members read and write (no pack needed), nobody hard-deletes; others, signed-out and removed members nothing', async () => {
     await seedFamily();
     const P = `${F}/pantry`;
-    const item = { name: 'Black pepper', category: 'SPICES', level: 'FULL', fraction: 1.0, usesSinceRestock: 0, updatedAt: 5, brand: 'McCormick', _ts: { name: 5, category: 5, level: 5, fraction: 5, brand: 5 } };
+    const item = { name: 'Black pepper', category: 'SPICES', level: 'FULL', fraction: 1.0, usesSinceRestock: 0, updatedAt: 5, brand: 'McCormick', _ts: { name: 5, category: 5, level: 5, fraction: 5, brand: 5 }, _m: serverTimestamp() };
     // ann and bob have no pack (no entitlements doc): the family's pantry is still theirs to share.
     await assertSucceeds(setDoc(doc(db('ann'), `${P}/i1`), item));
     await assertSucceeds(getDoc(doc(db('bob'), `${P}/i1`)));
     await assertSucceeds(getDocs(collection(db('bob'), P)));
-    await assertSucceeds(setDoc(doc(db('bob'), `${P}/i1`), { level: 'LOW', fraction: 0.4, _ts: { level: 6, fraction: 6 } }, { merge: true }));
-    await assertSucceeds(updateDoc(doc(db('bob'), `${P}/i1`), { isDeleted: true, '_ts.isDeleted': 7 }));
+    await assertSucceeds(setDoc(doc(db('bob'), `${P}/i1`), { level: 'LOW', fraction: 0.4, _ts: { level: 6, fraction: 6 }, _m: serverTimestamp() }, { merge: true }));
+    await assertSucceeds(updateDoc(doc(db('bob'), `${P}/i1`), { isDeleted: true, '_ts.isDeleted': 7, _m: serverTimestamp() }));
     assert.equal((await read(`${P}/i1`)).isDeleted, true);
     await assertFails(deleteDoc(doc(db('ann'), `${P}/i1`)));
     // not in the family, signed out
     await assertFails(getDoc(doc(db('cat'), `${P}/i1`)));
     await assertFails(getDocs(collection(db('cat'), P)));
     await assertFails(setDoc(doc(db('cat'), `${P}/i2`), item));
-    await assertFails(updateDoc(doc(db('cat'), `${P}/i1`), { level: 'OUT' }));
+    await assertFails(updateDoc(doc(db('cat'), `${P}/i1`), { level: 'OUT', _m: serverTimestamp() }));
     await assertFails(getDoc(doc(anon(), `${P}/i1`)));
     await assertFails(setDoc(doc(anon(), `${P}/i3`), item));
     // removed from the family: out of reach at once, both ways
@@ -141,7 +141,7 @@ describe('family: rules and callables', { skip }, () => {
       await setDoc(doc(f, 'families/g1'), { name: 'Friends', kind: 'friends', memberUids: ['ann', 'bob'], members: { ann: member('Ann'), bob: member('Bob') } });
       await setDoc(doc(f, 'families/g1/pantry/i1'), { name: 'Salt' });
     });
-    await assertFails(setDoc(doc(db('ann'), 'families/g1/pantry/i2'), { name: 'Salt' }));
+    await assertFails(setDoc(doc(db('ann'), 'families/g1/pantry/i2'), { name: 'Salt', _m: serverTimestamp() }));
     await assertFails(getDoc(doc(db('bob'), 'families/g1/pantry/i1')));
     await assertFails(getDocs(collection(db('bob'), 'families/g1/pantry')));
   });
