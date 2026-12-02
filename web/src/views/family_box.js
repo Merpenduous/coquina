@@ -14,7 +14,8 @@ import {
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { whenNearScreen } from './box.js';
-import { recipePage, editRecipeDialog } from './recipe.js';
+import { recipePage, editRecipeDialog, recipeBody, metaLine } from './recipe.js';
+import { pendingTiles, matchingPending, pendingIdOf, pendingKey, pendingChanges } from '../pending_tiles.js';
 
 /** The family recipe's photo over its letter tile, asked for once [box] nears the screen (at once when [lazy] is off). */
 function familyPhotoInto(box, id, title, { lazy = true } = {}) {
@@ -50,6 +51,9 @@ function useBox(fid) {
 const watching = { fid: null, unsub: null, parts: [], loaded: false };
 const opened = new Map(); // id -> {fields, addedBy, addedByName} | {error} | {loading}
 const queue = { fid: null, owner: false, pending: [], loaded: false, busy: false };
+// Waiting recipes opened from their tiles: id -> {loading} | {fields, edit, name, photo} | {old} | {error}.
+const openedWaiting = new Map();
+const waitingSide = new Map(); // id -> 'proposed' | 'current' (a waiting change: which version shows)
 
 function watch(fid) {
   if (watching.fid === fid) return;
@@ -57,6 +61,7 @@ function watch(fid) {
   Object.assign(watching, { fid, unsub: null, parts: [], loaded: false });
   Object.assign(queue, { fid, owner: false, pending: [], loaded: false });
   opened.clear();
+  openedWaiting.clear();
   others.clear();
   if (!fid) return;
   watching.unsub = watchFamilyBoxIndex(fid, (parts) => {
@@ -146,8 +151,15 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
       h('div.empty', state.loaded.family ? 'Join or start a family in Groups to share a family recipe box.' : 'Loading…'));
     return;
   }
-  if (id) { renderOne(main, id); return; }
+  if (id) {
+    const waiting = pendingIdOf(id);
+    if (waiting) renderWaiting(main, waiting); else renderOne(main, id);
+    return;
+  }
   const items = familyBoxItems(watching.parts, cur.doc);
+  // Todd (2026-12-02): what waits for the owner's approval comes first (top left), as faded tiles that open with Accept
+  // and Reject; a member sees their own. Filters leave them in place, typed search text narrows them by title.
+  const tiles = queue.loaded && queue.fid === cur.fid ? pendingTiles(queue.pending, items, queue.owner) : [];
   const members = familyBoxMembers(watching.parts, cur.doc).filter((m) => m.count !== null);
   const marks = sharedMarksNow();
   const boxKey = cur.friends ? `friends:${cur.fid}` : 'family';
@@ -158,6 +170,7 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
     loading: `Loading the ${cur.word} box…`,
     empty: `Nothing in the ${cur.word} box yet. In your recipe box, Ctrl-click recipes (or Select all) and choose Add to ${cur.friends ? (cur.doc.name || 'the group') : 'family'}.`,
     card: (r) => card(r._item),
+    first: (text) => matchingPending(tiles, text).map(waitingCard),
     // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
     tools: [items.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(boxKey)}` }, 'Make a cookbook') : null],
     above: [
@@ -238,6 +251,126 @@ function card(x) {
       h('div.card-text',
         h('div.card-title', { title: x.entry.t }, x.entry.t),
         h('div.card-meta', h('span', x.addedByName), mins ? h('span', mins) : null))));
+}
+
+/** A recipe waiting for approval: a faded tile with a badge, at the start of the grid. A change keeps its recipe's photo. */
+function waitingCard(tile) {
+  const mins = tile.minutes ? minutesText(tile.minutes) : null;
+  const cur0 = tile.current;
+  return h('div.card-wrap.waiting',
+    h('a.card', { href: `${cur.base}/${encodeURIComponent(pendingKey(tile.pending.id))}`, 'aria-label': `${tile.title}, ${tile.badge}` },
+      cur0?.entry?.ph ? familyPhotoInto(h('div.card-photo'), cur0.key, tile.title) : h('div.card-photo.photo-box', letterTile(tile.title)),
+      h('div.card-text',
+        h('div.card-title', { title: tile.title }, tile.title),
+        h('div.card-meta', h('span.by', tile.byline), mins ? h('span', mins) : null))),
+    h('span.waiting-badge', { 'aria-hidden': 'true' }, '◷ ', tile.badge));
+}
+
+/** #/familybox/pending:<id>: a waiting recipe (or the proposed version of a change), read only, with Accept and Reject
+ *  for the owner (decideFamilyBoxPending for this one id). A member sees their own, with nothing to decide. */
+function renderWaiting(main, id) {
+  const back = h('p.crumb', h('a', { href: cur.base }, '← Family box'));
+  if (!queue.loaded || queue.fid !== cur.fid) { add(main, back, h('div.empty', 'Loading…')); return; }
+  const p = queue.pending.find((x) => x.id === id);
+  if (!p) { add(main, back, h('div.empty', "That recipe isn't waiting for approval any more.")); return; }
+  const items = familyBoxItems(watching.parts, cur.doc);
+  const tile = pendingTiles([p], items, queue.owner)[0];
+  const isEdit = p.edit === true;
+  let got = openedWaiting.get(id);
+  if (!got) {
+    got = { loading: true };
+    openedWaiting.set(id, got);
+    call('familyBoxRecipe', { familyId: cur.fid, id, pending: true, photo: !!p.ph })
+      .then((d) => openedWaiting.set(id, d?.pending === true && d.recipe
+        ? { fields: d.recipe, edit: d.edit === true, photo: typeof d.photo === 'string' ? d.photo : null }
+        : { old: true }),
+      // An older server: a new recipe isn't in the box yet (not found); show the title, Accept and Reject still work.
+      (e) => openedWaiting.set(id, /not.found|isn't (in|waiting)/i.test(String(e?.code || '') + String(e?.message || '')) ? { old: true } : { error: errText(e) }))
+      .finally(changed);
+  }
+  // A change: the family box's current version too, to compare.
+  const curItem = tile?.current || null;
+  if (curItem && !opened.get(curItem.key)) {
+    opened.set(curItem.key, { loading: true });
+    call('familyBoxRecipe', { familyId: cur.fid, id: curItem.key, photo: false })
+      .then((d) => opened.set(curItem.key, { fields: d?.recipe || null, addedBy: d?.addedBy || null, addedByName: d?.addedByName || 'a member' }),
+        (e) => opened.set(curItem.key, { error: errText(e) }))
+      .finally(changed);
+  }
+  const nowFields = curItem ? opened.get(curItem.key)?.fields || null : null;
+  const sentFields = got.fields || null;
+  const side = nowFields && sentFields ? waitingSide.get(id) || 'proposed' : 'proposed';
+  const shown = side === 'current' ? nowFields : sentFields;
+  const name = p.submittedByName || 'A member';
+  const banner = queue.owner
+    ? (isEdit ? `${name} changed this recipe. Accept to put the change in the family box.`
+      : `${name} wants to add this to the family box.${p.move ? ' It leaves their own box once you accept.' : ''}`)
+    : "Waiting for the family owner's approval. It joins the family box once it's approved.";
+  const changes = isEdit && nowFields && sentFields ? pendingChanges(nowFields, sentFields) : [];
+  const toggle = isEdit && nowFields && sentFields ? h('div.seg', { role: 'tablist' },
+    ['proposed', 'current'].map((k) => h('button', {
+      type: 'button', role: 'tab', class: side === k ? 'on' : '', 'aria-selected': side === k ? 'true' : 'false',
+      onclick: () => { waitingSide.set(id, k); changed(); },
+    }, k === 'proposed' ? 'Proposed' : 'Current'))) : null;
+  let body;
+  if (got.loading) body = h('div.empty', 'Loading…');
+  else if (got.error) body = h('div.empty', got.error);
+  else if (!shown) {
+    body = h('article.recipe', h('h1', p.title),
+      h('p.muted', queue.owner ? "The whole recipe can't be shown here yet. You can still accept or reject it." : "The whole recipe can't be shown here yet."));
+  } else {
+    const r = { ...shown, id };
+    const photo = side === 'proposed' && got.photo
+      ? h('div.hero-photo', h('img', { src: `data:image/jpeg;base64,${got.photo}`, alt: '' }))
+      : curItem?.entry?.ph ? familyPhotoInto(h('div.hero-photo'), curItem.key, r.title, { lazy: false }) : h('div.hero-photo', letterTile(r.title));
+    body = h('article.recipe',
+      h('header.recipe-head', photo,
+        h('div.recipe-title',
+          h('h1', r.title || 'Untitled'),
+          r.description ? h('p.lede', r.description) : null,
+          h('p.meta', metaLine(r).join(' · ')),
+          (r.tags || []).length ? h('p.tags', r.tags.map((t) => h('span.tag.soft', t))) : null,
+          h('p.muted', side === 'current' ? 'In the family box now.' : tile?.byline || ''))),
+      recipeBody(r));
+  }
+  const bar = queue.owner
+    ? h('div.decide-bar', { role: 'group', 'aria-label': 'Accept or reject' },
+      h('button.btn.ghost.danger-text', { type: 'button', disabled: queue.busy ? true : null, onclick: () => decideWaiting(p, false) }, '✕ Reject'),
+      h('button.btn', { type: 'button', disabled: queue.busy ? true : null, onclick: () => decideWaiting(p, true) }, queue.busy ? 'Saving…' : '✓ Accept'))
+    : h('div.decide-bar', h('span.muted', 'Only the family owner can accept or reject it.'));
+  add(main, back,
+    h('div.waiting-banner', h('strong', isEdit ? (queue.owner ? 'Changes waiting' : 'Waiting for approval') : (queue.owner ? 'Waiting for you' : 'Waiting for approval')), h('span', banner)),
+    toggle,
+    changes.length ? h('section.panel.changes', h('h2', 'What changed'), h('ul', changes.map((c) => h('li', c)))) : null,
+    body, bar);
+}
+
+/** Accept or Reject one waiting recipe from its page (Reject asks first), then back to the box. */
+async function decideWaiting(p, approve) {
+  if (queue.busy) return;
+  const isEdit = p.edit === true;
+  if (!approve && !(await confirmDialog(isEdit ? 'Reject this change?' : 'Reject this recipe?',
+    isEdit ? `The family box keeps its current version of ${p.title}.` : `${p.title} won't go into the family box. It stays in ${p.submittedByName || 'their'}'s own box.`,
+    'Reject', true))) return;
+  queue.busy = true;
+  changed();
+  try {
+    const r = await call('decideFamilyBoxPending', { familyId: cur.fid, ids: [p.id], approve });
+    if ((r?.duplicates || []).length) toast('Someone else added this recipe first, so it was not added again.');
+    else if (approve) toast(isEdit ? 'Change accepted.' : `${p.title} is in the family box.`);
+    else toast(isEdit ? 'Change rejected.' : `${p.title} was rejected.`);
+    queue.pending = queue.pending.filter((x) => x.id !== p.id);
+    ui.picked.delete(p.id);
+    openedWaiting.delete(p.id);
+    opened.delete(p.id);
+    location.hash = cur.base;
+  } catch (e) {
+    toast(errText(e));
+  } finally {
+    queue.busy = false;
+    refreshPending();
+    changed();
+  }
 }
 
 // Your own marks on the opened family recipe (users/{uid}/sharedMarks), live, and everyone else's (boxMarks).
