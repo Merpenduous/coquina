@@ -95,3 +95,13 @@ test('Simplify on a family recipe goes to the box as an edit: the owner\'s strai
   assert.equal(simplifiedToBoxMessage('pending', 'the family box'), "Simplified steps sent to the family's owner for approval.");
   assert.equal(simplifiedToBoxFailed('the family box'), "Simplified here, but they couldn't be saved to the family box.");
 });
+
+test('familyBoxItems reads the v 4 buckets (db review DM-2) and the old numbered parts alike, one item per id', () => {
+  const docs = [
+    { part: 0, entries: [{ i: 'a1', t: 'Soup', by: 'ann' }] },
+    { bucket: '', split: true, entries: [], v: 4 },
+    { bucket: 'a', entries: [{ i: 'a1', t: 'Soup', by: 'ann' }, { i: 'a9', t: 'Pie', by: 'bob' }], v: 4 },
+  ];
+  assert.deepEqual(familyBoxItems(docs, family).map((x) => x.key), ['a9', 'a1']);
+  assert.deepEqual([...boxCountsByAdder(docs)].sort(), [['ann', 1], ['bob', 1]]);
+});

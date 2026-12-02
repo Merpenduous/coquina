@@ -36,6 +36,14 @@ describe('family: rules and callables', { skip }, () => {
     return data;
   };
   const member = (name) => ({ name, photoUrl: null, joinedAt: Timestamp.now() });
+  // The family box titles, as every reader takes them: entries from every index doc (buckets, v 4), one per id.
+  const indexEntries = async (fam) => {
+    const out = new Map();
+    await seed(async (f) => {
+      for (const d of (await getDocs(collection(f, `${fam}/familyBoxIndex`))).docs) for (const e of d.data().entries || []) if (!out.has(e.i)) out.set(e.i, e);
+    });
+    return [...out.values()];
+  };
   const F = 'families/f1';
 
   /** f1: "ann" and "bob"; "cat" is in nobody's family; invite FAMK2345 (live) for f1. */
@@ -452,7 +460,7 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal(stored.fields.notes, undefined);
       // titles: members read, nobody writes, outsiders nothing; the recipes and the queue are server only
       await assertSucceeds(getDocs(collection(db('bob'), `${F}/familyBoxIndex`)));
-      assert.deepEqual((await read(`${F}/familyBoxIndex/0`)).entries.map((e) => e.t).sort(), ['Pie', 'Soup']);
+      assert.deepEqual((await indexEntries(F)).map((e) => e.t).sort(), ['Pie', 'Soup']);
       await assertFails(getDocs(collection(db('cat'), `${F}/familyBoxIndex`)));
       await assertFails(setDoc(doc(db('ann'), `${F}/familyBoxIndex/0`), { part: 0, entries: [] }));
       await assertFails(getDoc(doc(db('ann'), `${F}/familyBox/${soupId}`)));
@@ -473,7 +481,7 @@ describe('family: rules and callables', { skip }, () => {
       assert.deepEqual((await callCallable('removeFromFamilyBox', { ids: [pieId] }, { uid: 'bob' })).body.result, { removed: 1 });
       assert.deepEqual((await callCallable('removeFromFamilyBox', { ids: [soupId] }, { uid: 'ann' })).body.result, { removed: 1 });
       assert.equal(await read(`${F}/familyBox/${pieId}`), null);
-      assert.equal((await read(`${F}/familyBoxIndex/0`)), null);
+      assert.deepEqual(await indexEntries(F), []);
     });
 
     it('family box: a photo only on the phone comes along in the add, through approval, and back out on pull', { skip: process.env.FIREBASE_STORAGE_EMULATOR_HOST ? false : 'no storage emulator' }, async () => {
@@ -486,7 +494,7 @@ describe('family: rules and callables', { skip }, () => {
       await callCallable('decideFamilyBoxPending', { all: true, approve: true }, { uid: 'ann' });
       const pull = await callCallable('familyBoxRecipe', { id, photo: true }, { uid: 'ann' });
       assert.equal(pull.body.result.photo, jpg);
-      assert.equal((await read(`${F}/familyBoxIndex/0`)).entries[0].ph, true);
+      assert.equal((await indexEntries(F))[0].ph, true);
     });
 
     it('Copy to another box brings the photo, only from a box the caller is in', { skip: process.env.FIREBASE_STORAGE_EMULATOR_HOST ? false : 'no storage emulator' }, async () => {
@@ -501,7 +509,7 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal(copy.body.result.results[0].outcome, 'added');
       const there = await read(`families/${gid}/familyBox/${id}`);
       assert.ok(there.photoPath && there.photoPath.startsWith(`families/${gid}/familyBox/${id}/`));
-      assert.equal((await read(`families/${gid}/familyBoxIndex/0`)).entries[0].ph, true);
+      assert.equal((await indexEntries(`families/${gid}`))[0].ph, true);
       assert.equal((await callCallable('familyBoxRecipe', { familyId: gid, id, photo: true }, { uid: 'ann' })).body.result.photo, jpg);
       // Cat is in neither f1 nor the source: her own group gets the recipe, never the photo.
       await seed(async (f) => { await setDoc(doc(f, 'users/cat/entitlements/actions'), { bought: 75, used: 0, balance: 75 }); });
@@ -547,7 +555,7 @@ describe('family: rules and callables', { skip }, () => {
       const add = await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Stew', ingredients: [{ raw: '1 onion', name: 'Onion' }] } }] }, { uid: 'ann' });
       const id = add.body.result.results[0].id;
       // the index is v 2: ingredient names and the added time ride along
-      const e0 = (await read(`${F}/familyBoxIndex/0`)).entries[0];
+      const e0 = (await indexEntries(F))[0];
       assert.deepEqual(e0.g, ['onion']);
       assert.ok(e0.a > 0);
       // the owner: straight in, own marks dropped, added time kept
@@ -555,7 +563,7 @@ describe('family: rules and callables', { skip }, () => {
       assert.deepEqual(ok.body.result, { id, outcome: 'updated' });
       const stored = await read(`${F}/familyBox/${id}`);
       assert.deepEqual([stored.fields.title, stored.fields.notes, stored.editedBy, stored.addedBy], ['Better stew', undefined, 'ann', 'ann']);
-      const e1 = (await read(`${F}/familyBoxIndex/0`)).entries[0];
+      const e1 = (await indexEntries(F))[0];
       assert.deepEqual([e1.t, e1.a], ['Better stew', e0.a]);
       // someone who didn't add it and isn't the owner: refused; an empty title: refused
       assert.equal((await callCallable('updateFamilyBoxRecipe', { id, fields: { title: 'Mine now' } }, { uid: 'cat' })).body.error?.status, 'PERMISSION_DENIED');
@@ -631,9 +639,42 @@ describe('family: rules and callables', { skip }, () => {
       // make it look like an old index: no v, no g/a
       await seed((f) => setDoc(doc(f, `${F}/familyBoxIndex/0`), { part: 0, entries: [{ i: old, t: 'Old', by: 'ann' }], at: 1 }));
       await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'New' } }] }, { uid: 'ann' });
-      const idx = await read(`${F}/familyBoxIndex/0`);
-      assert.equal(idx.v, 3);
+      const idx = await read(`${F}/familyBoxIndex/b`);
+      assert.equal(idx.v, 4);
       assert.deepEqual(idx.entries.find((e) => e.t === 'Old').g, ['leek']);
+      assert.equal(await read(`${F}/familyBoxIndex/0`), null);
+    });
+
+    // db review DM-2: the numbered v 3 parts become buckets on the first write; after that an edit rewrites one bucket.
+    it('family box index: v 3 parts convert to buckets once; then an edit rewrites only its own bucket', async () => {
+      await seedFamily(); // ann owns f1
+      const BI = require('../functions/lib/boxIndex');
+      const R = require('../functions/familyRecipes');
+      const stew = (await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Stew' } }] }, { uid: 'ann' })).body.result.results[0].id;
+      // 900 more titles (no box docs needed for an index-only check), laid out the old way: three numbered v 3 parts
+      const hex = (k) => require('node:crypto').createHash('sha256').update(`t${k}`).digest('hex').slice(0, 24);
+      const many = Array.from({ length: 900 }, (_, k) => R.entryOf(hex(k), { title: `Title ${k}`, tags: ['x'] }, 'ann', false, 1));
+      const stewEntry = (await indexEntries(F))[0];
+      const all = [stewEntry, ...many].sort((a, b) => (a.i < b.i ? -1 : 1));
+      await seed(async (f) => {
+        await deleteDoc(doc(f, `${F}/familyBoxIndex/b`));
+        for (let p = 0; p * 300 < all.length; p++) await setDoc(doc(f, `${F}/familyBoxIndex/${p}`), { part: p, entries: all.slice(p * 300, p * 300 + 300), at: 1, v: 3 });
+      });
+      await callCallable('updateFamilyBoxRecipe', { id: stew, fields: { title: 'Stew two' } }, { uid: 'ann' });
+      let ids = [];
+      await seed(async (f) => { ids = (await getDocs(collection(f, `${F}/familyBoxIndex`))).docs.map((d) => d.id); });
+      assert.ok(ids.length > 1 && ids.every(BI.isBucketId), ids.join());
+      assert.equal((await indexEntries(F)).length, 901);
+      // stamp every bucket, edit again: only the bucket holding the recipe changes
+      await seed(async (f) => { for (const id of ids) await updateDoc(doc(f, `${F}/familyBoxIndex/${id}`), { at: 7 }); });
+      await callCallable('updateFamilyBoxRecipe', { id: stew, fields: { title: 'Stew three' } }, { uid: 'ann' });
+      const changed = [];
+      await seed(async (f) => {
+        for (const d of (await getDocs(collection(f, `${F}/familyBoxIndex`))).docs) if (d.data().at !== 7) changed.push(d.data());
+      });
+      assert.equal(changed.length, 1);
+      assert.ok(changed[0].entries.some((e) => e.i === stew && e.t === 'Stew three'));
+      assert.equal((await indexEntries(F)).length, 901);
     });
 
     it("box marks: a member's stars, face and heart show to the other members, server only, notes never", async () => {

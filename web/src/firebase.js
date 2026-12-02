@@ -564,7 +564,8 @@ export async function photoUrlOf(recipe) {
 
 // ------------------------------------------------------------------ family recipe box (Todd, 2026-12-01)
 
-/** The family box's titles, live: families/{fid}/familyBoxIndex/{n} = {part, entries: [{i, t, tg?, m?, s?, ph?, by}]}. */
+/** The family box's titles, live: families/{fid}/familyBoxIndex/* = {entries: [{i, t, tg?, m?, s?, ph?, by}]} (buckets by id
+ * prefix since index v 4; the listener only receives the buckets that changed). */
 export function watchFamilyBoxIndex(fid, onChange, onError) {
   return onSnapshot(collection(db, `families/${fid}/familyBoxIndex`), (snap) => onChange(snap.docs.map((d) => d.data())), onError);
 }
