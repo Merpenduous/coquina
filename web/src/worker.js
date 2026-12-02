@@ -72,7 +72,8 @@ async function recipePhoto(request, url, env) {
   } });
 }
 
-/** /api/import?url=...: a signed-in person's recipe link -> the recipe from its schema.org data (never the page). */
+/** /api/import?url=...: a signed-in person's recipe link -> the recipe from its schema.org data (never the page). The
+ *  website now reads links with /api/page and the app's importer; this stays for pages opened before that deploy. */
 async function importRecipe(request, url, env) {
   if (!(await signedIn(request, env))) return json({ error: 'signin' }, 401);
   const target = publicUrl(url);
@@ -105,10 +106,71 @@ async function importRecipe(request, url, env) {
   return recipe ? json({ recipe }) : json({ error: 'norecipe' }, 422);
 }
 
+/**
+ * /api/page?url=...: one recipe page for a signed-in person's Import from a recipe site, for the browser to read with the
+ * app's own importer (coquina-app core WebRecipeImporter, in link_import.js: JSON-LD, then microdata, then the page
+ * reader, exactly as the phone). A browser may not read other sites itself (CORS), so this makes the one GET the phone
+ * makes, with the phone's headers, and hands back what the site answered, never served as a page: its status, final
+ * address, type and length in X-Page-* headers, and the bytes (at most 5 MB and one byte, so the importer can say
+ * "too big") as an attachment no browser renders. A site that answered with an error, or with something that isn't a
+ * web page, comes back without its body.
+ */
+const PAGE_MAX_BYTES = 5 * 1024 * 1024; // core WebRecipeImporter.maxBytes
+const PAGE_HEADERS = { // core WebRecipeImporter: the phone's request
+  'User-Agent': 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+  'Accept-Language': 'en-US,en;q=0.8',
+};
+/** core isHtmlLike: any html, text/plain, application/xml, text/xml (and no type, or one it can't read, as the core). */
+export const pageLike = (type) => !type.includes('/') || /html/i.test(type.split(';')[0]) || /^\s*(text\/plain|application\/xml|text\/xml)\s*(;|$)/i.test(type);
+
+export async function recipePage(request, url, env, fetcher = fetch) {
+  if (!(await signedIn(request, env))) return json({ error: 'signin' }, 401);
+  const target = publicUrl(url);
+  if (!target) return json({ error: 'url' }, 400);
+  let res;
+  try {
+    // Under the importer's own 20 s, so the browser hears "took too long" from here first.
+    res = await fetcher(target.toString(), { headers: PAGE_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(18000) });
+  } catch (e) {
+    return json({ error: e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'timeout' : 'fetch' }, e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 504 : 502);
+  }
+  const type = res.headers.get('Content-Type') || '';
+  const length = res.headers.get('Content-Length') || '';
+  const head = {
+    'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'no-store',
+    'X-Page-Status': String(res.status), 'X-Page-Url': res.url || target.toString(), 'X-Page-Type': type, 'X-Page-Length': length,
+  };
+  if (!res.ok || !pageLike(type) || Number(length) > PAGE_MAX_BYTES) {
+    try { await res.body?.cancel(); } catch { /* nothing to drop */ }
+    return new Response(null, { headers: head });
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.length;
+      if (size > PAGE_MAX_BYTES) { reader.cancel().catch(() => {}); break; }
+    }
+  } catch (e) {
+    return json({ error: e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'timeout' : 'fetch' }, e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 504 : 502);
+  }
+  const all = new Uint8Array(Math.min(size, PAGE_MAX_BYTES + 1));
+  let at = 0;
+  for (const c of chunks) { const part = c.subarray(0, all.length - at); all.set(part, at); at += part.length; if (at >= all.length) break; }
+  return new Response(all, { headers: head });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/api/import' && request.method === 'GET') return importRecipe(request, url, env);
+    if (url.pathname === '/api/page' && request.method === 'GET') return recipePage(request, url, env);
     if (url.pathname === '/api/photo' && request.method === 'GET') return recipePhoto(request, url, env);
     if (url.pathname.startsWith('/__/auth/') || url.pathname.startsWith('/__/firebase/')) {
       const target = new URL(url.pathname + url.search, `https://${FIREBASE_HOST}`);

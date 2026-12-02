@@ -9,18 +9,12 @@ import { filePanel } from './add_file.js';
 const ui = { draft: null, busy: false, url: '' };
 
 async function fetchRecipe(link) {
+  // The app's own importer (link_import.js, a chunk): JSON-LD, then microdata, then the page reader, in the app's words.
   const token = await auth.currentUser?.getIdToken();
-  const res = await fetch(`/api/import?url=${encodeURIComponent(link)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  const body = await res.json().catch(() => ({}));
-  if (res.ok && body.recipe) return body.recipe;
-  const why = {
-    signin: 'Please sign in again, then try once more.',
-    url: "That doesn't look like a web address. Paste the whole link, starting with https://",
-    fetch: "That site wouldn't let Coquina read the page (some sites only allow people in a browser). Copy the recipe from the page and paste it into the form below.",
-    nothtml: "That link isn't a web page.",
-    norecipe: "That page has no recipe information Coquina can read. You can type the recipe in below instead.",
-  }[body.error] || "Couldn't read that page. Try again, or type the recipe in below.";
-  throw new Error(why);
+  const { importLink } = await import('../link_import.js');
+  const r = await importLink(link, { token });
+  if (r.recipe) return r.recipe;
+  throw new Error(r.message);
 }
 
 /** The editable draft form; [src] is an imported recipe or empty. */
