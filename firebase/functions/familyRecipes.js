@@ -4,7 +4,7 @@
 //
 //   families/{fid}/familyBox/{id}        one family recipe: {fields, fp, addedBy, addedByName, addedAt, updatedAt,
 //                                        photoPath?}. Server only: no client reads or writes it.
-//   families/{fid}/familyBoxIndex/{n}    the titles, ≤ INDEX_PART entries a doc: {part, entries: [{i, t, tg?, m?, s?,
+//   families/{fid}/familyBoxIndex/{n}    the titles, ≤ INDEX_PART entries a doc: {part, entries: [{i, t, tg?, c?, e?, p?, m?, s?,
 //                                        ph?, by}], at}. Members read it (firestore.rules); only the server writes it.
 //   families/{fid}/familyBox/{id}/{hash}.jpg in Storage: the recipe's photo, copied here from the adder's own backed-up
 //                                        photo (server side, nothing uploads from the phone). Nobody reads it directly.
@@ -17,7 +17,13 @@
 //   familyBoxExport({familyId?, after?})                           any member: up to EXPORT_PAGE recipes (no photos)
 //        -> {recipes: [{id, fields}], next}    for "copy all the family's recipes" when leaving
 //   removeFromFamilyBox({familyId?, ids})                          the member who added it, or the family's owner
-//   familyBoxRecipe({familyId?, id, photo?})                       any member -> {recipe, addedBy, addedByName, photo?}
+//   familyBoxRecipe({familyId?, id, photo?})                       any member -> {recipe, addedBy, addedByName, photo?,
+//        tidy?}   tidy (2026-12-02): the recipe's Tidy up flags, so a copy into My box or another box carries them
+//
+// A copy is the recipe as it stands (Todd, 2026-12-02: "pulls into or from your own box should pull flags and
+// everything as-is (keep original, keep changes)"): every recipe field (simplifiedSteps beside the original steps
+// included) and its Tidy up flags travel in both directions. A copy from another box the caller is in (fromBox) also
+// brings that box's own flags, read here, so an older app that doesn't send them loses nothing.
 //
 //   markFamilyBoxTidy({familyId?, marks: [{id, tidy}]})           Tidy up's flags (Todd, 2026-12-01: "tidy up needs to
 //        have a flag on every recipe for what's been done. We don't want people accidentally re-running 10000 recipes
@@ -60,9 +66,11 @@ const PENDING = 'familyBoxPending';
 const DECIDE_MAX = 150;
 const MAX_ADD = 40;
 const MAX_FIELDS_BYTES = 80 * 1024;
-const INDEX_PART = 800;
-const INDEX_VERSION = 2;
-const MAX_NAMES = 20;
+const INDEX_PART = 300; // was 800: entries now carry up to 60 ingredient names, and a Firestore doc is 1 MiB at most
+// Todd (2026-12-01): Lifestyle found nothing in the family box; diet tags (Organize adds them last) fell past the old 8-tag cut.
+const MAX_TAGS = 24;
+const INDEX_VERSION = 3; // 3: entries also carry courses (c) and ease (e)
+const MAX_NAMES = 60; // was 20: Have everything and the Ingredient chip need every ingredient
 const PHOTO_REF = /^users\/([A-Za-z0-9_-]{1,128})\/recipes\/([A-Za-z0-9_-]{1,128})\/([0-9a-f]{32})\.jpg$/;
 const MAX_PHOTO_BYTES = 512 * 1024;
 // The adder's own marks never go to the family (same list as familyBox.js).
@@ -133,6 +141,25 @@ function cleanTidy(v, now = Date.now()) {
   return Object.keys(out).length ? out : null;
 }
 
+/** Pure: two flag records together (a tool done in either is done; the later time kept). Null when neither has any. */
+function mergeTidy(a, b) {
+  const x = cleanTidy(a, Infinity);
+  const y = cleanTidy(b, Infinity);
+  if (!x) return y;
+  if (!y) return x;
+  const out = {};
+  for (const t of TIDY_TOOLS) if (x[t] !== undefined || y[t] !== undefined) out[t] = Math.max(x[t] || 0, y[t] || 0);
+  return out;
+}
+
+/** Pure: what familyBoxRecipe hands out for one box doc (photo apart): its fields, who added it and its flags. */
+function boxRecipeOut(d) {
+  const out = { recipe: d && d.fields, addedBy: (d && d.addedBy) || null, addedByName: (d && d.addedByName) || null };
+  const tidy = cleanTidy(d && d.tidy);
+  if (tidy) out.tidy = tidy;
+  return out;
+}
+
 /** Pure: a base64 JPEG sent with a recipe, as bytes; null when it isn't one or is too big. */
 function jpegBytes(b64) {
   if (typeof b64 !== 'string' || b64.length === 0 || b64.length > Math.ceil(MAX_PHOTO_BYTES / 3) * 4 + 4) return null;
@@ -146,7 +173,7 @@ function entryOf(id, fields, by, hasPhoto, addedAt) {
   const n = (v) => (Number.isFinite(v) && v > 0 ? Math.trunc(v) : null);
   const m = n(fields.totalMinutes) ?? (n(fields.prepMinutes) || n(fields.cookMinutes) ? (n(fields.prepMinutes) || 0) + (n(fields.cookMinutes) || 0) : null);
   const e = { i: id, t: String(fields.title).slice(0, 140), by };
-  const tg = (Array.isArray(fields.tags) ? fields.tags : []).filter((x) => typeof x === 'string').slice(0, 8).map((x) => x.slice(0, 40));
+  const tg = (Array.isArray(fields.tags) ? fields.tags : []).filter((x) => typeof x === 'string').slice(0, MAX_TAGS).map((x) => x.slice(0, 40));
   if (tg.length) e.tg = tg;
   if (m) e.m = m;
   if (n(fields.servings)) e.s = n(fields.servings);
@@ -154,6 +181,11 @@ function entryOf(id, fields, by, hasPhoto, addedAt) {
   const g = [...new Set((Array.isArray(fields.ingredients) ? fields.ingredients : []).map(ingredientName).filter(Boolean))]
     .slice(0, MAX_NAMES).map((x) => x.slice(0, 40));
   if (g.length) e.g = g;
+  // Todd (2026-12-01): the Course and Ease filter chips found nothing in the family box: the index had no courses/ease.
+  const c = (Array.isArray(fields.courses) ? fields.courses : []).filter((x) => ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'].includes(x));
+  if (c.length) e.c = [...new Set(c)];
+  if (typeof fields.protein === 'string' && fields.protein.trim()) e.p = fields.protein.trim().slice(0, 30);
+  if (Number.isFinite(fields.easeRating) && fields.easeRating >= 1 && fields.easeRating <= 5) e.e = Math.trunc(fields.easeRating);
   if (Number.isFinite(addedAt) && addedAt > 0) e.a = Math.trunc(addedAt);
   return e;
 }
@@ -244,6 +276,14 @@ async function copyBoxPhoto(from, uid, destDir) {
   return dest;
 }
 
+/** The Tidy up flags of [from] (a box recipe) when [uid] is a member of that box, else null. */
+async function boxTidyOf(from, uid) {
+  const src = await db().collection('families').doc(from.familyId).get();
+  if (!src.exists || !(src.get('memberUids') || []).includes(uid)) return null;
+  const rec = await src.ref.collection(BOX).doc(from.id).get();
+  return rec.exists ? cleanTidy(rec.get('tidy')) : null;
+}
+
 const addToFamilyBox = onCall(callOpts, async (request) => {
   const { uid, fid, family, ref: famRef } = await familyOf(request);
   const list = (request.data || {}).recipes;
@@ -262,6 +302,11 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
     order.push(id);
     if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true, photoJpeg: typeof r.photoJpeg === 'string' ? r.photoJpeg : null, fromBox: fromBoxOf(r && r.fromBox), tidy: cleanTidy(r && r.tidy) });
   }
+  // A copy from another box brings that box's flags too (2026-12-02), together with any the caller sent.
+  await Promise.all([...wanted.values()].filter((w) => w.fromBox && w.fromBox.familyId !== fid).map(async (w) => {
+    const theirs = await boxTidyOf(w.fromBox, uid).catch(() => null);
+    w.tidy = mergeTidy(w.tidy, theirs);
+  }));
   // Photos first (best effort): the adder's own backed-up photo, copied inside the bucket.
   const photos = new Map();
   const { getStorage } = require('firebase-admin/storage');
@@ -398,7 +443,8 @@ const familyBoxRecipe = onCall(callOpts, async (request) => {
   if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id)) throw new HttpsError('invalid-argument', 'Say which recipe.');
   const snap = await famRef.collection(BOX).doc(id).get();
   if (!snap.exists) throw new HttpsError('not-found', "That recipe isn't in the family box any more.");
-  const out = { recipe: snap.get('fields'), addedBy: snap.get('addedBy') || null, addedByName: snap.get('addedByName') || null };
+  // Its Tidy up flags too (2026-12-02), so a copy carries them (Todd: "pull flags and everything as-is").
+  const out = boxRecipeOut(snap.data());
   const path = (request.data || {}).photo === true ? snap.get('photoPath') : null;
   if (typeof path === 'string' && path) {
     try {
@@ -642,7 +688,7 @@ async function deleteFamilyBoxPhotos(fid) {
 }
 
 module.exports = {
-  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
+  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, mergeTidy, boxRecipeOut, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
   visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
-  fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
+  fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, MAX_NAMES, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };

@@ -172,10 +172,18 @@ export function split(n, percent) {
   return [fav, Math.max(0, n) - fav];
 }
 
-/** "3 favorites, 4 new" / "All 7 favorites" / "All 7 new". */
-export function mixLabel(n, percent) {
-  const [fav, fresh] = split(n, percent);
+/** "3 favorites, 4 new" / "All 7 favorites" / "All 7 new"; with Sounds good picks (Todd, 2026-12-02), "2 Sounds good,
+ * 3 favorites, 2 new" (the slider splits what is left). */
+export function mixLabel(n, percent, soundsGood = 0) {
   if (n <= 0) return 'Nothing open on those dates';
+  const sg = Math.min(Math.max(0, soundsGood), n);
+  if (sg > 0) {
+    const head = sg === n && n > 1 ? `All ${sg} Sounds good` : `${sg} Sounds good`;
+    if (sg === n) return head;
+    const [f, x] = split(n - sg, percent);
+    return [head, f > 0 ? `${f} favorite${f === 1 ? '' : 's'}` : null, x > 0 ? `${x} new` : null].filter(Boolean).join(', ');
+  }
+  const [fav, fresh] = split(n, percent);
   if (fresh === 0) return n === 1 ? '1 favorite' : `All ${n} favorites`;
   if (fav === 0) return n === 1 ? '1 new' : `All ${n} new`;
   return `${fav} favorite${fav === 1 ? '' : 's'}, ${fresh} new`;
@@ -213,38 +221,68 @@ class Neighbours {
   }
 }
 
-/** One slot: split of the days from the favorites line, the rest from the new line, spread through the week. */
-export function draftMix(percent, days, recipes, entries, lastCooked, now, { slot = 'DINNER', mixed = false, random = Math.random } = {}) {
+/**
+ * One slot: split of the days from the favorites line, the rest from the new line, spread through the week.
+ *
+ * Sounds good (Todd, 2026-12-02: "When you do 'plan my week/month' give an option for including sounds goods"), when
+ * soundsGood has any (the list from sounds_good.js, best first, while "Include Sounds good recipes" is on): those that
+ * fit the slot and are not already planned in the range go first, a line of their own, as many days as there are of
+ * them (up to every day), spread like the favorites; the slider then splits the days left. Mixed, one recipe per title
+ * and never twice in the range hold for them too; what is left of them is first in line for Swap. Empty or omitted:
+ * the draft is exactly what it was. The app's core WeekFill.draftMix does the same.
+ */
+export function draftMix(percent, days, recipes, entries, lastCooked, now, { slot = 'DINNER', mixed = false, random = Math.random, soundsGood = [] } = {}) {
   const used = new Set(entries.filter((e) => e.recipeId).map((e) => e.recipeId));
-  const pool = recipes.filter((r) => !used.has(r.id) && fitsSlot(r, slot));
+  const seen = new Set(entries.map((e) => fold(e.title)));
+  const sgIds = new Set();
+  const sgPool = soundsGood.filter((r) => {
+    if (used.has(r.id) || sgIds.has(r.id) || !fitsSlot(r, slot)) return false;
+    sgIds.add(r.id);
+    return true;
+  });
+  const sgQ = firstOfEachTitle(sgPool, seen);
+  const sg = Math.min(days.length, sgQ.length);
+  const pool = recipes.filter((r) => !used.has(r.id) && !sgIds.has(r.id) && fitsSlot(r, slot));
   const favs = ordered('FAV', pool, lastCooked, now, random);
   const favIds = new Set(favs.map((r) => r.id));
   const fresh = ordered('NEW', pool, lastCooked, now, random).filter((r) => !favIds.has(r.id));
-  const seen = new Set(entries.map((e) => fold(e.title)));
   const favQ = firstOfEachTitle(favs, seen);
   const newQ = firstOfEachTitle(fresh, seen);
-  const [wantFav, wantNew] = split(days.length, percent);
+  const left = days.length - sg;
+  const [wantFav, wantNew] = split(left, percent);
   let fav = Math.min(wantFav, favQ.length);
   let nu = Math.min(wantNew, newQ.length);
-  let short = days.length - fav - nu;
+  let short = left - fav - nu;
   const moreFav = Math.min(favQ.length - fav, short);
   fav += moreFav;
   short -= moreFav;
   nu += Math.min(newQ.length - nu, short);
-  const total = fav + nu;
+  const rest = fav + nu;
+  const all = sg + rest;
   const picks = [];
   const near = mixed ? new Neighbours(entries, recipes) : null;
+  let si = 0;
   let fi = 0;
   let ni = 0;
-  for (let i = 0; i < total; i++) {
-    const takeFav = ni >= nu || (fi < fav && fi * total <= i * fav);
-    if (takeFav) fi++; else ni++;
-    const queue = takeFav ? favQ : newQ;
+  let j = 0;
+  for (let i = 0; i < all; i++) {
+    // Sounds good when its running share falls behind (never, with none); otherwise favorites / new as before.
+    const takeSg = si < sg && (j >= rest || si * all <= i * sg);
+    let queue;
+    if (takeSg) {
+      si++;
+      queue = sgQ;
+    } else {
+      const takeFav = ni >= nu || (fi < fav && fi * rest <= j * fav);
+      if (takeFav) fi++; else ni++;
+      j++;
+      queue = takeFav ? favQ : newQ;
+    }
     const r = queue.splice(near ? near.bestIndex(queue, days[i]) : 0, 1)[0];
     near?.add(days[i], r);
     picks.push({ epochDay: days[i], recipe: r, slot });
   }
-  return { picks, spare: [...favQ, ...newQ], openNights: days.length, short: days.length - picks.length };
+  return { picks, spare: [...sgQ, ...favQ, ...newQ], openNights: days.length, short: days.length - picks.length, soundsGood: sg };
 }
 
 /**
@@ -252,23 +290,25 @@ export function draftMix(percent, days, recipes, entries, lastCooked, now, { slo
  * Plan my meals (Todd, 2026-11-30): the range is the dates picked (to defaults to a week); entries are the plan
  * entries inside it. A range longer than a week still never repeats a recipe, so a small box runs short sooner.
  */
-export function draftWeek(percent, slots, weekStart, today, recipes, entries, lastCooked, now, { mixed = false, random = Math.random, to = weekStart + 6 } = {}) {
+export function draftWeek(percent, slots, weekStart, today, recipes, entries, lastCooked, now, { mixed = false, random = Math.random, to = weekStart + 6, soundsGood = [] } = {}) {
   const picks = [];
   const spare = [];
   const taken = [...entries];
   let open = 0;
+  let sg = 0;
   for (const [slot] of FILL_SLOTS) {
     if (!slots.includes(slot)) continue;
     const days = openDays(weekStart, today, entries, slot, to);
     if (!days.length) continue;
     open += days.length;
-    const d = draftMix(percent, days, recipes, taken, lastCooked, now, { slot, mixed, random });
+    const d = draftMix(percent, days, recipes, taken, lastCooked, now, { slot, mixed, random, soundsGood });
+    sg += d.soundsGood;
     picks.push(...d.picks);
     for (const p of d.picks) taken.push({ epochDay: p.epochDay, title: p.recipe.title, recipeId: p.recipe.id, course: slot });
     for (const r of d.spare) if (!spare.some((s) => s.id === r.id) && !picks.some((p) => p.recipe.id === r.id)) spare.push(r);
   }
   picks.sort((a, b) => a.epochDay - b.epochDay || SLOT_INDEX[a.slot] - SLOT_INDEX[b.slot]);
-  return { picks, spare, openNights: open, short: open - picks.length };
+  return { picks, spare, openNights: open, short: open - picks.length, soundsGood: sg };
 }
 
 const pickKey = (p) => `${p.epochDay}|${p.slot}`;

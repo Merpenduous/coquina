@@ -2,6 +2,7 @@
 // coquina-app packages/core/src/family/familyBox.ts. The family's own box: the titles are at
 // families/{fid}/familyBoxIndex/{n} = {part, entries: [{i, t, tg?, m?, s?, ph?, by}], at}; everything else goes through
 // the callables in firebase/functions/familyRecipes.js.
+import { newRecipeFields } from './model.js';
 
 /** Every family recipe, by title: [{key, entry, addedByName}]. */
 export function familyBoxItems(parts, family) {
@@ -17,6 +18,31 @@ export function familyBoxItems(parts, family) {
     }
   }
   return out.sort((a, b) => a.entry.t.localeCompare(b.entry.t, undefined, { sensitivity: 'base' }) || (a.key < b.key ? -1 : 1));
+}
+
+/**
+ * A shared-box item as a recipe the finder (filters.js) reads, the web twin of the app's FamilyBoxLists.tileRecipe:
+ * title, tags, courses (c), ease (e), protein (p), minutes, servings and ingredient names from the titles index
+ * (functions/familyRecipes.js entryOf, index v3). Todd (2026-12-01): "make Me, Family and Group the exact same, you're
+ * literally just switching boxes". An index written before v3 has no c/e/p; course tags still count.
+ */
+export function tileRecipe(item, marks = null) {
+  const e = item.entry;
+  const at = Number.isFinite(e.a) ? e.a : 0;
+  const r = {
+    id: item.key, title: e.t, tags: Array.isArray(e.tg) ? e.tg : [], courses: Array.isArray(e.c) ? e.c : [],
+    easeRating: Number.isInteger(e.e) ? e.e : null, protein: typeof e.p === 'string' && e.p ? e.p : null,
+    totalMinutes: Number.isFinite(e.m) ? e.m : null, servings: Number.isFinite(e.s) ? e.s : null,
+    ingredients: (Array.isArray(e.g) ? e.g : []).map((name) => ({ raw: name, name })),
+    createdAt: at, updatedAt: at, favorite: false, rating: null, cookedCount: 0, _item: item,
+  };
+  return marks ? withMarks(r, marks) : r;
+}
+
+/** The person's own marks on a shared recipe (stars, ease face, heart) laid over it, as the app's SharedMarkKeys.apply. */
+export function withMarks(r, marks) {
+  const m = marksFrom(marks);
+  return { ...r, favorite: m.favorite, rating: m.rating ?? r.rating ?? null, easeRating: m.easeRating ?? r.easeRating ?? null };
 }
 
 /** The members and how many family recipes each added (null = none yet). */
@@ -49,6 +75,23 @@ export function memberRecipeCountText(n) {
   return n > 0 ? `${n} recipe${n === 1 ? '' : 's'}` : 'No recipes yet';
 }
 
+// Tidy up's flags on a recipe (coquina-app packages/core/src/tidy/tidyMarks.ts): {cleanup, organize, simplify,
+// simplify_aggressive, simplify_further: epoch ms}, the recipe's own `tidy` field. The website has no Tidy up, but a copy
+// carries them (Todd, 2026-12-02: "pulls into or from your own box should pull flags and everything as-is").
+export const TIDY_TOOLS = ['cleanup', 'organize', 'simplify', 'simplify_aggressive', 'simplify_further'];
+
+/** A flags value -> {tool: ms} with only the known tools (a `true` counts as time 1, as the app reads it), or null. */
+export function cleanTidy(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const t of TIDY_TOOLS) {
+    const x = v[t];
+    if (typeof x === 'number' && Number.isFinite(x) && x > 0) out[t] = Math.trunc(x);
+    else if (x === true) out[t] = 1;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /** The source for newRecipeFields: a family recipe as the person's own, none of anyone's marks. */
 export function pulledSource(fields) {
   const f = fields || {};
@@ -62,13 +105,40 @@ export function pulledSource(fields) {
   };
 }
 
-/** The person's own recipe as sent to addToFamilyBox (the server drops their own marks again). */
+/**
+ * A copy of a recipe for another box, exactly as it stands (Todd, 2026-12-02: "pulls into or from your own box should
+ * pull flags and everything as-is (keep original, keep changes)"; twin of the app's FamilyBoxLists.pulledCopy): every
+ * field of the recipe, the original steps beside the simplified ones (simplifiedSteps), Todd's protein, and its Tidy up
+ * flags ([tidy], else the recipe's own `tidy`). Nobody's marks, unless [marks] (the copier's own stars, face, heart and
+ * notes on it, for a copy into their own box). New fields of a new recipe ([now]).
+ */
+export function copiedFields(fields, now, { tidy, marks } = {}) {
+  const f = fields || {};
+  const out = newRecipeFields(pulledSource(f), now);
+  if (Array.isArray(f.simplifiedSteps)) out.simplifiedSteps = f.simplifiedSteps;
+  if (typeof f.protein === 'string' && f.protein) out.protein = f.protein;
+  if (marks) {
+    const star = (v) => (Number.isInteger(v) && v >= 1 && v <= 5 ? v : null);
+    out.rating = star(marks.rating);
+    if (star(marks.easeRating) !== null) out.easeRating = marks.easeRating;
+    out.favorite = marks.favorite === true;
+    out.notes = typeof marks.notes === 'string' ? marks.notes : '';
+  }
+  const t = cleanTidy(tidy === undefined ? f.tidy : tidy);
+  if (t) out.tidy = t;
+  return out;
+}
+
+/** The person's own recipe as sent to addToFamilyBox (the server drops their own marks again). Its Tidy up flags go
+ *  beside the fields (2026-12-02), as the app sends them, so the family box knows what was done to it. */
 export function recipeForFamily(r) {
   const fields = {};
-  for (const [k, v] of Object.entries(r || {})) if (k !== 'id' && k !== '_ts' && k !== '_m' && k !== '_fromBox' && v !== undefined) fields[k] = v;
+  for (const [k, v] of Object.entries(r || {})) if (k !== 'id' && k !== '_ts' && k !== '_m' && k !== '_fromBox' && k !== 'tidy' && v !== undefined) fields[k] = v;
   const out = { fields, photoRef: typeof r.photoRef === 'string' ? r.photoRef : null, move: false };
   // A copy from another family or friend group box (2026-12-01): the server brings that box's photo along.
   if (r && r._fromBox) out.fromBox = r._fromBox;
+  const tidy = cleanTidy(r && r.tidy);
+  if (tidy) out.tidy = tidy;
   return out;
 }
 

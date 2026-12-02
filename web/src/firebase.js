@@ -8,13 +8,13 @@ import {
 } from 'firebase/auth';
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
-  collection, doc, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
-  deleteField, arrayRemove, CACHE_SIZE_UNLIMITED,
+  collection, doc, getDoc, getDocs, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
+  deleteField, arrayRemove, CACHE_SIZE_UNLIMITED, documentId,
 } from 'firebase/firestore';
 import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, writeCursor } from './delta.js';
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
-import { stampedWrite, newId, isLive } from './model.js';
+import { stampedWrite, newId, isLive, withCopyAt } from './model.js';
 import { votesFrom } from './family_box.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
 
@@ -326,8 +326,9 @@ export async function pushFields(owner, segment, id, fields) {
   }
 }
 
-/** Collections the phones read by `_m` (delta sync): users/{uid}/recipes|pantry|plan|grocery, families/{fid}/plan|grocery. */
-const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery))$/;
+/** Collections the phones read by `_m` (delta sync): users/{uid}/recipes|pantry|plan|grocery, families/{fid}/plan|grocery,
+ * and the family pantry (2026-12-01), which the phones listen to by `_m` too. */
+const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery|pantry))$/;
 
 /** The collections the server's sync gate covers (keep in step with firestore.rules mayCloudSync). */
 export const SYNC_GATED = ['recipes', 'plan', 'pantry', 'grocery'];
@@ -400,7 +401,11 @@ export async function call(name, data = {}) {
  * box id, which family plan entries and meal wishes point at (REVISED family model, 2026-11-27 16:40Z).
  */
 export function shareRecipe(fid, recipeId, snapshot, sharedBy) {
-  return setDoc(doc(db, `families/${fid}/recipes/${recipeId}`), { id: recipeId, ...snapshot, sharedBy, sharedAt: Date.now() }, { merge: true });
+  const sharedAt = Date.now();
+  // The whole copy (2026-12-02, model.js snapshotCopy) counts only while its `at` is this sharedAt.
+  const body = { id: recipeId, ...snapshot, sharedBy, sharedAt };
+  if (snapshot && snapshot.copy) body.copy = withCopyAt(snapshot.copy, sharedAt);
+  return setDoc(doc(db, `families/${fid}/recipes/${recipeId}`), body, { merge: true });
 }
 
 // ------------------------------------------------------------------ groups (cooking classes etc.; app GroupDocs)
@@ -535,11 +540,47 @@ export function watchSharedMark(uid, key, onChange) {
   return watchDoc(`users/${uid}/sharedMarks/${key}`, onChange, () => onChange(null));
 }
 
+/** All your marks on family and group recipes, live: [onChange] gets doc id -> data (the Recipes list's Favorites and stars). */
+export function watchSharedMarks(uid, onChange) {
+  return onSnapshot(collection(db, `users/${uid}/sharedMarks`),
+    (snap) => onChange(new Map(snap.docs.map((d) => [d.id, d.data()]))), () => onChange(new Map()));
+}
+
+/** All of the person's own marks on shared recipes, once: key -> doc data (empty when they can't be read). A copy into
+ *  My box takes the copier's own marks with it (2026-12-02), as the app's does. */
+export async function readSharedMarks(uid) {
+  try {
+    const snap = await getDocs(collection(db, `users/${uid}/sharedMarks`));
+    return new Map(snap.docs.map((d) => [d.id, d.data()]));
+  } catch {
+    return new Map();
+  }
+}
+
+/** One of them, once (null when there is none or it can't be read). */
+export async function readSharedMark(uid, key) {
+  try {
+    const d = await getDoc(doc(db, `users/${uid}/sharedMarks/${key}`));
+    return d.exists() ? d.data() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Writes them as the app does (null = nothing left to keep: the doc goes). */
 export function saveSharedMark(uid, key, m) {
   const ref = doc(db, `users/${uid}/sharedMarks/${key}`);
   if (!m) return deleteDocHard(ref);
   return setDoc(ref, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, at: Date.now() });
+}
+
+// ------------------------------------------------------------------ Rate's answers (2026-12-02, read only)
+
+/** The app's Rate answers from sinceId on, live (users/{uid}/foodCourt/{yyyy-mm-dd}, the person's own; the website only
+ *  reads them, for Plan my meals' "Include Sounds good recipes"). [onDays] gets [[dayId, data]] ([] on failure). */
+export function watchFoodCourt(uid, sinceId, onDays) {
+  return onSnapshot(query(collection(db, `users/${uid}/foodCourt`), where(documentId(), '>=', sinceId)),
+    (snap) => onDays(snap.docs.map((d) => [d.id, d.data()])), () => onDays([]));
 }
 
 // ------------------------------------------------------------------ Cooking Class votes (2026-12-01)
@@ -548,6 +589,17 @@ export function saveSharedMark(uid, key, m) {
 export function watchGroupRatings(gid, recipeId, onChange) {
   return onSnapshot(collection(db, `groups/${gid}/recipes/${recipeId}/ratings`),
     (snap) => onChange(votesFrom(snap.docs.map((d) => [d.id, d.data()]))), () => onChange(new Map()));
+}
+
+/** Your vote on a group recipe (1..5), once; null when there is none or it can't be read. */
+export async function readGroupVote(gid, recipeId, me) {
+  try {
+    const d = await getDoc(doc(db, `groups/${gid}/recipes/${recipeId}/ratings/${me}`));
+    const v = d.exists() ? d.data().stars : null;
+    return Number.isInteger(v) && v >= 1 && v <= 5 ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Your vote (1..5), or null to take it back. */
