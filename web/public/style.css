@@ -447,6 +447,27 @@ body.offline .top::after { content: 'Offline: changes are saved here and sync wh
 .members li:last-child { border-bottom: 0; }
 .members li .btn { margin-left: auto; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--on-accent-soft); display: grid; place-items: center; font-weight: 800; }
+/* Members with a "Recipes added" column (Todd, 2026-12-02; views/members.js). One grid for the list and a subgrid per row,
+   so every count lines up whatever the name, badges or buttons; a long name truncates rather than pushing the number. */
+.member-table { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 12px; }
+.member-table.counted, .member-table.with-actions { grid-template-columns: 34px minmax(0, 1fr) max-content; }
+.member-table.counted.with-actions { grid-template-columns: 34px minmax(0, 1fr) max-content max-content; }
+.member-table li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; column-gap: 12px; row-gap: 0; }
+.member-table li.members-head { padding: 0 0 4px; }
+.member-table .member-name { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .35em; min-width: 0; }
+.member-table .member-name-text { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-table .member-badge { white-space: nowrap; }
+.member-table .member-count { justify-self: end; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.member-table .members-head .member-count { color: var(--muted); font-size: 13px; line-height: 1.2; }
+.member-table .member-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.member-table .member-actions .btn, .member-table .member-actions .member-switch { margin-left: 0; }
+@media (max-width: 560px) {
+  /* Narrow: the buttons go on a line under the name; the numbers keep their column. */
+  .member-table.counted.with-actions { grid-template-columns: 34px minmax(0, 1fr) max-content; }
+  .member-table.with-actions li > .member-actions { grid-column: 2 / -1; grid-row: 2; padding-top: 6px; }
+  .member-table.counted.with-actions .members-head > .member-actions { display: none; }
+  .member-table .members-head .member-count { max-width: 4.6em; white-space: normal; }
+}
 .wishes { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
 .wish-by { color: var(--muted); font-size: 12px; }
 .side-item.wish { background: var(--breakfast); }

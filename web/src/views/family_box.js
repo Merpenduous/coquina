@@ -9,7 +9,7 @@ import { state, uid, changed } from '../store.js';
 import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks } from '../firebase.js';
 import { newRecipeFields, minutesText, familyOwner } from '../model.js';
 import {
-  familyBoxItems, tileRecipe, familyBoxMembers, boxCountsByAdder, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+  familyBoxItems, tileRecipe, boxCountsByAdder, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
 } from '../family_box.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
@@ -148,7 +148,6 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
   }
   if (id) { renderOne(main, id); return; }
   const items = familyBoxItems(watching.parts, cur.doc);
-  const members = familyBoxMembers(watching.parts, cur.doc).filter((m) => m.count !== null);
   const marks = sharedMarksNow();
   const boxKey = cur.friends ? `friends:${cur.fid}` : 'family';
   // The same Recipes screen as My box and the groups (box_finder.js): every filter reads these tiles (the titles index
@@ -161,8 +160,9 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
     // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
     tools: [items.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(boxKey)}` }, 'Make a cookbook') : null],
     above: [
-      h('p.muted', members.length ? `Added by ${members.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
-        'Open a recipe to look, then copy it into your box or a group.'),
+      // Who added how many is on the group's page, not here (Todd, 2026-12-02: "on recipes page don't show how many
+      // recipes everyone has added, I just mean in the groups page").
+      h('p.muted', 'Open a recipe to look, then copy it into your box or a group.'),
       pendingPanel(),
     ],
     below: [after],

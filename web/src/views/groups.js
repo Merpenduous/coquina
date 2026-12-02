@@ -18,7 +18,8 @@ import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.
 import { MEAL_TRAINS_ON } from '../features.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { addFieldsToFamily, sharedMarksNow } from './family_box.js';
-import { pulledSource, sharedCountsByOwner, memberRecipeCountText, withMarks, groupMarkKey } from '../family_box.js';
+import { pulledSource, sharedCountsByOwner, withMarks, groupMarkKey } from '../family_box.js';
+import { memberTable } from './members.js';
 import { renderBoxFinder } from './box_finder.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, recipesLoaded: false, unsub: null };
@@ -292,10 +293,11 @@ function renderGroup(main, gid) {
       h('a', { href: `#/grouprecipes/${encodeURIComponent(gid)}` }, `see them under Recipes`), '.'),
     MEAL_TRAINS_ON ? groupTrainsSection(g) : null,
     h('section.panel', h('h2', `Members (${members.length})`),
-      h('ul.members', members.map((m) => h('li',
-        h('span.avatar', (m.name || '?')[0].toUpperCase()),
-        h('span', m.name || 'Member', m.role === 'owner' ? h('span.muted', ' · runs the group') : null, m.id === uid() ? h('span.muted', ' (you)') : null),
-        counts ? h('span.muted.small', memberRecipeCountText(counts.get(m.id) || 0)) : null)))),
+      // Todd (2026-12-02): the recipes each member shared into the group, in one column every member lines up in.
+      memberTable(members.map((m) => ({
+        id: m.id, name: m.name,
+        badges: [m.role === 'owner' ? '· runs the group' : null, m.id === uid() ? '(you)' : null],
+      })), counts)),
     h('section.panel',
       owner
         ? (members.length <= 1
