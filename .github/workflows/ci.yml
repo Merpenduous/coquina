@@ -87,7 +87,10 @@ jobs:
           git clone --quiet --filter=blob:none https://github.com/Merpenduous/coquina-app.git .core
           git -C .core checkout --quiet "$(tr -d '[:space:]' < coquina-core.ref)"
       - run: npm ci
+      # The grocery list, stores and shopping run the app's core in their tests too (test/core.js): never skip them here.
       - run: npm test
+        env:
+          COQUINA_CORE_REQUIRED: '1'
       - run: npm run build
         env:
           COQUINA_CORE_REQUIRED: '1'

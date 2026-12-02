@@ -147,6 +147,8 @@ jobs:
           git -C .core checkout --quiet "$(tr -d '[:space:]' < coquina-core.ref)"
       - run: npm ci
       - run: npm test
+        env:
+          COQUINA_CORE_REQUIRED: '1'
       # wrangler is not a dependency of web/ (it is installed globally on Todd's PC), so the runner fetches a pinned one.
       - run: node build.mjs && npx --yes wrangler@4.131.0 deploy
         env:

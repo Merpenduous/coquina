@@ -3,8 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pantryMatches, pantryByBrand, pantryAZ, detailLine, groceryDetailLine, textField, NO_BRAND } from '../src/pantry_containers.js';
-import { brandedQuery, searchQuery, searchUrl, krogerTerm } from '../src/shopping.js';
-import { newGroceryFields } from '../src/model.js';
+import { coreTest, load } from './core.js';
+
+const { brandedQuery, searchQuery, searchUrl, krogerTerm } = (await load('shopping.js')) ?? {};
+const grocery = await load('grocery_core.js');
 
 const items = [
   { id: '1', name: 'Seasoned salt', brand: "Lawry's" },
@@ -40,12 +42,13 @@ test('the card line: "Brand · Size" from the fields; an item not moved yet show
   assert.equal(textField(42), null);
 });
 
-test('shopping searches put the brand in front; the product alone without one', () => {
+coreTest('shopping searches put the brand in front; the product alone without one', () => {
   const branded = { id: 'a', name: 'Seasoned salt', key: 'seasoned salt', brand: "Lawry's" };
   const plain = { id: 'b', name: 'Seasoned salt', key: 'seasoned salt' };
   assert.equal(searchQuery(branded), "lawry's seasoned salt");
   assert.equal(searchQuery(plain), 'seasoned salt');
-  assert.equal(searchUrl('meijer', branded), 'https://www.meijer.com/shopping/search.html?text=lawry\'s%20seasoned%20salt');
+  // The app's link encodes the apostrophe (Java's URLEncoder), as the phone opens it.
+  assert.equal(searchUrl('meijer', branded), 'https://www.meijer.com/shopping/search.html?text=lawry%27s%20seasoned%20salt');
   assert.equal(searchUrl('walmart', plain), 'https://www.walmart.com/search?q=seasoned%20salt');
   assert.equal(krogerTerm(branded), "lawry's seasoned salt");
   assert.equal(krogerTerm(plain), 'seasoned salt');
@@ -53,7 +56,8 @@ test('shopping searches put the brand in front; the product alone without one', 
   assert.equal(brandedQuery('  ', 'salt'), 'salt');
 });
 
-test('a new grocery line carries the brand only when set', () => {
-  assert.equal(newGroceryFields({ name: 'Seasoned salt', sortOrder: 1, brand: "Lawry's" }).brand, "Lawry's");
-  assert.equal('brand' in newGroceryFields({ name: 'Seasoned salt', sortOrder: 1 }), false);
+coreTest('a new grocery line carries the brand only when set', () => {
+  const line = (brand) => grocery.itemFields(grocery.itemFromPantry({ id: 'p', name: 'Seasoned salt', brand }), 1);
+  assert.equal(line("Lawry's").brand, "Lawry's");
+  assert.equal('brand' in line(null), false);
 });

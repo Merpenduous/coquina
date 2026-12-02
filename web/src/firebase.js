@@ -608,6 +608,25 @@ export function saveSharedMark(uid, key, m) {
 
 // ------------------------------------------------------------------ Rate's answers (2026-12-02)
 
+/** The person's cook log (users/{uid}/cooks, written by the app's Cook mode): recipe id -> when it was last cooked
+ * (epoch ms). Read once; empty when saved in this browser or unreadable. Plan my meals counts a recipe cooked lately
+ * as a favorite, as the app's WeekFill does. */
+export async function readLastCooked(uid) {
+  const out = new Map();
+  if (!uid || localModeUid() === uid) return out;
+  try {
+    const snap = await getDocs(collection(db, `users/${uid}/cooks`));
+    for (const d of snap.docs) {
+      const id = String(d.get('recipeId') ?? '');
+      const at = Number(d.get('cookedAt') ?? 0);
+      if (id !== '' && at > 0) out.set(id, Math.max(out.get(id) ?? 0, at));
+    }
+  } catch {
+    // no cook log: nothing counts as cooked lately
+  }
+  return out;
+}
+
 /** Rate's answers from sinceId on, live (users/{uid}/foodCourt/{yyyy-mm-dd}, the person's own), for Rate and Plan my
  *  meals' "Include Sounds good recipes". [onDays] gets [[dayId, data]] ([] on failure). */
 export function watchFoodCourt(uid, sinceId, onDays) {

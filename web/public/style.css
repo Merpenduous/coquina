@@ -861,3 +861,15 @@ input.switch:checked::after { transform: translateX(20px); }
   .compare-col + .compare-col { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 10px; }
 }
 @media print { .simplify-tools, .ing-tools { display: none !important; } }
+
+/* Grocery (2026-12-02, app parity): earlier names offered under the add box, the store's sort line, Move up / down,
+   and the list as text when the browser can neither share nor copy. */
+.gsuggest { margin: -8px 0 8px; max-width: 760px; }
+.gsuggest:empty { display: none; }
+.ghint { margin: -10px 0 8px; }
+.ghint:empty { display: none; }
+.gsorted { margin: 0 0 6px; }
+.gmove { display: inline-flex; gap: 2px; }
+.gmove .icon[disabled] { opacity: .35; cursor: default; }
+.sharetext { width: 100%; font: inherit; font-size: 14px; white-space: pre; }
+@media print { .gsuggest, .ghint, .gsorted, .gmove { display: none !important; } }

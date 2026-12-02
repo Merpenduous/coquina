@@ -1,7 +1,11 @@
-// The grocery list's "At home" must match the phone's (coquina-app PantryNames, skipPantry, atHomeLeftovers).
-import { test } from 'node:test';
+// The grocery list's "At home" is the phone's own (coquina-app PantryIndex, GroceryLists.skipPantry, atHomeLeftovers,
+// through src/grocery_core.js; test/core.js bundles it with the core as the build does).
 import assert from 'node:assert/strict';
-import { matching, skipPantry, splitAtHome, atHomeLeftovers } from '../src/pantry.js';
+import { coreTest as test, load } from './core.js';
+
+const { splitAtHome, atHomeLeftovers, GroceryLists, itemOf, pantryOf } = (await load('grocery_core.js')) ?? {};
+const skipPantry = (items, pantry) => GroceryLists.skipPantry(items.map(itemOf), pantry.map(pantryOf));
+const matching = (pantry, name) => skipPantry([G('x', name)], pantry)[1];
 
 const P = (name, level = 'FULL') => ({ id: name, name, level });
 const G = (id, name, o = {}) => ({ id, name, manual: false, checked: false, store: null, sources: [], fromRecipes: [], ...o });
