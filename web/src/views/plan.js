@@ -641,6 +641,14 @@ async function removeFromPlan(picked) {
   });
 }
 
+/** Open to the meal I'm about to cook (mealtime_live.js), for a meal planned by name: the plan shows today. */
+export function planShowToday() {
+  const d = dateOfEpochDay(todayEpochDay());
+  ui.y = d.y;
+  ui.m = d.m;
+  ui.weekAnchor = null;
+}
+
 export function renderPlan(main) {
   selMain = main;
   // The family box's titles, for quick add and Open recipe on the family's plan (read while the plan shows).

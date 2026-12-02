@@ -27,6 +27,7 @@ import { renderDigest } from './views/digest.js';
 import { boxHome } from './views/box_pills.js';
 import { openFeedback } from './views/feedback.js';
 import { shareHref } from './share_in.js';
+import { startMealtime } from './mealtime_live.js';
 
 const root = document.getElementById('app');
 let authKnown = false;
@@ -220,6 +221,8 @@ watchUser((user) => {
 });
 onStateChange(() => render(true));
 addEventListener('hashchange', () => render());
+// Around breakfast, lunch and dinner: the recipe planned for that meal today (mealtime_live.js).
+startMealtime();
 
 // Offline: the page keeps working from Firestore's local copy and catches up when the connection is back.
 function netBanner() {

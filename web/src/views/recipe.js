@@ -23,6 +23,7 @@ import { soundsGood, showMenu } from './recipe_menu.js';
 import { copyDestinations, pickDestination, shareOwnToGroup } from './copy_to.js';
 import { addToFamily } from './family_box.js';
 import { aiParts } from './recipe_ai.js';
+import { inviteFor, clearInvite, INVITE_BUTTON, inviteText, inviteHint } from '../mealtime.js';
 
 /**
  * One ingredient as shown: the app's IngredientFormatter (scaled, in the chosen units, US kitchen fractions or metric
@@ -232,6 +233,7 @@ export function recipePage(main, r, host) {
 
   add(main,
     h('p.crumb', h('a', { href: back[0] }, back[1])),
+    cookInvite(),
     h('article.recipe',
       h('header.recipe-head',
         photo,
@@ -271,6 +273,53 @@ export function recipePage(main, r, host) {
       h('section.made-it',
         hidden.has('madeIt') ? null : h('button.btn.ghost', { type: 'button', onclick: (e) => madeIt(r, e.currentTarget) }, 'I made this'),
         r.cookedCount ? h('p.muted', `Made ${r.cookedCount} time${r.cookedCount > 1 ? 's' : ''}.`) : null)));
+}
+
+/**
+ * Open to the meal I'm about to cook (Todd, 2026-12-02; mealtime_live.js opened this page): "Start cooking" with a ladle
+ * that wobbles a few times, then a still highlight (no wobble with prefers-reduced-motion). The app's is its Cook mode
+ * button; the website has no Cook mode (Todd, 2026-12-01), so this one takes you to the ingredients.
+ */
+function cookInvite() {
+  const inv = inviteFor(location.hash);
+  if (!inv) return null;
+  const btn = h('button.btn.cook-invite', {
+    type: 'button', class: inv.wobbling ? 'wobble' : null, style: inv.wobbling ? { animationDelay: `${inv.delayMs}ms` } : null,
+    'aria-describedby': 'cook-invite-text', title: inviteHint(inv.meal),
+    onclick: () => {
+      clearInvite();
+      bar.remove();
+      const ings = document.querySelector('article.recipe section.ings h2');
+      if (!ings) return;
+      ings.setAttribute('tabindex', '-1');
+      ings.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      ings.focus({ preventScroll: true });
+    },
+  }, ladleIcon(), INVITE_BUTTON);
+  const bar = h('div.cook-invite-bar', { role: 'status' }, btn, h('span#cook-invite-text', inviteText(inv.meal)));
+  return bar;
+}
+
+/** A ladle, as the app's Cook mode button shows one. */
+function ladleIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '22');
+  svg.setAttribute('height', '22');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'ladle');
+  const bowl = document.createElementNS(ns, 'path');
+  bowl.setAttribute('d', 'M2.5 12.5h11a5.5 5.5 0 0 1-11 0z');
+  bowl.setAttribute('fill', 'currentColor');
+  const handle = document.createElementNS(ns, 'path');
+  handle.setAttribute('d', 'M13.5 12.5V5.5a2.5 2.5 0 0 1 5 0V7');
+  handle.setAttribute('fill', 'none');
+  handle.setAttribute('stroke', 'currentColor');
+  handle.setAttribute('stroke-width', '2.2');
+  handle.setAttribute('stroke-linecap', 'round');
+  svg.append(bowl, handle);
+  return svg;
 }
 
 /** Todd (2026-12-01): everyone else's stars, faces and hearts at the bottom of a family recipe (notes never shared). */
