@@ -446,7 +446,7 @@ body.offline .top::after { content: 'Offline: changes are saved here and sync wh
 .members li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
 .members li:last-child { border-bottom: 0; }
 .members li .btn { margin-left: auto; }
-.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--on-accent-soft); display: grid; place-items: center; font-weight: 800; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--on-accent-soft); display: grid; place-items: center; font-weight: 800; flex: none; }
 /* Members with a "Recipes added" column (Todd, 2026-12-02; views/members.js). One grid for the list and a subgrid per row,
    so every count lines up whatever the name, badges or buttons; a long name truncates rather than pushing the number. */
 .member-table { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 12px; }

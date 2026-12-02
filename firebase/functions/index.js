@@ -610,6 +610,8 @@ const { joinGroup, inviteToGroup } = require('./groups');
 const { createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced, familyInviteTo } = require('./families');
 // In-app invites by email (2026-12-01): never says whether the person has an account (invites.js).
 const { inviteByEmail } = require('./invites');
+// Designate owner (Todd, 2026-12-02): the owner of a Family, Friend Group or Cooking Class hands it to a member (owners.js).
+const { transferGroupOwner } = require('./owners');
 // Family recipe box (Todd, 2026-12-01): one recipe from another member's box, checked here (familyBox.js).
 const { familyRecipe } = require('./familyBox');
 // Standalone family box (Todd, 2026-12-01): members add, move and pull family recipes (familyRecipes.js).
@@ -966,6 +968,6 @@ const cleanFeedbackImages = onSchedule({ schedule: '30 3 * * *', timeZone: 'Amer
 });
 
 module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
-  familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
+  familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, transferGroupOwner, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
   stopBilling, onFamilyGroceryAdded, speak };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

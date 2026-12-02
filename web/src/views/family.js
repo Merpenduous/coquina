@@ -10,6 +10,7 @@ import { state, uid, changed } from '../store.js';
 import { renderGroups, inviteInAppSection } from './groups.js';
 import { copyAllFamilyRecipes, familyBoxCount, boxMemberCounts } from './family_box.js';
 import { memberTable } from './members.js';
+import { designateOwnerButton } from './owner_transfer.js';
 import { call, renameFamily, createDoc, shareRecipe, photoUrlOf } from '../firebase.js';
 import { normalizeInviteCode, todayEpochDay, newPlanFields, recipeSnapshot, familyOwner, invitablePeople } from '../model.js';
 import { itemOf, itemFields } from '../grocery_core.js';
@@ -129,14 +130,15 @@ export function renderFamily(main, codeFromLink) {
         id: m.id, name: m.name,
         badges: [m.id === uid() ? '(you)' : null, m.id === owner ? '· owner' : null,
           !iOwn && offUids.includes(m.id) && m.id !== owner ? '· advanced features off' : null],
-        actions: iOwn && m.id !== uid() ? [
-          h('label.member-switch', { title: 'Advanced features for this person' },
+        actions: [
+          m.id === owner ? designateOwnerButton({ kind: 'family', groupId: fid, members, ownerUid: owner, me: uid() }) : null,
+          ...(iOwn && m.id !== uid() ? [h('label.member-switch', { title: 'Advanced features for this person' },
             h('span.muted.small', 'Advanced'),
             h('input', { type: 'checkbox', role: 'switch', checked: !offUids.includes(m.id),
               'aria-label': `Advanced features for ${m.name || 'this member'}`,
               onchange: (e) => setAdvanced(m, e.currentTarget) })),
-          h('button.btn.ghost.small', { onclick: () => removeMember(m) }, 'Remove'),
-        ] : [],
+          h('button.btn.ghost.small', { onclick: () => removeMember(m) }, 'Remove')] : []),
+        ],
       })), counts),
       iOwn && members.length > 1 ? h('p.muted.small', "As the family's owner, you can turn advanced features off for "
         + "anyone here. They can't turn them back on themselves.") : null),
