@@ -784,6 +784,25 @@ export async function readLastCooked(uid) {
   return out;
 }
 
+/** The person's own plan entries on recipe [recipeId] (users/{uid}/plan, and any saved in this browser), for when the
+ *  family's plan is the one on screen (plan_follow.js). Ids only, deleted ones left out; nothing when it can't be read. */
+export async function ownPlanIdsOn(uid, recipeId) {
+  const out = new Set();
+  if (!uid || !recipeId) return [];
+  if (localModeUid() !== uid) {
+    try {
+      const snap = await getDocs(query(collection(db, `users/${uid}/plan`), where('recipeId', '==', recipeId)));
+      for (const d of snap.docs) if (d.get('isDeleted') !== true) out.add(d.id);
+    } catch {
+      // offline or refused: those stay as they are
+    }
+  }
+  for (const [id, d] of Object.entries(readLocal(uid, 'plan'))) {
+    if (isLive(d) && d.recipeId === recipeId) out.add(id);
+  }
+  return [...out];
+}
+
 /** Rate's answers from sinceId on, live (users/{uid}/foodCourt/{yyyy-mm-dd}, the person's own), for Rate and Plan my
  *  meals' "Include Sounds good recipes". [onDays] gets [[dayId, data]] ([] on failure). */
 export function watchFoodCourt(uid, sinceId, onDays) {

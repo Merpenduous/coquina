@@ -43,6 +43,7 @@ test("a member's import waits in My box: approved -> it leaves My box; declined 
     entries: [{ i: 'boxB', by: 'me' }, { i: 'boxC', by: 'someoneElse' }], // B approved as mine; C is another member's
     me: 'me', // D: declined (not in the box)
   });
-  assert.deepEqual(r, { gone: ['mineB'], moves: { boxA: 'mineA' } });
-  assert.deepEqual(settleMoves({}, { pendingIds: [], entries: [], me: 'me' }), { gone: [], moves: {} });
+  // goneTo: the approved one with its box id, so its plan entries follow it (plan_follow.js).
+  assert.deepEqual(r, { gone: ['mineB'], goneTo: [['mineB', 'boxB']], moves: { boxA: 'mineA' } });
+  assert.deepEqual(settleMoves({}, { pendingIds: [], entries: [], me: 'me' }), { gone: [], goneTo: [], moves: {} });
 });

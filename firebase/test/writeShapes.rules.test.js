@@ -211,6 +211,26 @@ describe('write shapes: the app and website still write, everything else is refu
     await webPush(ME, 'recipes', local.id, up);
   });
 
+  it('website (2026-12-02): plan entries follow a recipe moved into a box (plan_follow.js)', async () => {
+    const boxId = 'a3f09c1d2e4b5a6978c0d1e2'; // functions/familyRecipes.js idOf: 24 hex characters
+    const r = { id: 'mine1', title: 'Soup', ingredients: [{ raw: '2 cups stock' }], steps: [{ text: 'Heat.' }] };
+    for (const owner of [ME, `families/${FID}`]) {
+      await webPush(owner, 'plan', 'p1', web.newPlanFields({ epochDay: 20424, kind: 'RECIPE', title: 'Soup', recipeId: 'mine1', course: 'DINNER' }));
+      // followMoves / followCopies: one field, the recipe's id in the box (and back to a copy on leaving)
+      await webPush(owner, 'plan', 'p1', { recipeId: boxId });
+      await webPush(owner, 'plan', 'p1', { recipeId: 'copy1' });
+    }
+    // The moved recipe as the family's snapshot under its box id (firebase.js shareRecipe)
+    await assertSucceeds(setDoc(doc(db(), `families/${FID}/recipes/${boxId}`),
+      { id: boxId, ...web.recipeSnapshot(r), sharedBy: ME, sharedAt: Date.now(), _m: serverTimestamp() }, { merge: true }));
+    // firebase.js ownPlanIdsOn: the person's own plan entries on a recipe, while the family's plan is on screen
+    const { collection, getDocs, query, where } = require('firebase/firestore');
+    await webPush(ME, 'plan', 'p2', web.newPlanFields({ epochDay: 20425, kind: 'RECIPE', title: 'Pie', recipeId: 'mine2' }));
+    const found = await assertSucceeds(getDocs(query(collection(db(), `users/${ME}/plan`), where('recipeId', '==', 'mine2'))));
+    assert.deepEqual(found.docs.map((d) => d.id), ['p2']);
+    await assertFails(getDocs(query(collection(db(OTHER), `users/${ME}/plan`), where('recipeId', '==', 'mine2'))));
+  });
+
   it('website: family snapshot, settings, stores, own marks, the sync probe', async () => {
     const r = { id: 'r1', title: 'Soup', ingredients: [{ raw: '2 cups stock' }], steps: [{ text: 'Heat.' }], servings: 4,
       prepMinutes: 5, photo: 'https://example.com/s.jpg', sourceUrl: 'https://example.com' };

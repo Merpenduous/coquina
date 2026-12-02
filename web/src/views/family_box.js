@@ -5,9 +5,10 @@
 // read for the list; a recipe comes through the server (firebase/functions/familyRecipes.js), which checks membership.
 import { renderBoxFinder } from './box_finder.js';
 import { h, add, letterTile, toast, confirmDialog } from '../dom.js';
-import { state, uid, changed } from '../store.js';
-import { call, createDoc, deleteDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks, readSharedMarks } from '../firebase.js';
-import { minutesText, familyOwner } from '../model.js';
+import { state, uid, changed, space } from '../store.js';
+import { call, createDoc, deleteDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks, readSharedMarks, ownPlanIdsOn, shareRecipe, photoUrlOf } from '../firebase.js';
+import { minutesText, familyOwner, recipeSnapshot } from '../model.js';
+import { followMoves, followCopies } from '../plan_follow.js';
 import {
   familyBoxItems, tileRecipe, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom, cookHistoryOf,
   simplifiedToBoxRequest, simplifiedToBoxMessage, simplifiedToBoxFailed,
@@ -119,8 +120,24 @@ function settleImports(fid) {
   if (!Object.keys(moves).length || watching.fid !== fid || !watching.loaded || queue.fid !== fid || !queue.loaded) return;
   const entries = (watching.parts || []).flatMap((p) => (Array.isArray(p && p.entries) ? p.entries : []));
   const r = settleMoves(moves, { pendingIds: queue.pending.map((p) => p.id), entries, me: uid() });
-  for (const id of r.gone) if (state.recipes.has(id)) deleteDoc(uid(), 'recipes', id).catch(() => {});
   writeMoves(fid, r.moves);
+  if (!r.gone.length) return;
+  // Approved: the plan follows to the box (plan_follow.js), then the own copies leave My box.
+  followPlanMoves(r.goneTo, fid).catch(() => {}).finally(() => {
+    for (const id of r.gone) if (state.recipes.has(id)) deleteDoc(uid(), 'recipes', id).catch(() => {});
+  });
+}
+
+// ------------------------------------------------------------------ the plan follows a move (plan_follow.js)
+function planIo() {
+  return {
+    space: space(), uid: uid(), plan: state.plan, recipes: state.recipes, pushFields, ownPlanIdsOn,
+    shareSnapshot: async (fid, r, id) => shareRecipe(fid, id, recipeSnapshot(r, await photoUrlOf(r).catch(() => null)), uid()),
+  };
+}
+/** [moves] [[ownId, boxId]] into box [boxFamilyId]: plan entries on the own recipes name the box's (before they go). */
+export function followPlanMoves(moves, boxFamilyId) {
+  return followMoves(moves, boxFamilyId, planIo());
 }
 
 /**
@@ -650,22 +667,26 @@ async function pull(id, btn, withPhoto, marks = null) {
  *  Each as it stands, with its Tidy up flags and the person's own marks on it (2026-12-02, as the app copies them). */
 export async function copyAllFamilyRecipes(onProgress, groupId = null) {
   useBox(groupId);
-  const have = new Set([...state.recipes.values()].map(fingerprint));
+  // fingerprint -> the recipe in My box that has it (one already there, or the copy made here).
+  const have = new Map([...state.recipes.values()].map((r) => [fingerprint(r), r.id]));
   const myMarks = await readSharedMarks(uid());
+  const back = []; // [box id, My box id]: the person's own plan names these once they leave (plan_follow.js)
   let after = null; let copied = 0;
   do {
     const page = await call('familyBoxExport', after ? { familyId: cur.fid, after } : { familyId: cur.fid });
     for (const x of page?.recipes || []) {
       const fp = fingerprint(x.fields);
-      if (have.has(fp)) continue;
-      have.add(fp);
+      if (have.has(fp)) { back.push([x.id, have.get(fp)]); continue; }
       const m = marksFrom(myMarks.get(familyMarkKey(cur.fid, x.id)));
-      await createDoc(uid(), 'recipes', copiedFields(x.fields, Date.now(), { tidy: x.tidy || null, marks: marksEmpty(m) ? null : m }));
+      const id = await createDoc(uid(), 'recipes', copiedFields(x.fields, Date.now(), { tidy: x.tidy || null, marks: marksEmpty(m) ? null : m }));
+      have.set(fp, id);
+      back.push([x.id, id]);
       copied++;
       onProgress?.(copied);
     }
     after = page?.next || null;
   } while (after);
+  await followCopies(back, planIo()).catch(() => {});
   return copied;
 }
 
@@ -721,7 +742,7 @@ export function familyBoxCount(groupId = null) {
 export async function sendToBox(recipes, onProgress, groupId = null, { move = false, onlyHere = () => false } = {}) {
   useBox(groupId);
   const fid = cur.fid;
-  const sum = { added: 0, updated: 0, pending: 0, failed: 0, duplicates: [], photoKept: [], gone: [], moved: 0 };
+  const sum = { added: 0, updated: 0, pending: 0, failed: 0, duplicates: [], photoKept: [], gone: [], goneTo: [], moved: 0 };
   const waiting = {};
   for (let at = 0; at < recipes.length; at += 40) {
     const batch = recipes.slice(at, at + 40);
@@ -744,7 +765,10 @@ export async function sendToBox(recipes, onProgress, groupId = null, { move = fa
       } else if (x.outcome === 'duplicate') sum.duplicates.push(r.title);
       else sum.failed++;
       if (move && (x.outcome === 'added' || x.outcome === 'updated')) {
-        if (safe) sum.gone.push(r.id); else sum.photoKept.push(r.title);
+        if (safe) {
+          sum.gone.push(r.id);
+          if (x.id) sum.goneTo.push([r.id, x.id]);
+        } else sum.photoKept.push(r.title);
       }
     });
     onProgress?.(Math.min(at + 40, recipes.length), recipes.length);
@@ -754,5 +778,7 @@ export async function sendToBox(recipes, onProgress, groupId = null, { move = fa
     try { localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) || '{}'), ...waiting })); } catch { /* storage off: it stays */ }
   }
   refreshPending();
+  // The plan follows the moved recipes to the box, while the own copies are still there (the caller deletes them).
+  if (sum.goneTo.length) await followPlanMoves(sum.goneTo, fid).catch(() => {});
   return sum;
 }
