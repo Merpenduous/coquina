@@ -7,7 +7,7 @@ import { Experience, EXPERIENCE_FEATURES, EXPERIENCE_PRESETS } from '@coquina/co
 import { AdvancedFeatures } from '@coquina/core-src/cloud/advancedFeature';
 import { FamilyOwners } from '@coquina/core-src/cloud/advancedAccount';
 import { readStartBox, saveStartBox, startBoxOptions, startBoxShown } from '../start_box.js';
-import { advancedSettings, encodeAdvancedOff, actionsLine, ADVANCED_FEATURES } from '../model.js';
+import { advancedSettings, encodeAdvancedOff, actionsLine, starterLine, ADVANCED_FEATURES } from '../model.js';
 import { browserSavingPanel } from './browser_saving.js';
 import { exportPanel } from './export_panel.js';
 import { LOCAL_SEGMENTS, clearLocal } from '../localstore.js';
@@ -47,6 +47,8 @@ function advancedPanel(u) {
     h('div.actions-left', { 'aria-live': 'polite' },
       h('span.muted.small', 'Your actions'),
       h('strong.actions-count', actionsLine(quota.value, quota.failed))),
+    // 2026-12-02: the one-time starter, said plainly (the app's packs screen says the same).
+    starterLine(quota.value) ? h('p.small', starterLine(quota.value)) : null,
     h('p.muted.small', 'Actions never expire and follow your account to every phone. Feature packs are bought in the '
       + 'Coquina app on your phone (Settings > Your actions). The website uses the same actions.'),
     blocked ? h('div.banner.soft', { role: 'note' }, "Your family's owner has turned advanced features off for you.") : null,
