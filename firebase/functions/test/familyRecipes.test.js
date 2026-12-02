@@ -37,6 +37,9 @@ test('entryOf and chunk', () => {
   // v 3: courses and ease, for the Course and Ease filter chips
   assert.deepEqual(R.entryOf('d', { title: 'Wrap', courses: ['LUNCH', 'LUNCH', 'BRUNCH'], easeRating: 4 }, 'u', false),
     { i: 'd', t: 'Wrap', by: 'u', c: ['LUNCH'], e: 4 });
+  // a diet tag added after a long import tag list still reaches the index (Lifestyle filter)
+  const manyTags = [...Array.from({ length: 12 }, (_, k) => `site tag ${k}`), 'Gluten-free'];
+  assert.ok(R.entryOf('e', { title: 'Bread', tags: manyTags }, 'u', false).tg.includes('Gluten-free'));
   const lots = Array.from({ length: 30 }, (_, k) => ({ name: `thing ${String.fromCharCode(97 + (k % 26))}${k}` }));
   assert.equal(R.entryOf('c', { title: 'Lots', ingredients: lots }, 'u', false).g.length, 20);
   const many = Array.from({ length: R.INDEX_PART + 1 }, (_, k) => ({ i: String(k).padStart(5, '0') }));

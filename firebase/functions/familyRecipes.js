@@ -53,6 +53,8 @@ const DECIDE_MAX = 150;
 const MAX_ADD = 40;
 const MAX_FIELDS_BYTES = 80 * 1024;
 const INDEX_PART = 800;
+// Todd (2026-12-01): Lifestyle found nothing in the family box; diet tags (Organize adds them last) fell past the old 8-tag cut.
+const MAX_TAGS = 24;
 const INDEX_VERSION = 3; // 3: entries also carry courses (c) and ease (e)
 const MAX_NAMES = 20;
 const PHOTO_REF = /^users\/([A-Za-z0-9_-]{1,128})\/recipes\/([A-Za-z0-9_-]{1,128})\/([0-9a-f]{32})\.jpg$/;
@@ -123,7 +125,7 @@ function entryOf(id, fields, by, hasPhoto, addedAt) {
   const n = (v) => (Number.isFinite(v) && v > 0 ? Math.trunc(v) : null);
   const m = n(fields.totalMinutes) ?? (n(fields.prepMinutes) || n(fields.cookMinutes) ? (n(fields.prepMinutes) || 0) + (n(fields.cookMinutes) || 0) : null);
   const e = { i: id, t: String(fields.title).slice(0, 140), by };
-  const tg = (Array.isArray(fields.tags) ? fields.tags : []).filter((x) => typeof x === 'string').slice(0, 8).map((x) => x.slice(0, 40));
+  const tg = (Array.isArray(fields.tags) ? fields.tags : []).filter((x) => typeof x === 'string').slice(0, MAX_TAGS).map((x) => x.slice(0, 40));
   if (tg.length) e.tg = tg;
   if (m) e.m = m;
   if (n(fields.servings)) e.s = n(fields.servings);
