@@ -347,3 +347,103 @@ test('the saved undo list and runs live in this browser, per account (localStora
   const again = T.openMyBox({ SQL, uid: 'me', recipes: box([[soup('a1', 'Apple soup')]]), settings: T.settingsFor(), files });
   assert.equal(again.tidy.notDuplicates().size, 1);
 });
+
+// ------------------------------------------------------------------------------------------------ coquina-app#177
+
+test("Tidy up's words are the core's TidyUpWords, with only the website's own three (In this browser, Free, Account)", { skip }, async () => {
+  const { tidyUpSections, WEB_WORDS, forWeb } = await import('../src/tidy_home.js');
+  const W = T.TidyUpWords;
+  assert.deepEqual(WEB_WORDS, { 'On this phone': 'In this browser', 'Free, works offline': 'Free', Settings: 'Account' });
+  assert.equal(W.free, 'Free, works offline');
+  const web = (o) => ({ title: o.title, body: o.body, cost: o.cost === W.free ? 'Free' : o.cost });
+  const [adv, here] = tidyUpSections(W, { mine: true, advanced: true, boxReady: true });
+  assert.equal(adv.heading, 'Advanced features');
+  assert.equal(here.heading, 'In this browser');
+  const byKey = Object.fromEntries([...adv.items, ...here.items].map(({ key, ...o }) => [key, o]));
+  assert.deepEqual(byKey.everything, web(W.everything(true)));
+  assert.deepEqual(byKey.organize, web(W.organize));
+  assert.deepEqual(byKey.cleanUp, web(W.cleanUp));
+  assert.deepEqual(byKey.pantry, web(W.pantry));
+  assert.deepEqual(byKey.duplicates, web(W.duplicates));
+  assert.equal(byKey.pantry.cost, 'Free');
+  assert.equal(byKey.duplicates.cost, 'Free');
+  // A family or group box: no pantry, so Tidy everything says nothing about one.
+  const [boxAdv] = tidyUpSections(W, { mine: false, advanced: true, boxReady: true });
+  assert.deepEqual(boxAdv.items.find((o) => o.key === 'everything'), { key: 'everything', ...web(W.everything(false)) });
+  assert.doesNotMatch(boxAdv.items[0].body, /pantry/);
+  assert.equal(forWeb('Something else'), 'Something else');
+  // The page draws these and keeps no copy of its own: neither the old words nor the core's are written in views/tidy.js.
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../src/views/tidy.js', import.meta.url), 'utf8');
+  for (const o of [W.everything(true), W.everything(false), W.organize, W.cleanUp, W.pantry, W.duplicates]) {
+    // As a string of its own (the Clean up page's "Or pick recipes to clean up. 1 advanced feature use per recipe." is
+    // that page's sentence, as in the app).
+    for (const text of [o.title, o.body, o.cost]) {
+      for (const q of ["'", '"', '`']) assert.ok(!page.includes(`${q}${text}${q}`), `views/tidy.js writes out "${text}"`);
+    }
+  }
+  for (const old of ['Tidy everything: all three in one', 'Suggests courses, tags and cuisine.', 'Merges the same item listed twice', "const FREE = 'Free'"]) {
+    assert.ok(!page.includes(old), `views/tidy.js still has "${old}"`);
+  }
+});
+
+test('Tidy up\'s order: Tidy pantry directly below Clean up recipes; under "In this browser" when advanced features are off', { skip }, async () => {
+  const { tidyUpSections } = await import('../src/tidy_home.js');
+  const order = (o) => tidyUpSections(T.TidyUpWords, o).map((s) => [s.heading, s.items.map((i) => i.key)]);
+  assert.deepEqual(order({ mine: true, advanced: true, boxReady: true }), [
+    ['Advanced features', ['everything', 'organize', 'cleanUp', 'pantry']],
+    ['In this browser', ['duplicates']],
+  ]);
+  assert.deepEqual(order({ mine: true, advanced: false, boxReady: true }), [['In this browser', ['pantry', 'duplicates']]]);
+  // A family or group box: the advanced features tools only, once the box is read and has recipes.
+  assert.deepEqual(order({ mine: false, advanced: true, boxReady: true }), [['Advanced features', ['everything', 'organize', 'cleanUp']]]);
+  assert.deepEqual(order({ mine: false, advanced: true, boxReady: false }), []);
+  assert.deepEqual(order({ mine: false, advanced: false, boxReady: true }), []);
+  const titles = tidyUpSections(T.TidyUpWords, { mine: true, advanced: true, boxReady: true }).flatMap((s) => s.items.map((i) => i.title));
+  assert.deepEqual(titles, ['Tidy everything', 'Organize recipes', 'Clean up recipes', 'Tidy pantry', 'Find duplicates']);
+});
+
+test("Tidy everything's pantry step: only with changes, once the recipe steps are over, never on a family or group box", { skip }, async () => {
+  const { everythingPantry, everythingIntro } = await import('../src/tidy_home.js');
+  const messy = [
+    T.pantryItem('a', 'McCormick Ground Cumin', { category: 'SPICES' }),
+    T.pantryItem('b', 'Ground cumin', { category: 'SPICES', level: 'LOW', fraction: 0.2 }),
+    T.pantryItem('e', 'Pepper', { category: 'SPICES' }),
+  ];
+  const tidy = [T.pantryItem('e', 'Pepper', { category: 'SPICES' })];
+  const noPlan = { cleanUp: [], organize: [], simplifyNew: [], simplifyHave: [] };
+  const st = (f) => ({ stage: 'DONE', busy: false, loaded: true, plan: noPlan, cleanRows: [], organizeRows: [], simplifyRows: [], ...f });
+  const row = { recipe: soup('a1', 'Apple soup'), value: {}, accepted: true };
+
+  // Done (applied), or a review with nothing in it, or nothing to tidy at all: the step, with the core's words.
+  const plan = T.planPantryCleanUp(messy);
+  const n = plan.edits.length + plan.merges.length;
+  assert.ok(n > 0);
+  for (const s of [st({ stage: 'DONE' }), st({ stage: 'REVIEW' }), st({ stage: 'PICK' })]) {
+    const step = everythingPantry(T, s, messy);
+    assert.ok(step, s.stage);
+    assert.equal(step.n, n);
+    assert.equal(step.line, T.EverythingPantryWords.line(n));
+    assert.equal(step.line, `Pantry: ${n} changes, free`);
+    assert.equal(step.heading, T.EverythingPantryWords.heading);
+    assert.equal(step.review, T.EverythingPantryWords.review);
+  }
+  // Not while recipes are being sent, a review is waiting, or the first screen has recipes to tidy.
+  assert.equal(everythingPantry(T, st({ stage: 'RUNNING', busy: true }), messy), null);
+  assert.equal(everythingPantry(T, st({ stage: 'REVIEW', cleanRows: [row] }), messy), null);
+  assert.equal(everythingPantry(T, st({ stage: 'DONE', busy: true }), messy), null);
+  assert.equal(everythingPantry(T, st({ stage: 'PICK', plan: { ...noPlan, cleanUp: [row.recipe] } }), messy), null);
+  assert.equal(everythingPantry(T, st({ stage: 'PICK', loaded: false }), messy), null);
+  // A pantry with nothing to change: no step at all. A family or group box (no pantry): none either.
+  assert.equal(everythingPantry(T, st({}), tidy), null);
+  assert.equal(everythingPantry(T, st({}), []), null);
+  assert.equal(everythingPantry(T, st({}), null), null);
+  // Once applied, the step stays for its Undo even with nothing left to change.
+  const after = everythingPantry(T, st({}), tidy, { n, undone: null });
+  assert.equal(after.plan, null);
+  assert.equal(after.line, null);
+  assert.equal(after.undo, T.EverythingPantryWords.undo);
+  // The first screen says the pantry comes last only where there is one.
+  assert.match(everythingIntro(true).text, /Last, it offers the same clean-up for your pantry, free\.$/);
+  assert.doesNotMatch(everythingIntro(false).text, /pantry/);
+});

@@ -7,10 +7,15 @@
 //   #/tidy[?box=family|group:<id>]            Tidy up
 //   #/tidy/everything | organize | cleanup    the advanced features tools
 //   #/tidy/duplicates                         Find duplicates (My box only)
-//   Tidy pantry is the Pantry page's Clean up pantry (one tool, not two).
-import { h, add, dialog, letterTile } from '../dom.js';
+//   Tidy pantry is the Pantry page's Clean up pantry (one tool, not two), opened here, on the pantry the Pantry page
+//   shows (yours or the family's), as the app's Tidy pantry since coquina-app#177. Tidy everything ends with the same
+//   preview for that pantry when it has anything to change (My box only).
+// The entries' words are the app's (core TidyUpWords, through tidy_home.js, with the website's few own words).
+import { h, add, dialog, letterTile, toast } from '../dom.js';
 import { state, changed } from '../store.js';
 import { tidyCore, tidyCoreFailed, sessionFor, targetOf, boxParam, opened, advancedOn, simplifyOn } from '../tidy_web.js';
+import { tidyUpSections, everythingPantry, everythingIntro, forWeb } from '../tidy_home.js';
+import { pantryCore, shownPantryItems, openPantryCleanUp } from './pantry.js';
 
 const TIDY_SIGN_IN = 'Sign in to use advanced features.';
 const TIDY_OFFLINE = "Can't reach advanced features right now. Connect to the internet and try again.";
@@ -20,8 +25,6 @@ const TIDY_NOT_ON = "This isn't switched on yet.";
 // in this browser and comes back as the review.
 const KEEPS_GOING = 'You can leave this page. It keeps going while Coquina is open in this tab, and what is done so far is kept even if the tab is closed.';
 const KEEPS_GOING_EVERYTHING = `${KEEPS_GOING} Each part is its own step, so a large box can take a while.`;
-const FREE = 'Free';
-
 const uses = (n) => (n === 1 ? '1 advanced feature use' : `${n} advanced feature uses`);
 const recipeCount = (n) => (n === 1 ? '1 recipe' : `${n} recipes`);
 const stepsLabel = (n) => (n === 1 ? '1 step' : `${n} steps`);
@@ -59,8 +62,8 @@ function toggle(label, body, on, onchange) {
 const button = (label, onclick, filled = true) => h(`button.btn${filled ? '' : '.ghost'}`, { type: 'button', onclick }, label);
 const link = (label, onclick) => h('button.link.tidy-link', { type: 'button', onclick }, label);
 
-function option(title, body, cost, href) {
-  return h('a.tidy-option', { href }, h('strong.tidy-option-title', title), h('span', body), h('span.tidy-cost', cost));
+function option(title, body, cost, href, onclick = null) {
+  return h('a.tidy-option', { href, onclick }, h('strong.tidy-option-title', title), h('span', body), h('span.tidy-cost', cost));
 }
 
 /** "Tidy them?" over TIDY_CONFIRM_OVER recipes (the app's confirmThen): the count and the actions it uses, Cancel first. */
@@ -301,9 +304,9 @@ function everythingView(main, c, sess, back, home) {
       cost = h('div.stack', needed > 0 ? note(priceOf(c, r, needed), text, needed > left || left <= 0) : null, getActions(r.quota, c));
     }
     const level = c.SIMPLIFY_LEVELS.find((l) => l.level === s.level);
+    const intro = everythingIntro(sess.box === null);
     body = [
-      h('p', h('strong', 'Clean up, Organize and Simplify in one go.'),
-        " It runs all three on every recipe not tidied yet (an edit doesn't make a recipe new again), in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it."),
+      h('p', h('strong', intro.bold), intro.text),
       simplifyOn(c) ? [
         h('h2.tidy-h', 'Simplify'),
         h('div.chips', c.SIMPLIFY_LEVELS.map((l) => h(`button.chip${s.level === l.level ? '.on' : ''}`, { type: 'button', onclick: () => vm.setLevel(l.level) }, l.label))),
@@ -389,7 +392,49 @@ function everythingView(main, c, sess, back, home) {
     ];
     footer = button('Done', leave);
   }
-  page(main, 'Tidy everything', back, body, footer);
+  page(main, c.TidyUpWords.everything(sess.box === null).title, back, [body, pantryStep(c, sess, s)], footer);
+}
+
+// Tidy everything's last step (coquina-app#177, the app's EverythingPantryStep): once the recipe steps are over, Clean up
+// pantry's preview (the Pantry page's) for the pantry shown, yours or the family's, when it has anything to change;
+// nothing at all when it hasn't, and never on a family or group box. Free, no advanced feature uses; its own Undo.
+let evPantry = { vm: null, applied: null, offered: false };
+
+function pantryStep(c, sess, s) {
+  const vm = sess.runs.everything;
+  if (evPantry.vm !== vm) evPantry = { vm, applied: null, offered: false };
+  if (s.stage === 'PICK' || s.stage === 'RUNNING') {
+    evPantry.offered = false;
+    if (s.stage === 'RUNNING') evPantry.applied = null;
+  }
+  const mine = sess.box === null;
+  const items = mine && pantryCore() ? shownPantryItems() : null;
+  const step = everythingPantry(c, s, items, evPantry.applied);
+  if (step === null) return null;
+  const open = () => openPantryCleanUp({
+    onApplied: ({ n, undo }) => { if (n > 0) evPantry.applied = { n, undo, undone: null }; changed(); },
+  });
+  // The preview opens by itself once a run, when the recipe steps are over (not on the first screen).
+  if (step.plan !== null && !evPantry.offered && (s.stage === 'REVIEW' || s.stage === 'DONE')) {
+    evPantry.offered = true;
+    setTimeout(open, 0);
+  }
+  const a = evPantry.applied;
+  const W = pantryCore().PantryCleanUpWords;
+  return h('div.stack.tidy-pantry-step',
+    h('h2.tidy-h', step.heading),
+    a !== null ? [
+      note(a.undone !== null ? 'Undone.' : W.applied(a.n), a.undone !== null ? undoText(a.undone) : ''),
+      a.undone === null ? button(step.undo, () => undoPantry(a), false) : null,
+    ] : null,
+    step.plan !== null ? [h('p', step.line), muted(step.note), button(step.review, open, a === null)] : null);
+}
+
+/** Undo for a Clean up pantry applied from Tidy up: every row back as it was (the Pantry page's own Undo). */
+function undoPantry(a) {
+  if (a.undone !== null) return;
+  a.undo().then(() => { a.undone = { restored: a.n, leftAlone: 0 }; changed(); })
+    .catch(() => toast("Couldn't change it. Check your connection."));
 }
 
 // ------------------------------------------------------------------------------------------------ Find duplicates
@@ -492,19 +537,25 @@ function boxSaved(s, name) {
 }
 
 let homeUndone = null;
+/** Tidy pantry's last result here ({ n, undo, undone }), for its card with Undo (the app's). */
+let homePantry = null;
 
-/** Tidy pantry is the Pantry page's Clean up pantry (coquina#122, the app's pantryCleanUp.ts: it also merges the same
- *  thing listed twice, as containers): open the page and press it there. Before that is on the site, the Pantry page. */
-function openPantryCleanUp(e) {
+/** Tidy pantry: the Pantry page's Clean up pantry (coquina#122, the app's pantryCleanUp.ts), opened here on the pantry
+ *  that page shows. Until pantry_core.js has loaded, the link goes to the Pantry page. */
+function tidyPantry(e) {
+  if (!pantryCore()) return;
   e.preventDefault();
-  location.hash = '#/pantry';
-  let tries = 0;
-  const press = () => {
-    const b = [...document.querySelectorAll('#main button')].find((x) => x.textContent.trim() === 'Clean up pantry');
-    if (b) b.click();
-    else if (++tries < 20) setTimeout(press, 150);
-  };
-  setTimeout(press, 50);
+  openPantryCleanUp({ onApplied: ({ n, undo }) => { if (n > 0) homePantry = { n, undo, undone: null }; changed(); } });
+}
+
+function pantryCard() {
+  const a = homePantry;
+  const core = pantryCore();
+  if (a === null || !core) return null;
+  const W = core.PantryCleanUpWords;
+  return h('div.tidy-card',
+    note(a.undone !== null ? 'Undone.' : W.applied(a.n), a.undone !== null ? undoText(a.undone) : ''),
+    a.undone === null ? button(W.undo, () => undoPantry(a), false) : null);
 }
 
 function homeView(main, c, sess, t, back, q) {
@@ -517,6 +568,8 @@ function homeView(main, c, sess, t, back, q) {
   const undoable = data.tidy.undoable();
   const saved = box ? boxSaved(s, box.source.name) : null;
   const sent = sess.sender ? sess.sender.state.value : null;
+  if (box === null) pantryCore(); // Tidy pantry opens Clean up pantry here once it has loaded
+  const hrefs = { everything: `#/tidy/everything${q}`, organize: `#/tidy/organize${q}`, cleanUp: `#/tidy/cleanup${q}`, duplicates: '#/tidy/duplicates' };
   page(main, box === null ? 'Tidy up' : `Tidy up ${box.source.name}`, back, [
     h('p', "You see every change before it's made, and you can undo it."),
     box !== null ? h('div.tidy-card',
@@ -525,22 +578,13 @@ function homeView(main, c, sess, t, back, q) {
         : s.stage === 'FAILED' ? h('p.error', s.error)
           : h('p.muted', s.count === 0 ? 'There are no recipes here you can change.' : `${s.count} ${s.count === 1 ? 'recipe' : 'recipes'} you can change.`),
       saved !== null ? h('p', h('strong', saved)) : null) : null,
-    box !== null && !advanced ? h('p.muted', 'Tidy up here uses advanced features. Turn them on in ', h('a', { href: '#/account' }, 'Account'), ' to use it.') : null,
-    advanced && boxReady ? [
-      h('h2.tidy-h', 'Advanced features'),
-      option('Tidy everything: all three in one',
-        'Runs Clean up, Organize and Simplify together on every new or edited recipe, in one go, with one review at the end. No need to run them one at a time.',
-        'Shows the uses before it starts', `#/tidy/everything${q}`),
-      option('Organize recipes', 'Suggests courses, tags and cuisine.', '1 advanced feature use for every 20 recipes', `#/tidy/organize${q}`),
-      option('Clean up recipes', 'Fixes spelling, capitals, stray web text and messy ingredient lines. Amounts, times and temperatures stay.',
-        '1 advanced feature use per recipe', `#/tidy/cleanup${q}`),
-    ] : null,
-    box === null ? [
-      h('h2.tidy-h', 'In this browser'),
-      option('Find duplicates', 'Finds copies of the same recipe and merges them.', FREE, '#/tidy/duplicates'),
-      h('a.tidy-option', { href: '#/pantry', onclick: openPantryCleanUp },
-        h('strong.tidy-option-title', 'Tidy pantry'), h('span', 'Merges the same item listed twice, like Egg and Eggs.'), h('span.tidy-cost', FREE)),
-    ] : null,
+    box !== null && !advanced ? h('p.muted', 'Tidy up here uses advanced features. Turn them on in ', h('a', { href: '#/account' }, forWeb('Settings')), ' to use it.') : null,
+    tidyUpSections(c.TidyUpWords, { mine: box === null, advanced, boxReady }).map((sec) => [
+      h('h2.tidy-h', sec.heading),
+      sec.items.map((o) => (o.key === 'pantry'
+        ? [option(o.title, o.body, o.cost, '#/pantry', tidyPantry), pantryCard()]
+        : option(o.title, o.body, o.cost, hrefs[o.key]))),
+    ]),
     sent && sent.failed > 0 ? note('', `${sent.failed} ${sent.failed === 1 ? "change couldn't" : "changes couldn't"} be saved. Check the connection, then run it again.`, true) : null,
     homeUndone !== null ? note('Undone.', undoText(homeUndone)) : null,
     undoable.length > 0 ? [
@@ -566,6 +610,7 @@ if (typeof addEventListener === 'function') {
     if (location.hash.startsWith('#/tidy') && !was.startsWith('#/tidy')) {
       opened();
       homeUndone = null;
+      homePantry = null;
     }
   });
 }
