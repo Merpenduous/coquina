@@ -56,7 +56,8 @@ function ingredientLines(lines, sections) {
   return out;
 }
 
-/** The parsed page in the shape the Add form fills from (views/add.js draftForm), plus `missing` and `method`. */
+/** The parsed page in the shape the Add form fills from (views/add.js draftForm), plus `missing`, its `note` (the app's
+ *  words for the check screen) and `method`. */
 export function draftFromParsed(parsed, html = '') {
   const d = parsed.draft;
   let courses = [];
@@ -74,6 +75,7 @@ export function draftFromParsed(parsed, html = '') {
     tags: [...d.tags],
     courses,
     missing: [...parsed.missing],
+    note: missingNote(parsed.missing),
     method: parsed.method,
   };
 }

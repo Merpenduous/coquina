@@ -121,6 +121,8 @@ test('what can\'t be read gets the app\'s words', { skip }, async () => {
   assert.equal(w.asked[0].init.headers.Authorization, 'Bearer tok');
   assert.equal(L.missingNote(['STEPS', 'PHOTO', 'TIMES']), "We couldn't find the steps, photo or cooking times on this page.");
   assert.equal(L.missingNote([]), null);
+  const partial = await L.importLink('https://pie.test/r', workerAnswering('<script type="application/ld+json">{"@type":"Recipe","name":"Pie","recipeIngredient":["1 crust"],"recipeInstructions":"Bake."}</script>'));
+  assert.equal(partial.recipe.note, "We couldn't find the photo, cooking times or servings on this page.");
 });
 
 test('a JSON-LD recipeCategory still ticks the meals (the website\'s own extra)', { skip }, async () => {
