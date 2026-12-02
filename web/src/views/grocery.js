@@ -20,6 +20,8 @@ import {
 } from '../stores_sync.js';
 import { krogerStatus, krogerCart, stepShop, searchLink } from './shop.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
+import { choiceSelect, controlRow, countLine, sortSelect } from './list_controls.js';
+import { StoreChoiceWords, storeChoices as storeChoiceList } from '@coquina/core-src/misc/listControls';
 
 const ui = { list: '', sel: new Set(), showAtHome: false, stores: false };
 // Ctrl/Shift-click rows to pick several, then drag them onto an aisle or a store, or use the bar's menus (Todd,
@@ -245,17 +247,18 @@ export function renderGrocery(main) {
   };
   queueMicrotask(drawOffers); // after the page puts back what was being typed (data-keep)
 
+  // Todd (2026-12-02): "recipes, plan, and pantry should all behave identically": the store pills folded into the control
+  // Recipes and Pantry have (list_controls.js). The Store choice says which list is showing ("Kroger · 4"); the count
+  // line has what is left to buy and, on a store's list, its Sort. Send to Kroger cart, Shop on <site> and the rest follow
+  // the store picked exactly as they followed the pills.
+  const leftOn = (v) => items.filter((g) => onList(g, v) && !g.checked && !atHomeIds.has(g.id)).length;
+  const choices = storeChoiceList(stores, leftOn(''), leftOn);
+  const showList = (v) => { ui.list = v || ''; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); };
+  const entry = ui.list ? storeEntry(accountStores(), ui.list) : null;
   add(main,
-    // Todd (2026-12-01): one row, not stacked: whose list (Me | family), a thin rule, the store pills, then Print list
-    // at the far right. The same shape as the Recipe box pill row.
+    // Todd (2026-12-01): one row, not stacked: whose list (Me | family), then Print list at the far right.
     h('div.pillbar.listbar',
       familyToggle(),
-      h('div.chips', [['', 'All'], ...stores.map((s) => [s, s])].map(([v, label]) => dropTarget(
-        h('button.chip', {
-          class: ui.list === v ? 'on' : '',
-          onclick: () => { ui.list = v; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); },
-        }, label, h('span.count', String(items.filter((g) => onList(g, v) && !g.checked && !atHomeIds.has(g.id)).length))),
-        sel, (ids) => moveToStore(pick(ids), v)))),
       h('div.tools',
         uid() ? h('button.btn.ghost', {
           'aria-expanded': ui.stores ? 'true' : 'false',
@@ -265,8 +268,13 @@ export function renderGrocery(main) {
         h('button.btn.ghost', { onclick: () => textList(items, open) }, 'Text the list'),
         h('button.btn.ghost', { onclick: () => window.print() }, 'Print list'))),
     ui.stores ? storesPanel(main, stores, items) : null,
-    h('form.addbar', { onsubmit: submitAdd }, input, h('button.btn', { type: 'submit' }, 'Add')),
-    offers, hint,
+    h('div.finder.grocery-finder',
+      h('form.addbar', { onsubmit: submitAdd }, input, h('button.btn', { type: 'submit' }, 'Add')),
+      offers, hint,
+      controlRow(h('label.store-pick', h('span.muted.small', StoreChoiceWords.title),
+        choiceSelect({ label: StoreChoiceWords.title, options: choices.map((c) => [c.value, c.label]), value: ui.list || null, onChange: showList }))),
+      countLine(StoreChoiceWords.leftToBuy(leftOn(ui.list)),
+        entry ? sortSelect({ options: STORE_SORTS, value: entry.sort, onChange: (v) => saveStoreChange(sortStore(accountStores(), ui.list, v, syncClock.tick())) }) : null)),
     here.length ? selectionBar(here, picked, stores) : null,
     shopBar(main, open),
     !state.loaded.grocery ? h('div.empty', 'Loading your list…') : null,
@@ -276,7 +284,8 @@ export function renderGrocery(main) {
     }, `⌂ Skipped ${atHome.length} thing${atHome.length === 1 ? '' : 's'} you have at home · ${ui.showAtHome ? 'Hide' : 'Show'}`) : null,
     state.loaded.grocery && !here.length && !atHome.length ? h('div.empty', ui.list
       ? `Nothing for ${ui.list} right now.` : 'Your list is empty. Add something above, or add a recipe from its page.') : null,
-    flat ? h('p.muted.small.gsorted', flat.label) : null,
+    // The sort itself is on the count line; how far your usual path has got stays here.
+    flat?.sort === 'path' && open.length ? h('p.muted.small.gsorted', flat.label) : null,
     flat?.flat ? h('section.aisle', h('ul.glist', flat.items.map((g) => itemRow(g, stores, chainOf(ui.list), flat.move(g)))))
       : [...groups].map(([k, gs]) => dropTarget(h('section.aisle', h('h3', AISLE_LABEL[k] || 'Other'),
         h('ul.glist', gs.map((g) => itemRow(g, stores, chainOf(ui.list), flat ? flat.move(g) : null)))), sel, (ids) => moveToAisle(pick(ids), k))),
@@ -310,7 +319,7 @@ function storeOrder(open, store) {
       by: (d) => saveStoreChange(movedInStore(accountStores(), book(), store, rows, index, index + d, syncClock.tick())),
     };
   };
-  return { items: rows, flat: o.sort === 'az' || (o.sort === 'path' && o.learned), label, move };
+  return { items: rows, flat: o.sort === 'az' || (o.sort === 'path' && o.learned), label, move, sort: o.sort };
 }
 
 /**
