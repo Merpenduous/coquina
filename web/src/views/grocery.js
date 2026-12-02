@@ -6,7 +6,7 @@ import { h, add, toast, confirmDialog, dialog } from '../dom.js';
 import { AislePath } from '@coquina/core-src/grocery/aislePath';
 import { state, uid, space, hiddenFeatures } from '../store.js';
 import { entryRecipe } from './plan.js';
-import { pushFields, createDoc, deleteDoc, saveStores, syncClock } from '../firebase.js';
+import { pushFields, createDoc, deleteDoc, saveStores } from '../firebase.js';
 import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, groceryKey, listOf, newGroceryFields, parseQuantity, displayName } from '../model.js';
 import { familyToggle } from './family_toggle.js';
 import { splitAtHome, atHomeLeftovers } from '../pantry.js';
@@ -42,7 +42,7 @@ function saveStoreChange(changes) {
 
 /** Moving items to a store the account doesn't have yet (one of the suggested ones) sets it up, as on the phone. */
 function ensureStore(store) {
-  if (store && !storeEntry(accountStores(), store)) saveStoreChange(addStore(accountStores(), store, syncClock.tick()));
+  if (store && !storeEntry(accountStores(), store)) saveStoreChange(addStore(accountStores(), store, Date.now()));
 }
 
 function nextOrder() {
@@ -202,7 +202,7 @@ function storeOrder(open, store) {
  */
 function storesPanel(main, stores, items) {
   const entries = accountStores();
-  const now = () => syncClock.tick(); // the stores' per-field stamps (sync_clock.js)
+  const now = () => Date.now();
   const itemsOf = (name) => items.filter((g) => onList(g, name));
   const input = h('input', { placeholder: 'Add a store, e.g. Aldi', 'aria-label': 'Store name', 'data-keep': 'store-add', maxlength: 40 });
   const addNamed = (name) => {
@@ -241,7 +241,7 @@ function storesPanel(main, stores, items) {
     toast(`Removed ${name}${ids.length ? `; its ${ids.length} item${ids.length === 1 ? '' : 's'} went back to All` : ''}`, {
       action: 'Undo',
       onAction: () => {
-        if (before) saveStoreChange(restoreStore(before, syncClock.tick()));
+        if (before) saveStoreChange(restoreStore(before, Date.now()));
         ids.forEach((id) => pushFields(space(), 'grocery', id, { store: name }));
       },
     });
