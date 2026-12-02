@@ -6,7 +6,8 @@
 //      for someone else), trains they organized (whole train incl. private/details, slots, claims) and the
 //      publicSummaries/{token} docs they wrote
 //   2. recipes they shared to groups: groups/*/recipes where ownerUid == uid
-//   2a. (2026-12-02) their votes (ratings/{uid}) on other people's shared recipes in the groups they are in
+//   2a. (2026-12-02) their votes (ratings/{uid}) on other people's shared recipes in the groups they are in, and their
+//      Sounds good on group recipes (groups/{g}/recipeVotes soundsGood.{recipeId}.{uid}, groupVotes.js)
 //   2b. Cook Together: sessions they host (whole, with every progress doc under them) and their own progress/{uid}
 //      in other sessions of the groups they are in
 //   3. group membership: members.{uid} removed; a group left with no members is deleted outright (with its
@@ -98,7 +99,7 @@ async function deleteUserData(db, uid, { email = null } = {}) {
   if (!uid || typeof uid !== 'string') throw new Error('uid required');
   const counts = { claims: 0, slotsReleased: 0, trains: 0, publicSummaries: 0, groupRecipes: 0, groupsLeft: 0,
     groupsDeleted: 0, invites: 0, invitesRotated: 0, usage: 0, counters: 0, costMonths: 0, userDocs: 0, cookSessions: 0, cookProgress: 0,
-    ideas: 0, ideaVotes: 0, feedback: 0, reports: 0, reportsAbout: 0, formats: 0, purchases: 0, groupRatings: 0, boxMarks: 0,
+    ideas: 0, ideaVotes: 0, feedback: 0, reports: 0, reportsAbout: 0, formats: 0, purchases: 0, groupRatings: 0, groupSoundsGood: 0, boxMarks: 0,
     familyPending: 0 };
 
   // Groups this person is (still) in. Real groups (functions/groups.js) list members in `memberUids` and keep
@@ -167,6 +168,8 @@ async function deleteUserData(db, uid, { email = null } = {}) {
       counts.groupRatings += mine.length;
     }
   }
+  // Their Sounds good in each group's vote copy (a group they already left drops them on its next Sounds good write).
+  for (const g of groups.docs) counts.groupSoundsGood += await require('../groupVotes').deleteSoundsGoodOf(db, FieldValue, g.id, uid);
 
   // 2b. Cook Together, in every group they are still in: sessions they host go whole (recipe copy, hostName and
   //     every cook's progress under them), and their own progress/{uid} in anyone else's session goes. Per-group

@@ -167,6 +167,54 @@ describe('groups: rules and joinGroup', { skip }, () => {
     await assertFails(deleteDoc(doc(db('own'), `${G}/recipeVotes/meta`)));
   });
 
+  // Todd (2026-12-02): "sounds good filter by people in family or group". groupSoundsGood keeps a member's own thumbs up
+  // in the vote copy (soundsGood.{recipeId}.{uid} = when), next to the votes, so members see who said it with the one
+  // listener they already have. No rules change: the copy stays server-written.
+  it('Sounds good: groupSoundsGood marks your own, builds the copy, survives a vote rebuild, members only', async (t) => {
+    if (!(await functionsReachable())) return t.skip('Functions emulator not running');
+    await seedGroup(); // r1 with mem's 4 stars, no copy yet
+    await seed(async (f) => { await setDoc(doc(f, `${G}/recipes/r2`), { title: 'Soup', ownerUid: 'own', sharedAt: 2 }); });
+    const sgOf = async (rid) => {
+      const out = {};
+      await seed(async (f) => {
+        for (const d of (await getDocs(collection(f, `${G}/recipeVotes`))).docs) Object.assign(out, ((d.data().soundsGood || {})[rid]) || {});
+      });
+      return out;
+    };
+    const on = await callCallable('groupSoundsGood', { groupId: 'g1', recipeId: 'r1', on: true }, { uid: 'mem2' });
+    assert.equal(on.status, 200, JSON.stringify(on.body));
+    assert.deepEqual(on.body.result, { ok: true, on: true });
+    // the copy was built on the way (readers switch to it), with the votes AND the mark
+    assert.equal((await read(`${G}/recipeVotes/meta`))?.built, true);
+    assert.equal(typeof (await sgOf('r1')).mem2, 'number');
+    // no cap: many recipes, many people; planning has nothing to do with it (nothing here reads the plan)
+    assert.equal((await callCallable('groupSoundsGood', { groupId: 'g1', recipeId: 'r2', on: true }, { uid: 'mem2' })).status, 200);
+    assert.equal((await callCallable('groupSoundsGood', { groupId: 'g1', recipeId: 'r1', on: true }, { uid: 'own' })).status, 200);
+    assert.deepEqual(Object.keys(await sgOf('r1')).sort(), ['mem2', 'own']);
+    // a rebuild of the votes (meta gone: the trigger's first-vote path) keeps every Sounds good
+    await seed(async (f) => { await deleteDoc(doc(f, `${G}/recipeVotes/meta`)); });
+    await assertSucceeds(setDoc(doc(db('mem2'), `${G}/recipes/r1/ratings/mem2`), { stars: 3, at: Date.now() }));
+    for (let i = 0; i < 120 && (await read(`${G}/recipeVotes/meta`))?.built !== true; i++) await new Promise((r) => setTimeout(r, 500));
+    assert.deepEqual(Object.keys(await sgOf('r1')).sort(), ['mem2', 'own']);
+    assert.equal(typeof (await sgOf('r2')).mem2, 'number');
+    // taking it back
+    assert.deepEqual((await callCallable('groupSoundsGood', { groupId: 'g1', recipeId: 'r1', on: false }, { uid: 'own' })).body.result, { ok: true, on: false });
+    assert.deepEqual(Object.keys(await sgOf('r1')), ['mem2']);
+    // outsiders, someone else's name, a recipe the group doesn't have, a bad request
+    assert.equal((await callCallable('groupSoundsGood', { groupId: 'g1', recipeId: 'r1', on: true }, { uid: 'eve' })).body.error?.status, 'PERMISSION_DENIED');
+    assert.equal((await callCallable('groupSoundsGood', { groupId: 'g1', recipeId: 'nope', on: true }, { uid: 'mem' })).body.error?.status, 'NOT_FOUND');
+    assert.equal((await callCallable('groupSoundsGood', { groupId: 'g1', recipeId: 'r1' }, { uid: 'mem' })).body.error?.status, 'INVALID_ARGUMENT');
+    assert.equal((await callCallable('groupSoundsGood', { groupId: 'g1', recipeId: 'r1', on: true }, null)).body.error?.status, 'UNAUTHENTICATED');
+    // someone who left: their mark goes the next time that bucket is written
+    await seed(async (f) => { await updateDoc(doc(f, G), { 'members.mem2': deleteField(), memberUids: ['own', 'mem'] }); });
+    assert.equal((await callCallable('groupSoundsGood', { groupId: 'g1', recipeId: 'r1', on: true }, { uid: 'mem' })).status, 200);
+    assert.deepEqual(Object.keys(await sgOf('r1')), ['mem']);
+    // members read it (the copy's rule, unchanged), nobody writes it from a client
+    await assertSucceeds(getDocs(collection(db('mem'), `${G}/recipeVotes`)));
+    await assertFails(getDocs(collection(db('outsider'), `${G}/recipeVotes`)));
+    await assertFails(setDoc(doc(db('mem'), `${G}/recipeVotes/b0`), { soundsGood: { r1: { mem: 1 } } }, { merge: true }));
+  });
+
   // ---------------------------------------------------------------- membership changes
   it('nobody adds themselves from a client; owner renames and removes; members only leave', async () => {
     await seedGroup();
