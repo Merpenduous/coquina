@@ -21,6 +21,7 @@ import { votesFrom } from './family_box.js';
 import { foodCourtWrite } from './rate_writes.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
 import { photoPathFor, photoSrcset, PHOTO_SIZES_ATTR, SRCSET_FOR_USE } from './photo_sizes.js';
+import { DOC_PATH as APP_CONFIG_DOC, isUpdateRequired, withClient } from './update_gate.js';
 
 /* global __COQUINA_CONFIG__ */
 const CONFIG = __COQUINA_CONFIG__;
@@ -29,6 +30,8 @@ export const isEmulator = !!CONFIG.emulator;
 export const appleEnabled = !!CONFIG.appleEnabled;
 /** Family on the web: on once the family rules and functions are live (config "familyEnabled": true). */
 export const familyEnabled = !!CONFIG.familyEnabled;
+/** This site's build stamp (yyyymmddHHMM, UTC; build.mjs), for the minimum-version gate (update_gate.js). */
+export const webBuild = Number.isSafeInteger(CONFIG.webBuild) && CONFIG.webBuild > 0 ? CONFIG.webBuild : null;
 
 const app = initializeApp(CONFIG.firebase);
 
@@ -85,8 +88,34 @@ if (isEmulator) {
  * Check is enforced on it (config.js APP_CHECK), the website must be sending tokens (a site key in its build).
  */
 export async function deleteAccountNow() {
-  const res = await httpsCallable(functions, 'deleteAccount', { timeout: 300000 })({});
-  return res.data;
+  return callWithin('deleteAccount', {}, 300000);
+}
+
+// ------------------------------------------------------------------ the minimum-version gate (update_gate.js)
+let onUpdateRequired = () => {};
+/** What to do when a callable answers "this build is too old" (app.js shows the update screen). */
+export function setUpdateRequiredHandler(fn) {
+  onUpdateRequired = typeof fn === 'function' ? fn : () => {};
+}
+
+/** Every callable: the site's build goes along (`_client`, taken off by the server before the function runs). */
+async function runCallable(name, data, timeout) {
+  try {
+    const res = await httpsCallable(functions, name, { timeout })(withClient(data, webBuild));
+    return res.data;
+  } catch (e) {
+    if (isUpdateRequired(e)) onUpdateRequired();
+    throw e;
+  }
+}
+
+/** The server's config/app (the minimum versions), or null where there is none. Throws when it cannot be read. */
+export async function readAppConfig() {
+  const snap = await Promise.race([
+    getDoc(doc(db, APP_CONFIG_DOC)),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000)),
+  ]);
+  return snap.exists() ? snap.data() : null;
 }
 
 /** The provider the person signed in with: 'google.com', 'apple.com' or null. */
@@ -471,8 +500,7 @@ function rememberCleared(path, content) {
 
 /** Calls one of the app's callable functions (us-central1) and returns its data. */
 export async function call(name, data = {}) {
-  const res = await httpsCallable(functions, name, { timeout: 60000 })(data);
-  return res.data;
+  return runCallable(name, data, 60000);
 }
 
 // ------------------------------------------------------------------ advanced features (the app's cloud.ts pieces)
@@ -481,8 +509,7 @@ export async function call(name, data = {}) {
 
 /** Any callable with its own deadline ([timeoutMs]); a failure is thrown as the SDK gives it ({code, details}). */
 export async function callWithin(name, data, timeoutMs) {
-  const res = await httpsCallable(functions, name, { timeout: timeoutMs })(data);
-  return res.data;
+  return runCallable(name, data, timeoutMs);
 }
 
 /** The app's agreementsRemote: the person's own users/{uid} doc (AI consent: aiConsentVersion, aiConsentAt). */

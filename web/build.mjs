@@ -28,6 +28,15 @@ if (!['production', 'staging'].includes(target)) { console.error(`Unknown --env 
 const watch = process.argv.includes('--watch');
 const out = join(here, 'dist');
 
+// The minimum-version gate (2026-12-02, src/update_gate.js): this build's stamp, yyyymmddHHMM in UTC (e.g. 202612021530),
+// which the site compares with config/app minWeb / recommendWeb and sends with every callable. The Account page and
+// dist/build.txt show it. COQUINA_WEB_BUILD sets it by hand (tests).
+const webBuild = (() => {
+  const set = Number(process.env.COQUINA_WEB_BUILD);
+  if (Number.isSafeInteger(set) && set > 0) return set;
+  return Number(new Date().toISOString().replace(/\D/g, '').slice(0, 12));
+})();
+
 let config;
 if (emulator) {
   config = {
@@ -39,6 +48,7 @@ if (emulator) {
     ports: { auth: 9299, firestore: 8280, storage: 9399, functions: 5001 },
     firebase: { apiKey: 'demo-key', authDomain: 'demo-coquina.firebaseapp.com', projectId: 'demo-coquina',
       storageBucket: 'demo-coquina.appspot.com', appId: '1:0:web:demo' },
+    webBuild,
   };
 } else {
   const name = target === 'staging' ? 'firebase-web.staging.json' : 'firebase-web.json';
@@ -60,8 +70,8 @@ if (emulator) {
   const siteKey = String(process.env.COQUINA_APPCHECK_SITE_KEY || appCheckSiteKey || '').trim();
   if (!['enterprise', 'v3'].includes(appCheckProvider)) { console.error(`appCheckProvider must be "enterprise" or "v3"`); process.exit(1); }
   const appCheck = siteKey ? { siteKey, provider: appCheckProvider, debug: process.env.COQUINA_APPCHECK_DEBUG === '1' } : null;
-  console.log(`${target} build (${firebase.projectId}), App Check ${appCheck ? `on (${appCheckProvider})` : 'off (no site key)'}`);
-  config = { emulator: false, env: target, appleEnabled, familyEnabled, appCheck, firebase };
+  console.log(`${target} build ${webBuild} (${firebase.projectId}), App Check ${appCheck ? `on (${appCheckProvider})` : 'off (no site key: add "appCheckSiteKey" to config\\' + name + ')'}`);
+  config = { emulator: false, env: target, appleEnabled, familyEnabled, appCheck, firebase, webBuild };
 }
 
 // Empty dist\ but keep the folder itself: a running `wrangler dev` holds it open on Windows.
@@ -73,7 +83,7 @@ cpSync(join(here, 'public'), out, { recursive: true });
 cpSync(join(here, 'fonts'), join(out, 'fonts'), { recursive: true });
 // Metrics of the PDF standard font Times-Italic, for the cookbook PDF's "Elegant" lettering (cookbook_pdf.js).
 cpSync(join(here, 'node_modules', '@foliojs-fork', 'pdfkit', 'js', 'data', 'Times-Italic.afm'), join(out, 'fonts', 'Times-Italic.afm'));
-writeFileSync(join(out, 'build.txt'), `${emulator ? 'emulator' : target} ${new Date().toISOString()}\n`);
+writeFileSync(join(out, 'build.txt'), `${emulator ? 'emulator' : target} ${new Date().toISOString()} build ${webBuild}\n`);
 
 // Import a file reuses the phone app's importer (Merpenduous/coquina-app, public, packages/core, TypeScript), at the
 // commit in coquina-core.ref. Where it is found: COQUINA_CORE_DIR, else web\.core (CI clones it there), else the app's

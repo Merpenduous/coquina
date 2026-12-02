@@ -947,3 +947,6 @@ input.switch:checked::after { transform: translateX(20px); }
 .cleanup-row input { margin-top: 3px; }
 .cleanup-title { display: block; font-weight: 600; }
 .cleanup-detail { display: block; }
+
+/* The minimum-version gate (update_gate.js): a required update hides the page behind it; nothing closes it but Reload. */
+dialog.sheet.update-gate.required::backdrop { background: rgba(20,18,17,.92); }

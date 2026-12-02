@@ -267,6 +267,17 @@ const AI_ENFORCE_APP_CHECK = false;
 const APP_CHECK = Object.freeze({ mode: 'monitor', enforce: Object.freeze([]) });
 
 /**
+ * The minimum-version gate (2026-12-02, lib/appVersion.js, docs/APP_CHECK.md). The minimums themselves live in the
+ * Firestore doc config/app (minBuild {android, ios}, minWeb), which the app and the website read to show their update
+ * screens; changing them needs no deploy.
+ *   refuseBelowMin: false  callables only LOG the caller's build (with the App Check marker)
+ *   refuseBelowMin: true   callables also refuse a build below config/app's minimum with failed-precondition
+ *                          {reason: 'updateRequired'} (the app and the website then show their update screen)
+ * Requests that carry no build (store build 1012 before its over-the-air update, scripts) are never refused by this.
+ */
+const VERSION_GATE = Object.freeze({ refuseBelowMin: false });
+
+/**
  * Claude via Anthropic Workload Identity Federation: NO API key anywhere. The deployed function asks the Google
  * metadata server for an identity token (audience https://api.anthropic.com) for the default compute service account
  * 235618445593-compute@developer.gserviceaccount.com, and the SDK exchanges it for a short-lived Anthropic token
@@ -305,3 +316,4 @@ const REVENUECAT_WEBHOOK_ENABLED = true; // 2026-11-27 02:35Z: secret set (Secre
 
 module.exports = { TS_CLAMP, AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, PACK_REVENUE, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
 module.exports.APP_CHECK = APP_CHECK; // App Check switch (lib/appCheck.js), on its own line
+module.exports.VERSION_GATE = VERSION_GATE; // minimum-version switch (lib/appVersion.js), on its own line too
