@@ -100,46 +100,48 @@ service cloud.firestore {
     // One field, checked only when this write sets it. [max] caps a string's length or a list's / map's size. Null is
     // always accepted: a delete clears a document's content to null (the tombstone: core sync/tombstones.ts, website
     // model.js tombstoneWrite, functions/lib/tombstones.js), and null stores nothing.
-    function wStr(w, k, max) {
-      return !(k in w) || request.resource.data[k] == null
-        || (request.resource.data[k] is string && request.resource.data[k].size() <= max);
+    // [d] is request.resource.data, [w] writtenKeys(): passed in, so each check costs as few expressions as it can (a
+    // rule may evaluate at most 1,000, and a whole new recipe checks some 30 fields).
+    function wStr(d, w, k, max) {
+      let v = d.get(k, null);
+      return !(k in w) || v == null || (v is string && v.size() <= max);
     }
-    function wNum(w, k) {
-      return !(k in w) || request.resource.data[k] == null || request.resource.data[k] is number;
+    function wNum(d, w, k) {
+      let v = d.get(k, null);
+      return !(k in w) || v == null || v is number;
     }
-    function wBool(w, k) {
-      return !(k in w) || request.resource.data[k] == null || request.resource.data[k] is bool;
+    function wBool(d, w, k) {
+      let v = d.get(k, null);
+      return !(k in w) || v == null || v is bool;
     }
-    function wList(w, k, max) {
-      return !(k in w) || request.resource.data[k] == null
-        || (request.resource.data[k] is list && request.resource.data[k].size() <= max);
+    function wList(d, w, k, max) {
+      let v = d.get(k, null);
+      return !(k in w) || v == null || (v is list && v.size() <= max);
     }
-    function wMap(w, k, max) {
-      return !(k in w) || request.resource.data[k] == null
-        || (request.resource.data[k] is map && request.resource.data[k].size() <= max);
+    function wMap(d, w, k, max) {
+      let v = d.get(k, null);
+      return !(k in w) || v == null || (v is map && v.size() <= max);
     }
 
-    // The keys a write sets are all [allowed]. One exception: a delete (the result has isDeleted true) clears every
-    // field the document holds, including one an older app or a server job left that is not on the list; it may
+    // The keys a write sets ([w]) are all [allowed]. One exception: a delete (the result has isDeleted true) clears
+    // every field the document holds, including one an older app or a server job left that is not on the list; it may
     // write those (to null), but never add a new one.
-    function keysOk(allowed) {
-      let d = request.resource.data;
-      let before = resource == null ? {} : resource.data;
-      let unknown = writtenKeys().difference(allowed.toSet());
+    function keysOk(d, w, allowed) {
+      let unknown = w.difference(allowed.toSet());
       return unknown.size() == 0
-        || (d.get('isDeleted', false) == true && unknown.intersection(d.diff(before).addedKeys()).size() == 0);
+        || (d.get('isDeleted', false) == true
+          && unknown.intersection(d.diff(resource == null ? {} : resource.data).addedKeys()).size() == 0);
     }
 
-    function wTime(w, k) {
-      return !(k in w) || request.resource.data[k] is timestamp;
+    function wTime(d, w, k) {
+      return !(k in w) || d.get(k, null) is timestamp;
     }
 
     // The sync format's own fields: `id` (some writers repeat the doc id), the tombstone flag, and the per-field
     // write stamps (`_ts`, a map; rules cannot look inside it: the nightly clampFutureStamps job does).
-    function syncMetaOk(w) {
-      return wStr(w, 'id', 200) && wBool(w, 'isDeleted') && (!('_ts' in w) || (request.resource.data._ts is map
-        && request.resource.data._ts.size() <= 200))
-        && (!('_m' in w) || request.resource.data._m == request.time);
+    function syncMetaOk(d, w) {
+      return wStr(d, w, 'id', 200) && wBool(d, w, 'isDeleted') && (!('_ts' in w) || (d._ts is map && d._ts.size() <= 200))
+        && (!('_m' in w) || d._m == request.time);
     }
 
     // SY-2: the delta-synced collections (users/{uid}/recipes|pantry|plan|grocery, families/{fid}/plan|grocery|pantry)
@@ -152,69 +154,74 @@ service cloud.firestore {
 
     // users/{uid}/recipes/{id}: core recipeToJson (encodeDefaults) minus id, plus photoRef and tidy.
     function recipeOk() {
+      let d = request.resource.data;
       let w = writtenKeys();
-      return keysOk(['title', 'description', 'photo', 'photoRef', 'prepMinutes', 'cookMinutes', 'totalMinutes',
+      return keysOk(d, w, ['title', 'description', 'photo', 'photoRef', 'prepMinutes', 'cookMinutes', 'totalMinutes',
           'servings', 'yieldText', 'sourceUrl', 'sourceName', 'ingredients', 'steps', 'simplifiedSteps', 'tags',
           'courses', 'favorite', 'rating', 'notes', 'boxId', 'cookedCount', 'createdAt', 'updatedAt', 'easeRating',
           'protein', 'makeSecondsTotal', 'makeTimedCount', 'tidy', 'id', 'isDeleted', '_ts', '_m'])
-        && syncMetaOk(w)
-        && wStr(w, 'title', 1000) && wStr(w, 'description', 100000)
-        && wStr(w, 'photo', 100000) && wStr(w, 'photoRef', 1000)
-        && wNum(w, 'prepMinutes') && wNum(w, 'cookMinutes') && wNum(w, 'totalMinutes')
-        && wNum(w, 'servings') && wStr(w, 'yieldText', 2000) && wStr(w, 'sourceUrl', 10000)
-        && wStr(w, 'sourceName', 2000)
-        && wList(w, 'ingredients', 2000) && wList(w, 'steps', 2000) && wList(w, 'simplifiedSteps', 2000)
-        && wList(w, 'tags', 500) && wList(w, 'courses', 50)
-        && wBool(w, 'favorite') && wNum(w, 'rating') && wStr(w, 'notes', 100000)
-        && wStr(w, 'boxId', 200) && wNum(w, 'cookedCount') && wNum(w, 'createdAt') && wNum(w, 'updatedAt')
-        && wNum(w, 'easeRating') && wStr(w, 'protein', 200) && wNum(w, 'makeSecondsTotal')
-        && wNum(w, 'makeTimedCount') && wMap(w, 'tidy', 50);
+        && syncMetaOk(d, w)
+        && wStr(d, w, 'title', 1000) && wStr(d, w, 'description', 100000)
+        && wStr(d, w, 'photo', 100000) && wStr(d, w, 'photoRef', 1000)
+        && wNum(d, w, 'prepMinutes') && wNum(d, w, 'cookMinutes') && wNum(d, w, 'totalMinutes')
+        && wNum(d, w, 'servings') && wStr(d, w, 'yieldText', 2000) && wStr(d, w, 'sourceUrl', 10000)
+        && wStr(d, w, 'sourceName', 2000)
+        && wList(d, w, 'ingredients', 2000) && wList(d, w, 'steps', 2000) && wList(d, w, 'simplifiedSteps', 2000)
+        && wList(d, w, 'tags', 500) && wList(d, w, 'courses', 50)
+        && wBool(d, w, 'favorite') && wNum(d, w, 'rating') && wStr(d, w, 'notes', 100000)
+        && wStr(d, w, 'boxId', 200) && wNum(d, w, 'cookedCount') && wNum(d, w, 'createdAt') && wNum(d, w, 'updatedAt')
+        && wNum(d, w, 'easeRating') && wStr(d, w, 'protein', 200) && wNum(d, w, 'makeSecondsTotal')
+        && wNum(d, w, 'makeTimedCount') && wMap(d, w, 'tidy', 50);
     }
 
     // users/{uid}/pantry/{id} and families/{fid}/pantry/{id}: core pantryItemToJson.
     function pantryOk() {
+      let d = request.resource.data;
       let w = writtenKeys();
-      return keysOk(['name', 'category', 'level', 'note', 'usesSinceRestock', 'updatedAt', 'fraction', 'count',
+      return keysOk(d, w, ['name', 'category', 'level', 'note', 'usesSinceRestock', 'updatedAt', 'fraction', 'count',
           'containers', 'brand', 'quantity', 'id', 'isDeleted', '_ts', '_m'])
-        && syncMetaOk(w)
-        && wStr(w, 'name', 1000) && wStr(w, 'category', 100) && wStr(w, 'level', 100)
-        && wStr(w, 'note', 10000) && wNum(w, 'usesSinceRestock') && wNum(w, 'updatedAt')
-        && wNum(w, 'fraction') && wNum(w, 'count') && wList(w, 'containers', 200)
-        && wStr(w, 'brand', 500) && wStr(w, 'quantity', 500);
+        && syncMetaOk(d, w)
+        && wStr(d, w, 'name', 1000) && wStr(d, w, 'category', 100) && wStr(d, w, 'level', 100)
+        && wStr(d, w, 'note', 10000) && wNum(d, w, 'usesSinceRestock') && wNum(d, w, 'updatedAt')
+        && wNum(d, w, 'fraction') && wNum(d, w, 'count') && wList(d, w, 'containers', 200)
+        && wStr(d, w, 'brand', 500) && wStr(d, w, 'quantity', 500);
     }
 
     // users/{uid}/grocery/{id} and families/{fid}/grocery/{id}: core groceryItemToJson plus sortOrder.
     function groceryOk() {
+      let d = request.resource.data;
       let w = writtenKeys();
-      return keysOk(['key', 'name', 'amount', 'unit', 'unitText', 'category', 'fromRecipes', 'checked', 'manual',
+      return keysOk(d, w, ['key', 'name', 'amount', 'unit', 'unitText', 'category', 'fromRecipes', 'checked', 'manual',
           'pantryNote', 'sources', 'store', 'brand', 'note', 'sortOrder', 'id', 'isDeleted', '_ts', '_m'])
-        && syncMetaOk(w)
-        && wStr(w, 'key', 1000) && wStr(w, 'name', 1000) && wMap(w, 'amount', 10)
-        && wStr(w, 'unit', 100) && wStr(w, 'unitText', 200) && wStr(w, 'category', 100)
-        && wList(w, 'fromRecipes', 1000) && wBool(w, 'checked') && wBool(w, 'manual')
-        && wStr(w, 'pantryNote', 2000) && wList(w, 'sources', 1000) && wStr(w, 'store', 500)
-        && wStr(w, 'brand', 500) && wStr(w, 'note', 10000) && wNum(w, 'sortOrder');
+        && syncMetaOk(d, w)
+        && wStr(d, w, 'key', 1000) && wStr(d, w, 'name', 1000) && wMap(d, w, 'amount', 10)
+        && wStr(d, w, 'unit', 100) && wStr(d, w, 'unitText', 200) && wStr(d, w, 'category', 100)
+        && wList(d, w, 'fromRecipes', 1000) && wBool(d, w, 'checked') && wBool(d, w, 'manual')
+        && wStr(d, w, 'pantryNote', 2000) && wList(d, w, 'sources', 1000) && wStr(d, w, 'store', 500)
+        && wStr(d, w, 'brand', 500) && wStr(d, w, 'note', 10000) && wNum(d, w, 'sortOrder');
     }
 
     // users/{uid}/plan/{id} and families/{fid}/plan/{id}: core planEntryToJson.
     function planOk() {
+      let d = request.resource.data;
       let w = writtenKeys();
-      return keysOk(['epochDay', 'kind', 'title', 'recipeId', 'servings', 'note', 'makesExtra', 'course', 'id',
+      return keysOk(d, w, ['epochDay', 'kind', 'title', 'recipeId', 'servings', 'note', 'makesExtra', 'course', 'id',
           'isDeleted', '_ts', '_m'])
-        && syncMetaOk(w)
-        && wNum(w, 'epochDay') && wStr(w, 'kind', 50) && wStr(w, 'title', 1000) && wStr(w, 'recipeId', 200)
-        && wNum(w, 'servings') && wStr(w, 'note', 10000) && wBool(w, 'makesExtra')
-        && wStr(w, 'course', 50);
+        && syncMetaOk(d, w)
+        && wNum(d, w, 'epochDay') && wStr(d, w, 'kind', 50) && wStr(d, w, 'title', 1000) && wStr(d, w, 'recipeId', 200)
+        && wNum(d, w, 'servings') && wStr(d, w, 'note', 10000) && wBool(d, w, 'makesExtra')
+        && wStr(d, w, 'course', 50);
     }
 
     // users/{uid}/cooks/{id}: the cook log entries photo backup writes (PhotoUpload.cookDocFields) and the recipe a
     // merged-away recipe's cooks now point at. Not delta-synced (no `_m`).
     function cookOk() {
+      let d = request.resource.data;
       let w = writtenKeys();
-      return keysOk(['recipeId', 'cookedAt', 'rating', 'note', 'photoRef', 'id', 'isDeleted', '_ts', '_m'])
-        && syncMetaOk(w)
-        && wStr(w, 'recipeId', 200) && wNum(w, 'cookedAt') && wNum(w, 'rating')
-        && wStr(w, 'note', 10000) && wStr(w, 'photoRef', 1000);
+      return keysOk(d, w, ['recipeId', 'cookedAt', 'rating', 'note', 'photoRef', 'id', 'isDeleted', '_ts', '_m'])
+        && syncMetaOk(d, w)
+        && wStr(d, w, 'recipeId', 200) && wNum(d, w, 'cookedAt') && wNum(d, w, 'rating')
+        && wStr(d, w, 'note', 10000) && wStr(d, w, 'photoRef', 1000);
     }
 
     // ------------------------------------------------------------------ personal data
@@ -228,8 +235,8 @@ service cloud.firestore {
     }
 
     function rootDocOk() {
-      let w = writtenKeys();
       let d = request.resource.data;
+      let w = writtenKeys();
       return w.hasOnly(['aiConsentVersion', 'aiConsentAt', 'termsVersion', 'termsAcceptedAt'])
         && (!('aiConsentVersion' in w) || (d.aiConsentVersion is int && d.aiConsentVersion >= 0 && d.aiConsentVersion <= 10000))
         && (!('termsVersion' in w) || (d.termsVersion is int && d.termsVersion >= 0 && d.termsVersion <= 10000))
@@ -298,13 +305,14 @@ service cloud.firestore {
     }
 
     function settingsOk(docId) {
+      let d = request.resource.data;
       let w = writtenKeys();
       return (docId == 'advanced'
           && w.hasOnly(['enabled', 'off', 'experience', 'updatedAt'])
-          && wBool(w, 'enabled') && wStr(w, 'off', 2000) && wStr(w, 'experience', 2000) && wTime(w, 'updatedAt'))
+          && wBool(d, w, 'enabled') && wStr(d, w, 'off', 2000) && wStr(d, w, 'experience', 2000) && wTime(d, w, 'updatedAt'))
         || (docId == 'stores'
           && w.hasOnly(['v', 'stores', 'updatedAt'])
-          && wNum(w, 'v') && wMap(w, 'stores', 500) && wTime(w, 'updatedAt'));
+          && wNum(d, w, 'v') && wMap(d, w, 'stores', 500) && wTime(d, w, 'updatedAt'));
     }
 
     // Your own marks on a family or group recipe: users/{uid}/sharedMarks/{f_<fid>_<id> | g_<gid>_<id>}
@@ -315,26 +323,34 @@ service cloud.firestore {
     }
 
     function sharedMarkOk() {
+      let d = request.resource.data;
       let w = writtenKeys();
       return w.hasOnly(['rating', 'easeRating', 'favorite', 'notes', 'at'])
-        && wNum(w, 'rating') && wNum(w, 'easeRating') && wBool(w, 'favorite')
-        && wStr(w, 'notes', 100000) && wNum(w, 'at');
+        && wNum(d, w, 'rating') && wNum(d, w, 'easeRating') && wBool(d, w, 'favorite')
+        && wStr(d, w, 'notes', 100000) && wNum(d, w, 'at');
     }
 
     // People this person blocked: users/{uid}/blocked/{other} {name, at: serverTimestamp()} (safetyRemote.ts).
     match /users/{uid}/blocked/{other} {
       allow create, update: if isUser(uid) && other.size() <= 128
-        && writtenKeys().hasOnly(['name', 'at']) && wStr(writtenKeys(), 'name', 200) && wTime(writtenKeys(), 'at');
+        && blockedOk(request.resource.data, writtenKeys());
       allow delete: if isUser(uid);
+    }
+
+    function blockedOk(d, w) {
+      return w.hasOnly(['name', 'at']) && wStr(d, w, 'name', 200) && wTime(d, w, 'at');
+    }
+
+    function deviceOk(d, w) {
+      return w.hasOnly(['token', 'platform', 'familyNotify', 'updatedAt'])
+        && wStr(d, w, 'token', 4096) && wStr(d, w, 'platform', 40) && wBool(d, w, 'familyNotify') && wTime(d, w, 'updatedAt');
     }
 
     // This person's phones for family notifications: users/{uid}/devices/{id} {token, platform, familyNotify,
     // updatedAt: serverTimestamp()} (familyNotify.ts). functions/familyNotify.js reads them to send.
     match /users/{uid}/devices/{id} {
       allow create, update: if isUser(uid) && id.size() <= 200
-        && writtenKeys().hasOnly(['token', 'platform', 'familyNotify', 'updatedAt'])
-        && wStr(writtenKeys(), 'token', 4096) && wStr(writtenKeys(), 'platform', 40)
-        && wBool(writtenKeys(), 'familyNotify') && wTime(writtenKeys(), 'updatedAt');
+        && deviceOk(request.resource.data, writtenKeys());
       allow delete: if isUser(uid);
     }
 
@@ -398,31 +414,33 @@ service cloud.firestore {
     // newWishFields). A new wish is always the writer's own (wishedBy) and keeps it; planning someone's wish changes
     // only plannedFor / planEntryId, so nobody can put a wish in another member's name or take one over.
     function mealWishOk() {
+      let d = request.resource.data;
       let w = writtenKeys();
-      return keysOk(['recipeId', 'title', 'wishedBy', 'wishedByName', 'wishedAt', 'plannedFor', 'planEntryId', 'id',
+      return keysOk(d, w, ['recipeId', 'title', 'wishedBy', 'wishedByName', 'wishedAt', 'plannedFor', 'planEntryId', 'id',
           'isDeleted', '_ts', '_m'])
-        && syncMetaOk(w)
-        && wStr(w, 'recipeId', 200) && wStr(w, 'title', 1000)
+        && syncMetaOk(d, w)
+        && wStr(d, w, 'recipeId', 200) && wStr(d, w, 'title', 1000)
         && (!('wishedBy' in w) || request.resource.data.wishedBy == null
           || (request.resource.data.wishedBy == request.auth.uid
             && (resource == null || resource.data.get('wishedBy', null) == null)))
-        && wStr(w, 'wishedByName', 200) && wNum(w, 'wishedAt') && wNum(w, 'plannedFor')
-        && wStr(w, 'planEntryId', 200);
+        && wStr(d, w, 'wishedByName', 200) && wNum(d, w, 'wishedAt') && wNum(d, w, 'plannedFor')
+        && wStr(d, w, 'planEntryId', 200);
     }
 
     // families/{fid}/recipes/{recipeId}: the snapshot a plan entry or wish points at (core FamilyRecipes.toDoc,
     // website shareRecipe) and its whole-recipe `copy` text (Todd 2026-12-02, app #163 / website #123). sharedBy is
     // always the writer.
     function familySnapshotOk() {
+      let d = request.resource.data;
       let w = writtenKeys();
-      return keysOk(['id', 'title', 'ingredients', 'steps', 'photoUrl', 'servings', 'sourceUrl', 'prepMinutes',
+      return keysOk(d, w, ['id', 'title', 'ingredients', 'steps', 'photoUrl', 'servings', 'sourceUrl', 'prepMinutes',
           'cookMinutes', 'totalMinutes', 'sharedBy', 'sharedAt', 'copy', 'isDeleted', '_ts', '_m'])
-        && syncMetaOk(w)
-        && wStr(w, 'title', 1000) && wList(w, 'ingredients', 2000) && wList(w, 'steps', 2000)
-        && wStr(w, 'photoUrl', 100000) && wNum(w, 'servings') && wStr(w, 'sourceUrl', 10000)
-        && wNum(w, 'prepMinutes') && wNum(w, 'cookMinutes') && wNum(w, 'totalMinutes')
+        && syncMetaOk(d, w)
+        && wStr(d, w, 'title', 1000) && wList(d, w, 'ingredients', 2000) && wList(d, w, 'steps', 2000)
+        && wStr(d, w, 'photoUrl', 100000) && wNum(d, w, 'servings') && wStr(d, w, 'sourceUrl', 10000)
+        && wNum(d, w, 'prepMinutes') && wNum(d, w, 'cookMinutes') && wNum(d, w, 'totalMinutes')
         && (!('sharedBy' in w) || request.resource.data.sharedBy == request.auth.uid)
-        && wNum(w, 'sharedAt') && wStr(w, 'copy', 900000);
+        && wNum(d, w, 'sharedAt') && wStr(d, w, 'copy', 900000);
     }
 
     function familyDocOk(collection) {

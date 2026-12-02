@@ -59,6 +59,17 @@ const APP_FIXTURES = ['build1012', 'main'].map((label) => ({
   shapes: require(path.join(__dirname, 'fixtures', `app-write-shapes-${label}.json`)).shapes,
 }));
 
+/** A new list line as the website writes it. Since coquina #130 the website's grocery list runs the app's core
+ * (web/src/grocery_core.js itemFields = core groceryItemToJson, encodeDefaults, plus sortOrder), which plain node can't
+ * load here; this is that shape, and the app fixtures replay the core's own output. */
+function groceryFields({ name, sortOrder, store = null, brand = null }) {
+  const f = { key: name.toLowerCase(), name, amount: null, unit: null, unitText: null, category: 'OTHER', fromRecipes: [],
+    checked: false, manual: true, pantryNote: null, sources: [], sortOrder, isDeleted: false };
+  if (store) f.store = store;
+  if (brand) f.brand = brand;
+  return f;
+}
+
 /** The collections the rules require `_m` on (the app's stampsModified: core sync/firestoreValues.ts). */
 const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery|pantry))$/;
 
@@ -165,7 +176,7 @@ describe('write shapes: the app and website still write, everything else is refu
 
   it('website: grocery, plan and pantry, own and family; meal wishes; Saved in this browser upload', async () => {
     for (const owner of [ME, `families/${FID}`]) {
-      await webPush(owner, 'grocery', 'g1', web.newGroceryFields({ name: '2 lbs ripe tomatoes', sortOrder: 3, store: 'Kroger', brand: 'Hunt\'s' }));
+      await webPush(owner, 'grocery', 'g1', groceryFields({ name: '2 lbs ripe tomatoes', sortOrder: 3, store: 'Kroger', brand: 'Hunt\'s' }));
       await webPush(owner, 'grocery', 'g1', { checked: true });
       await webPush(owner, 'grocery', 'g1', { store: null });
       await webPush(owner, 'grocery', 'g1', { category: 'PRODUCE' });
@@ -241,7 +252,7 @@ describe('write shapes: the app and website still write, everything else is refu
     await webPush(`families/${FID}`, 'mealWishes', 'sg1', { plannedFor: 20424, planEntryId: 'p1' }, OTHER);
     await webPush(`families/${FID}`, 'mealWishes', 'sg1', { isDeleted: true }, OTHER);
     for (const [owner, seg, f] of [[ME, 'pantry', { name: 'Cumin', category: 'SPICES', level: 'FULL', fraction: 1, brand: 'McCormick', quantity: '1.5 oz', note: 'big jar' }],
-      [`families/${FID}`, 'grocery', web.newGroceryFields({ name: 'milk', sortOrder: 1 })], [`families/${FID}`, 'plan', web.newPlanFields({ epochDay: 20424, title: 'Stew' })]]) {
+      [`families/${FID}`, 'grocery', groceryFields({ name: 'milk', sortOrder: 1 })], [`families/${FID}`, 'plan', web.newPlanFields({ epochDay: 20424, title: 'Stew' })]]) {
       await webPush(owner, seg, 'del1', f);
       await webPush(owner, seg, 'del1', { isDeleted: true });
     }
