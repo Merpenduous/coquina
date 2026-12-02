@@ -28,6 +28,27 @@ export function familyBoxMembers(parts, family) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Recipes per adder in a box's titles (uid -> count; someone who added none is absent). Todd (2026-12-01): "show the
+ *  number of recipes they added to the group". The index holds only recipes in the box: none deleted, and none still
+ *  waiting for the family owner's approval (those sit in a separate pending list). Twin of the app's countByAdder. */
+export function boxCountsByAdder(parts) {
+  const counts = new Map();
+  for (const x of familyBoxItems(parts, null)) if (x.entry.by) counts.set(x.entry.by, (counts.get(x.entry.by) || 0) + 1);
+  return counts;
+}
+
+/** Recipes per sharer in a Cooking Class: its shared-recipe docs by ownerUid (an unshared recipe is deleted). */
+export function sharedCountsByOwner(recipes) {
+  const counts = new Map();
+  for (const r of recipes || []) if (r && typeof r.ownerUid === 'string' && r.ownerUid) counts.set(r.ownerUid, (counts.get(r.ownerUid) || 0) + 1);
+  return counts;
+}
+
+/** The muted words beside a member: "12 recipes", "1 recipe", "No recipes yet". */
+export function memberRecipeCountText(n) {
+  return n > 0 ? `${n} recipe${n === 1 ? '' : 's'}` : 'No recipes yet';
+}
+
 /** The source for newRecipeFields: a family recipe as the person's own, none of anyone's marks. */
 export function pulledSource(fields) {
   const f = fields || {};

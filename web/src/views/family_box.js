@@ -9,7 +9,7 @@ import { state, uid, changed } from '../store.js';
 import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark } from '../firebase.js';
 import { newRecipeFields, minutesText, familyOwner } from '../model.js';
 import {
-  familyBoxItems, familyBoxMembers, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+  familyBoxItems, familyBoxMembers, boxCountsByAdder, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
 } from '../family_box.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
@@ -446,6 +446,14 @@ export async function familyBoxRecipes(groupId = null, onProgress) {
 export function watchBoxOf(groupId = null) {
   useBox(groupId);
   watch(cur.fid);
+}
+
+/** Who added how many recipes to this box, for the members list (uid -> count); null until the titles have loaded, so
+ *  nothing is shown rather than a wrong "No recipes yet". Starts watching the box, and the page redraws on arrival. */
+export function boxMemberCounts(groupId = null) {
+  useBox(groupId);
+  watch(cur.fid);
+  return cur.fid && watching.fid === cur.fid && watching.loaded ? boxCountsByAdder(watching.parts) : null;
 }
 
 /** How many family recipes there are now (for the leave question). */
