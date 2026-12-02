@@ -14,7 +14,7 @@ import {
 import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, writeCursor } from './delta.js';
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
-import { stampedWrite, newId, isLive, withCopyAt } from './model.js';
+import { stampedWrite, newId, isLive, withCopyAt, tombstoneSpecFor, tombstoneWrite, contentOf } from './model.js';
 import { votesFrom } from './family_box.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
 
@@ -240,7 +240,9 @@ export function onLocalMode(fn) { localModeListeners.add(fn); }
 function pushLocal(uid, segment, id, fields) {
   const docs = readLocal(uid, segment);
   const current = docs[id] || cloudCopies.get(`users/${uid}/${segment}`)?.get(id) || null;
-  const next = applyLocal(current, fields, Date.now());
+  const path = `users/${uid}/${segment}/${id}`;
+  if (fields[DELETED_FIELD] === true && current) rememberCleared(path, contentOf(current, tombstoneSpecFor(`users/${uid}/${segment}`)));
+  const next = applyLocal(current, fields, Date.now(), tombstoneSpecFor(`users/${uid}/${segment}`));
   if (!next) return null;
   writeLocal(uid, segment, { ...docs, [id]: next });
   return next;
@@ -297,14 +299,23 @@ export function watchDoc(path, onChange, onError) {
  * Writes [fields] to {base}/{segment}/{id} the way the phone does: one transaction that reads the document, stamps
  * each changed field in `_ts`, and sets only those with merge (FirestoreFieldSync.push).
  */
-export async function pushFields(owner, segment, id, fields) {
-  const personal = personalGated(`${basePath(owner)}/${segment}`);
+export async function pushFields(owner, segment, id, fieldsAsked) {
+  const colPath = `${basePath(owner)}/${segment}`;
+  const path = `${colPath}/${id}`;
+  // Undo right after a delete ({isDeleted: false}): the delete cleared the content, so it comes back with the flag.
+  const fields = fieldsAsked[DELETED_FIELD] === false && recentlyCleared.has(path)
+    ? { ...recentlyCleared.get(path), ...fieldsAsked } : fieldsAsked;
+  const personal = personalGated(colPath);
   if (personal && personal.uid === localUid) return pushLocal(personal.uid, segment, id, fields);
-  const ref = doc(db, `${basePath(owner)}/${segment}/${id}`);
+  const ref = doc(db, path);
+  // A delete (privacy, 2026-12-02): the tombstone keeps no content (model.js tombstoneWrite), where the rules let it.
+  const spec = fields[DELETED_FIELD] === true ? tombstoneSpecFor(colPath) : null;
   try {
     return await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
-      const write = stampedWrite(snap.exists() ? snap.data() : null, fields, Date.now());
+      const remote = snap.exists() ? snap.data() : null;
+      if (spec && remote) rememberCleared(path, contentOf(remote, spec));
+      const write = spec ? tombstoneWrite(remote, spec, Date.now()) : stampedWrite(remote, fields, Date.now());
       // Delta sync (app 1.0.36): phones re-read only documents whose `_m` (server time of the last write) is newer than
       // their last sync, so every write to these collections stamps it in the same set.
       if (write) tx.set(ref, DELTA_SYNCED.test(`${basePath(owner)}/${segment}`) ? { ...write, _m: serverTimestamp() } : write, { merge: true });
@@ -380,9 +391,19 @@ export async function createDoc(owner, segment, fields) {
   return id;
 }
 
-/** A soft delete, exactly the phone's tombstone. */
+/** A soft delete: the tombstone, with the content cleared (model.js tombstoneWrite). An Undo that writes
+ * {isDeleted: false} soon after puts the content back (pushFields). */
 export function deleteDoc(owner, segment, id) {
   return pushFields(owner, segment, id, { isDeleted: true });
+}
+
+const DELETED_FIELD = 'isDeleted';
+/** path -> the content the last delete of it cleared in this tab, for Undo (the newest 200). */
+const recentlyCleared = new Map();
+function rememberCleared(path, content) {
+  recentlyCleared.delete(path);
+  recentlyCleared.set(path, content);
+  while (recentlyCleared.size > 200) recentlyCleared.delete(recentlyCleared.keys().next().value);
 }
 
 /** One feedback/{autoId} doc ([payload] from feedback.js feedbackPayload), stamped with the server's time. */

@@ -99,6 +99,66 @@ function sameValue(a, b) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
+// ------------------------------------------------------------------ deletes keep no content (privacy, 2026-12-02)
+// A delete clears the document down to a tombstone (the shape in firebase/functions/lib/tombstones.js, which the
+// nightly cleanup and the phones share): isDeleted true, `_ts`, `_m`, id, and every other field null, except the
+// fields an app build needs to read the document at all (an empty title / name / key) and a few that are not content.
+
+/** Per collection: fields kept as they are, and required fields given an empty value (tombstones.js SPECS). */
+export const TOMBSTONE_SPECS = {
+  recipes: { keep: ['photoRef'], blank: { title: '' } },
+  pantry: { keep: [], blank: { name: '' } },
+  plan: { keep: ['epochDay', 'kind'], blank: { title: '' } },
+  grocery: { keep: [], blank: { key: '', name: '' } },
+  mealWishes: { keep: [], blank: {} },
+};
+const TOMBSTONE_KEEP = [DELETED, TS, '_m', 'id'];
+
+/** The tombstone spec for {path} = `users/{uid}/{segment}` or `families/{fid}/{segment}`, or null where a delete
+ * stays a bare isDeleted (a group's shared recipe: the group owner's takedown may only touch isDeleted; the nightly
+ * cleanup clears it on the server). */
+export function tombstoneSpecFor(path) {
+  const m = /^(users|families)\/[^/]+\/([A-Za-z]+)$/.exec(path || '');
+  if (!m) return null;
+  const ok = m[1] === 'users' ? ['recipes', 'pantry', 'plan', 'grocery'] : ['plan', 'grocery', 'pantry', 'mealWishes'];
+  return ok.includes(m[2]) ? TOMBSTONE_SPECS[m[2]] : null;
+}
+
+/** The content a delete clears from [remote] (what an Undo puts back): every field but the kept ones. */
+export function contentOf(remote, spec) {
+  const out = {};
+  for (const [k, v] of Object.entries(remote || {})) {
+    if (TOMBSTONE_KEEP.includes(k) || (spec && spec.keep.includes(k))) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * The write that deletes [remote] (null = no document yet), for `set(ref, result, {merge: true})`: isDeleted true and
+ * every content field cleared, ALL stamped with one stamp later than every stamp on the document. One stamp matters:
+ * the app's merge revives a deleted document when any field is newer than the delete, so a cleared field must never
+ * be stamped after isDeleted; and later than every stamp means the delete is the newest write (a phone whose clock
+ * runs ahead can't revive it). Null when the document is already a clean tombstone.
+ */
+export function tombstoneWrite(remote, spec, now) {
+  const rts = (remote && remote[TS]) || {};
+  let at = now;
+  for (const v of Object.values(rts)) {
+    const n = Number(v);
+    if (Number.isFinite(n) && n + 1 > at) at = n + 1;
+  }
+  const write = {};
+  for (const [k, v] of Object.entries(contentOf(remote, spec))) {
+    const want = spec && Object.prototype.hasOwnProperty.call(spec.blank, k) ? spec.blank[k] : null;
+    if (v === want && remote && !isLive(remote)) continue;
+    write[k] = want;
+  }
+  if (remote && !isLive(remote) && !Object.keys(write).length) return null;
+  write[DELETED] = true;
+  return { ...write, [TS]: Object.fromEntries(Object.keys(write).map((k) => [k, at])) };
+}
+
 /** Every field of a new plan entry (PlanEntry.toJson(encodeDefaults: true) minus id, plus isDeleted). */
 export function newPlanFields({ epochDay, kind = 'RECIPE', title, recipeId = null, servings = null, note = null,
   makesExtra = false, course = null }) {
