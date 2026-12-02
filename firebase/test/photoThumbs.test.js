@@ -26,7 +26,12 @@ describe('photo thumbnails (Storage trigger)', { skip: storageEmulator() ? false
   let fnUp = false;
   const as = (uid) => env.authenticatedContext(uid).storage(BUCKET);
   const admin = (fn) => env.withSecurityRulesDisabled((c) => fn(c.storage(BUCKET)));
-  const exists = (p) => admin(async (s) => getMetadata(ref(s, p)).then(() => true, () => false));
+  // withSecurityRulesDisabled resolves to nothing, so the answer is carried out in a variable.
+  const exists = async (p) => {
+    let here = false;
+    await admin(async (s) => { here = await getMetadata(ref(s, p)).then(() => true, () => false); });
+    return here;
+  };
   async function until(cond, ms = 30000) {
     const end = Date.now() + ms;
     while (Date.now() < end) {
@@ -137,7 +142,11 @@ describe('tools/backfill-photo-thumbs.js (Storage emulator)', { skip: storageEmu
     const prefix = `users/${uid}/`;
     const orig = `${prefix}recipes/r1/${hash(9)}.jpg`;
     const admin = (fn) => env.withSecurityRulesDisabled((c) => fn(c.storage(BUCKET)));
-    const has = (p) => admin((s) => getMetadata(ref(s, p)).then(() => true, () => false));
+    const has = async (p) => {
+      let here = false;
+      await admin(async (s) => { here = await getMetadata(ref(s, p)).then(() => true, () => false); });
+      return here;
+    };
     await admin(async (s) => uploadBytes(ref(s, orig), await jpegOf(1000, 800), { contentType: 'image/jpeg' }));
     // The trigger (when the functions emulator runs) makes them too: wait for it, then take them away again, as for a
     // photo from before the trigger.

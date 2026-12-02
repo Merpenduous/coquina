@@ -118,7 +118,9 @@ async function main() {
       }));
     }
   }
-  console.log(`${t.write ? 'WROTE' : 'DRY RUN (nothing written)'} on ${t.emulatorHost ? `the emulator ${t.emulatorHost}` : t.project}, ${t.prefixes.join(' + ')}`);
+  // Only the top folder of each prefix: a narrower --prefix can name an account or a family.
+  const where = [...new Set(t.prefixes.map((p) => p.split('/')[0] + '/'))].join(' + ');
+  console.log(`${t.write ? 'WROTE' : 'DRY RUN (nothing written)'} on ${t.emulatorHost ? `the emulator ${t.emulatorHost}` : t.project}, ${where}`);
   console.log(`objects listed:          ${counts.objects}`);
   console.log(`originals:               ${counts.originals}`);
   console.log(`missing a thumbnail:     ${counts.missing}`);
