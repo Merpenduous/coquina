@@ -1306,3 +1306,5 @@ module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, dele
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;
 // Daily scale reminders (docs/SCALE.md): its own file, so the busy lines above stay untouched.
 module.exports.scaleWatch = require('./scaleWatch').scaleWatch;
+// The nightly feedback digest (Todd 2026-12-02): the scheduled job and Todd's owner-only callable, in their own file.
+Object.assign(module.exports, require('./feedbackDigest').deployed());

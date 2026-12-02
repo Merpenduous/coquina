@@ -1,0 +1,47 @@
+/* Feedback digest (views/digest.js): owner-only, loaded only on that page. Colors are the site's tokens (style.css
+   :root), so dark mode follows them. */
+.dg-page { max-width: 820px; }
+.dg-page h1 { margin-bottom: 8px; }
+.dg-intro { max-width: 680px; }
+.dg-running { padding: 10px 14px; border-radius: var(--radius); background: var(--paper-2); }
+.dg-days { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
+.dg-days .chip { text-decoration: none; color: inherit; min-height: 36px; }
+.dg-days .chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dg-dot { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-soft); color: var(--on-accent-soft); font-size: 12px; font-weight: 800; }
+.dg-days .chip.on .dg-dot { background: var(--on-accent); color: var(--accent); }
+.dg-headline { font-weight: 800; font-size: 18px; margin: 0 0 12px; }
+.dg-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; margin: 0 0 18px; }
+.dg-stat { background: var(--paper-2); border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 0; }
+.dg-stat strong { font-size: 26px; line-height: 1.1; }
+.dg-stat span { font-size: 13px; color: var(--muted); }
+.dg-stat.hot { background: var(--accent-soft); border-color: transparent; color: var(--on-accent-soft); }
+.dg-stat.hot span { color: inherit; }
+.dg-notes { border-left: 4px solid var(--rule); padding: 4px 0 4px 12px; margin: 0 0 18px; }
+.dg-notes p { margin: 0 0 4px; }
+.dg-section { margin: 0 0 22px; }
+.dg-section h2 { margin-bottom: 10px; }
+.dg-n { color: var(--muted); font-size: 16px; }
+.dg-group { border: 1px solid var(--rule); border-radius: var(--radius); padding: 12px 14px; margin: 0 0 10px; background: var(--paper); }
+.dg-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.dg-label { font-size: 16px; overflow-wrap: anywhere; flex: 1 1 260px; }
+.dg-count { font-size: 13px; font-weight: 700; color: var(--accent); }
+.dg-sev { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; padding: 2px 8px; border-radius: 999px; background: var(--paper-3); color: var(--muted); }
+.dg-sev.crash { background: var(--accent); color: var(--on-accent); }
+.dg-sev.broken { background: var(--accent-soft); color: var(--on-accent-soft); }
+.dg-where { margin: 4px 0 0; overflow-wrap: anywhere; }
+.dg-items-wrap { margin-top: 8px; }
+.dg-items-wrap > summary, .dg-reply > summary { cursor: pointer; color: var(--accent); font-weight: 700; font-size: 14px; min-height: 32px; display: list-item; }
+.dg-items { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 8px; }
+.dg-item { border-top: 1px solid var(--rule); padding-top: 8px; }
+.dg-item p { margin: 0 0 2px; }
+.dg-summary { overflow-wrap: anywhere; }
+.dg-flag { color: var(--danger); }
+.dg-reply { margin-top: 6px; }
+.dg-reply-text { white-space: pre-line; background: var(--paper-2); border-radius: 10px; padding: 8px 12px; margin: 6px 0; overflow-wrap: anywhere; }
+.dg-brief { padding-left: 18px; margin: 0; display: grid; gap: 4px; }
+.dg-brief li { overflow-wrap: anywhere; }
+.dg-foot { margin-top: 18px; }
+@media (max-width: 560px) {
+  .dg-stats { grid-template-columns: repeat(2, 1fr); }
+  .dg-group { padding: 10px 12px; }
+}

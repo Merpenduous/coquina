@@ -6,6 +6,7 @@ import { signOutNow, deleteAccountNow, providerOf, call, saveAdvanced, saveExper
 import { Experience, EXPERIENCE_FEATURES, EXPERIENCE_PRESETS } from '@coquina/core-src/settings/experience';
 import { AdvancedFeatures } from '@coquina/core-src/cloud/advancedFeature';
 import { FamilyOwners } from '@coquina/core-src/cloud/advancedAccount';
+import { isIdeaAdmin } from '@coquina/core-src/ideas/ideas';
 import { readStartBox, saveStartBox, startBoxOptions, startBoxShown, LAST_USED } from '../start_box.js';
 import { advancedSettings, encodeAdvancedOff, actionsLine, starterLine, ADVANCED_FEATURES } from '../model.js';
 import { browserSavingPanel } from './browser_saving.js';
@@ -136,6 +137,16 @@ export const LEGAL = {
   deleteAccount: 'https://recipe-14bb2.web.app/delete-account',
 };
 
+/** The owner's own tools (the verified address the rules' isTodd() and the app's isIdeaAdmin use). Only a link: the
+ *  feedbackDigest callable refuses everyone else whatever this shows. */
+function ownerPanel(u) {
+  if (!u.emailVerified || !isIdeaAdmin(u.email)) return null;
+  return h('section.panel',
+    h('h2', 'Owner'),
+    h('p', h('a', { href: '#/digest' }, 'Feedback digest')),
+    h('p.muted.small', 'The nightly summary of new feedback: urgent bugs first, top requests, questions with draft replies. Only your account can open it.'));
+}
+
 export function renderAccount(main) {
   const u = state.user;
   const provider = providerOf(u);
@@ -155,6 +166,7 @@ export function renderAccount(main) {
     // The app's Settings > Blocked people and Your feedback (P85). One block list for the whole site (block_list.js).
     blockedPeoplePanel(),
     yourFeedbackPanel(u.uid),
+    ownerPanel(u),
     h('section.panel',
       h('h2', 'Privacy'),
       h('p', h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy policy'), ' · ',
