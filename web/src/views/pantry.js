@@ -13,9 +13,15 @@ import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId } from '../model.js';
 import { addItems, itemFields, itemFromPantry, pantryItemsToList } from '../grocery_core.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
+import { chip, controlRow, countLine, filterPanel, filterSection, filtersButton, sortSelect } from './list_controls.js';
+import {
+  PANTRY_SORTS, PantryControlWords, filterPantryByCategory, pantryCategoriesOffered, togglePantryCategory,
+} from '@coquina/core-src/misc/listControls';
 
 let core = null; // pantry_core.js once loaded
-const ui = { q: '', starterOpen: false, more: false, sel: new Set(), side: null };
+// cats / filters / folded: the Filters panel's categories (Todd 2026-12-02: the Pantry has the control Recipes has), for
+// this visit as Recipes' filters are; the sort stays saved in this browser.
+const ui = { q: '', starterOpen: false, more: false, sel: new Set(), side: null, cats: new Set(), filters: false, folded: {} };
 // Ctrl/Shift-click to pick several items, then move them to another category (Todd, 2026-12-01; multiselect.js).
 const sel = makeSelection('pantry', ui.sel, () => rerender());
 
@@ -57,7 +63,7 @@ export function renderPantry(main) {
   // Search matches the brand too (2026-12-01): filtered here, since the pinned core's pantryView matches names only.
   // Todd (2026-12-01): "give a toggle for herb and spice starter to be hidden." Experience hides it; nothing is deleted.
   const starterOn = !hiddenFeatures().has('starter');
-  const shown = items.filter((p) => core.pantryMatches(p, ui.q));
+  const shown = filterPantryByCategory(items, ui.cats).filter((p) => core.pantryMatches(p, ui.q));
   const view = core.pantryView(shown, '');
   const azList = az ? core.pantryAZ(shown, '') : null;
   const brandGroups = byBrand ? core.pantryByBrand(shown, '') : null;
@@ -66,7 +72,7 @@ export function renderPantry(main) {
 
   const family = pantrySide() === 'family';
   // Another place picked (the place switcher): a fresh search and selection, as the old Me | Family switch did.
-  if (ui.side !== pantrySide()) { ui.side = pantrySide(); ui.q = ''; sel.clear(); }
+  if (ui.side !== pantrySide()) { ui.side = pantrySide(); ui.q = ''; ui.cats = new Set(); sel.clear(); }
   add(main, h('div.pantry-page',
     // Todd (2026-12-01): no page title and no explainer line; the highlighted nav says where you are. Since 2026-12-02
     // the place switcher Recipes and Plan have sits on the left (box_pills.js placePills: Me | Family, one choice for
@@ -74,7 +80,6 @@ export function renderPantry(main) {
     h('div.pillbar.page-head.pantry-head',
       placePills('pantry'),
       h('div.tools',
-        items.length ? sortSwitch(order) : null,
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
         // Clean up pantry (it replaced Fix categories, as in the app).
         items.length ? h('button.btn.ghost', { onclick: () => cleanUp(items) }, core.PantryCleanUpWords.menu) : null,
@@ -82,11 +87,7 @@ export function renderPantry(main) {
         // Todd (2026-12-02): "Move my pantry to the family pantry" (the app's Pantry menu), while yours shows.
         items.length && canMoveToFamily() ? h('button.btn.ghost', { onclick: () => moveToFamily(items, true) }, core.PANTRY_MOVE_WORDS.moveAllMenu) : null)),
     placeNote('pantry'),
-    h('div.finder.pantry-finder',
-      h('input.search', {
-        type: 'search', placeholder: 'Search your pantry', value: ui.q, 'aria-label': 'Search your pantry', 'data-keep': 'pantry-q',
-        oninput: (e) => { ui.q = e.target.value; rerender(); },
-      })),
+    finder(items, shown.length, order),
     !items.length && family ? familyEmpty() : null,
     starterOn && ((!items.length && !family) || ui.starterOpen) ? starterPanel(items) : null,
     !items.length && !family && !starterOn ? h('div.empty', 'Your pantry is empty. Add what is in your kitchen with + Add.') : null,
@@ -96,7 +97,7 @@ export function renderPantry(main) {
     // Todd (2026-12-01): "category, then boxes that fill in a grid left to right, top to bottom, then next category";
     // A-Z is one grid with no headings. Every card is the same size (style.css .pantry-grid).
     items.length ? h('div.pantry-groups', nothing
-      ? h('div.empty', 'Nothing in your pantry matches that.')
+      ? h('div.empty', PantryControlWords.noMatch(ui.q))
       : az
         ? h('ul.pantry-grid', { 'aria-label': 'Your pantry, A to Z' }, azList.map(card))
         // Todd (2026-12-01, "filter/sort by brand"): a heading per brand, "No brand" last.
@@ -122,12 +123,32 @@ function setSortOrder(v) {
   ui.sort = v;
   rerender();
 }
-function sortSwitch(order) {
-  const chip = (v, text) => {
-    const on = order === v;
-    return h('button.chip', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', onclick: () => { if (!on) setSortOrder(v); } }, text);
-  };
-  return h('span.chips.small.pantry-sort', { role: 'group', 'aria-label': 'Sort the pantry' }, chip('category', 'By category'), chip('az', 'A–Z'), chip('brand', 'Brand'));
+/**
+ * The control Recipes has, in the same place (Todd 2026-12-02: "recipes, plan, and pantry should all behave
+ * identically"; list_controls.js): the search; Filters with a Category section (one or more categories, any of them);
+ * the count and the Sort choice (By category, A–Z, Brand: what the pills above it used to be).
+ */
+function finder(items, shownCount, order) {
+  const n = ui.cats.size;
+  const cats = pantryCategoriesOffered(items, ui.cats)
+    .map((c) => chip(label(core.PANTRY_CATEGORY_LABELS, c), ui.cats.has(c), () => { ui.cats = togglePantryCategory(ui.cats, c); rerender(); }));
+  return h('div.finder.pantry-finder',
+    h('input.search', {
+      type: 'search', placeholder: PantryControlWords.search, value: ui.q, 'aria-label': PantryControlWords.search, 'data-keep': 'pantry-q',
+      oninput: (e) => { ui.q = e.target.value; rerender(); },
+    }),
+    items.length ? controlRow(filtersButton({ count: n, open: ui.filters, onToggle: () => { ui.filters = !ui.filters; rerender(); } })) : null,
+    items.length && ui.filters ? filterPanel({
+      // As on Recipes: Clear all also empties the search box and closes the panel.
+      showClear: !!(n || ui.q),
+      onClear: () => { ui.cats = new Set(); ui.q = ''; ui.filters = false; rerender(); },
+      sections: [filterSection({
+        title: PantryControlWords.category, chips: cats, empty: PantryControlWords.noCategories, folded: !!ui.folded.Category,
+        onFold: () => { ui.folded = { ...ui.folded, Category: !ui.folded.Category }; rerender(); },
+      })],
+    }) : null,
+    items.length ? countLine(PantryControlWords.count(shownCount, items.length),
+      sortSelect({ options: PANTRY_SORTS.map((c) => [c.value, c.label]), value: order, onChange: setSortOrder })) : null);
 }
 
 const rerender = () => dispatchEvent(new HashChangeEvent('hashchange'));

@@ -10,7 +10,7 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
   ingredients to the grocery list, print.
 - Meal plan: month calendar; drag a meal to another day to move it; drag a recipe from the side list onto a day; a
   day's + adds a recipe, a note or leftovers; a meal's menu changes day / meal or removes it. Undo on moves and removes.
-- Grocery: All plus one list per store name found on items (`store`); add (reads "2 lemons", "1/2 lb ham"), tick =
+- Grocery: All plus one list per store name found on items (`store`), picked with the Store choice; add (reads "2 lemons", "1/2 lb ham"), tick =
   bought (`checked`), move to a store, remove, clear bought.
 - Cookbook: the recipes planned between two dates, a contents page and one recipe a page, printed with the browser's
   print dialog ("Save as PDF").
@@ -119,6 +119,18 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
   (per browser and account, localStorage), and never when a link or a share opened the page, or while a dialog, a menu
   or typing is under way. `src/mealtime.js` (pure, `test/mealtime.test.js`) and `src/mealtime_live.js`. Account > Meal
   time has the switch (this browser; on by default).
+
+## Added 2026-12-02: one search + Sort + Filters control (Recipes, Pantry, List)
+- Todd: "recipes, plan, and pantry should all behave identically (just different locations)". `views/list_controls.js`
+  is the control Recipes had (the text box; the Filters button with its count; the panel with Clear all; the count line
+  with the Sort), now shared, with the app's words (core `misc/listControls.ts`, as the app's `ui/listControls.tsx`).
+- Pantry: the sort pills went into the Sort choice on the count line (By category / A–Z / Brand, saved in this browser
+  as before); Filters has a Category section (one or more, any of them).
+- Grocery list: the store pills went; the Store choice ("Kroger · 3") sits under the add box, the count line says what
+  is left to buy and, on a store's list, has that store's Sort (Your usual path / A-Z / By aisle). Send to Kroger cart,
+  step-through shopping and the rest follow the store picked as before. Moving items to a store: the selection bar's
+  Move to store (the pills were also drop targets).
+- Plan: its recipe side list already had the control; Week / Month stays with the date navigation.
 
 ## The data contract (do not drift from the app)
 Writes follow the phone's sync exactly (`coquina_flutter/lib/services/sync/firestore_field_sync.dart`): one

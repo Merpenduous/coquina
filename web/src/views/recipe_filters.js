@@ -1,8 +1,10 @@
 // The phone's recipe search and filters (Recipes screen, coquina-app PR #33) as a block for the web: a search box; one
 // row with the Filters button (count of what is on), the "Ingredients" and "Meal name" ticks and the Favorites heart;
 // a count line with the sort; and the Filters panel, sections in the app's order: Course, Ease, Time, Protein,
-// Lifestyle, Ingredient, Tags, the last two folded until opened. The matching itself is in ../filters.js.
+// Lifestyle, Ingredient, Tags, the last two folded until opened. The matching itself is in ../filters.js. The control's
+// parts are the ones Pantry and the List use too (list_controls.js, 2026-12-02).
 import { h } from '../dom.js';
+import { chip, controlRow, countLine, filterPanel, filterSection, filtersButton, sortSelect } from './list_controls.js';
 import {
   emptyQuery, filterCount, clearFilters, filterRecipes, offers, sortBy, SORTS, EASE, TIME, COURSES, ingredientLabel,
 } from '../filters.js';
@@ -72,47 +74,32 @@ function controls(fs, recipes, changed, opts = {}) {
     type: 'checkbox', checked: q.fields.includes(field),
     onchange: () => set({ fields: q.fields.includes(field) ? q.fields.filter((f) => f !== field) : [...q.fields, field] }),
   }), label);
-  const row = h('div.finder-row',
-    h('button.chip.filters-btn', {
-      type: 'button', class: fs.open ? 'on' : '', 'aria-expanded': fs.open ? 'true' : 'false',
-      'aria-label': count ? `Filters, ${count} on` : 'Filters',
-      onclick: () => { fs.open = !fs.open; changed(); },
-    }, 'Filters', count ? h('span.badge', String(count)) : null),
+  const row = controlRow(
+    filtersButton({ count, open: fs.open, onToggle: () => { fs.open = !fs.open; changed(); } }),
     ...(opts.extra || []),
-    h('span.spacer'),
-    tick('INGREDIENTS', 'Ingredients'), tick('NAME', 'Meal name'),
-    h('button.icon.heart', {
-      type: 'button', class: q.favorites ? 'on' : '', 'aria-pressed': q.favorites ? 'true' : 'false',
-      'aria-label': q.favorites ? 'Showing favorites only. Click to show all.' : 'Show favorites only',
-      title: q.favorites ? 'Favorites only' : 'Show favorites only',
-      onclick: () => set({ favorites: !q.favorites }),
-    }, q.favorites ? '♥' : '♡'));
-  const countLine = h('div.finder-count',
-    h('span.muted.small', shown === recipes.length ? `${recipes.length} recipes` : `${shown} of ${recipes.length} recipes`),
-    h('span.spacer'),
-    h('select.small', {
-      'aria-label': 'Sort',
-      onchange: (e) => { fs.sort = e.target.value; localStorage.setItem(fs.sortKey, fs.sort); changed(); },
-    }, SORTS.map(([v, l]) => h('option', { value: v, selected: fs.sort === v ? true : null }, l))),
+    // The ticks and the heart stay together at the right; on a narrow screen they wrap to their own line as one.
+    h('span.finder-end',
+      tick('INGREDIENTS', 'Ingredients'), tick('NAME', 'Meal name'),
+      h('button.icon.heart', {
+        type: 'button', class: q.favorites ? 'on' : '', 'aria-pressed': q.favorites ? 'true' : 'false',
+        'aria-label': q.favorites ? 'Showing favorites only. Click to show all.' : 'Show favorites only',
+        title: q.favorites ? 'Favorites only' : 'Show favorites only',
+        onclick: () => set({ favorites: !q.favorites }),
+      }, q.favorites ? '♥' : '♡')));
+  const counted = countLine(shown === recipes.length ? `${recipes.length} recipes` : `${shown} of ${recipes.length} recipes`,
+    sortSelect({ options: SORTS, value: fs.sort, onChange: (v) => { fs.sort = v; localStorage.setItem(fs.sortKey, fs.sort); changed(); } }),
     ...(opts.afterSort || []));
 
-  return [search, row, fs.open ? panel(fs, recipes, set, toggleIn, changed, sg) : null, countLine];
+  return [search, row, fs.open ? panel(fs, recipes, set, toggleIn, changed, sg) : null, counted];
 }
 
 function panel(fs, recipes, set, toggleIn, changed, sg = null) {
   const q = fs.q;
   const box = offers(recipes);
-  const chip = (label, on, onclick) => h('button.chip', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', onclick }, label);
-  const section = (title, chips, empty) => {
-    const on = chips.filter((c) => c.classList.contains('on')).length;
-    const folded = !!fs.folded[title];
-    return h('div.fsec',
-      h('button.fsec-head', {
-        type: 'button', 'aria-expanded': folded ? 'false' : 'true', 'aria-label': `${title}${on ? `, ${on} on` : ''}`,
-        onclick: () => { fs.folded = { ...fs.folded, [title]: !folded }; changed(); },
-      }, h('span', on ? `${title.toUpperCase()} · ${on}` : title.toUpperCase()), h('span.caret', folded ? '▸' : '▾')),
-      folded ? null : (chips.length ? h('div.chips.small', chips) : h('p.muted.small', empty || 'Nothing to pick yet')));
-  };
+  const section = (title, chips, empty) => filterSection({
+    title, chips, empty, folded: !!fs.folded[title],
+    onFold: () => { fs.folded = { ...fs.folded, [title]: !fs.folded[title] }; changed(); },
+  });
 
   const courses = COURSES.map((c) => chip(COURSE_LABEL[c], q.courses.has(c), () => toggleIn('courses', c)));
   const ease = EASE.map(([v, l]) => chip(l, q.ease === v, () => set({ ease: q.ease === v ? null : v })));
@@ -151,10 +138,11 @@ function panel(fs, recipes, set, toggleIn, changed, sg = null) {
     chip('Under 30', q.under30, () => set({ under30: !q.under30 })),
   ];
 
-  return h('div.fpanel',
-    h('div.fpanel-head', h('strong', 'Filters'), h('span.spacer'),
-      // Todd (2026-12-01): Clear all also empties the search box and closes the panel (Favorites, the heart, stays).
-      filterCount(q) || q.text ? h('button.btn.ghost.small', { type: 'button', onclick: () => { fs.q = { ...clearFilters(q), text: '' }; fs.open = false; changed(); } }, 'Clear all') : null),
+  return filterPanel({
+    // Todd (2026-12-01): Clear all also empties the search box and closes the panel (Favorites, the heart, stays).
+    showClear: !!(filterCount(q) || q.text),
+    onClear: () => { fs.q = { ...clearFilters(q), text: '' }; fs.open = false; changed(); },
+    sections: [
     section('Course', courses),
     sg ? section('Sounds good', peopleChips, sg.loading() ? 'Checking…' : 'Nobody has said Sounds good on these yet. Thumbs up in Rate adds yours.') : null,
     section('Ease', ease),
@@ -162,5 +150,6 @@ function panel(fs, recipes, set, toggleIn, changed, sg = null) {
     section('Protein', proteins, 'No recipes in your box yet'),
     section('Lifestyle', diets),
     ingSection,
-    section('Tags', tags));
+    section('Tags', tags)],
+  });
 }
