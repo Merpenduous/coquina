@@ -15,6 +15,7 @@ import { LOCAL_SEGMENTS, clearLocal } from '../localstore.js';
 import { unitSystem, setUnitSystem } from '../recipe_page.js';
 import { blockedPeoplePanel } from '../safety.js';
 import { yourFeedbackPanel } from './your_feedback.js';
+import { Mealtime, mealtimeOn, setMealtimeOn } from '../mealtime.js';
 
 // getQuota's answer for the signed-in person (Todd, 2026-11-30: the same count as the app's Settings > Your actions).
 const quota = { uid: null, value: null, failed: false, at: 0, busy: false };
@@ -112,6 +113,16 @@ function unitsPanel() {
     })));
 }
 
+/** Settings > "Open to the meal I'm about to cook" (Todd, 2026-12-02; mealtime.js): on by default. In this browser only,
+ *  as the app's is per phone. Hidden while Experience hides Plan. */
+function mealtimePanel() {
+  if (hiddenFeatures().has('plan')) return null;
+  return h('section.panel',
+    h('h2', 'Meal time'),
+    h('div.switch-list.flush', switchRow(Mealtime.SETTING_LABEL, `${Mealtime.SETTING_NOTE} In this browser only; the app on your phone has its own switch in Settings.`,
+      mealtimeOn(), (on) => { setMealtimeOn(on); changed(); })));
+}
+
 /** Settings > Recipe box on startup (the app's DefaultBoxRow): where Recipes, Plan and Pantry open. In this browser only, as the app's
  *  is per phone. Hidden while Experience hides Groups (Recipes is then always My box). */
 function startBoxPanel() {
@@ -158,6 +169,7 @@ export function renderAccount(main) {
         + 'This is the same account as the Coquina app: changes here show up on your phone, and the other way round.'),
       h('button.btn.ghost', { onclick: () => signOutNow() }, 'Sign out')),
     startBoxPanel(),
+    mealtimePanel(),
     browserSavingPanel(),
     exportPanel(),
     experiencePanel(u),

@@ -109,6 +109,17 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
   amounts, notes, brand and size kept) under the family's id, the rest are added, then they leave yours; Undo puts it all
   back (`pantry_move.js`, the app's core `PantryMoves.planMoveAll` written out until coquina-core.ref passes it).
 
+## Added 2026-12-02: Open to the meal I'm about to cook
+- On load, and when the tab comes back after 30+ minutes hidden, during breakfast (6-10), lunch (11-14) or dinner
+  (16-20), local time: if today's plan for the place picked has a recipe in that meal, its page opens with a highlighted
+  **Start cooking** whose ladle wobbles three times, then stays still. With prefers-reduced-motion it doesn't wobble.
+  There's still no Cook mode on the website, so Start cooking jumps to the ingredients. A meal planned by name opens the
+  Meal plan on today.
+- The rules are the app's core (`plan/mealtime.ts` via coquina-core.ref): the windows, once per meal window per day
+  (per browser and account, localStorage), and never when a link or a share opened the page, or while a dialog, a menu
+  or typing is under way. `src/mealtime.js` (pure, `test/mealtime.test.js`) and `src/mealtime_live.js`. Account > Meal
+  time has the switch (this browser; on by default).
+
 ## Added 2026-12-02: one search + Sort + Filters control (Recipes, Pantry, List)
 - Todd: "recipes, plan, and pantry should all behave identically (just different locations)". `views/list_controls.js`
   is the control Recipes had (the text box; the Filters button with its count; the panel with Clear all; the count line

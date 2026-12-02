@@ -966,3 +966,24 @@ input.switch:checked::after { transform: translateX(20px); }
 
 /* The minimum-version gate (update_gate.js): a required update hides the page behind it; nothing closes it but Reload. */
 dialog.sheet.update-gate.required::backdrop { background: rgba(20,18,17,.92); }
+
+/* Open to the meal I'm about to cook (mealtime.js): the recipe planned for this meal, with Start cooking highlighted.
+   The ladle button wobbles three times, then stays still in its ring; with reduced motion only the ring and colour. */
+.cook-invite-bar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 16px; padding: 10px 14px;
+  border-radius: var(--radius); background: var(--accent-soft); color: var(--on-accent-soft); font-weight: 600;
+}
+.btn.cook-invite {
+  box-shadow: 0 0 0 4px var(--paper), 0 0 0 7px color-mix(in srgb, var(--accent) 60%, transparent);
+  transform-origin: 50% 70%;
+}
+.btn.cook-invite .ladle { flex: none; }
+.btn.cook-invite.wobble { animation: cook-wobble 1300ms ease-in-out 3 both; }
+@keyframes cook-wobble {
+  0%, 60%, 100% { transform: rotate(0); }
+  10% { transform: rotate(-7deg); }
+  25% { transform: rotate(7deg); }
+  40% { transform: rotate(-4deg); }
+  52% { transform: rotate(2deg); }
+}
+@media (prefers-reduced-motion: reduce) { .btn.cook-invite.wobble { animation: none; } }
