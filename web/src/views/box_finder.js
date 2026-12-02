@@ -33,6 +33,7 @@ export function renderBoxFinder(main, o) {
     lastBox = o.boxKey;
     fs.q = finderState('x').q; // a fresh query: filters belong to the box they were set in
     fs.find = '';
+    fs.open = false;
     ready = false;
   }
   const all = o.recipes;
