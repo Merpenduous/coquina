@@ -181,7 +181,9 @@ describe('callables aiRequest / getQuota', { skip }, () => {
 
   // AI economics review (Todd 2026-12-02): getQuota tells the app and the website what each feature costs right now.
   it('getQuota carries costs: Adapt 2 on Opus, learnformat free, the rest as before (buyer, family and new account)', async () => {
-    const want = { simplify: 1, standardize: 1, compare: 1, tidy: 1, adapt: 2, scan: 2, learnformat: 0, scan3: 3 };
+    // Todd 2026-12-02: and Organize / File these for me, per request of up to 20 recipes (3 actions).
+    const want = { simplify: 1, standardize: 1, compare: 1, tidy: 1, adapt: 2, scan: 2, learnformat: 0, organize: 3, filecollections: 3,
+      scan3: 3 };
     const buyer = newUser();
     await giveActions(buyer, 4);
     const fam = newUser();

@@ -75,8 +75,11 @@ function scanCostOnOpus(photos) {
   return Number(t[Math.max(0, Math.min(t.length - 1, Number(photos) || 0))]);
 }
 
-/** The single-request kinds getQuota prices for the app and the website (the cost shown before the tap). */
-const PRICED_KINDS = Object.freeze(['simplify', 'standardize', 'compare', 'tidy', 'adapt', 'scan', 'learnformat']);
+/** The kinds getQuota prices for the app and the website (the cost shown before the tap), each for one request.
+ *  Todd 2026-12-02: organize and filecollections too (one request = up to 20 recipes: ACTION_COSTS.organizePerBatch),
+ *  so the instant Organize screens show the real "3 actions per 20 recipes", not the old "1 use per 20". */
+const PRICED_KINDS = Object.freeze(['simplify', 'standardize', 'compare', 'tidy', 'adapt', 'scan', 'learnformat', 'organize',
+  'filecollections']);
 
 /**
  * getQuota's `costs` (AI economics review, 2026-12-02): {kind: actions} for PRICED_KINDS, from the models the kinds run
