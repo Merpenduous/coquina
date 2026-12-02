@@ -610,7 +610,7 @@ const { inviteByEmail } = require('./invites');
 // Family recipe box (Todd, 2026-12-01): one recipe from another member's box, checked here (familyBox.js).
 const { familyRecipe } = require('./familyBox');
 // Standalone family box (Todd, 2026-12-01): members add, move and pull family recipes (familyRecipes.js).
-const { addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending } = require('./familyRecipes');
+const { addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending } = require('./familyRecipes');
 // Everyone's stars, faces and hearts on a family or group recipe (Todd, 2026-12-01): server-only (boxMarks.js).
 const { setBoxMarks, boxMarks } = require('./boxMarks');
 
@@ -962,7 +962,7 @@ const cleanFeedbackImages = onSchedule({ schedule: '30 3 * * *', timeZone: 'Amer
   console.log('feedback images cleanup', JSON.stringify(counts));
 });
 
-module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
+module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
   stopBilling, onFamilyGroceryAdded, speak };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;
