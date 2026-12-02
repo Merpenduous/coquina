@@ -79,6 +79,19 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
   with Undo. The brand list is the app's `KNOWN_BRANDS` (firebase/tools/lib/pantry-note-split.js keeps a checked copy).
   `test/pantry_cleanup.test.js` runs the app's shared name cases against the bundled core.
 
+## Added 2026-12-02: one place switcher (Recipes, Plan, Pantry)
+- Todd: "recipes, plan, and pantry should all behave identically (just different locations) when toggling between me and
+  groups". The Recipes pills (Me, Family, the friend groups, the Cooking Classes) are `views/box_pills.js placePills`
+  and sit at the top of Plan and Pantry too; their Me | Family toggles went. ONE choice for the three pages
+  (`places.js`: kept for the visit, and as the box shown last in this browser). Each page lists only places that have
+  that thing (`place_list.js`, the app's core `library/places.ts`): only the family shares a plan and a pantry. A page
+  without the choice shows Me with a quiet note and leaves the choice alone.
+- The plan and grocery list follow the choice (`store.js`: `state.space` is the family's only for Family) **without**
+  `switchFamily`: Me shows your own plan and list while you stay in the family. The family's wishes, recipe snapshots and
+  pantry are read from `state.familyShare` whichever plan shows. The Grocery page's Me | Family sets the same choice.
+- Pantry: the search moved out of the header into the body, as on Recipes.
+- Account > Recipe box on startup gains **Last used** (the default): the three pages open where you left off.
+
 ## The data contract (do not drift from the app)
 Writes follow the phone's sync exactly (`coquina_flutter/lib/services/sync/firestore_field_sync.dart`): one
 transaction per document, each changed field stamped in `_ts`, `set(..., {merge: true})`, deletes as `isDeleted:

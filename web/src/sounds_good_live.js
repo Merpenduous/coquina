@@ -4,7 +4,7 @@
 // box showing: your Rate answers (users/{uid}/foodCourt, every one: Sounds good never expires), a friend group's
 // mealWishes, or a Cooking Class's vote copy (groups/{g}/recipeVotes). The family's wishes are already in the store.
 // Each change redraws the page (store.changed), which draws the box again with the new who-map.
-import { state, uid, inFamilySpace, familySpaceId, changed } from './store.js';
+import { state, uid, familyShareId, changed } from './store.js';
 import { watchFoodCourt, watchCollection, watchGroupSoundsGood } from './firebase.js';
 import { whoInBox, withoutBlocked, people, RATE_ALL } from './sounds_good.js';
 import { blockedNow } from './safety.js';
@@ -40,9 +40,10 @@ export function follow(boxKey, needed) {
   }
 }
 
-/** The family's wishes for the family box or My box (only while the plan is the family's, as the store loads them). */
+/** The family's wishes for the family box or My box (while the family shares; the store loads them whichever plan
+ *  shows, 2026-12-02). */
 function familyWishes() {
-  return inFamilySpace() && familySpaceId() === state.familyId ? [...state.wishes.values()] : [];
+  return familyShareId() && familyShareId() === state.familyId ? [...state.wishes.values()] : [];
 }
 
 /** Map recipeId -> Set of uids who said Sounds good, for the box showing (blocked people left out). */

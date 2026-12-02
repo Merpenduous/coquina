@@ -1,9 +1,14 @@
 // Todd's change (app/web 1.0.43): "Make a toggle to go between family and me, basically moving in and out of a
-// profile" ... "Toggle there too". Me | <family> above the plan and the grocery list. It switches the ACCOUNT's current
-// family through the switchFamily callable, exactly as the phones do, so the phones follow too.
+// profile" ... "Toggle there too". Me | <family> above the grocery list. Since 2026-12-02 (Todd: "recipes, plan, and
+// pantry should all behave identically (just different locations) when toggling between me and groups") it is the
+// place switcher's Me | Family (places.js), as on the phone, where the List shows the plan's place: Me shows your own
+// list while you stay in the family; picking another family makes it the account's current one (switchFamily, as the
+// phones do).
 import { h, toast } from '../dom.js';
-import { state, toggleFamilyId, switchFamily, changed } from '../store.js';
+import { state, switchFamily, changed, inFamilySpace } from '../store.js';
 import { familyEnabled } from '../firebase.js';
+import { pickPlace } from '../places.js';
+import { toggleFamilyId } from '../store.js';
 
 let busy = false;
 
@@ -12,13 +17,16 @@ export function familyToggle() {
   if (!familyEnabled || !state.user || state.familyIds.length === 0) return null;
   const fid = toggleFamilyId();
   if (!fid) return null;
-  const onMe = !state.familyId;
+  const onMe = !inFamilySpace();
   const name = state.familyNames.get(fid) || (state.familyId === fid ? state.family?.name : '') || 'Family';
   const go = (target) => {
-    if (busy || (target || null) === (state.familyId || null)) return;
+    if (busy) return;
+    if (!target) { if (!onMe) pickPlace('me'); return; }
+    if (target === state.familyId) { pickPlace('family'); return; }
     busy = true;
     changed();
     switchFamily(target)
+      .then(() => pickPlace('family'))
       .catch(() => toast("Couldn't switch. Check your connection and try again."))
       .finally(() => { busy = false; changed(); });
   };

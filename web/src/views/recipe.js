@@ -6,7 +6,7 @@
 // 2026-12-02 (Todd: "AI features should come to the website"): Simplify and standardize, Standardize ingredients and
 // Adapt to my preferences, where the app has them (views/recipe_ai.js, views/adapt.js).
 import { h, add, letterTile, toast, dialog, confirmDialog } from '../dom.js';
-import { state, uid, inFamilySpace, hiddenFeatures, recipeList, pantryDocs, pantryOwner } from '../store.js';
+import { state, uid, inFamilyShare, hiddenFeatures, recipeList, pantryDocs, pantryOwner } from '../store.js';
 import { photoUrlOf, photoSourcesOf, pushFields, deleteDoc, uploadRecipePhoto } from '../firebase.js';
 import {
   amountText, minutesText, totalMinutes, scaleAmount, mergeIngredients, mergeSteps, ingredientsToText, stepsToText,
@@ -191,7 +191,7 @@ export function recipePage(main, r, host) {
   const notes = h('textarea.notes', { rows: 4, placeholder: host ? 'Your notes (only you see these)' : 'Your notes',
     value: r.notes || '', 'data-keep': host ? 'shared-notes' : 'notes' });
   const notesBtn = h('button.btn.small', { onclick: () => mark({ notes: host ? notes.value.trim() : notes.value }, 'Notes saved') }, 'Save notes');
-  const inFamily = inFamilySpace();
+  const inFamily = inFamilyShare();
   const mayChange = !host || host.canChange;
   const mayRemove = !host || (host.canRemove ?? host.canChange);
   const hidden = hiddenFeatures();
