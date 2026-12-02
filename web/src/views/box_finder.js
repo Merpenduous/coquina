@@ -9,6 +9,7 @@ import { h, add } from '../dom.js';
 import { pantryDocs, hiddenFeatures } from '../store.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
 import { haveEverythingOffered, onlyReady, readyRunner } from '../have_everything.js';
+import { rateButton } from './rate.js';
 
 const fs = finderState('coquina.boxSort');
 const readyWork = readyRunner(() => import('../pantry_core.js'));
@@ -65,7 +66,9 @@ export function renderBoxFinder(main, o) {
   }, '✓ Have everything');
   if (readyOn()) startReady(); else readyWork.stop();
 
-  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow });
+  // Rate (the app's, beside the sort): the recipes as shown, in their order.
+  const rate = rateButton(o.boxKey, () => narrow(finderResults(fs, all)));
+  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow, afterSort: rate ? [rate] : [] });
 
   function draw() {
     const list = narrow(finderResults(fs, all));
