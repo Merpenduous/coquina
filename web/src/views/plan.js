@@ -7,7 +7,8 @@ import {
   SLOTS, epochDayOf, dateOfEpochDay, todayEpochDay, weekdayOf, isoOfEpochDay, epochDayOfIso, newPlanFields, slotOf,
   recipeSnapshot, recipeFromSnapshot,
 } from '../model.js';
-import { matches, sortRecipes } from './box.js';
+import { matches } from './box.js';
+import { sortBy } from '../filters.js';
 import { addPlanToGrocery } from './grocery.js';
 import { familyToggle } from './family_toggle.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
@@ -154,7 +155,7 @@ async function addToDay(day) {
     const q = h('input.search', { type: 'search', placeholder: 'Find a recipe', autofocus: true });
     const list = h('div.pick-list');
     const draw = () => {
-      const rs = sortRecipes(recipeList().filter((r) => matches(r, q.value)), 'az').slice(0, 60);
+      const rs = sortBy(recipeList().filter((r) => matches(r, q.value)), 'az').slice(0, 60);
       list.replaceChildren(...rs.map((r) => h('button.pick', {
         type: 'button', onclick: () => close({ kind: 'RECIPE', recipe: r, slot: slot.value }),
       }, r.title)));

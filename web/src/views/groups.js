@@ -4,7 +4,9 @@
 // Family = the families/{fid} model (callables). Cooking Class = the long-standing groups/{g} docs (client batches under
 // the existing rules; joining one uses the joinGroup callable). Meal Train arrives with app 1.0.33.
 import { h, add, toast, dialog, confirmDialog } from '../dom.js';
-import { state, uid, friendGroupList } from '../store.js';
+import { state, uid, friendGroupList, recipeList } from '../store.js';
+import { classTile, notYetShared } from '../class_share.js';
+import { myClassVotes, removeClassMember, shareToClass } from '../group_writes.js';
 import {
   call, createGroup, rotateGroupInvite, leaveGroup, deleteGroup, renameGroup, watchGroupRecipes, createDoc, familyEnabled,
   dismissInvite, readSharedMark, readGroupVote,
@@ -18,7 +20,7 @@ import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.
 import { MEAL_TRAINS_ON } from '../features.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { addFieldsToFamily, sharedMarksNow } from './family_box.js';
-import { copiedFields, sharedCountsByOwner, withMarks, groupMarkKey, marksFrom, marksEmpty } from '../family_box.js';
+import { copiedFields, sharedCountsByOwner, groupMarkKey, marksFrom, marksEmpty } from '../family_box.js';
 import { memberTable } from './members.js';
 import { renderBoxFinder } from './box_finder.js';
 import { isBlocked } from '../safety.js';
@@ -298,13 +300,15 @@ function renderGroup(main, gid) {
     // Todd (2026-12-01): the recipes live under the group's pill on Recipes; this page is only the group itself.
     h('p.muted', `${shared.length} shared recipe${shared.length === 1 ? '' : 's'}: `,
       h('a', { href: `#/grouprecipes/${encodeURIComponent(gid)}` }, `see them under Recipes`), '.'),
+    h('div.row', h('button.btn.small', { type: 'button', onclick: () => shareRecipesDialog(g) }, 'Share recipes')),
     MEAL_TRAINS_ON ? groupTrainsSection(g) : null,
     h('section.panel', h('h2', `Members (${members.length})`),
       // Todd (2026-12-02): the recipes each member shared into the group, in one column every member lines up in.
       memberTable(members.map((m) => ({
         id: m.id, name: m.name,
         badges: [m.role === 'owner' ? '· runs the group' : null, m.id === uid() ? '(you)' : null],
-        actions: [m.id === g.ownerUid ? designateOwnerButton({ kind: 'class', groupId: g.id, members, ownerUid: g.ownerUid, me: uid() }) : null],
+        actions: [m.id === g.ownerUid ? designateOwnerButton({ kind: 'class', groupId: g.id, members, ownerUid: g.ownerUid, me: uid() }) : null,
+          owner && m.id !== uid() ? h('button.btn.ghost.small.danger-text', { type: 'button', onclick: () => removeMember(g, m) }, 'Remove') : null],
       })), counts)),
     h('section.panel',
       owner
@@ -328,8 +332,9 @@ export function renderGroupRecipes(main, gid) {
     return;
   }
   watchRecipes(gid);
+  const votes = myClassVotes(gid, uid(), [...ui.recipes.keys()]);
   const marks = sharedMarksNow();
-  const all = visibleRecipes().map((r) => withMarks({ ...r, _doc: r }, marks.get(groupMarkKey(gid, r.id))));
+  const all = visibleRecipes().map((r) => classTile(r, marks.get(groupMarkKey(gid, r.id)), votes.get(r.id)));
   // The same Recipes screen as My box and the family box (box_finder.js); a group's recipes are whole recipes, so every
   // filter reads them as they are, with your own stars and heart laid over them.
   renderBoxFinder(main, {
@@ -342,12 +347,69 @@ export function renderGroupRecipes(main, gid) {
           photoInto(h('div.card-photo'), r),
           h('div.card-text',
             h('div.card-title', { title: r.title || '' }, r.title || 'Untitled'),
-            h('div.card-meta', h('span', r.ownerUid === uid() ? 'yours' : (r.ownerName || '')),
+            // Your heart and stars (your vote), as on My box's cards and the app's tiles.
+            h('div.card-meta', t.favorite ? h('span.fav', { title: 'Favorite' }, '♥') : null,
+              t.rating ? h('span.stars', { title: 'Your vote' }, '★'.repeat(t.rating)) : null,
+              h('span', r.ownerUid === uid() ? 'yours' : (r.ownerName || '')),
               h('button.btn.ghost.small', { type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); copyShared(gid, r); } }, 'Copy to…')))));
     },
     // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
     tools: [all.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(`group:${gid}`)}` }, 'Make a cookbook') : null],
   });
+}
+
+/** The owner takes someone out (the app's words): they stop seeing the group and need a new code to come back. */
+async function removeMember(g, m) {
+  const name = m.name || 'this member';
+  if (!(await confirmDialog(`Remove ${name}?`, "They'll stop seeing the group's box. They can rejoin only with a new invite code.", 'Remove', true))) return;
+  try { await removeClassMember(g, m.id, uid()); toast(`${name} was removed.`); } catch { toast("Couldn't remove them. Try again."); }
+}
+
+/** Share recipes (the app's ShareRecipesScreen): pick recipes of yours the group doesn't have yet; each goes in as a
+ *  copy shared by you. */
+async function shareRecipesDialog(g) {
+  const mine = notYetShared(recipeList(), [...(ui.recipesFor === g.id ? ui.recipes.values() : [])]);
+  const picked = new Set();
+  const ids = await dialog(`Share with ${g.name || 'the group'}`, (close) => {
+    if (!mine.length) return h('p', 'Every recipe of yours is already in this group.');
+    const q = h('input.search', { type: 'search', placeholder: 'Search your recipes', 'aria-label': 'Search your recipes' });
+    const list = h('div.pick-list.share-list');
+    const go = h('button.btn', { type: 'button', disabled: true, onclick: () => close([...picked]) }, 'Share');
+    const toggleAll = h('button.btn.ghost.small', { type: 'button' });
+    const sync = () => {
+      go.disabled = picked.size === 0;
+      go.textContent = picked.size ? `Share ${picked.size}` : 'Share';
+      toggleAll.textContent = picked.size === mine.length ? 'Select none' : 'Select all';
+    };
+    const draw = () => {
+      const w = q.value.trim().toLowerCase();
+      list.replaceChildren(...mine.filter((r) => !w || String(r.title || '').toLowerCase().includes(w)).map((r) =>
+        h('label.check.share-row', h('input', { type: 'checkbox', checked: picked.has(r.id), onchange: (e) => {
+          if (e.currentTarget.checked) picked.add(r.id); else picked.delete(r.id);
+          sync();
+        } }), h('span', r.title || 'Untitled'))));
+    };
+    toggleAll.onclick = () => {
+      if (picked.size === mine.length) picked.clear(); else for (const r of mine) picked.add(r.id);
+      draw();
+      sync();
+    };
+    q.addEventListener('input', draw);
+    draw();
+    sync();
+    return h('div.form',
+      h('p.muted', 'The group gets a copy. Your favorite, notes and rating stay yours.'),
+      h('div.row.between.wrap', q, toggleAll), list,
+      h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'), go));
+  });
+  if (!ids || !ids.length) return;
+  const chosen = mine.filter((r) => ids.includes(r.id));
+  try {
+    const n = await shareToClass(g.id, chosen, { ownerUid: uid(), ownerName: myName(), existing: ui.recipesFor === g.id ? ui.recipes : new Map() });
+    toast(`Shared ${n} recipe${n === 1 ? '' : 's'} with "${g.name || 'the group'}".`);
+  } catch {
+    toast("Couldn't share them. Check your connection and try again.");
+  }
 }
 
 async function renameDialog(g) {
