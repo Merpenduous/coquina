@@ -166,6 +166,9 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
       pendingPanel(),
     ],
     below: [after],
+    // The owner's + also offers what waits for approval, as in the app.
+    waiting: queue.owner && queue.fid === cur.fid ? queue.pending.length : 0,
+    onWaiting: () => document.getElementById('approvals')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
   });
 }
 
@@ -192,7 +195,7 @@ function pendingPanel() {
       onchange: (e) => { if (e.target.checked) ui.picked.add(p.id); else ui.picked.delete(p.id); changed(); } }),
     ' ', h('strong', p.title), h('span.muted', ` from ${p.submittedByName}${p.move ? ' (moving it out of their box)' : ''}`))));
   const n = ui.picked.size;
-  return h('section.panel',
+  return h('section.panel', { id: 'approvals' },
     h('h2', `${queue.pending.length} waiting for your approval`),
     h('ul.plain', rows),
     h('div.row',

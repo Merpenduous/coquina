@@ -131,7 +131,7 @@ export function renderBox(main) {
     empty: 'Your recipe box is empty. Use + Add a recipe, or add them in the Coquina app.',
     card: (r) => selectable(recipeCard(r), sel, r.id, { drag: false, native: CARD_NATIVE }),
     tools: [
-      h('a.btn', { href: '#/add' }, '+ Add a recipe'),
+      // + Add a recipe is the round + every box has now (box_add.js).
       // My collection (2026-12-01): the dashboard and time machine, as in the app.
       hiddenFeatures().has('collection') ? null : h('a.btn.ghost', { href: '#/collection' }, 'My collection'),
     ],

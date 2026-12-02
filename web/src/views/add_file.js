@@ -1,22 +1,20 @@
 // Add page, "From a file": another recipe app's export (or a Coquina export, or plain text), read in this browser by the
 // phone app's own importer (file_import.js, loaded only when a file is picked). The person ticks what to add.
 import { h, toast } from '../dom.js';
-import { uid, recipeList, state } from '../store.js';
+import { uid, recipeList } from '../store.js';
 import { createDoc } from '../firebase.js';
 import { fieldsFromImported, alreadyInBox } from '../fileimport_map.js';
 import { addFieldsToFamily } from './family_box.js';
+import { copyToGroup } from './copy_to.js';
+import { boxHref } from '../box_choice.js';
 
-export function filePanel() {
+/** [where]: () => {target} (the Add page's "Adding to", add.js destination()): Todd (2026-12-01) "pick the recipe box
+ *  first, at the top"; 2026-12-02 any box. The family or a Friend Group's box takes them straight (the owner approves a
+ *  member's), with no copy left in your own box; a Cooking Class group gets each one shared by you. */
+export function filePanel(where = () => ({ target: { kind: 'me', key: 'me', label: 'My recipes' } })) {
   const status = h('p.muted', { role: 'status' });
   const results = h('div');
   const input = h('input', { type: 'file', 'aria-label': 'Recipe file' });
-  // Todd (2026-12-01): pick the recipe box first, at the top. The family box takes them straight (the owner approves a
-  // member's), with no copy left in your own box.
-  let dest = 'me';
-  let relabel = () => {};
-  const destPick = state.familyId ? h('div.row.wrap', h('strong', 'Recipe box: '),
-    ...[['me', 'My box'], ['family', 'Family box']].map(([v, l]) => h('label.check',
-      h('input', { type: 'radio', name: 'import-dest', value: v, checked: v === dest ? true : null, onchange: () => { dest = v; relabel(); } }), ` ${l}`))) : null;
 
   const read = async (file, treatAsText = false) => {
     results.replaceChildren();
@@ -47,9 +45,13 @@ export function filePanel() {
     });
     const count = () => boxes.filter((b) => b.cb.checked).length;
     const go = h('button.btn', { type: 'button' });
-    const label = () => { const n = count(); go.textContent = `${dest === 'family' ? 'Add to the family box: ' : 'Add '}${n} recipe${n === 1 ? '' : 's'}`; go.disabled = !n; };
+    const label = () => {
+      const n = count(); const t = where().target;
+      go.textContent = `${t.kind === 'me' ? 'Add ' : `Add to ${t.label}: `}${n} recipe${n === 1 ? '' : 's'}`; go.disabled = !n;
+    };
+    go.dataset.fileGo = '';
+    go.relabel = label;
     for (const b of boxes) b.cb.addEventListener('change', label);
-    relabel = label;
     label();
     const all = (on) => () => { for (const b of boxes) b.cb.checked = on; label(); };
     go.onclick = async () => {
@@ -57,16 +59,34 @@ export function filePanel() {
       go.disabled = true;
       let done = 0;
       const now = Date.now();
-      if (dest === 'family') {
+      const t = where().target;
+      if (t.kind === 'family' || t.kind === 'friends') {
         try {
           const said = await addFieldsToFamily(picked.map((r, k) => fieldsFromImported(r, now + k)),
-            (d, n) => { status.textContent = `Sending to the family box… ${d} of ${n}`; });
+            (d, n) => { status.textContent = `Sending to ${t.label}… ${d} of ${n}`; }, t.kind === 'friends' ? t.id : null);
           toast(said, { ms: 10000 });
-          location.hash = '#/familybox';
+          location.hash = boxHref(t);
         } catch (e) {
           status.textContent = String(e?.message || '').replace(/^.*?:\s*/, '') || "Couldn't reach Coquina right now. Try again.";
           label();
         }
+        return;
+      }
+      if (t.kind === 'class') {
+        let said = '';
+        for (const r of picked) {
+          try {
+            said = await copyToGroup(t.id, fieldsFromImported(r, now + done));
+            done += 1;
+            status.textContent = `Sharing with ${t.label}… ${done} of ${picked.length}`;
+          } catch {
+            status.textContent = `Shared ${done} of ${picked.length} with ${t.label}, then stopped: check your connection and try again.`;
+            label();
+            return;
+          }
+        }
+        toast(picked.length === 1 ? said : `Shared ${done} recipes with ${t.label}.`);
+        location.hash = boxHref(t);
         return;
       }
       try {
@@ -92,9 +112,8 @@ export function filePanel() {
   };
 
   input.addEventListener('change', () => { if (input.files?.[0]) read(input.files[0]); input.value = ''; });
-  return h('section.panel.wide',
+  return h('section.panel.wide', { id: 'add-file' },
     h('h2', 'From a file'),
-    destPick,
     // Todd (2026-12-01): no list of apps or formats; people should try any file they have.
     h('p.muted', "Pick any file with recipes in it. It's read here in your browser; nothing is uploaded."),
     input, status, results);
