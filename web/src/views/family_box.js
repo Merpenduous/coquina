@@ -6,10 +6,10 @@
 import { renderBoxFinder } from './box_finder.js';
 import { h, add, letterTile, toast, confirmDialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
-import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks } from '../firebase.js';
-import { newRecipeFields, minutesText, familyOwner } from '../model.js';
+import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks, readSharedMarks } from '../firebase.js';
+import { minutesText, familyOwner } from '../model.js';
 import {
-  familyBoxItems, tileRecipe, familyBoxMembers, boxCountsByAdder, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+  familyBoxItems, tileRecipe, familyBoxMembers, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
 } from '../family_box.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
@@ -284,7 +284,8 @@ function renderOne(main, id) {
   if (!got) {
     opened.set(id, { loading: true });
     call('familyBoxRecipe', { familyId: cur.fid, id, photo: false })
-      .then((d) => opened.set(id, { fields: d?.recipe || null, addedBy: d?.addedBy || null, addedByName: d?.addedByName || 'a member' }),
+      // Its Tidy up flags too (2026-12-02), so a copy carries them.
+      .then((d) => opened.set(id, { fields: d?.recipe || null, tidy: d?.tidy || null, addedBy: d?.addedBy || null, addedByName: d?.addedByName || 'a member' }),
         (e) => opened.set(id, { error: errText(e) }))
       .finally(changed);
   }
@@ -298,10 +299,12 @@ function renderOne(main, id) {
   // Todd (2026-12-01): the same page as your own recipe, with your own marks on the family's copy (the app's
   // SharedMarkKeys.apply). Only an http(s) photo of its own is kept; the family box photo comes from its tile.
   const r = { ...base, id, photoRef: null, photo: typeof base.photo === 'string' && /^https?:\/\//.test(base.photo) ? base.photo : null,
-    rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, cookedCount: 0 };
+    rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, cookedCount: 0,
+    // Its Tidy up flags, so planning it shares them in the snapshot (2026-12-02).
+    ...(got.tidy ? { tidy: got.tidy } : {}) };
   const same = [...state.recipes.values()].some((x) => fingerprint(x) === fingerprint(base));
   const entry = familyBoxItems(watching.parts, cur.doc).find((x) => x.key === id)?.entry;
-  const btn = h('button.btn.ghost', { type: 'button', onclick: () => copyTo(id, btn, !!entry?.ph, base) }, 'Copy to…');
+  const btn = h('button.btn.ghost', { type: 'button', onclick: () => copyTo(id, btn, !!entry?.ph, base, got.tidy, marksEmpty(m) ? null : m) }, 'Copy to…');
   const canChange = got.addedBy === uid() || familyOwner(cur.doc) === uid();
   recipePage(main, r, {
     back: [cur.base, cur.friends ? `← ${cur.doc?.name || 'Friend group'}` : '← Family box'],
@@ -348,15 +351,17 @@ async function remove(id) {
   }
 }
 
-/** Copy to… (Todd, 2026-12-01): My box (photo too) or one of your groups. Skips a box that already has it. */
-async function copyTo(id, btn, withPhoto, fields) {
+/** Copy to… (Todd, 2026-12-01): My box (photo too) or one of your groups. Skips a box that already has it.
+ *  Todd (2026-12-02): "pull flags and everything as-is (keep original, keep changes)": the copy is the recipe as it
+ *  stands, with its Tidy up flags ([tidy]); a My box copy also keeps your own marks on it ([marks]). */
+async function copyTo(id, btn, withPhoto, fields, tidy = null, marks = null) {
   const here = cur.friends ? { friends: cur.fid } : 'family';
   const back = cur.friends ? cur.fid : null;
   const key = await pickDestination(here);
   if (!key) return;
   if (key === 'mine') {
     if (inMyBox(fields)) { toast('My box already has this recipe, so it was skipped.'); return; }
-    await pull(id, btn, withPhoto);
+    await pull(id, btn, withPhoto, marks);
     return;
   }
   btn.disabled = true;
@@ -366,12 +371,12 @@ async function copyTo(id, btn, withPhoto, fields) {
     if (key === 'family' || key.startsWith('friends:')) {
       const target = key === 'family' ? null : key.slice('friends:'.length);
       // Its photo comes along from this box (Todd, 2026-12-01: "make sure friend groups see the pictures too").
-      const copy = { ...newRecipeFields(pulledSource(fields), Date.now()), _fromBox: { familyId: cur.fid, id } };
+      const copy = { ...copiedFields(fields, Date.now(), { tidy }), _fromBox: { familyId: cur.fid, id } };
       toast(await addFieldsToFamily([copy], null, target));
       useBox(back);
       return;
     }
-    toast(await copyToGroup(key.slice('group:'.length), fields));
+    toast(await copyToGroup(key.slice('group:'.length), fields, tidy));
   } catch (e) {
     if (!e?.handled) toast(errText(e));
   } finally {
@@ -380,14 +385,14 @@ async function copyTo(id, btn, withPhoto, fields) {
   }
 }
 
-async function pull(id, btn, withPhoto) {
+async function pull(id, btn, withPhoto, marks = null) {
   btn.disabled = true;
   btn.textContent = 'Copying…';
   try {
     // A photo can only be kept in the account (not "saved in this browser"), so it is asked for only then.
     const photo = withPhoto && !state.browserSaving;
     const d = await call('familyBoxRecipe', { familyId: cur.fid, id, photo });
-    const fields = newRecipeFields(pulledSource(d?.recipe), Date.now());
+    const fields = copiedFields(d?.recipe, Date.now(), { tidy: d?.tidy || null, marks });
     const mine = await createDoc(uid(), 'recipes', fields);
     if (photo && typeof d?.photo === 'string') {
       const ref = await backUpPulledPhoto(uid(), mine, d.photo);
@@ -402,10 +407,12 @@ async function pull(id, btn, withPhoto) {
   }
 }
 
-/** Leaving: every family recipe the person doesn't already have, into their own box (no photos). Returns how many. */
+/** Leaving: every family recipe the person doesn't already have, into their own box (no photos). Returns how many.
+ *  Each as it stands, with its Tidy up flags and the person's own marks on it (2026-12-02, as the app copies them). */
 export async function copyAllFamilyRecipes(onProgress, groupId = null) {
   useBox(groupId);
   const have = new Set([...state.recipes.values()].map(fingerprint));
+  const myMarks = await readSharedMarks(uid());
   let after = null; let copied = 0;
   do {
     const page = await call('familyBoxExport', after ? { familyId: cur.fid, after } : { familyId: cur.fid });
@@ -413,7 +420,8 @@ export async function copyAllFamilyRecipes(onProgress, groupId = null) {
       const fp = fingerprint(x.fields);
       if (have.has(fp)) continue;
       have.add(fp);
-      await createDoc(uid(), 'recipes', newRecipeFields(pulledSource(x.fields), Date.now()));
+      const m = marksFrom(myMarks.get(familyMarkKey(cur.fid, x.id)));
+      await createDoc(uid(), 'recipes', copiedFields(x.fields, Date.now(), { tidy: x.tidy || null, marks: marksEmpty(m) ? null : m }));
       copied++;
       onProgress?.(copied);
     }

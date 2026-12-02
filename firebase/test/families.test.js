@@ -506,6 +506,34 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal((await read(`families/${cg}/familyBox/${id}`)).photoPath, undefined);
     });
 
+    // Todd (2026-12-02): "pulls into or from your own box should pull flags and everything as-is (keep original, keep
+    // changes)". The original steps, the simplified ones and the Tidy up flags travel with every copy.
+    it('a copy carries everything as-is: the pull hands out the flags, a copy from another box brings that box\'s', async () => {
+      await seedFamily(); // ann owns f1, bob is in it
+      const soup = { title: 'Flag soup', steps: [{ text: 'Chop.' }, { text: 'Simmer.' }, { text: 'Serve.' }, { text: 'Eat.' }],
+        simplifiedSteps: [{ text: 'Chop and simmer.' }], protein: 'Chicken', notes: 'mine', tidy: { organize: 99 } };
+      const add = await callCallable('addToFamilyBox', { recipes: [{ fields: soup, tidy: { cleanup: 5, simplify: 7 } }] }, { uid: 'ann' });
+      const id = add.body.result.results[0].id;
+      const pull = await callCallable('familyBoxRecipe', { id }, { uid: 'bob' });
+      assert.deepEqual(pull.body.result.tidy, { cleanup: 5, simplify: 7 });
+      assert.deepEqual(pull.body.result.recipe.simplifiedSteps, soup.simplifiedSteps);
+      assert.deepEqual(pull.body.result.recipe.steps, soup.steps);
+      assert.equal(pull.body.result.recipe.protein, 'Chicken');
+      assert.equal(pull.body.result.recipe.notes, undefined);
+      assert.equal(pull.body.result.recipe.tidy, undefined);
+      // Into Ann's friend group from f1 (an older app that sends no flags): the source box's flags come along.
+      await seed(async (f) => { await setDoc(doc(f, 'users/ann/entitlements/actions'), { bought: 75, used: 0, balance: 75 }); });
+      const gid = (await callCallable('createFamily', { name: 'Pals', kind: 'friends' }, { uid: 'ann' })).body.result.familyId;
+      const fields = { title: soup.title, steps: soup.steps, simplifiedSteps: soup.simplifiedSteps, protein: soup.protein };
+      await callCallable('addToFamilyBox', { familyId: gid, recipes: [{ fields, fromBox: { familyId: 'f1', id }, tidy: { organize: 3 } }] }, { uid: 'ann' });
+      assert.deepEqual((await read(`families/${gid}/familyBox/${id}`)).tidy, { cleanup: 5, organize: 3, simplify: 7 });
+      // Cat is not in f1: her group gets only the flags she sent.
+      await seed(async (f) => { await setDoc(doc(f, 'users/cat/entitlements/actions'), { bought: 75, used: 0, balance: 75 }); });
+      const cg = (await callCallable('createFamily', { name: 'Cats', kind: 'friends' }, { uid: 'cat' })).body.result.familyId;
+      await callCallable('addToFamilyBox', { familyId: cg, recipes: [{ fields, fromBox: { familyId: 'f1', id } }] }, { uid: 'cat' });
+      assert.equal((await read(`families/${cg}/familyBox/${id}`)).tidy, undefined);
+    });
+
     it('updateFamilyBoxRecipe: the owner edits in place; the adder\'s edit waits for the owner; others are refused; the id stays', async () => {
       await seedFamily(); // ann owns, bob is a member
       await seed(async (f) => {
