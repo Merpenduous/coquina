@@ -83,3 +83,29 @@ test('familyBoxPhotos: only box ids, no repeats, at most 12; only https website 
   assert.equal(R.webPhotoOf('file:///x.jpg'), null);
   assert.equal(R.webPhotoOf(null), null);
 });
+
+// Todd (2026-12-01): "tidy up needs to have a flag on every recipe for what's been done. We don't want people
+// accidentally re-running 10000 recipes over and over again".
+test('cleanTidy keeps only the known tools with sane times', () => {
+  const now = 1_800_000_000_000;
+  assert.deepEqual(R.cleanTidy({ cleanup: 5.7, organize: now, simplify_further: 9, junk: 3, simplify: -1, simplify_aggressive: 'x' }, now),
+    { cleanup: 5, organize: now, simplify_further: 9 });
+  assert.equal(R.cleanTidy({ cleanup: now + 2 * 86400000 }, now), null); // from the far future: refused
+  assert.equal(R.cleanTidy({}, now), null);
+  assert.equal(R.cleanTidy([1], now), null);
+  assert.equal(R.cleanTidy(null, now), null);
+  assert.deepEqual(R.TIDY_TOOLS, ['cleanup', 'organize', 'simplify', 'simplify_aggressive', 'simplify_further']);
+});
+
+test('tidyMarksOf: box ids only, flags of a repeated id together, at most TIDY_MAX', () => {
+  const id = 'a'.repeat(24);
+  const m = R.tidyMarksOf({ marks: [{ id, tidy: { cleanup: 1 } }, { id, tidy: { organize: 2 } }, { id: 'nope', tidy: { cleanup: 1 } }, { id: 'b'.repeat(24), tidy: {} }] }, 10);
+  assert.deepEqual([...m], [[id, { cleanup: 1, organize: 2 }]]);
+  assert.equal(R.tidyMarksOf({ marks: [] }), null);
+  assert.equal(R.tidyMarksOf({ marks: Array.from({ length: R.TIDY_MAX + 1 }, () => ({ id, tidy: { cleanup: 1 } })) }), null);
+  assert.equal(R.tidyMarksOf({}), null);
+});
+
+test("cleanFields keeps a recipe's own tidy flags out of the family copy's fields", () => {
+  assert.deepEqual(R.cleanFields({ title: 'Soup', tidy: { cleanup: 1 } }), { title: 'Soup' });
+});
