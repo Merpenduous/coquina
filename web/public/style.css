@@ -539,7 +539,7 @@ a.group-card:hover { border-color: var(--accent); }
 
 /* Fill my week (the app's, 2026-11-30). */
 .fill { display: flex; flex-direction: column; gap: 8px; min-width: min(460px, 80vw); }
-.fill-mixed { font-size: 14px; }
+.fill-mixed, .fill-sounds-good { font-size: 14px; }
 .fill-picks { display: grid; max-height: 45vh; overflow: auto; border-top: 1px solid var(--rule); }
 .fill-pick { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--rule); }
 
@@ -685,3 +685,4 @@ a.group-card:hover { border-color: var(--accent); }
 .store-name { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
 .store-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .stores-panel .chips { margin: 6px 0 0; }
+.finder-row .have-everything { white-space: nowrap; padding: 4px 12px; font-size: 13px; }

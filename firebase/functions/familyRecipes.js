@@ -17,11 +17,18 @@
 //   familyBoxExport({familyId?, after?})                           any member: up to EXPORT_PAGE recipes (no photos)
 //        -> {recipes: [{id, fields}], next}    for "copy all the family's recipes" when leaving
 //   removeFromFamilyBox({familyId?, ids})                          the member who added it, or the family's owner
-//   familyBoxRecipe({familyId?, id, photo?})                       any member -> {recipe, addedBy, addedByName, photo?}
+//   familyBoxRecipe({familyId?, id, photo?})                       any member -> {recipe, addedBy, addedByName, photo?,
+//        tidy?}   tidy (2026-12-02): the recipe's Tidy up flags, so a copy into My box or another box carries them
 //   familyBoxRecipe({familyId?, id, photo?, pending: true})        one recipe (or change) waiting for the owner: the
 //        owner may read any, a member only their own (pendingReadable) -> {pending: true, recipe, edit, submittedBy,
-//        submittedByName, submittedAt, photo?}. Todd (2026-12-02): the owner opens a waiting recipe from its faded
-//        tile in the box and accepts or rejects it there. An older server answers without `pending`, so the app can tell.
+//        submittedByName, submittedAt, photo?, tidy?}. Todd (2026-12-02): the owner opens a waiting recipe from its
+//        faded tile in the box and accepts or rejects it there. An older server answers without `pending`, so the app
+//        can tell.
+//
+// A copy is the recipe as it stands (Todd, 2026-12-02: "pulls into or from your own box should pull flags and
+// everything as-is (keep original, keep changes)"): every recipe field (simplifiedSteps beside the original steps
+// included) and its Tidy up flags travel in both directions. A copy from another box the caller is in (fromBox) also
+// brings that box's own flags, read here, so an older app that doesn't send them loses nothing.
 //
 //   markFamilyBoxTidy({familyId?, marks: [{id, tidy}]})           Tidy up's flags (Todd, 2026-12-01: "tidy up needs to
 //        have a flag on every recipe for what's been done. We don't want people accidentally re-running 10000 recipes
@@ -137,6 +144,25 @@ function cleanTidy(v, now = Date.now()) {
     if (typeof x === 'number' && Number.isFinite(x) && x > 0 && x <= now + DAY_MS) out[t] = Math.trunc(x);
   }
   return Object.keys(out).length ? out : null;
+}
+
+/** Pure: two flag records together (a tool done in either is done; the later time kept). Null when neither has any. */
+function mergeTidy(a, b) {
+  const x = cleanTidy(a, Infinity);
+  const y = cleanTidy(b, Infinity);
+  if (!x) return y;
+  if (!y) return x;
+  const out = {};
+  for (const t of TIDY_TOOLS) if (x[t] !== undefined || y[t] !== undefined) out[t] = Math.max(x[t] || 0, y[t] || 0);
+  return out;
+}
+
+/** Pure: what familyBoxRecipe hands out for one box doc (photo apart): its fields, who added it and its flags. */
+function boxRecipeOut(d) {
+  const out = { recipe: d && d.fields, addedBy: (d && d.addedBy) || null, addedByName: (d && d.addedByName) || null };
+  const tidy = cleanTidy(d && d.tidy);
+  if (tidy) out.tidy = tidy;
+  return out;
 }
 
 /** Pure: a base64 JPEG sent with a recipe, as bytes; null when it isn't one or is too big. */
@@ -255,6 +281,14 @@ async function copyBoxPhoto(from, uid, destDir) {
   return dest;
 }
 
+/** The Tidy up flags of [from] (a box recipe) when [uid] is a member of that box, else null. */
+async function boxTidyOf(from, uid) {
+  const src = await db().collection('families').doc(from.familyId).get();
+  if (!src.exists || !(src.get('memberUids') || []).includes(uid)) return null;
+  const rec = await src.ref.collection(BOX).doc(from.id).get();
+  return rec.exists ? cleanTidy(rec.get('tidy')) : null;
+}
+
 const addToFamilyBox = onCall(callOpts, async (request) => {
   const { uid, fid, family, ref: famRef } = await familyOf(request);
   const list = (request.data || {}).recipes;
@@ -273,6 +307,11 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
     order.push(id);
     if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true, photoJpeg: typeof r.photoJpeg === 'string' ? r.photoJpeg : null, fromBox: fromBoxOf(r && r.fromBox), tidy: cleanTidy(r && r.tidy) });
   }
+  // A copy from another box brings that box's flags too (2026-12-02), together with any the caller sent.
+  await Promise.all([...wanted.values()].filter((w) => w.fromBox && w.fromBox.familyId !== fid).map(async (w) => {
+    const theirs = await boxTidyOf(w.fromBox, uid).catch(() => null);
+    w.tidy = mergeTidy(w.tidy, theirs);
+  }));
   // Photos first (best effort): the adder's own backed-up photo, copied inside the bucket.
   const photos = new Map();
   const { getStorage } = require('firebase-admin/storage');
@@ -417,6 +456,8 @@ function pendingReply(data) {
     submittedByName: d.submittedByName || 'Member', submittedAt: Number.isFinite(d.submittedAt) ? d.submittedAt : 0,
     // The same names the box copy has, so a reader that only knows those still works.
     addedBy: d.submittedBy || null, addedByName: d.submittedByName || 'Member',
+    // Its Tidy up flags, as the box copy has them (2026-12-02: copies carry everything as-is).
+    ...(cleanTidy(d.tidy) ? { tidy: cleanTidy(d.tidy) } : {}),
   };
 }
 
@@ -462,7 +503,8 @@ const familyBoxRecipe = onCall(callOpts, async (request) => {
   }
   const snap = await famRef.collection(BOX).doc(id).get();
   if (!snap.exists) throw new HttpsError('not-found', "That recipe isn't in the family box any more.");
-  const out = { recipe: snap.get('fields'), addedBy: snap.get('addedBy') || null, addedByName: snap.get('addedByName') || null };
+  // Its Tidy up flags too (2026-12-02), so a copy carries them (Todd: "pull flags and everything as-is").
+  const out = boxRecipeOut(snap.data());
   const path = (request.data || {}).photo === true ? snap.get('photoPath') : null;
   if (typeof path === 'string' && path) {
     try {
@@ -708,7 +750,7 @@ async function deleteFamilyBoxPhotos(fid) {
 }
 
 module.exports = {
-  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
+  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, mergeTidy, boxRecipeOut, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
   visiblePending, pendingReadable, pendingReply, pendingTileOf, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
   fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, MAX_NAMES, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };

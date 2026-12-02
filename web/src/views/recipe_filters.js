@@ -22,14 +22,15 @@ export function finderState(key) {
 }
 
 /** The search, the filter row, the count line and the panel; onChange runs after every change. */
-export function finderControls(fs, recipes, onChange) {
+/** [opts.extra]: more nodes in the filter row (Have everything); [opts.narrow]: a further cut of the results, for the count. */
+export function finderControls(fs, recipes, onChange, opts = {}) {
   const wrap = h('div.finder');
   const draw = () => {
     // Typing redraws the block: keep the focus and caret in the box being typed in.
     const a = document.activeElement;
     const key = wrap.contains(a) ? a?.dataset?.keep : null;
     const caret = key ? [a.selectionStart, a.selectionEnd] : null;
-    wrap.replaceChildren(...controls(fs, recipes, () => { draw(); onChange(); }).filter(Boolean));
+    wrap.replaceChildren(...controls(fs, recipes, () => { draw(); onChange(); }, opts).filter(Boolean));
     const b = key && wrap.querySelector(`[data-keep="${key}"]`);
     if (b) {
       b.focus();
@@ -37,6 +38,7 @@ export function finderControls(fs, recipes, onChange) {
     }
   };
   draw();
+  wrap.redraw = draw; // for what changes outside it (Have everything's answer arriving)
   return wrap;
 }
 
@@ -45,7 +47,7 @@ export function finderResults(fs, recipes) {
   return sortBy(filterRecipes(recipes, fs.q), fs.sort);
 }
 
-function controls(fs, recipes, changed) {
+function controls(fs, recipes, changed, opts = {}) {
   const q = fs.q;
   const set = (patch) => { fs.q = { ...fs.q, ...patch }; changed(); };
   const toggleIn = (kind, v) => {
@@ -54,7 +56,7 @@ function controls(fs, recipes, changed) {
     set({ [kind]: s });
   };
   const count = filterCount(q);
-  const shown = finderResults(fs, recipes).length;
+  const shown = (opts.narrow ? opts.narrow(finderResults(fs, recipes)) : finderResults(fs, recipes)).length;
 
   const search = h('input.search', {
     type: 'search', placeholder: 'Search recipes', value: q.text, 'aria-label': 'Search recipes', 'data-keep': 'finder-q',
@@ -70,6 +72,7 @@ function controls(fs, recipes, changed) {
       'aria-label': count ? `Filters, ${count} on` : 'Filters',
       onclick: () => { fs.open = !fs.open; changed(); },
     }, 'Filters', count ? h('span.badge', String(count)) : null),
+    ...(opts.extra || []),
     h('span.spacer'),
     tick('INGREDIENTS', 'Ingredients'), tick('NAME', 'Meal name'),
     h('button.icon.heart', {
