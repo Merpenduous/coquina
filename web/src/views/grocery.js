@@ -7,7 +7,7 @@
 import { h, add, clear, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, space, hiddenFeatures } from '../store.js';
 import { entryRecipe } from './plan.js';
-import { pushFields, deleteDoc, saveStores } from '../firebase.js';
+import { pushFields, deleteDoc, saveStores, syncClock } from '../firebase.js';
 import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, listOf, newId } from '../model.js';
 import { familyToggle } from './family_toggle.js';
 import {
@@ -45,7 +45,7 @@ function saveStoreChange(changes) {
 
 /** Moving items to a store the account doesn't have yet (one of the suggested ones) sets it up, as on the phone. */
 function ensureStore(store) {
-  if (store && !storeEntry(accountStores(), store)) saveStoreChange(addStore(accountStores(), store, Date.now()));
+  if (store && !storeEntry(accountStores(), store)) saveStoreChange(addStore(accountStores(), store, syncClock.tick()));
 }
 
 // ---- this browser's memory (the phone keeps these on the phone only, so they don't sync: grocery_core.js localBook):
@@ -82,7 +82,7 @@ function setChecked(g, checked) {
   if (checked) {
     const store = ui.list ? listOf(g) || ui.list : null;
     if (store && state.stores) {
-      const r = checkedOffIn(accountStores(), book(), store, g, Date.now());
+      const r = checkedOffIn(accountStores(), book(), store, g, syncClock.tick());
       keepBook(r.local);
       saveStoreChange(r.writes);
     }
@@ -179,7 +179,7 @@ export function renderGrocery(main) {
   // As the phone when the List opens: a trip that ended since is learned now.
   if (state.stores && settledFor !== (uid() || '')) {
     settledFor = uid() || '';
-    const r = settled(accountStores(), book(), Date.now());
+    const r = settled(accountStores(), book(), syncClock.tick());
     keepBook(r.local);
     saveStoreChange(r.writes);
   }
@@ -307,7 +307,7 @@ function storeOrder(open, store) {
     const index = rows.indexOf(g);
     return {
       index, count: rows.length,
-      by: (d) => saveStoreChange(movedInStore(accountStores(), book(), store, rows, index, index + d, Date.now())),
+      by: (d) => saveStoreChange(movedInStore(accountStores(), book(), store, rows, index, index + d, syncClock.tick())),
     };
   };
   return { items: rows, flat: o.sort === 'az' || (o.sort === 'path' && o.learned), label, move };
@@ -320,7 +320,7 @@ function storeOrder(open, store) {
  */
 function storesPanel(main, stores, items) {
   const entries = accountStores();
-  const now = () => Date.now();
+  const now = () => syncClock.tick();
   const itemsOf = (name) => items.filter((g) => onList(g, name));
   const input = h('input', { placeholder: 'Add a store, e.g. Aldi', 'aria-label': 'Store name', 'data-keep': 'store-add', maxlength: 40 });
   const addNamed = (name) => {
@@ -359,7 +359,7 @@ function storesPanel(main, stores, items) {
     toast(`Removed ${name}${ids.length ? `; its ${ids.length} item${ids.length === 1 ? '' : 's'} went back to All` : ''}`, {
       action: 'Undo',
       onAction: () => {
-        if (before) saveStoreChange(restoreStore(before, Date.now()));
+        if (before) saveStoreChange(restoreStore(before, syncClock.tick()));
         ids.forEach((id) => pushFields(space(), 'grocery', id, { store: name }));
       },
     });
