@@ -12,10 +12,11 @@
 //                                                                    backups, the ops metric and alert policies
 //   node firebase/tools/ops-setup.js backups [--apply]               PITR on (7 days) + daily backup kept 30 days
 //   OPS_ALERT_EMAIL=you@example.com node firebase/tools/ops-setup.js alerts [--apply]
-//   node firebase/tools/ops-setup.js alerts --channel <id> [--apply] log metric + alert policies, mailed to an
+//   node firebase/tools/ops-setup.js alerts --channel <id> [--apply] log metrics + alert policies, mailed to an
 //                                                                    EXISTING notification channel (found by its
 //                                                                    email, or given by id). The address is never
-//                                                                    written to the repo or a file.
+//                                                                    written to the repo or a file. Includes the
+//                                                                    scale reminder (coquina.scale.alert, docs/SCALE.md)
 //   node firebase/tools/ops-setup.js restore-drill [--backup <name>] [--to restore-drill-YYYYMMDD] [--apply]
 //                                                                    restores a backup into a NEW database (never
 //                                                                    (default)); see docs/BACKUPS.md
@@ -32,6 +33,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { ALERTS, MARKER } = require('../functions/lib/opsLog');
+const { ALERT_MARKER: SCALE_ALERT_MARKER } = require('../functions/lib/scaleWatch');
 
 const PROJECT = 'recipe-14bb2';
 const DATABASE = '(default)';
@@ -129,6 +131,91 @@ function policyBody(alert, channel) {
       },
     }],
   };
+}
+
+// Scale reminders (docs/SCALE.md): the daily scaleWatch job logs `coquina.scale.alert` the first time in a month a
+// metric passes 70% or 90% of its limit (functions/lib/scaleWatch.js). Its own metric, so each email can say which
+// metric and what to do next (the policy documentation reads the labels).
+const SCALE_METRIC = 'coquina_scale_alerts';
+const SCALE_ALERT_ID = 'scale-reminder';
+
+/** The logs-based metric for scale reminders: one counter, labelled by metric, level, tier and the next step. */
+function scaleMetricConfig() {
+  return {
+    description: 'Coquina scale reminders (firebase/functions/lib/scaleWatch.js, docs/SCALE.md): a metric passed 70% or '
+      + '90% of its limit for the first time this month. Managed by firebase/tools/ops-setup.js.',
+    filter: `resource.type="cloud_run_revision" AND jsonPayload.message="${SCALE_ALERT_MARKER}"`,
+    metricDescriptor: {
+      metricKind: 'DELTA', valueType: 'INT64', unit: '1',
+      labels: [
+        { key: 'metric', valueType: 'STRING', description: 'jsonPayload.metric (e.g. voice_chars)' },
+        { key: 'level', valueType: 'STRING', description: 'jsonPayload.level: 70 or 90 (% of the limit)' },
+        { key: 'tier', valueType: 'STRING', description: 'jsonPayload.tier: the docs/SCALE.md section' },
+        { key: 'pct', valueType: 'STRING', description: 'jsonPayload.pct: % of the limit when it was logged' },
+        { key: 'next_step', valueType: 'STRING', description: 'jsonPayload.nextStep: what to do, in plain words' },
+      ],
+    },
+    labelExtractors: {
+      metric: 'EXTRACT(jsonPayload.metric)',
+      level: 'EXTRACT(jsonPayload.level)',
+      tier: 'EXTRACT(jsonPayload.tier)',
+      pct: 'EXTRACT(jsonPayload.pct)',
+      next_step: 'EXTRACT(jsonPayload.nextStep)',
+    },
+  };
+}
+
+/** The scale reminder policy: fires on every new reminder line; the email carries its metric and next step. */
+function scalePolicyBody(channel) {
+  return {
+    displayName: 'Coquina: scale reminder',
+    documentation: {
+      content: [
+        '**${metric.label.metric}** is at ${metric.label.pct}% of its limit (passed ${metric.label.level}%).',
+        '',
+        '**Next step:** ${metric.label.next_step}',
+        '',
+        'Playbook: docs/SCALE.md in the coquina repo, section "${metric.label.tier}" (what to check, what to change, who '
+          + 'must OK it, how to undo it). Todd OKs anything that adds cost, changes store prices or spend ceilings, or '
+          + 'touches the $100 Google Cloud stop. Nothing was stopped by this reminder.',
+        '',
+        `Log query: jsonPayload.message="${SCALE_ALERT_MARKER}" (the daily numbers: jsonPayload.message="coquina.scale"). `
+          + 'Each metric and level is emailed at most once a month. Managed by firebase/tools/ops-setup.js; change it '
+          + 'there and re-run, not in the console.',
+      ].join('\n'),
+      mimeType: 'text/markdown',
+    },
+    userLabels: { managed_by: MANAGED_LABEL, alert: SCALE_ALERT_ID },
+    combiner: 'OR',
+    severity: 'WARNING',
+    enabled: true,
+    notificationChannels: [channel],
+    alertStrategy: { autoClose: '1800s' },
+    conditions: [{
+      displayName: `${SCALE_ALERT_MARKER} logged`,
+      conditionThreshold: {
+        filter: `resource.type = "cloud_run_revision" AND metric.type = "logging.googleapis.com/user/${SCALE_METRIC}"`,
+        // No cross-series reducer: each metric / level / step is its own series, so the email can name it.
+        aggregations: [{ alignmentPeriod: '300s', perSeriesAligner: 'ALIGN_SUM' }],
+        comparison: 'COMPARISON_GT',
+        thresholdValue: 0,
+        duration: '0s',
+        trigger: { count: 1 },
+        evaluationMissingData: 'EVALUATION_MISSING_DATA_INACTIVE',
+      },
+    }],
+  };
+}
+
+/** The scale metric and policy, given what exists: [{kind, op, name?, id?, body}] (same shape as planAlerts). */
+function planScaleAlerts({ scaleMetricExists, policies, channel }) {
+  if (!channel) throw new Error('no notification channel');
+  const found = (policies || []).find((p) => p.userLabels && p.userLabels.managed_by === MANAGED_LABEL
+    && p.userLabels.alert === SCALE_ALERT_ID);
+  return [
+    { kind: 'metric', name: SCALE_METRIC, op: scaleMetricExists ? 'update' : 'create', body: scaleMetricConfig() },
+    { kind: 'policy', op: found ? 'update' : 'create', id: found ? found.name : undefined, body: scalePolicyBody(channel) },
+  ];
 }
 
 /** What to do for the metric and each policy, given what exists: [{kind, op: 'create'|'update', id?, body}]. */
@@ -242,10 +329,12 @@ async function cmdStatus() {
   const metric = gcloud(['logging', 'metrics', 'describe', METRIC], { json: true, allowFail: true });
   console.log(`Log metric ${METRIC}: ${metric ? 'present' : 'MISSING'}`);
   const policies = gcloud(['monitoring', 'policies', 'list'], { json: true, allowFail: true }) || [];
-  for (const a of ALERTS) {
+  for (const a of [...ALERTS, { id: SCALE_ALERT_ID, title: 'Coquina: scale reminder' }]) {
     const p = policies.find((x) => x.userLabels && x.userLabels.alert === a.id && x.userLabels.managed_by === MANAGED_LABEL);
     console.log(`Alert "${a.title}": ${p ? `${p.enabled === false ? 'DISABLED' : 'on'}, ${(p.notificationChannels || []).length} channel(s)` : 'MISSING'}`);
   }
+  const scaleMetric = gcloud(['logging', 'metrics', 'describe', SCALE_METRIC], { json: true, allowFail: true });
+  console.log(`Log metric ${SCALE_METRIC}: ${scaleMetric ? 'present' : 'MISSING'}`);
 }
 
 function cmdBackups(apply) {
@@ -277,15 +366,18 @@ async function cmdAlerts(opts) {
   }
   console.log(`Notification channel: ${channel}`);
   const metricExists = Boolean(gcloud(['logging', 'metrics', 'describe', METRIC], { json: true, allowFail: true }));
+  const scaleMetricExists = Boolean(gcloud(['logging', 'metrics', 'describe', SCALE_METRIC], { json: true, allowFail: true }));
   const policies = gcloud(['monitoring', 'policies', 'list'], { json: true }) || [];
-  for (const step of planAlerts({ metricExists, policies, channel })) {
-    const what = step.kind === 'metric' ? `log metric ${METRIC}` : `alert policy "${step.body.displayName}"`;
+  const steps = [...planAlerts({ metricExists, policies, channel }), ...planScaleAlerts({ scaleMetricExists, policies, channel })];
+  for (const step of steps) {
+    const metricName = step.name || METRIC;
+    const what = step.kind === 'metric' ? `log metric ${metricName}` : `alert policy "${step.body.displayName}"`;
     if (!opts.apply) {
       console.log(`Would ${step.op} ${what}`);
       continue;
     }
     const file = tmpJson(`${step.kind}.json`, step.body);
-    if (step.kind === 'metric') gcloud(['logging', 'metrics', step.op, METRIC, `--config-from-file=${file}`]);
+    if (step.kind === 'metric') gcloud(['logging', 'metrics', step.op, metricName, `--config-from-file=${file}`]);
     else if (step.op === 'create') gcloud(['monitoring', 'policies', 'create', `--policy-from-file=${file}`]);
     else gcloud(['monitoring', 'policies', 'update', step.id, `--policy-from-file=${file}`]);
     console.log(`${step.op === 'create' ? 'Created' : 'Updated'} ${what}`);
@@ -324,7 +416,7 @@ async function main(argv) {
   if (opts.cmd === 'alerts') return cmdAlerts(opts);
   if (opts.cmd === 'restore-drill') return cmdRestoreDrill(opts);
   if (opts.cmd === 'drill-cleanup') return cmdDrillCleanup(opts);
-  console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(0, 27).join('\n'));
+  console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(0, 28).join('\n'));
   return undefined;
 }
 
@@ -337,3 +429,5 @@ if (require.main === module) {
 
 module.exports = { PROJECT, DATABASE, RETENTION, METRIC, MANAGED_LABEL, parseArgs, planBackups, longSchedules, metricConfig,
   policyBody, planAlerts, findEmailChannel, channelName, checkDrillTarget, drillId, latestBackup };
+// Scale reminders (docs/SCALE.md), on their own lines.
+Object.assign(module.exports, { SCALE_METRIC, SCALE_ALERT_ID, scaleMetricConfig, scalePolicyBody, planScaleAlerts });

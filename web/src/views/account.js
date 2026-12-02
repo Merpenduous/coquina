@@ -2,7 +2,7 @@
 // switches), privacy and terms, and deleting the account.
 import { h, add, toast, dialog } from '../dom.js';
 import { state, changed, hiddenFeatures } from '../store.js';
-import { signOutNow, deleteAccountNow, providerOf, call, saveAdvanced, saveExperience } from '../firebase.js';
+import { signOutNow, deleteAccountNow, providerOf, call, saveAdvanced, saveExperience, webBuild } from '../firebase.js';
 import { Experience, EXPERIENCE_FEATURES, EXPERIENCE_PRESETS } from '@coquina/core-src/settings/experience';
 import { AdvancedFeatures } from '@coquina/core-src/cloud/advancedFeature';
 import { FamilyOwners } from '@coquina/core-src/cloud/advancedAccount';
@@ -155,7 +155,9 @@ export function renderAccount(main) {
       h('h2', 'Privacy'),
       h('p', h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy policy'), ' · ',
         h('a', { href: LEGAL.terms, target: '_blank', rel: 'noopener' }, 'Terms of use'), ' · ',
-        h('a', { href: LEGAL.deleteAccount, target: '_blank', rel: 'noopener' }, 'What deleting your account removes'))),
+        h('a', { href: LEGAL.deleteAccount, target: '_blank', rel: 'noopener' }, 'What deleting your account removes')),
+      // What is running, as the app's Settings shows its version (and the number config/app minWeb compares with).
+      webBuild ? h('p.muted.small', `Coquina website, build ${webBuild}`) : null),
     h('section.panel.danger-zone',
       h('h2', 'Delete account'),
       h('p', 'Deletes your Coquina account and everything synced to the cloud: recipes, notes, ratings, meal plans, '

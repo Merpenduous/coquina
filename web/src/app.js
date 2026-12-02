@@ -3,7 +3,9 @@ import { h, clear, toast } from './dom.js';
 import { state, setUser, onStateChange, hiddenFeatures } from './store.js';
 import { dialog } from './dom.js';
 import { browserBanner, maybeFirstNotice } from './views/browser_saving.js';
-import { watchUser, signInGoogle, signInApple, appleEnabled, isEmulator, familyEnabled } from './firebase.js';
+import { watchUser, signInGoogle, signInApple, appleEnabled, isEmulator, familyEnabled, webBuild, readAppConfig, setUpdateRequiredHandler } from './firebase.js';
+import { startUpdateGate } from './update_gate.js';
+import { showUpdatePrompt } from './views/update_prompt.js';
 import { renderBox } from './views/box.js';
 import { renderRecipe } from './views/recipe.js';
 import { renderAdapt } from './views/adapt.js';
@@ -200,6 +202,11 @@ function render(fromData = false) {
     document.title = title ? `${title} · Coquina` : 'Coquina';
   }
 }
+
+// The minimum-version gate (update_gate.js): config/app's minWeb / recommendWeb against this build, on load and when the
+// tab comes back; a callable's "update required" brings up the same screen.
+const updateGate = startUpdateGate({ build: webBuild, read: readAppConfig, show: showUpdatePrompt });
+setUpdateRequiredHandler(() => updateGate.refused());
 
 watchUser((user) => {
   authKnown = true;

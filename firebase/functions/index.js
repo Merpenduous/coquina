@@ -1142,3 +1142,5 @@ module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, dele
   familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, transferGroupOwner, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
   stopBilling, onFamilyGroceryAdded, speak, onGroupVoteWritten, onFamilyRecipeWritten, onFamilyWishWritten, photoThumbnails, photoThumbnailsCleanup, clampFutureStamps, tombstoneCleanup };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;
+// Daily scale reminders (docs/SCALE.md): its own file, so the busy lines above stay untouched.
+module.exports.scaleWatch = require('./scaleWatch').scaleWatch;
