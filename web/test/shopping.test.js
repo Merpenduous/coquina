@@ -1,16 +1,14 @@
 // Shopping a store's list on the web (src/shopping.js) must match the phone: it runs the app's own rules
 // (coquina-app packages/core/src/grocery/, bundled as build.mjs bundles them; test/core.js).
 import assert from 'node:assert/strict';
-import { test as nodeTest } from 'node:test';
-import { coreTest as test, load, bundle, noCore } from './core.js';
+import { coreTest as test, load, bundle } from './core.js';
 
 const {
   chainOf, SUGGESTED_STORES, storeChoices, searchQuery, searchUrl, StepShop, productFromJson, KrogerMatch, productLine,
-  krogerAuthorizeUrl, newWebState, WEB_STATE_PREFIX, krogerTerm, AzureSignIn, azureSignInStandIn, azureSignInUrl,
+  krogerAuthorizeUrl, newWebState, WEB_STATE_PREFIX, krogerTerm, AzureSignIn, azureSignInUrl,
 } = (await load('shopping.js')) ?? {};
-// The app's own step-through module, to hold the website to it (its AzureSignIn arrives with coquina-app#178).
+// The app's own step-through module, to hold the website to it.
 const coreStepShop = (await bundle("export * from '@coquina/core-src/grocery/stepShop';")) ?? {};
-const noAzureSignIn = noCore || (coreStepShop.AzureSignIn ? false : 'coquina-core.ref predates coquina-app#178 (no AzureSignIn in the core yet)');
 
 const item = (name, id = name) => ({ id, name, key: name.toLowerCase() });
 
@@ -117,20 +115,19 @@ test('Azure Standard: sign in first, with a link to Azure\'s sign-in page that g
   assert.equal(`https://www.azurestandard.com${next}`, searchUrl('azure', item('Rolled oats')));
 });
 
-nodeTest("parity: the website's Azure sign-in link and words are the app's (core AzureSignIn), stand-in included", { skip: noAzureSignIn }, () => {
+test("parity: the website's Azure sign-in link and words are the app's (core AzureSignIn)", () => {
   const core = coreStepShop.AzureSignIn;
-  // The website uses the core's once the core has it (a separate bundle here, so the same fields, not the same object).
-  assert.notEqual(AzureSignIn, azureSignInStandIn);
+  assert.ok(core, 'the core at coquina-core.ref has AzureSignIn (coquina-app#178)');
+  // A separate bundle here, so the same fields and answers, not the same object.
   assert.deepEqual(Object.keys(AzureSignIn).sort(), Object.keys(core).sort());
   for (const next of [undefined, 'https://www.azurestandard.com/shop/search/slivered%20almonds', 'https://azurestandard.com/shop/search/a%2Fb?x=1',
     'https://www.azurestandard.com/shop/search/lawry%27s%20seasoned%20salt', 'https://example.com/shop/search/x']) {
-    assert.equal(azureSignInStandIn.signInUrl(next), core.signInUrl(next), String(next));
+    assert.equal(AzureSignIn.signInUrl(next), core.signInUrl(next), String(next));
   }
-  assert.equal(azureSignInStandIn.text.webReminder, core.text.webReminder);
-  assert.equal(azureSignInStandIn.text.webLink, core.text.webLink);
+  assert.deepEqual(AzureSignIn.text, core.text);
 });
 
-nodeTest("parity: Azure gets the app's search words, the brand only when it is Azure's own", { skip: noAzureSignIn }, () => {
+test("parity: Azure gets the app's search words, the brand only when it is Azure's own", () => {
   const almonds = (brand) => ({ id: 'a', name: 'Slivered almonds', key: 'slivered almonds', brand });
   assert.equal(searchUrl('azure', almonds('Kirkland')), 'https://www.azurestandard.com/shop/search/slivered%20almonds');
   assert.equal(searchUrl('azure', almonds('Azure Market')), 'https://www.azurestandard.com/shop/search/azure%20market%20slivered%20almonds');
