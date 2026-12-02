@@ -10,7 +10,8 @@ import { h, add, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
 import { call, renameFamily } from '../firebase.js';
 import { familyOwner, invitablePeople } from '../model.js';
-import { renderFamilyBox, familyBoxCount, copyAllFamilyRecipes, watchBoxOf } from './family_box.js';
+import { memberRecipeCountText } from '../family_box.js';
+import { renderFamilyBox, familyBoxCount, copyAllFamilyRecipes, watchBoxOf, boxMemberCounts } from './family_box.js';
 import { inviteInAppSection } from './groups.js';
 
 const invites = new Map(); // fid -> {code, expiresAt}
@@ -39,6 +40,8 @@ function manage(fid, g) {
     .sort((a, b) => (a.joinedAt?.seconds ?? 0) - (b.joinedAt?.seconds ?? 0));
   const owner = familyOwner(g);
   const iOwn = owner === uid();
+  // Todd (2026-12-01): "show the number of recipes they added to the group" (the box's titles, by who added each).
+  const counts = boxMemberCounts(fid);
   const inviteBox = h('div.invite');
   const drawInvite = () => {
     const i = invites.get(fid);
@@ -87,6 +90,7 @@ function manage(fid, g) {
         h('span.avatar', (m.name || '?')[0].toUpperCase()),
         h('span.member-name', m.name || 'Member', m.id === uid() ? h('span.muted', ' (you)') : null,
           m.id === owner ? h('span.muted', ' · started it') : null),
+        counts ? h('span.muted.small', memberRecipeCountText(counts.get(m.id) || 0)) : null,
         iOwn && m.id !== uid() ? h('button.btn.ghost.small', { onclick: () => removeMember(fid, m) }, 'Remove') : null)))),
     h('section.panel',
       h('h2', 'Leave the group'),

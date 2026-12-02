@@ -90,3 +90,17 @@ test('sorts: recently changed, A-Z, rating best first, cook time short to long',
   assert.equal(ids(sortBy(box, 'stars')), 't,s,c');
   assert.equal(ids(sortBy(box, 'time')), 't,s,c');
 });
+
+// Todd (2026-12-01): "when I hit the filter and 'lunch' it doesn't find anything". Page and file imports put the site's
+// category in the tags and leave courses empty, so the Course chips found nothing.
+test('a course filter also finds recipes whose course is only a tag', () => {
+  const t = (id, tags, courses = []) => R({ id, tags, courses });
+  const books = [t('wrap', ['Lunch', 'Quick']), t('sandwich', ['lunch recipes']), t('lunches', ['LUNCHES']), t('stored', [], ['LUNCH']),
+    t('eggs', ['Brunch']), t('toast', ['Breakfast Ideas']), t('roast', ['Supper', 'Main Dish']), t('dip', ['Appetizers']), t('cookie', ['Snack']),
+    t('party', ['Dinner Party']), t('swap', ['Breakfast for Dinner']), t('plain', ['Italian'])];
+  const f = (c) => ids(filterRecipes(books, q({ courses: new Set([c]) })));
+  assert.equal(f('LUNCH'), 'wrap,sandwich,lunches,stored');
+  assert.equal(f('BREAKFAST'), 'eggs,toast');
+  assert.equal(f('DINNER'), 'roast');
+  assert.equal(f('SNACKS'), 'dip,cookie');
+});

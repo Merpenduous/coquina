@@ -155,7 +155,7 @@ export function guessAisle(key) {
 }
 
 /** Every field of a new hand-added grocery item (GroceryItem.toJson(encodeDefaults: true) + sortOrder). */
-export function newGroceryFields({ name: typed, sortOrder, store = null, category }) {
+export function newGroceryFields({ name: typed, sortOrder, store = null, category, brand = null }) {
   const { amount, unitText, name } = parseQuantity(typed);
   category = category || guessAisle(groceryKey(name));
   const shown = displayName(name);
@@ -166,6 +166,8 @@ export function newGroceryFields({ name: typed, sortOrder, store = null, categor
   };
   // `store` is written only when set (models.dart: `if (store != null) 'store': store`).
   if (store) f.store = store;
+  // `brand` (2026-12-01) likewise: written only when set (the phone's groceryItemToJson).
+  if (brand && String(brand).trim()) f.brand = String(brand).trim();
   return f;
 }
 

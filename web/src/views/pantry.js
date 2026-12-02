@@ -1,9 +1,11 @@
-// Pantry: the phone's Pantry tab on the website. What's at home, by category, with the app's 5-bar gauge (bars from
-// the amount left; a bar sets that many fifths, Out sets none); the herb and spice starter for an empty pantry; "You can make" from the recipe box. The logic is the app's
-// own (pantry_core.js, a chunk loaded on first visit). Documents: users/{uid}/pantry, always the person's own (as on
-// the phone), in the app's sync format through pushFields, so a person without a pack saves them in this browser.
+// Pantry: the phone's Pantry tab on the website. What's at home as a grid of same-size cards, by category or A-Z, with
+// the app's 5-bar gauge per container (bars from the amount left; a bar sets that many fifths) or a can count with − and
+// +; the pencil opens everything else (method, rename, category, size, containers, delete). The herb and spice starter
+// for an empty pantry. The logic is the app's (pantry_core.js, a chunk loaded on first visit; pantry_containers.js).
+// Documents: users/{uid}/pantry, always the person's own (as on the phone), in the app's sync format through
+// pushFields, so a person without a pack saves them in this browser.
 import { h, add, toast, dialog } from '../dom.js';
-import { state, uid, recipeList, space } from '../store.js';
+import { state, uid, space, hiddenFeatures } from '../store.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId, newGroceryFields } from '../model.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
@@ -21,10 +23,20 @@ export function renderPantry(main) {
     return;
   }
   const items = [...state.pantry.values()].filter((d) => d.name).map(core.asPantryItem);
-  const view = core.pantryView(items, ui.q);
-  sel.setOrder(view.groups.flatMap(([, list]) => list.map((i) => i.id)));
+  const order = sortOrder();
+  const az = order === 'az';
+  const byBrand = order === 'brand';
+  // Search matches the brand too (2026-12-01): filtered here, since the pinned core's pantryView matches names only.
+  // Todd (2026-12-01): "give a toggle for herb and spice starter to be hidden." Experience hides it; nothing is deleted.
+  const starterOn = !hiddenFeatures().has('starter');
+  const shown = items.filter((p) => core.pantryMatches(p, ui.q));
+  const view = core.pantryView(shown, '');
+  const azList = az ? core.pantryAZ(shown, '') : null;
+  const brandGroups = byBrand ? core.pantryByBrand(shown, '') : null;
+  sel.setOrder(az ? azList.map((i) => i.id) : byBrand ? brandGroups.flatMap(([, list]) => list.map((i) => i.id)) : view.groups.flatMap(([, list]) => list.map((i) => i.id)));
+  const nothing = az ? !azList.length : byBrand ? !brandGroups.length : !view.groups.length;
 
-  add(main,
+  add(main, h('div.pantry-page',
     // Todd (2026-12-01): no page title and no explainer line; the highlighted nav says where you are.
     h('div.page-head',
       h('div.tools',
@@ -32,75 +44,132 @@ export function renderPantry(main) {
           type: 'search', placeholder: 'Search your pantry', value: ui.q, 'aria-label': 'Search your pantry', 'data-keep': 'pantry-q',
           oninput: (e) => { ui.q = e.target.value; rerender(); },
         }),
+        items.length ? sortSwitch(order) : null,
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
-        items.length ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
-    !items.length || ui.starterOpen ? starterPanel(items) : null,
-    items.length ? canMakePanel(items) : null,
-    items.length && view.groups.length ? selectionBar(items) : null,
-    items.length ? h('div.pantry-groups', view.groups.length
-      ? view.groups.map(([cat, list]) => dropTarget(h('section.panel.pantry-group',
-        h('h2', label(core.PANTRY_CATEGORY_LABELS, cat)),
-        h('ul.pantry-list', list.map(row))), sel, (ids) => moveTo(items.filter((i) => ids.includes(i.id)), cat)))
-      : h('div.empty', 'Nothing in your pantry matches that.')) : null);
+        items.length ? h('button.btn.ghost', { onclick: () => fixCategories(items) }, core.FixCategoriesWords.menu) : null,
+        items.length && starterOn ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
+    starterOn && (!items.length || ui.starterOpen) ? starterPanel(items) : null,
+    !items.length && !starterOn ? h('div.empty', 'Your pantry is empty. Add what is in your kitchen with + Add.') : null,
+    items.length && !nothing ? selectionBar(items) : null,
+    // Todd (2026-12-01): "category, then boxes that fill in a grid left to right, top to bottom, then next category";
+    // A-Z is one grid with no headings. Every card is the same size (style.css .pantry-grid).
+    items.length ? h('div.pantry-groups', nothing
+      ? h('div.empty', 'Nothing in your pantry matches that.')
+      : az
+        ? h('ul.pantry-grid', { 'aria-label': 'Your pantry, A to Z' }, azList.map(card))
+        // Todd (2026-12-01, "filter/sort by brand"): a heading per brand, "No brand" last.
+        : byBrand
+          ? brandGroups.map(([brand, list]) => h('section.pantry-group', h('h2', brand), h('ul.pantry-grid', list.map(card))))
+          : view.groups.map(([cat, list]) => dropTarget(h('section.pantry-group',
+          h('h2', label(core.PANTRY_CATEGORY_LABELS, cat)),
+          h('ul.pantry-grid', list.map(card))), sel, (ids) => moveTo(items.filter((i) => ids.includes(i.id)), cat)))) : null));
+}
+
+// Todd (2026-12-01): "add a 'sort alphabetically' that does product by alphabetically (for help putting everything
+// away)". By category (the default) or A-Z, remembered in this browser.
+const SORT_KEY = 'coquina.pantrySort';
+function sortOrder() {
+  try {
+    const v = localStorage.getItem(SORT_KEY);
+    if (v) return v === 'az' || v === 'brand' ? v : 'category';
+  } catch { /* blocked storage: this visit's choice */ }
+  return ui.sort ?? 'category';
+}
+function setSortOrder(v) {
+  try { localStorage.setItem(SORT_KEY, v); } catch { /* private window: this visit only */ }
+  ui.sort = v;
+  rerender();
+}
+function sortSwitch(order) {
+  const chip = (v, text) => {
+    const on = order === v;
+    return h('button.chip', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', onclick: () => { if (!on) setSortOrder(v); } }, text);
+  };
+  return h('span.chips.small.pantry-sort', { role: 'group', 'aria-label': 'Sort the pantry' }, chip('category', 'By category'), chip('az', 'A–Z'), chip('brand', 'Brand'));
 }
 
 const rerender = () => dispatchEvent(new HashChangeEvent('hashchange'));
 const label = (pairs, k) => pairs.find(([x]) => x === k)?.[1] ?? k;
-/** Sets that many bars, as the app's hold menu does: fifths, the level following; back to full is a restock. */
-function setBars(item, bars) {
-  if (core.pantryBars(item) === bars) return;
-  const fraction = core.barsFraction(bars);
-  const fields = { level: core.levelOfFraction(fraction), fraction, updatedAt: Date.now() };
-  if (bars === core.PANTRY_BARS) fields.usesSinceRestock = 0;
-  pushFields(uid(), 'pantry', item.id, fields).catch(() => toast("Couldn't change it. Check your connection."));
+const failed = () => toast("Couldn't change it. Check your connection.");
+
+/** Saves an item changed to `next` (pantry_containers.js): level, fraction and containers in one stamped write. */
+function saveAmount(item, next, restock) {
+  const fields = { ...core.containerSaveFields(item, next), updatedAt: Date.now() };
+  if (restock) fields.usesSinceRestock = 0;
+  pushFields(uid(), 'pantry', item.id, fields).then(() => { if (next.level === 'OUT' && item.level !== 'OUT') outToast(item); }).catch(failed);
 }
 
-/** Counted items: how many there are; level and fraction follow. Back up from none is a restock. */
+/** "Pepper is out." with Add to grocery list, as on the phone. */
+function outToast(item) {
+  toast(`${item.name} is out.`, { action: 'Add to grocery list', onAction: () => toGrocery(item) });
+}
+
+/** Bars tapped on container i (the app's setContainerBars): fifths, the level following; full again is a restock. */
+function setBars(item, i, bars) {
+  const a = core.amountsOf(item);
+  if (i < a.length && core.containerBars(a[i]) === bars) return;
+  saveAmount(item, core.setContainerBars(item, i, bars), bars === core.PANTRY_BARS);
+}
+
+/** Counted items: how many there are; level and fraction follow; none is Out. Back up from none is a restock. */
 function setCount(item, n) {
-  const fields = { ...core.countFields(n), updatedAt: Date.now() };
+  const fields = { ...core.countFields(Math.max(0, n)), updatedAt: Date.now() };
   if (fields.count > (item.count ?? 0)) fields.usesSinceRestock = 0;
-  pushFields(uid(), 'pantry', item.id, fields).catch(() => toast("Couldn't change it. Check your connection."));
+  pushFields(uid(), 'pantry', item.id, fields).then(() => { if (fields.count === 0 && (item.count ?? 0) > 0) outToast(item); }).catch(failed);
 }
 
-/** Count it (one if there is any) or back to the bars (full if there were any); null clears the count. */
+/** Cans / boxes (one each for several containers) or back to the bars (two or more cans are that many containers). */
 function setCounted(item, counted) {
-  const fields = counted
-    ? core.countFields(item.level === 'OUT' ? 0 : 1)
-    : { count: null, level: (item.count ?? 0) > 0 ? 'FULL' : 'OUT', fraction: (item.count ?? 0) > 0 ? 1 : 0 };
-  pushFields(uid(), 'pantry', item.id, { ...fields, updatedAt: Date.now() }).catch(() => toast("Couldn't change it. Check your connection."));
+  const fields = counted ? { ...core.countedFields(item), ...(item.containers ? { containers: null } : {}) } : core.barsFields(item);
+  pushFields(uid(), 'pantry', item.id, { ...fields, updatedAt: Date.now() }).catch(failed);
 }
 
-/** A counted item: "×3" with − and +, as on the phone. */
+/** Todd (2026-12-01): "when doing cans/boxes - give plus and minus buttons to easily add another of something". A small
+ * can with "×N", big − and +, never below none. */
 function counter(item) {
   const n = item.count ?? 0;
-  return h('span.counter', { role: 'group', 'aria-label': `${item.name}: ${n} left` },
+  return h('div.pc-count', { role: 'group', 'aria-label': `${item.name}: ${n} left` },
     h('button.count-btn', { type: 'button', 'aria-label': `One less ${item.name}`, disabled: n <= 0 ? true : null, onclick: () => setCount(item, n - 1) }, '−'),
-    h('span.count-n', { class: n === 0 ? 'out' : '' }, `×${n}`),
+    h('span.count-n', { class: n === 0 ? 'out' : '' }, canIcon(), `×${n}`),
     h('button.count-btn', { type: 'button', 'aria-label': `One more ${item.name}`, onclick: () => setCount(item, n + 1) }, '+'));
 }
 
-/** The 5-bar gauge: bar i sets i bars; the button beside it sets Out. */
-function gauge(item) {
-  if (item.count !== null) return counter(item);
-  const n = core.pantryBars(item);
-  return h('span.gauge', { role: 'group', 'aria-label': `${item.name}: ${core.pantryAmountLabel(n)}, ${n} of ${core.PANTRY_BARS} bars` },
-    [1, 2, 3, 4, 5].map((i) => h('button.bar', {
-      type: 'button', class: i <= n ? `on l${n}` : '', title: core.pantryAmountLabel(i),
-      'aria-label': `Set to ${i} of ${core.PANTRY_BARS} bars (${core.pantryAmountLabel(i)})`, 'aria-pressed': i === n ? 'true' : 'false',
-      onclick: () => setBars(item, i),
-    })),
-    h('button.chip.small', { type: 'button', class: n === 0 ? 'on' : '', onclick: () => setBars(item, 0) }, 'Out'));
+function canIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 20');
+  svg.setAttribute('class', 'can-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = '<rect x="2" y="3" width="12" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+    + '<ellipse cx="8" cy="3.5" rx="6" ry="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+    + '<line x1="2" y1="8" x2="14" y2="8" stroke="currentColor" stroke-width="1.2"/>';
+  return svg;
 }
 
-/** Todd (2026-12-01): a Bars | Cans / boxes switch on every item, as on the phone. */
-function typeSwitch(item) {
-  const cans = item.count !== null;
-  const pill = (label, on, pick) => h('button.type-pill', {
-    type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', 'aria-label': `${item.name}: ${label}`,
-    onclick: () => { if (!on) setCounted(item, pick); },
-  }, label);
-  return h('span.type-switch', pill('Bars', !cans, false), pill('Cans / boxes', cans, true));
+/** One container's 5-bar gauge: bar b sets b bars of container i. */
+function gauge(item, i, amount, many) {
+  const n = core.containerBars(amount);
+  const what = many ? `${item.name}, container ${i + 1}` : item.name;
+  return h('span.gauge', { role: 'group', 'aria-label': `${what}: ${core.pantryAmountLabel(n)}, ${n} of ${core.PANTRY_BARS} bars` },
+    [1, 2, 3, 4, 5].map((b) => h('button.bar', {
+      type: 'button', class: b <= n ? `on l${n}` : '', title: core.pantryAmountLabel(b),
+      'aria-label': `${many ? `Container ${i + 1}: set` : 'Set'} to ${b} of ${core.PANTRY_BARS} bars (${core.pantryAmountLabel(b)})`, 'aria-pressed': b === n ? 'true' : 'false',
+      onclick: () => setBars(item, i, b),
+    })));
 }
+
+/** Todd (2026-12-01): "show the bars, or show a can with x2 by it, but not the pills". One amount per card: a gauge per
+ * container (an item that is out shows one empty gauge to set), at most 3 with "+N more" (opens the pencil). */
+function amount(item) {
+  if (item.count !== null) return counter(item);
+  const a = core.amountsOf(item);
+  const many = a.length > 1;
+  const shown = a.length ? a.slice(0, MAX_GAUGES) : [0];
+  return h('div.pc-bars', { class: many ? 'many' : '' },
+    many ? h('span.pc-times', h('span', { 'aria-hidden': 'true' }, `×${a.length}`),
+      a.length > MAX_GAUGES ? h('button.pc-more', { type: 'button', onclick: () => editDialog(item), 'aria-label': `${a.length - MAX_GAUGES} more containers of ${item.name}` }, `+${a.length - MAX_GAUGES} more`) : null) : null,
+    h('span.pc-gauges', shown.map((f, i) => gauge(item, i, f, many))));
+}
+const MAX_GAUGES = 3;
 
 /** How many are picked, Move to and Clear; with none picked, how to pick them. */
 function selectionBar(items) {
@@ -119,21 +188,25 @@ function moveTo(list, cat) {
     (id, v) => pushFields(uid(), 'pantry', id, { category: v, updatedAt: Date.now() }));
 }
 
-function row(item) {
-  return selectable(h('li.pantry-row',
-    h('span.pantry-name', item.name, item.note ? h('span.muted.small', ` · ${item.note}`) : null, typeSwitch(item)),
-    gauge(item),
-    h('span.row',
-      item.level === 'LOW' || item.level === 'OUT'
-        ? h('button.btn.small.ghost', { onclick: () => toGrocery(item) }, 'Add to list') : null,
-      h('button.icon', { title: 'Edit', 'aria-label': `Edit ${item.name}`, onclick: () => editDialog(item) }, '✎'),
-      h('button.icon', { title: 'Remove', 'aria-label': `Remove ${item.name}`, onclick: () => remove(item) }, '×'))), sel, item.id);
+/** Todd (2026-12-01): "make the product go all the way across the card, and then do brand smaller below it", and
+ * "Changing the method should be by hitting the pencil". */
+function card(item) {
+  // "Brand · Size" from their own fields (2026-12-01); an item not moved yet shows its note's line as before.
+  const brand = core.detailLine(item);
+  const low = item.level === 'LOW' || item.level === 'OUT';
+  return selectable(h('li.pantry-card', { class: item.level === 'OUT' ? 'out' : '' },
+    h('div.pc-head',
+      h('span.pc-name', { title: item.name }, item.name),
+      h('button.icon.pc-edit', { type: 'button', title: 'Edit', 'aria-label': `Edit ${item.name}`, onclick: () => editDialog(item) }, '✎')),
+    h('div.pc-brand.muted', { title: brand || null }, brand || '\u00a0'),
+    h('div.pc-amount', amount(item),
+      low && core.amountsOf(item).length <= 1 ? h('button.btn.small.ghost.pc-list', { type: 'button', onclick: () => toGrocery(item) }, 'Add to list') : null)), sel, item.id);
 }
 
 function toGrocery(item) {
   let max = 0;
   for (const g of state.grocery.values()) if (Number.isInteger(g.sortOrder) && g.sortOrder > max) max = g.sortOrder;
-  createDoc(space(), 'grocery', newGroceryFields({ name: item.name, sortOrder: max + 1 }))
+  createDoc(space(), 'grocery', newGroceryFields({ name: item.name, sortOrder: max + 1, brand: item.brand }))
     .then(() => toast(`Added ${item.name} to the grocery list`))
     .catch(() => toast("Couldn't add it. Check your connection."));
 }
@@ -142,6 +215,31 @@ function remove(item) {
   deleteDoc(uid(), 'pantry', item.id).then(() => toast(`Removed ${item.name}`, {
     action: 'Undo', onAction: () => pushFields(uid(), 'pantry', item.id, { isDeleted: false }),
   })).catch(() => toast("Couldn't remove it."));
+}
+
+/** "Fix categories" (Todd, 2026-12-01: "do that"): the app's proposal (auto-placed items the guesser now puts elsewhere,
+ *  never a hand-placed one), all ticked; Move saves each as the Edit dialog saves a category. Free, offline. */
+async function fixCategories(items) {
+  const W = core.FixCategoriesWords;
+  const moves = core.proposedCategoryMoves(items);
+  await dialog(moves.length ? W.title(moves.length) : W.menu, (close) => {
+    if (!moves.length) return h('div', h('p', W.none), h('div.row.end', h('button.btn', { onclick: () => close(false) }, 'Done')));
+    const boxes = moves.map((m) => [m, h('input', { type: 'checkbox', checked: true })]);
+    return h('form.form', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const picked = boxes.filter(([, cb]) => cb.checked).map(([m]) => m);
+        if (!picked.length) { close(false); return; }
+        try {
+          for (const m of picked) await pushFields(uid(), 'pantry', m.item.id, { category: m.to, updatedAt: Date.now() });
+          close(true);
+          toast(W.done(picked.length));
+        } catch { toast("Couldn't move them all. Check your connection."); }
+      },
+    },
+    boxes.map(([m, cb]) => h('label.check', cb, W.line(m))),
+    h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, W.cancel), h('button.btn', { type: 'submit' }, W.move)));
+  });
 }
 
 function categorySelect(value) {
@@ -174,27 +272,64 @@ async function addDialog() {
   });
 }
 
+/** The pencil: how it's tracked (Bars / Cans-boxes), rename, category, brand, size, note, the containers (add another,
+ * used up) and delete. Container buttons act at once and close the dialog; Save keeps the rest. Todd (2026-12-01): "have
+ * a field for quantity and another for note": Brand, Size and Note are separate boxes. An item whose size is still at
+ * the start of its note shows it in Size (and the note without it); Save then moves it. */
 async function editDialog(item) {
+  const P = core.PantryPackage;
+  const oldSize = item.quantity ?? P.inNote(item.note)?.amountText ?? '';
+  const oldNote = item.quantity ? (item.note || '') : (P.noteWithout(item.note) || '');
   await dialog(`Edit ${item.name}`, (close) => {
     const name = h('input', { value: item.name, maxlength: 100, 'aria-label': 'Name' });
     const cat = categorySelect(item.category);
-    const note = h('input', { value: item.note || '', maxlength: 200, 'aria-label': 'Note', placeholder: 'e.g. 16 oz jar' });
-    const counted = h('input', { type: 'checkbox', checked: item.count !== null ? true : null });
+    const brand = h('input', { value: item.brand || '', maxlength: 60, 'aria-label': 'Brand', placeholder: "e.g. Lawry's" });
+    const size = h('input', { value: oldSize, maxlength: 30, 'aria-label': 'Size', placeholder: 'e.g. 16 oz' });
+    const note = h('input', { value: oldNote, maxlength: 200, 'aria-label': 'Note', placeholder: 'Anything else' });
+    const counted = item.count !== null;
+    const method = (value, text, on) => h('label.chip.method', { class: on ? 'on' : '' },
+      h('input', { type: 'radio', name: 'pantry-method', value, checked: on ? true : null,
+        onchange: (e) => { for (const l of e.target.closest('.methods').querySelectorAll('label')) l.classList.toggle('on', l.contains(e.target)); } }), text);
+    const methods = h('div.chips.small.methods', { role: 'radiogroup', 'aria-label': "How it's tracked" },
+      method('bars', 'Bars', !counted), method('cans', 'Cans / boxes', counted));
+    const act = (next, restock) => { saveAmount(item, next, restock); close(true); };
+    const a = core.amountsOf(item);
+    const containers = counted ? null : h('div.pc-containers',
+      h('h3', a.length > 1 ? `Containers ×${a.length}` : 'Container'),
+      a.length ? h('ul.plain', a.map((f, i) => h('li.row.between',
+        h('span', `${a.length > 1 ? `Container ${i + 1}: ` : ''}${core.pantryAmountLabel(core.containerBars(f))}`),
+        h('button.btn.small.ghost', { type: 'button', onclick: () => act(core.usedUpContainer(item, i), false) }, 'Used up')))) : h('p.muted.small', 'Out.'),
+      h('button.btn.small', { type: 'button', onclick: () => {
+        const next = core.addContainer(item);
+        act(next, true);
+        toast(a.length ? `${item.name}: now ×${core.amountsOf(next).length}` : `${item.name}: full`);
+      } }, 'Add another container'));
     return h('form.form', {
       onsubmit: async (e) => {
         e.preventDefault();
         const n = name.value.trim();
         if (!n) { name.focus(); return; }
+        // The size is what cooking takes from ("500 g", "16 oz"); anything else can't be read, so it goes in the note.
+        const s = size.value.trim();
+        const pack = s ? P.typed(s) : null;
+        if (s && !pack) { toast('Size: like 500 g, 1 l or 16 oz.'); size.focus(); return; }
+        const quantity = !s ? null : s === oldSize ? s : pack.amountText;
+        const wantCans = methods.querySelector('input:checked')?.value === 'cans';
         try {
-          await pushFields(uid(), 'pantry', item.id, { name: n, category: cat.value, note: note.value.trim() || null, updatedAt: Date.now() });
-          if (counted.checked !== (item.count !== null)) setCounted(item, counted.checked);
+          await pushFields(uid(), 'pantry', item.id, {
+            name: n, category: cat.value, brand: brand.value.replace(/\s+/g, ' ').trim() || null, quantity, note: note.value.trim() || null, updatedAt: Date.now(),
+          });
+          if (wantCans !== counted) setCounted(item, wantCans);
           close(true);
         } catch { toast("Couldn't save it. Check your connection."); }
       },
     },
-    h('label', 'Name', name), h('label', 'Category', cat), h('label', 'Note', note),
-    h('label.check', counted, 'Count it (cans, boxes) instead of bars'),
-    h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save')));
+    h('div', h('span.muted.small', "How it's tracked"), methods),
+    h('label', 'Name', name), h('label', 'Category', cat), h('div.row.wrap', h('label', 'Brand', brand), h('label', 'Size', size)), h('label', 'Note', note),
+    containers,
+    h('div.row.between',
+      h('button.btn.ghost.danger', { type: 'button', onclick: () => { close(false); remove(item); } }, 'Delete'),
+      h('span.row', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save'))));
   });
 }
 
@@ -238,21 +373,4 @@ function starterPanel(items) {
     h('div.row.between',
       h('button.btn.small.ghost', { type: 'button', onclick: () => { ui.more = !ui.more; rerender(); } }, ui.more ? 'Fewer options' : 'More options'),
       go));
-}
-
-/** "You can make": ready now, then a thing or two short (the app's WhatCanIMake). */
-function canMakePanel(items) {
-  const matches = core.WhatCanIMake.of(recipeList(), items, core.WhatCanIMake.almostMissing);
-  const ready = matches.filter((m) => !m.missing.length).slice(0, 24);
-  const almost = matches.filter((m) => m.missing.length).slice(0, 24);
-  if (!ready.length && !almost.length) {
-    return h('section.panel.wide', h('h2', 'You can make'),
-      h('p.muted', recipeList().length ? 'Nothing yet: none of your recipes are covered by your pantry, even a thing or two short.' : 'Add some recipes and this shows which ones your pantry covers.'));
-  }
-  const link = (m, extra) => h('li', h('a', { href: `#/recipe/${encodeURIComponent(m.recipe.id)}` }, m.recipe.title || 'Untitled'),
-    extra ? h('span.muted.small', ` · ${extra}`) : null);
-  return h('section.panel.wide',
-    h('h2', 'You can make'),
-    ready.length ? [h('h3', `Ready to cook (${ready.length})`), h('ul.can-make', ready.map((m) => link(m, m.low.length ? `low on ${m.low.join(', ').toLowerCase()}` : null)))] : null,
-    almost.length ? [h('h3', 'A thing or two short'), h('ul.can-make', almost.map((m) => link(m, core.missingLine(m.missing))))] : null);
 }

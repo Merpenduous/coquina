@@ -511,6 +511,42 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal(await read(`${F}/familyBox/${pie}`), null);
     });
 
+    // Todd (2026-12-01): "tidy up needs to have a flag on every recipe for what's been done".
+    it('markFamilyBoxTidy: the adder or the owner flags; flags add up, survive edits, come back in the export', async () => {
+      await seedFamily(); // ann owns, bob is a member
+      await seed(async (f) => {
+        await updateDoc(doc(f, F), { memberUids: ['ann', 'bob', 'cat'], 'members.cat': member('Cat') });
+        await setDoc(doc(f, 'familyMembers/cat'), { familyId: 'f1' });
+      });
+      // An add brings the adder's own flags (kept beside the fields, never in them).
+      const add = await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Stew', tidy: { simplify: 7 } }, tidy: { cleanup: 5, bogus: 1 } }] }, { uid: 'ann' });
+      const id = add.body.result.results[0].id;
+      let stored = await read(`${F}/familyBox/${id}`);
+      assert.deepEqual(stored.tidy, { cleanup: 5 });
+      assert.equal(stored.fields.tidy, undefined);
+      // The owner flags more: merged, the earlier tool kept.
+      const ok = await callCallable('markFamilyBoxTidy', { marks: [{ id, tidy: { organize: 6 } }] }, { uid: 'ann' });
+      assert.deepEqual(ok.body.result, { marked: 1, refused: 0, gone: 0 });
+      // Someone who may not change it (cat), and a recipe that isn't there: not flagged, the call still answers.
+      const cat = await callCallable('markFamilyBoxTidy', { marks: [{ id, tidy: { simplify: 9 } }, { id: 'f'.repeat(24), tidy: { cleanup: 1 } }] }, { uid: 'cat' });
+      assert.deepEqual(cat.body.result, { marked: 0, refused: 1, gone: 1 });
+      // An edit keeps the flags (Todd: "don't have editing a recipe count as new again").
+      await callCallable('updateFamilyBoxRecipe', { id, fields: { title: 'Better stew' } }, { uid: 'ann' });
+      stored = await read(`${F}/familyBox/${id}`);
+      assert.deepEqual(stored.tidy, { cleanup: 5, organize: 6 });
+      const page = await callCallable('familyBoxExport', {}, { uid: 'bob' });
+      assert.deepEqual(page.body.result.recipes.find((r) => r.id === id).tidy, { cleanup: 5, organize: 6 });
+      // A member's add waits for the owner with its flags, and they land on approval.
+      const pie = (await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Pie' }, tidy: { organize: 3 } }] }, { uid: 'bob' })).body.result.results[0].id;
+      await callCallable('decideFamilyBoxPending', { all: true, approve: true }, { uid: 'ann' });
+      assert.deepEqual((await read(`${F}/familyBox/${pie}`)).tidy, { organize: 3 });
+      // Bob (the adder) may flag his own; a malformed call is refused.
+      assert.deepEqual((await callCallable('markFamilyBoxTidy', { marks: [{ id: pie, tidy: { cleanup: 4 } }] }, { uid: 'bob' })).body.result, { marked: 1, refused: 0, gone: 0 });
+      assert.equal((await callCallable('markFamilyBoxTidy', { marks: [] }, { uid: 'bob' })).body.error?.status, 'INVALID_ARGUMENT');
+      // Nobody reads the box doc directly (still server only).
+      assert.deepEqual((await read(`${F}/familyBox/${pie}`)).tidy, { organize: 3, cleanup: 4 });
+    });
+
     it('family box index written before the current version is rebuilt from the box on the next write', async () => {
       await seedFamily();
       const old = (await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Old', ingredients: [{ name: 'leek' }] } }] }, { uid: 'ann' })).body.result.results[0].id;

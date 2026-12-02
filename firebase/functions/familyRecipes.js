@@ -19,6 +19,14 @@
 //   removeFromFamilyBox({familyId?, ids})                          the member who added it, or the family's owner
 //   familyBoxRecipe({familyId?, id, photo?})                       any member -> {recipe, addedBy, addedByName, photo?}
 //
+//   markFamilyBoxTidy({familyId?, marks: [{id, tidy}]})           Tidy up's flags (Todd, 2026-12-01: "tidy up needs to
+//        have a flag on every recipe for what's been done. We don't want people accidentally re-running 10000 recipes
+//        over and over again"): which Tidy up tools already ran on each recipe, kept on the recipe as `tidy` {cleanup,
+//        organize, simplify, simplify_aggressive, simplify_further: epoch ms}, beside `fields` (never in them). The same
+//        people who may change a recipe may flag it; flags only ever add up (a tool once done stays done, edited or
+//        not). ≤ TIDY_MAX a call -> {marked, refused, gone}. familyBoxExport hands the flags out with each recipe, and an
+//        add brings the adder's own flags along (`tidy` beside `fields`).
+//
 //   updateFamilyBoxRecipe({familyId?, id, fields})                 the member who added it, or the owner: edits it in
 //        place (same id). The owner's edit goes straight in; the adder's waits for the owner like an add (pending with
 //        edit: true), since the owner approves everything that moves in. -> {id, outcome: 'updated' | 'pending'}
@@ -60,8 +68,12 @@ const MAX_NAMES = 60; // was 20: Have everything and the Ingredient chip need ev
 const PHOTO_REF = /^users\/([A-Za-z0-9_-]{1,128})\/recipes\/([A-Za-z0-9_-]{1,128})\/([0-9a-f]{32})\.jpg$/;
 const MAX_PHOTO_BYTES = 512 * 1024;
 // The adder's own marks never go to the family (same list as familyBox.js).
+// `tidy` (2026-12-01) is the recipe's own Tidy up flags: the box keeps its own beside `fields` (markFamilyBoxTidy).
 const PRIVATE_FIELDS = ['id', '_ts', '_m', 'isDeleted', 'photoRef', 'favorite', 'rating', 'easeRating', 'cookedCount',
-  'makeSecondsTotal', 'makeTimedCount', 'boxId', 'notes'];
+  'makeSecondsTotal', 'makeTimedCount', 'boxId', 'notes', 'tidy'];
+const TIDY_TOOLS = ['cleanup', 'organize', 'simplify', 'simplify_aggressive', 'simplify_further'];
+const TIDY_MAX = 200;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const inEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
 const callOpts = { region: REGION, enforceAppCheck: AI_ENFORCE_APP_CHECK && !inEmulator, cors: WEB_ORIGINS, timeoutSeconds: 120 };
@@ -110,6 +122,17 @@ function cleanFields(fields) {
   out.title = out.title.trim().slice(0, 200);
   if (Buffer.byteLength(JSON.stringify(out)) > MAX_FIELDS_BYTES) return null;
   return out;
+}
+
+/** Pure: Tidy up's flags as a phone sends them -> {tool: epoch ms} with only the known tools and sane times (none: null). */
+function cleanTidy(v, now = Date.now()) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const t of TIDY_TOOLS) {
+    const x = v[t];
+    if (typeof x === 'number' && Number.isFinite(x) && x > 0 && x <= now + DAY_MS) out[t] = Math.trunc(x);
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /** Pure: a base64 JPEG sent with a recipe, as bytes; null when it isn't one or is too big. */
@@ -244,7 +267,7 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
     const fp = fingerprintOf(fields);
     const id = idOf(fp);
     order.push(id);
-    if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true, photoJpeg: typeof r.photoJpeg === 'string' ? r.photoJpeg : null, fromBox: fromBoxOf(r && r.fromBox) });
+    if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true, photoJpeg: typeof r.photoJpeg === 'string' ? r.photoJpeg : null, fromBox: fromBoxOf(r && r.fromBox), tidy: cleanTidy(r && r.tidy) });
   }
   // Photos first (best effort): the adder's own backed-up photo, copied inside the bucket.
   const photos = new Map();
@@ -317,6 +340,7 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
         }
         const pend = { fields: w.fields, fp: w.fp, submittedBy: uid, submittedByName: name, submittedAt: Date.now(), move: w.move };
         if (photos.get(id)) pend.photoPath = photos.get(id);
+        if (w.tidy) pend.tidy = w.tidy;
         writes.push([pendRefs[k], pend, false]);
         out.pending++;
         outcome.set(id, 'pending');
@@ -324,6 +348,8 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
       }
       const doc = { fields: w.fields, fp: w.fp, addedBy: uid, addedByName: name, updatedAt: Date.now() };
       if (photoPath) doc.photoPath = photoPath;
+      // Flags only add up: merged into what the box has (set with merge merges the map key by key).
+      if (w.tidy) doc.tidy = w.tidy;
       if (!s.exists) { doc.addedAt = Date.now(); out.added++; } else out.updated++;
       outcome.set(id, s.exists ? 'updated' : 'added');
       writes.push([refs[k], doc, s.exists]);
@@ -505,6 +531,8 @@ const decideFamilyBoxPending = onCall(callOpts, async (request) => {
       const addedByName = isEdit ? (b.get('addedByName') || 'Member') : (p.get('submittedByName') || 'Member');
       const doc = { fields, fp: p.get('fp'), addedBy, addedByName, updatedAt: Date.now(), approvedBy: uid };
       if (photoPath) doc.photoPath = photoPath;
+      const tidy = cleanTidy(p.get('tidy'));
+      if (tidy) doc.tidy = tidy;
       if (!b.exists) doc.addedAt = Date.now();
       sets.push([bRefs[k], doc, b.exists]);
       change.set(ids[k], entryOf(ids[k], fields, addedBy, !!photoPath, b.exists ? b.get('addedAt') : doc.addedAt));
@@ -563,6 +591,43 @@ const updateFamilyBoxRecipe = onCall(callOpts, async (request) => {
   });
 });
 
+/** Pure: the marks a markFamilyBoxTidy call may make ({id, tidy} with a box id and at least one known tool; one per id,
+ * flags of a repeated id together), or null when the call itself is malformed. */
+function tidyMarksOf(data, now = Date.now()) {
+  const list = (data || {}).marks;
+  if (!Array.isArray(list) || list.length === 0 || list.length > TIDY_MAX) return null;
+  const out = new Map();
+  for (const m of list) {
+    const id = m && typeof m.id === 'string' && /^[0-9a-f]{24}$/.test(m.id) ? m.id : null;
+    const tidy = cleanTidy(m && m.tidy, now);
+    if (id && tidy) out.set(id, { ...(out.get(id) || {}), ...tidy });
+  }
+  return out;
+}
+
+const markFamilyBoxTidy = onCall(callOpts, async (request) => {
+  const { uid, family, ref: famRef } = await familyOf(request);
+  const marks = tidyMarksOf(request.data);
+  if (!marks) throw new HttpsError('invalid-argument', `Send 1 to ${TIDY_MAX} recipes at a time.`);
+  if (marks.size === 0) return { marked: 0, refused: 0, gone: 0 };
+  const { familyOwner } = require('./families');
+  const ownerUid = familyOwner(family);
+  return db().runTransaction(async (tx) => {
+    const ids = [...marks.keys()];
+    const snaps = await tx.getAll(...ids.map((id) => famRef.collection(BOX).doc(id)));
+    const out = { marked: 0, refused: 0, gone: 0 };
+    snaps.forEach((s, k) => {
+      if (!s.exists) { out.gone++; return; }
+      // The same people who may change it (decideEdit): its adder, or the owner.
+      if (!decideEdit({ family, uid, addedBy: s.get('addedBy'), ownerUid }).ok) { out.refused++; return; }
+      // Merged key by key: a tool once flagged stays flagged; only `tidy` changes (not updatedAt, not the index).
+      tx.set(s.ref, { tidy: marks.get(ids[k]) }, { merge: true });
+      out.marked++;
+    });
+    return out;
+  });
+});
+
 const EXPORT_PAGE = 200;
 const familyBoxExport = onCall(callOpts, async (request) => {
   const { ref: famRef } = await familyOf(request);
@@ -570,7 +635,10 @@ const familyBoxExport = onCall(callOpts, async (request) => {
   let q = famRef.collection(BOX).orderBy('__name__').limit(EXPORT_PAGE);
   if (typeof after === 'string' && /^[0-9a-f]{24}$/.test(after)) q = q.startAfter(after);
   const snap = await q.get();
-  const recipes = snap.docs.map((d) => ({ id: d.id, fields: d.get('fields') }));
+  const recipes = snap.docs.map((d) => {
+    const tidy = cleanTidy(d.get('tidy'));
+    return tidy ? { id: d.id, fields: d.get('fields'), tidy } : { id: d.id, fields: d.get('fields') };
+  });
   return { recipes, next: snap.size === EXPORT_PAGE ? snap.docs[snap.size - 1].id : null };
 });
 
@@ -581,7 +649,7 @@ async function deleteFamilyBoxPhotos(fid) {
 }
 
 module.exports = {
-  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
+  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
   visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
   fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, MAX_NAMES, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };

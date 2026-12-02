@@ -1,12 +1,16 @@
 // The Pantry page's logic is the phone app's own (coquina-app packages/core/src/pantry, resolved by build.mjs like
-// Import a file): grouping and search, the herb and spice starter, and "You can make". Loaded as its own chunk the first
-// time the Pantry page opens.
-import { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, missingLine } from '@coquina/core-src/pantry/pantryScreen';
+// Import a file): grouping and search, the herb and spice starter, and WhatCanIMake for the recipe box's "Have
+// everything" filter (the Pantry page's own "You can make" panel went, Todd 2026-12-01). Loaded as its own chunk the
+// first time the Pantry page opens.
+import { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, proposedCategoryMoves, FixCategoriesWords } from '@coquina/core-src/pantry/pantryScreen';
 import { SpiceStarter, rackExtras } from '@coquina/core-src/pantry/logic';
 import { WhatCanIMake } from '@coquina/core-src/pantry/whatCanIMake';
 import { pantryItem, topFraction, levelOfFraction } from '@coquina/core-src/model/models';
+import { PantryPackage } from '@coquina/core-src/pantry/package';
+import { reconcileContainers, textField } from './pantry_containers.js';
 
-export { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, missingLine, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
+export * from './pantry_containers.js';
+export { PantryPackage, pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, proposedCategoryMoves, FixCategoriesWords, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
 
 // The five-bar gauge, the same as the app's (coquina-app models.ts pantryBars / barsFraction and pantryScreen.ts
 // PANTRY_AMOUNTS). Written out here because coquina-core.ref predates them; use the core's once the ref moves past.
@@ -53,26 +57,45 @@ function reconcileCount(count, level) {
 
 /** A synced pantry doc as the app's PantryItem (missing fields take the app's defaults), with its count (null = bars). */
 export function asPantryItem(d) {
-  const p = pantryItem(d.id, String(d.name || ''), {
+  // brand and quantity (2026-12-01) are read here: the pinned core's pantryItem doesn't know them yet.
+  const extra = { brand: textField(d.brand), quantity: textField(d.quantity) };
+  const p0 = pantryItem(d.id, String(d.name || ''), {
     category: d.category || 'OTHER', level: d.level || 'FULL', note: d.note ?? null,
     usesSinceRestock: Number.isInteger(d.usesSinceRestock) ? d.usesSinceRestock : 0,
     updatedAt: Number(d.updatedAt) || 0,
     fraction: typeof d.fraction === 'number' ? d.fraction : undefined,
   });
-  if (typeof d.count !== 'number') return { ...p, count: null };
+  const p = { ...p0, ...extra };
+  if (typeof d.count !== 'number') {
+    // As the app's reconciled(): a fraction outside its level's bucket loses to the level (as pantryBars reads it), then
+    // any containers follow (an older phone's change goes into them).
+    const f = clamp3(p.fraction);
+    const fraction = levelOfFraction(f) === p.level ? f : topFraction(p.level);
+    const containers = containersOf(d.containers);
+    return containers ? reconcileContainers({ ...p, count: null, containers, fraction }) : { ...p, count: null, containers: null, fraction };
+  }
   const count = reconcileCount(d.count, p.level);
   const level = levelOfCount(count);
-  return { ...p, count, level, fraction: topFraction(level) };
+  return { ...p, count, level, fraction: topFraction(level), containers: null };
+}
+
+/** The synced `containers` (2026-12-01), read leniently: anything but a list of numbers is one container (null). */
+function containersOf(v) {
+  return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? v : null;
 }
 
 /** Every field of a new pantry doc: the app's sync form (PantryItem.toJson(encodeDefaults: true)) minus id, plus
  *  isDeleted. Written out here rather than through pantryItemToJson, whose fraction is a KDouble wrapper for exact
  *  kotlinx text, not a plain number Firestore can store. */
 export function newPantryFields(p) {
-  return {
+  const f = {
     name: p.name, category: p.category, level: p.level, note: p.note, usesSinceRestock: p.usesSinceRestock,
     updatedAt: p.updatedAt, fraction: p.fraction, isDeleted: false,
   };
+  // Written only when set, as the phone's pantryItemToJson (2026-12-01).
+  if (p.brand) f.brand = p.brand;
+  if (p.quantity) f.quantity = p.quantity;
+  return f;
 }
 
 /** A new pantry item from the Add form (category guessed the app's way when none is picked), with that many bars. */
@@ -82,3 +105,6 @@ export function makePantryItem(id, name, category, bars, now) {
   const fraction = barsFraction(bars);
   return pantryItem(id, clean, { category: category || SpiceStarter.categoryOf(clean), level: levelOfFraction(fraction), fraction, updatedAt: now });
 }
+
+/** "Count it": one each for several containers, one if there is any, none if it is out. */
+export const countedFields = (p) => countFields(p.level === 'OUT' ? 0 : (p.containers?.length ?? 0) > 1 ? p.containers.length : 1);

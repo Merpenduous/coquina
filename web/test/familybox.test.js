@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  familyBoxItems, familyBoxMembers, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+  familyBoxItems, familyBoxMembers, boxCountsByAdder, sharedCountsByOwner, memberRecipeCountText, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
   groupMarkKey, votesFrom, groupAverage, groupOthers,
 } from '../src/family_box.js';
 import { newRecipeFields } from '../src/model.js';
@@ -72,4 +72,13 @@ test('a group recipe: votes from the ratings docs, average, and everyone else by
     { uid: 'ann', name: 'Ann', rating: 5, easeRating: 1, favorite: false },
     { uid: 'cat', name: 'Cat', rating: null, easeRating: 4, favorite: true },
   ]);
+});
+
+test('member recipe counts: by who added each box recipe (de-duplicated, blank titles skipped) or who shared it', () => {
+  const c = boxCountsByAdder(parts);
+  assert.deepEqual([...c.entries()].sort(), [['ann', 1], ['bob', 1], ['gone', 1]]);
+  assert.equal(boxCountsByAdder([]).size, 0);
+  const s = sharedCountsByOwner([{ ownerUid: 'ann' }, { ownerUid: 'ann' }, { ownerUid: 'bob' }, {}, null]);
+  assert.deepEqual([s.get('ann'), s.get('bob'), s.get('cat')], [2, 1, undefined]);
+  assert.deepEqual([0, 1, 12].map(memberRecipeCountText), ['No recipes yet', '1 recipe', '12 recipes']);
 });
