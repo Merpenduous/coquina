@@ -962,7 +962,31 @@ const cleanFeedbackImages = onSchedule({ schedule: '30 3 * * *', timeZone: 'Amer
   console.log('feedback images cleanup', JSON.stringify(counts));
 });
 
+// ------------------------------------------------------------- Photo thumbnails (Todd, 2026-12-02: ready for scale)
+// Every recipe, cook and family/friend box photo gets a 384 px and a 768 px WebP next to it (lib/photoThumbs.js), so
+// grids download about a tenth of the bytes and the recipe page about a third. Fires for every object written to the
+// default bucket (us-central1, like these functions) and returns at once for anything that is not an original photo.
+// maxInstances bounds the cost of a burst; a photo missed then is caught by tools/backfill-photo-thumbs.js, and the
+// clients show the original meanwhile. Admin SDK, so the storage rules do not apply to what it writes.
+const { onObjectFinalized, onObjectDeleted } = require('firebase-functions/v2/storage');
+const photoThumbs = require('./lib/photoThumbs');
+const photoThumbnails = onObjectFinalized({ region: REGION, memory: '512MiB', cpu: 1, concurrency: 8, maxInstances: 10,
+  timeoutSeconds: 60 }, async (event) => {
+  const o = event.data || {};
+  if (!photoThumbs.originalOf(o.name)) return;
+  const sharp = require('sharp');
+  const r = await photoThumbs.makeThumbnails(getStorage().bucket(o.bucket), o, { sharp });
+  if (r.skipped && r.skipped !== 'already there') console.log('photo thumbnails skipped', r.skipped);
+});
+// An original deleted (the app's 30-day clean-up, a family box removal): its thumbnails go too.
+const photoThumbnailsCleanup = onObjectDeleted({ region: REGION, memory: '256MiB', maxInstances: 5, timeoutSeconds: 60 },
+  async (event) => {
+    const o = event.data || {};
+    if (!photoThumbs.originalOf(o.name)) return;
+    await photoThumbs.deleteThumbnails(getStorage().bucket(o.bucket), o.name);
+  });
+
 module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
-  stopBilling, onFamilyGroceryAdded, speak };
+  stopBilling, onFamilyGroceryAdded, speak, photoThumbnails, photoThumbnailsCleanup };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

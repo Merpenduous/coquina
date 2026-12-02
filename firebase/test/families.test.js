@@ -506,6 +506,39 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal((await read(`families/${cg}/familyBox/${id}`)).photoPath, undefined);
     });
 
+    // Photos ready for scale (2026-12-02): size asks for the server's WebP thumbnail (made by the photoThumbnails
+    // trigger); without size, every app and website from before gets exactly the original JPEG, as always.
+    it('familyBoxPhotos: a thumbnail when asked for one and made, the original otherwise', { skip: process.env.FIREBASE_STORAGE_EMULATOR_HOST ? false : 'no storage emulator' }, async () => {
+      await seedFamily();
+      const sharp = require(require.resolve('sharp', { paths: [require('node:path').join(__dirname, '..', 'functions')] }));
+      const real = await sharp({ create: { width: 1200, height: 900, channels: 3, background: { r: 180, g: 90, b: 30 } } }).jpeg().toBuffer();
+      const jpg = real.toString('base64');
+      const add = await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Photo chili' }, photoJpeg: jpg }] }, { uid: 'ann' });
+      const id = add.body.result.results[0].id;
+      assert.equal(add.body.result.results[0].outcome, 'added');
+      const before = await callCallable('familyBoxPhotos', { ids: [id] }, { uid: 'bob' });
+      assert.deepEqual(Object.keys(before.body.result.photos[id]).sort(), ['b', 'h']);
+      assert.equal(before.body.result.photos[id].b, jpg);
+      let small = null;
+      for (let i = 0; i < 120 && !(small && small.z); i++) {
+        small = (await callCallable('familyBoxPhotos', { ids: [id], size: 'small' }, { uid: 'bob' })).body.result.photos[id];
+        if (!small.z) await new Promise((r) => setTimeout(r, 250));
+      }
+      assert.equal(small.z, 'small', 'the trigger made the thumbnail');
+      assert.equal(small.t, 'image/webp');
+      assert.equal(small.h, before.body.result.photos[id].h);
+      const sb = Buffer.from(small.b, 'base64');
+      assert.equal(sb.subarray(8, 12).toString('latin1'), 'WEBP');
+      assert.ok(sb.length < real.length / 3, 'much smaller than the original');
+      const medium = (await callCallable('familyBoxPhotos', { ids: [id], size: 'medium' }, { uid: 'bob' })).body.result.photos[id];
+      assert.equal(medium.z, 'medium');
+      // An unknown size is the original, and so is no size, still.
+      assert.equal((await callCallable('familyBoxPhotos', { ids: [id], size: 'huge' }, { uid: 'bob' })).body.result.photos[id].b, jpg);
+      assert.equal((await callCallable('familyBoxPhotos', { ids: [id] }, { uid: 'bob' })).body.result.photos[id].b, jpg);
+      // Not a member: nothing, as before.
+      assert.equal((await callCallable('familyBoxPhotos', { familyId: 'f1', ids: [id], size: 'small' }, { uid: 'zed' })).body.error?.status !== undefined, true);
+    });
+
     // Todd (2026-12-02): "pulls into or from your own box should pull flags and everything as-is (keep original, keep
     // changes)". The original steps, the simplified ones and the Tidy up flags travel with every copy.
     it('a copy carries everything as-is: the pull hands out the flags, a copy from another box brings that box\'s', async () => {

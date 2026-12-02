@@ -2,7 +2,7 @@
 // (Todd, 2026-11-30): the list comes from the meal plan.
 import { h, add, letterTile, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid, inFamilySpace, hiddenFeatures } from '../store.js';
-import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
+import { photoSourcesOf, pushFields, deleteDoc } from '../firebase.js';
 import {
   amountText, minutesText, totalMinutes, scaleAmount, mergeIngredients, mergeSteps, ingredientsToText, stepsToText,
   webLink,
@@ -107,9 +107,10 @@ export function recipePage(main, r, host) {
   let photo = host?.photo || null;
   if (!photo) {
     const box = h('div.hero-photo', letterTile(r.title));
-    photoUrlOf(r).then((url) => {
-      if (!url) return;
-      const i = h('img', { src: url, alt: '', referrerpolicy: 'no-referrer' });
+    // The medium thumbnail (or the original on a large, sharp screen; srcset), not always the original (2026-12-02).
+    photoSourcesOf(r, 'page').then((got) => {
+      if (!got) return;
+      const i = h('img', { src: got.src, srcset: got.srcset, sizes: got.sizes, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' });
       i.onload = () => box.replaceChildren(i);
     });
     photo = box;

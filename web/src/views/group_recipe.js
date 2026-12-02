@@ -100,7 +100,7 @@ export function renderGroupRecipe(main, g, id, recipes, recipesLoaded, copyTo) {
   const copyBtn = h('button.btn.ghost', { type: 'button', onclick: () => copyTo(r0) }, 'Copy to…');
   recipePage(main, r, {
     back,
-    photo: photoInto(h('div.hero-photo'), r, { lazy: false }),
+    photo: photoInto(h('div.hero-photo'), r, { lazy: false, use: 'page' }),
     byline: isMine ? `You shared this in ${groupName}.` : `Shared by ${r0.ownerName || 'a member'} in ${groupName}.`,
     ratingNote: avg === null ? 'Your stars are your vote in the group. No votes yet.' : `Your stars are your vote in the group. Group average ${avg.toFixed(1)}.`,
     setMarks,
