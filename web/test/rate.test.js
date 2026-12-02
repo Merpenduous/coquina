@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
 import { foodCourtWrite, familyWish, wishWaiting } from '../src/rate_writes.js';
 import { fromRate } from '../src/sounds_good.js';
+import { recipeSnapshot } from '../src/model.js';
 
 const web = join(dirname(fileURLToPath(import.meta.url)), '..');
 const coreDir = [process.env.COQUINA_CORE_DIR, join(web, '.core', 'packages', 'core'), join(web, '..', '..', 'coquina-app', 'packages', 'core')]
@@ -251,7 +252,10 @@ test('the family\'s Sounds good is the app\'s meal wish (FamilyService.wish), on
   assert.equal(id, 'ID');
   assert.deepEqual(w.wish, { ...rest, isDeleted: false });
   assert.equal(w.recipeId, 'r1');
-  assert.deepEqual(w.snapshot, { title: 'Leek soup', ingredients: ['2 leeks'], steps: ['Cook.'], servings: 4 });
+  // The snapshot is the recipe page's own (model.js recipeSnapshot), so every member can open and plan it.
+  assert.deepEqual(w.snapshot, recipeSnapshot(recipe));
+  assert.equal(w.snapshot.title, 'Leek soup');
+  assert.deepEqual(w.snapshot.ingredients, ['2 leeks']);
   // A second thumbs up while one waits adds nothing; once it is on a day, a new one can wait.
   const waiting = [{ recipeId: 'r1', wishedBy: 'u1', plannedFor: null }];
   assert.equal(wishWaiting(waiting, 'r1', 'u1'), true);

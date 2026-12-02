@@ -116,3 +116,30 @@ test('tidyMarksOf: box ids only, flags of a repeated id together, at most TIDY_M
 test("cleanFields keeps a recipe's own tidy flags out of the family copy's fields", () => {
   assert.deepEqual(R.cleanFields({ title: 'Soup', tidy: { cleanup: 1 } }), { title: 'Soup' });
 });
+
+// Todd (2026-12-02): "pulls into or from your own box should pull flags and everything as-is (keep original, keep
+// changes)". A copy into a box keeps every recipe field, the original steps beside the simplified ones included, and
+// the box hands its flags out with the recipe.
+test('cleanFields keeps the recipe as it stands: the original steps, the simplified ones and every edit', () => {
+  const fields = {
+    title: 'Soup', description: 'Edited by hand', ingredients: [{ raw: '1 onion', name: 'onion' }],
+    steps: [{ text: 'Chop the onion.' }, { text: 'Simmer for 20 minutes.' }], simplifiedSteps: [{ text: 'Chop and simmer.' }],
+    tags: ['quick'], courses: ['DINNER'], protein: 'Chicken', servings: 4, yieldText: '4 bowls', sourceUrl: 'https://x.com/soup',
+    sourceName: 'X', prepMinutes: 5, cookMinutes: 20, totalMinutes: 25, photo: 'https://x.com/soup.jpg', createdAt: 1, updatedAt: 2,
+  };
+  assert.deepEqual(R.cleanFields({ ...fields, tidy: { cleanup: 5 }, rating: 5, favorite: true, notes: 'mine' }), fields);
+});
+
+test('boxRecipeOut hands out the flags with the recipe (none: no tidy key)', () => {
+  const fields = { title: 'Soup', simplifiedSteps: [{ text: 'Go.' }] };
+  assert.deepEqual(R.boxRecipeOut({ fields, addedBy: 'u1', addedByName: 'Ann', tidy: { cleanup: 5, organize: 7, junk: 1 } }),
+    { recipe: fields, addedBy: 'u1', addedByName: 'Ann', tidy: { cleanup: 5, organize: 7 } });
+  assert.deepEqual(R.boxRecipeOut({ fields }), { recipe: fields, addedBy: null, addedByName: null });
+});
+
+test('mergeTidy: a tool done in either is done, the later time kept', () => {
+  assert.deepEqual(R.mergeTidy({ cleanup: 5 }, { cleanup: 9, organize: 3 }), { cleanup: 9, organize: 3 });
+  assert.deepEqual(R.mergeTidy(null, { simplify: 2 }), { simplify: 2 });
+  assert.deepEqual(R.mergeTidy({ simplify: 2 }, undefined), { simplify: 2 });
+  assert.equal(R.mergeTidy(null, {}), null);
+});
