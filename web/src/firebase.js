@@ -15,7 +15,7 @@ import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, 
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } from 'firebase/app-check';
-import { stampedWrite, newId, isLive, withCopyAt } from './model.js';
+import { stampedWrite, newId, isLive, withCopyAt, tombstoneSpecFor, tombstoneWrite, contentOf } from './model.js';
 import { SyncClock, feedClock, modifiedMillis } from './sync_clock.js';
 import { votesFrom } from './family_box.js';
 import { foodCourtWrite } from './rate_writes.js';
@@ -292,7 +292,9 @@ export function onLocalMode(fn) { localModeListeners.add(fn); }
 function pushLocal(uid, segment, id, fields) {
   const docs = readLocal(uid, segment);
   const current = docs[id] || cloudCopies.get(`users/${uid}/${segment}`)?.get(id) || null;
-  const next = applyLocal(current, fields, syncClock.tick());
+  const path = `users/${uid}/${segment}/${id}`;
+  if (fields[DELETED_FIELD] === true && current) rememberCleared(path, contentOf(current, tombstoneSpecFor(`users/${uid}/${segment}`)));
+  const next = applyLocal(current, fields, syncClock.tick(), tombstoneSpecFor(`users/${uid}/${segment}`));
   if (!next) return null;
   writeLocal(uid, segment, { ...docs, [id]: next });
   return next;
@@ -349,20 +351,30 @@ export function watchDoc(path, onChange, onError) {
  * Writes [fields] to {base}/{segment}/{id} the way the phone does: one transaction that reads the document, stamps
  * each changed field in `_ts`, and sets only those with merge (FirestoreFieldSync.push).
  */
-export async function pushFields(owner, segment, id, fields) {
-  const personal = personalGated(`${basePath(owner)}/${segment}`);
+export async function pushFields(owner, segment, id, fieldsAsked) {
+  const colPath = `${basePath(owner)}/${segment}`;
+  const path = `${colPath}/${id}`;
+  // Undo right after a delete ({isDeleted: false}): the delete cleared the content, so it comes back with the flag.
+  const fields = fieldsAsked[DELETED_FIELD] === false && recentlyCleared.has(path)
+    ? { ...recentlyCleared.get(path), ...fieldsAsked } : fieldsAsked;
+  const personal = personalGated(colPath);
   if (personal && personal.uid === localUid) return pushLocal(personal.uid, segment, id, fields);
-  const ref = doc(db, `${basePath(owner)}/${segment}/${id}`);
-  const docPath = `${basePath(owner)}/${segment}/${id}`;
-  const delta = DELTA_SYNCED.test(`${basePath(owner)}/${segment}`);
+  const ref = doc(db, path);
+  const docPath = path;
+  const delta = DELTA_SYNCED.test(colPath);
+  // A delete (privacy, 2026-12-02): the tombstone keeps no content (model.js tombstoneWrite), where the rules let it.
+  const spec = fields[DELETED_FIELD] === true ? tombstoneSpecFor(colPath) : null;
   const sent = syncClock.wallNow();
   try {
     return await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
+      const remote = snap.exists() ? snap.data() : null;
       // The server copy's `_m` was the server's time at its last write: this computer's clock is at least that far on.
-      const m = snap.exists() ? modifiedMillis(snap.data()._m) : null;
+      const m = remote ? modifiedMillis(remote._m) : null;
       if (m !== null) syncClock.sawServerTime(m, syncClock.wallNow());
-      const write = stampedWrite(snap.exists() ? snap.data() : null, fields, syncClock.tick());
+      if (spec && remote) rememberCleared(path, contentOf(remote, spec));
+      const now = syncClock.tick();
+      const write = spec ? tombstoneWrite(remote, spec, now) : stampedWrite(remote, fields, now);
       // Delta sync (app 1.0.36): phones re-read only documents whose `_m` (server time of the last write) is newer than
       // their last sync, so every write to these collections stamps it in the same set. `_m` stays the server's
       // timestamp (serverTimestamp()), never this computer's time.
@@ -442,9 +454,19 @@ export async function createDoc(owner, segment, fields) {
   return id;
 }
 
-/** A soft delete, exactly the phone's tombstone. */
+/** A soft delete: the tombstone, with the content cleared (model.js tombstoneWrite). An Undo that writes
+ * {isDeleted: false} soon after puts the content back (pushFields). */
 export function deleteDoc(owner, segment, id) {
   return pushFields(owner, segment, id, { isDeleted: true });
+}
+
+const DELETED_FIELD = 'isDeleted';
+/** path -> the content the last delete of it cleared in this tab, for Undo (the newest 200). */
+const recentlyCleared = new Map();
+function rememberCleared(path, content) {
+  recentlyCleared.delete(path);
+  recentlyCleared.set(path, content);
+  while (recentlyCleared.size > 200) recentlyCleared.delete(recentlyCleared.keys().next().value);
 }
 
 /** Calls one of the app's callable functions (us-central1) and returns its data. */

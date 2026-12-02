@@ -5,7 +5,7 @@
 // gets a pack, store.js moves every local document up to their account with pushFields and clears this copy.
 //
 // Pure helpers first (node --test loads this file); the localStorage part needs a browser.
-import { stampedWrite, isLive } from './model.js';
+import { stampedWrite, isLive, tombstoneWrite } from './model.js';
 
 /** The collections the server's sync gate covers (keep in step with firestore.rules mayCloudSync). */
 export const LOCAL_SEGMENTS = ['recipes', 'plan', 'pantry', 'grocery'];
@@ -14,10 +14,12 @@ export const BACKUP_KIND = 'coquina-browser-backup';
 /**
  * Pure: applies [fields] to one document the way pushFields does in the cloud. [current] is the local copy, else the
  * cloud copy the person sees (so an edit to a recipe that came from the phone keeps all its other fields), else null.
- * Returns the new whole document, or null when nothing changed.
+ * Returns the new whole document, or null when nothing changed. [tombstoneSpec] (model.js tombstoneSpecFor): a delete
+ * ({isDeleted: true}) then clears the content as the cloud's does.
  */
-export function applyLocal(current, fields, now) {
-  const write = stampedWrite(current, fields, now);
+export function applyLocal(current, fields, now, tombstoneSpec = null) {
+  // A delete clears the content here too (model.js tombstoneWrite), as it does in the cloud.
+  const write = fields.isDeleted === true && tombstoneSpec ? tombstoneWrite(current, tombstoneSpec, now) : stampedWrite(current, fields, now);
   if (!write) return null;
   const { _ts: ts, ...rest } = write;
   const base = current ? { ...current } : {};

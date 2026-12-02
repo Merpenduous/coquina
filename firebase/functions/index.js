@@ -1049,7 +1049,22 @@ const clampFutureStamps = onSchedule({ schedule: '45 3 * * *', timeZone: 'Americ
   console.log('future sync stamps', JSON.stringify(res));
 });
 
+// ------------------------------------------------------------- Deleted documents (privacy, 2026-12-02)
+// Every night: any deleted document (isDeleted tombstone) that still holds content is cleared down to the tombstone
+// shape (lib/tombstones.js): older app builds and tombstones written before 2026-12-02 still carry the recipe, item or
+// entry. Once Todd sets config/tombstonePurge {enabled: true} (after the app's OTA with the 90-day re-read is out),
+// tombstones deleted more than PURGE_AFTER_DAYS ago are hard-deleted too, with a purged recipe's backed-up photo folder.
+// Reads only documents with isDeleted == true; logs counts only.
+const tombstones = require('./lib/tombstones');
+const tombstoneCleanup = onSchedule({ schedule: '45 3 * * *', timeZone: 'America/Chicago', region: REGION,
+  timeoutSeconds: 540, memory: '512MiB' }, async () => {
+  const cfg = await db.doc('config/tombstonePurge').get();
+  const purge = cfg.exists && cfg.get('enabled') === true;
+  const counts = await tombstones.cleanTombstones(db, { write: true, purge, bucket: photoBucket() });
+  console.log('tombstone cleanup', JSON.stringify({ purge, ...counts }));
+});
+
 module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, transferGroupOwner, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
-  stopBilling, onFamilyGroceryAdded, speak, onGroupVoteWritten, onFamilyRecipeWritten, onFamilyWishWritten, photoThumbnails, photoThumbnailsCleanup, clampFutureStamps };
+  stopBilling, onFamilyGroceryAdded, speak, onGroupVoteWritten, onFamilyRecipeWritten, onFamilyWishWritten, photoThumbnails, photoThumbnailsCleanup, clampFutureStamps, tombstoneCleanup };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;
