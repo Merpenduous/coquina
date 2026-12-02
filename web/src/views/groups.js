@@ -7,9 +7,9 @@ import { h, add, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid, friendGroupList } from '../store.js';
 import {
   call, createGroup, rotateGroupInvite, leaveGroup, deleteGroup, renameGroup, watchGroupRecipes, createDoc, familyEnabled,
-  dismissInvite,
+  dismissInvite, readSharedMark, readGroupVote,
 } from '../firebase.js';
-import { normalizeInviteCode, formatCodeInput, newRecipeFields, looksLikeEmail, emailInviteSent, invitablePeople } from '../model.js';
+import { normalizeInviteCode, formatCodeInput, looksLikeEmail, emailInviteSent, invitablePeople } from '../model.js';
 import { offerMerge } from './family.js';
 import { photoInto } from './box.js';
 import { boxPills } from './box_pills.js';
@@ -18,7 +18,7 @@ import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.
 import { MEAL_TRAINS_ON } from '../features.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { addFieldsToFamily, sharedMarksNow } from './family_box.js';
-import { pulledSource, sharedCountsByOwner, memberRecipeCountText, withMarks, groupMarkKey } from '../family_box.js';
+import { copiedFields, sharedCountsByOwner, memberRecipeCountText, withMarks, groupMarkKey, marksFrom, marksEmpty } from '../family_box.js';
 import { renderBoxFinder } from './box_finder.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, recipesLoaded: false, unsub: null };
@@ -367,9 +367,10 @@ async function copyShared(gid, r) {
   try {
     if (key === 'mine') {
       if (inMyBox(r)) toast('My box already has this recipe, so it was skipped.');
-      else await saveToBox(r);
+      else await saveToBox(gid, r);
     } else if (key === 'family' || key.startsWith('friends:')) {
-      toast(await addFieldsToFamily([newRecipeFields(pulledSource(r), Date.now())], null, key === 'family' ? null : key.slice('friends:'.length)));
+      // As it stands, with the class copy's Tidy up flags (2026-12-02).
+      toast(await addFieldsToFamily([copiedFields(r, Date.now())], null, key === 'family' ? null : key.slice('friends:'.length)));
     } else {
       toast(await copyToGroup(key.slice('group:'.length), r));
     }
@@ -378,15 +379,14 @@ async function copyShared(gid, r) {
   }
 }
 
-/** A group's shared copy into the person's own box, as a new recipe. */
-async function saveToBox(r) {
+/** A group's shared copy into the person's own box, as a new recipe: exactly as it stands, with its Tidy up flags
+ *  (Todd, 2026-12-02: "pull flags and everything as-is"), and your own marks on it (your vote as the stars, your face,
+ *  heart and notes), as the app's Copy to > My box makes it. */
+async function saveToBox(gid, r) {
   try {
-    const f = newRecipeFields({
-      title: r.title, description: r.description, photo: typeof r.photo === 'string' && /^https?:/i.test(r.photo) ? r.photo : null,
-      prepMinutes: r.prepMinutes, cookMinutes: r.cookMinutes, totalMinutes: r.totalMinutes, servings: r.servings,
-      yieldText: r.yieldText, sourceUrl: r.sourceUrl, sourceName: r.sourceName, ingredients: r.ingredients || [],
-      steps: r.steps || [], tags: r.tags || [], courses: r.courses || [], notes: '',
-    }, Date.now());
+    const [mark, vote] = await Promise.all([readSharedMark(uid(), groupMarkKey(gid, r.id)), readGroupVote(gid, r.id, uid())]);
+    const marks = { ...marksFrom(mark), rating: vote };
+    const f = copiedFields(r, Date.now(), { marks: marksEmpty(marks) ? null : marks });
     const id = await createDoc(uid(), 'recipes', f);
     toast(`Copied "${r.title}" to My box`, { action: 'Open', onAction: () => { location.hash = `#/recipe/${encodeURIComponent(id)}`; } });
   } catch {
