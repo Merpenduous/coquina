@@ -18,7 +18,7 @@ import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.
 import { MEAL_TRAINS_ON } from '../features.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { addFieldsToFamily } from './family_box.js';
-import { pulledSource } from '../family_box.js';
+import { pulledSource, sharedCountsByOwner, memberRecipeCountText } from '../family_box.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, recipesLoaded: false, unsub: null };
 
@@ -259,6 +259,8 @@ function renderGroup(main, gid) {
   const members = Object.entries(g.members || {}).map(([id, m]) => ({ id, ...m }))
     .sort((a, b) => (a.role === 'owner' ? -1 : 0) - (b.role === 'owner' ? -1 : 0) || (a.name || '').localeCompare(b.name || ''));
   const shared = [...ui.recipes.values()].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+  // Todd (2026-12-01): "show the number of recipes they added to the group" (shared by each member; none until loaded).
+  const counts = ui.recipesLoaded ? sharedCountsByOwner(shared) : null;
   const expires = g.inviteExpiresAt?.toMillis?.() ?? null;
   const live = g.inviteCode && (!expires || expires > Date.now());
   const pretty = live ? `${g.inviteCode.slice(0, 4)}-${g.inviteCode.slice(4)}` : null;
@@ -291,7 +293,8 @@ function renderGroup(main, gid) {
     h('section.panel', h('h2', `Members (${members.length})`),
       h('ul.members', members.map((m) => h('li',
         h('span.avatar', (m.name || '?')[0].toUpperCase()),
-        h('span', m.name || 'Member', m.role === 'owner' ? h('span.muted', ' · runs the group') : null, m.id === uid() ? h('span.muted', ' (you)') : null))))),
+        h('span', m.name || 'Member', m.role === 'owner' ? h('span.muted', ' · runs the group') : null, m.id === uid() ? h('span.muted', ' (you)') : null),
+        counts ? h('span.muted.small', memberRecipeCountText(counts.get(m.id) || 0)) : null)))),
     h('section.panel',
       owner
         ? (members.length <= 1
