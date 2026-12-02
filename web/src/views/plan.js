@@ -2,7 +2,7 @@
 // to plan it, or use a day's + and a meal's menu (which also work by touch and keyboard).
 import { h, add, clear, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid, recipeList, space, inFamilySpace, familySpaceId } from '../store.js';
-import { pushFields, createDoc, deleteDoc, photoUrlOf, shareRecipe } from '../firebase.js';
+import { pushFields, createDoc, deleteDoc, photoUrlOf, shareRecipe, watchFoodCourt } from '../firebase.js';
 import {
   SLOTS, epochDayOf, dateOfEpochDay, todayEpochDay, weekdayOf, isoOfEpochDay, epochDayOfIso, newPlanFields, slotOf,
   recipeSnapshot, recipeFromSnapshot,
@@ -15,6 +15,7 @@ import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 import {
   FILL_SLOTS, FILL_STEPS, draftWeek, mixLabel, swapPick, removePick, pickKey, whereFree,
 } from '../weekfill.js';
+import { fromRate, fromWishes, mergeMarks, stillToTry, marksToRecipes, rateSinceId } from '../sounds_good.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
   'November', 'December'];
@@ -186,7 +187,20 @@ const fillPrefs = () => ({
     ? Number(localStorage.getItem('coquina.fillPercent')) : 50,
   slots: (localStorage.getItem('coquina.fillSlots') || 'DINNER').split(',').filter((s) => FILL_SLOTS.some(([w]) => w === s)),
   mixed: localStorage.getItem('coquina.fillMixed') === '1',
+  // Todd (2026-12-02): "Include Sounds good recipes", on unless turned off in this browser (the app's default too).
+  soundsGood: localStorage.getItem('coquina.fillSoundsGood') !== '0',
 });
+
+/**
+ * The Sounds good recipes still to try, best first (sounds_good.js): on the family's plan, the family's meal wishes
+ * (most votes first); and the person's own thumbs up in the app's Rate. Family wishes are only loaded on the family's
+ * plan here, so on your own plan it is your Rate thumbs up.
+ */
+function soundsGoodRecipes(rateDays) {
+  const marks = mergeMarks(inFamilySpace() ? fromWishes([...state.wishes.values()]) : [], fromRate(rateDays));
+  const resolve = (id) => state.recipes.get(id) || (state.familyRecipes.has(id) ? recipeFromSnapshot(state.familyRecipes.get(id), id) : null);
+  return marksToRecipes(stillToTry(marks, [...state.plan.values()]), resolve);
+}
 
 /**
  * Plan my meals (was Fill my week; Todd, 2026-11-30: "like the app", then "make fill my week 'Plan my meals' and then
@@ -194,6 +208,9 @@ const fillPrefs = () => ({
  * the end of the week in view, quick picks This week / Next week / 2 weeks), the favorites/new mix, the meals it
  * fills and Mixed; a preview with Swap and Remove each; Add saves only into slots still empty, and Undo takes them back.
  * Over a range longer than a week a recipe is still never used twice.
+ * Todd (2026-12-02): "When you do 'plan my week/month' give an option for including sounds goods": the "Include Sounds
+ * good recipes" box (on by default) puts the Sounds good recipes still to try in first, as the app does; off, the
+ * planner picks exactly as before. Planning one doesn't take it off the Sounds good list (a general list).
  */
 const MAX_RANGE_DAYS = 31;
 async function planMeals(weekEnd) {
@@ -204,11 +221,23 @@ async function planMeals(weekEnd) {
   if (!prefs.slots.length) prefs.slots = ['DINNER'];
   const recipes = recipeList();
   let draft = null;
+  let rateDays = [];
+  let soundsGood = soundsGoodRecipes(rateDays);
+  let sgIds = new Set(soundsGood.map((r) => r.id));
   const fresh = () => {
     draft = draftWeek(prefs.percent, prefs.slots, range.from, today, recipes, rangeEntries(range.from, range.to), new Map(), Date.now(),
-      { mixed: prefs.mixed, to: range.to });
+      { mixed: prefs.mixed, to: range.to, soundsGood: prefs.soundsGood ? soundsGood : [] });
   };
   fresh();
+  let redraw = null;
+  // The app's Rate answers, while this is open (the person's own users/{uid}/foodCourt; read only).
+  const stopRate = uid() ? watchFoodCourt(uid(), rateSinceId(today), (days) => {
+    rateDays = days;
+    soundsGood = soundsGoodRecipes(rateDays);
+    sgIds = new Set(soundsGood.map((r) => r.id));
+    fresh();
+    redraw?.();
+  }) : null;
   const res = await dialog('Plan my meals', (close) => {
     const body = h('div.form.fill');
     const draw = () => {
@@ -236,7 +265,7 @@ async function planMeals(weekEnd) {
           chip('This week', isRange(thisWeek), () => setRange(...thisWeek)),
           chip('Next week', isRange(nextWeek), () => setRange(...nextWeek)),
           chip('2 weeks', isRange(twoWeeks), () => setRange(...twoWeeks))),
-        h('p.muted', `${dayLabel(range.from)} to ${dayLabel(range.to)}: ${mixLabel(draft.openNights, prefs.percent)}`),
+        h('p.muted', `${dayLabel(range.from)} to ${dayLabel(range.to)}: ${mixLabel(draft.openNights, prefs.percent, draft.soundsGood)}`),
         h('div.chips.small', FILL_STEPS.map((p) => chip(p === 0 ? 'All new' : p === 100 ? 'All favorites' : `${p}%`, prefs.percent === p, () => {
           prefs.percent = p; localStorage.setItem('coquina.fillPercent', String(p)); fresh(); draw();
         }))),
@@ -250,9 +279,16 @@ async function planMeals(weekEnd) {
           type: 'checkbox', checked: prefs.mixed,
           onchange: (e) => { prefs.mixed = e.target.checked; localStorage.setItem('coquina.fillMixed', prefs.mixed ? '1' : '0'); fresh(); draw(); },
         }), 'Mixed (spread cuisines and proteins)'),
+        h('label.check.fill-sounds-good', h('input', {
+          type: 'checkbox', checked: prefs.soundsGood,
+          onchange: (e) => { prefs.soundsGood = e.target.checked; localStorage.setItem('coquina.fillSoundsGood', prefs.soundsGood ? '1' : '0'); fresh(); draw(); },
+        }), 'Include Sounds good recipes'),
+        h('p.muted.small', soundsGood.length === 0
+          ? 'Nothing on your Sounds good list to try yet. Give recipes a thumbs up in Rate in the app.'
+          : prefs.soundsGood ? `${soundsGood.length} to try. They go in first.` : `${soundsGood.length} to try. Off: they're picked like any other recipe.`),
         draft.picks.length
           ? h('div.fill-picks', draft.picks.map((p) => h('div.fill-pick',
-            h('div', h('div.muted.small', `${dayLabel(p.epochDay)} · ${FILL_SLOTS.find(([w]) => w === p.slot)[1]}`), h('div', p.recipe.title)),
+            h('div', h('div.muted.small', `${dayLabel(p.epochDay)} · ${FILL_SLOTS.find(([w]) => w === p.slot)[1]}${prefs.soundsGood && sgIds.has(p.recipe.id) ? ' · Sounds good' : ''}`), h('div', p.recipe.title)),
             draft.spare.length ? h('button.link.small', { type: 'button', onclick: () => { draft = swapPick(draft, pickKey(p)); draw(); } }, 'Swap') : null,
             h('button.link.small.muted', { type: 'button', onclick: () => { draft = removePick(draft, pickKey(p)); draw(); } }, 'Remove'))))
           : h('p.muted', draft.openNights === 0 ? 'Every meal on those dates is planned already.' : 'No recipes fit those meals yet.'),
@@ -262,8 +298,10 @@ async function planMeals(weekEnd) {
           draft.picks.length ? h('button.btn', { type: 'button', onclick: () => close({ picks: draft.picks, from: range.from, to: range.to }) }, `Add ${draft.picks.length}`) : null));
     };
     draw();
+    redraw = draw;
     return body;
   });
+  stopRate?.();
   if (!res) return;
   const free = whereFree(res.picks, rangeEntries(res.from, res.to));
   const ids = [];
