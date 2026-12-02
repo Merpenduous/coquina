@@ -535,6 +535,12 @@ export function watchSharedMark(uid, key, onChange) {
   return watchDoc(`users/${uid}/sharedMarks/${key}`, onChange, () => onChange(null));
 }
 
+/** All your marks on family and group recipes, live: [onChange] gets doc id -> data (the Recipes list's Favorites and stars). */
+export function watchSharedMarks(uid, onChange) {
+  return onSnapshot(collection(db, `users/${uid}/sharedMarks`),
+    (snap) => onChange(new Map(snap.docs.map((d) => [d.id, d.data()]))), () => onChange(new Map()));
+}
+
 /** Writes them as the app does (null = nothing left to keep: the doc goes). */
 export function saveSharedMark(uid, key, m) {
   const ref = doc(db, `users/${uid}/sharedMarks/${key}`);

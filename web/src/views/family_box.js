@@ -3,13 +3,13 @@
 // votes at the bottom) and "Copy to…" (was Pull into my box) for an independent copy in My box (photo included) or a group. Members add from
 // their recipe box (Ctrl-click to pick, then Add to family); the owner approves what members send. Only the titles are
 // read for the list; a recipe comes through the server (firebase/functions/familyRecipes.js), which checks membership.
-import { boxPills } from './box_pills.js';
+import { renderBoxFinder } from './box_finder.js';
 import { h, add, letterTile, toast, confirmDialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
-import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark } from '../firebase.js';
+import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks } from '../firebase.js';
 import { newRecipeFields, minutesText, familyOwner } from '../model.js';
 import {
-  familyBoxItems, familyBoxMembers, boxCountsByAdder, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+  familyBoxItems, tileRecipe, familyBoxMembers, boxCountsByAdder, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
 } from '../family_box.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
@@ -149,35 +149,36 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
   if (id) { renderOne(main, id); return; }
   const items = familyBoxItems(watching.parts, cur.doc);
   const members = familyBoxMembers(watching.parts, cur.doc).filter((m) => m.count !== null);
-  const grid = h('div.grid');
-  const count = h('p.muted');
-  const draw = () => {
-    const words = ui.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = items.filter((x) => {
-      const hay = `${x.entry.t} ${(x.entry.tg || []).join(' ')} ${x.addedByName}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    });
-    grid.replaceChildren(...list.map(card));
-    count.textContent = list.length === items.length ? `${items.length} recipes` : `${list.length} of ${items.length} recipes`;
-    if (!list.length) {
-      grid.append(h('div.empty', items.length ? 'Nothing matches. Try another word.'
-        : `Nothing in the ${cur.word} box yet. In your recipe box, Ctrl-click recipes (or Select all) and choose Add to ${cur.friends ? (cur.doc.name || 'the group') : 'family'}.`));
-    }
-  };
-  add(main,
-    // Todd (2026-12-01): no page title; the whose-recipes pills say where you are and lead back to your own box.
-    h('div.pillbar', boxPills(cur.friends ? `friends:${cur.fid}` : 'family'),
-      h('div.tools',
-        h('input.search', { type: 'search', placeholder: `Search the ${cur.word} box`, value: ui.q, 'aria-label': 'Search',
-          oninput: (e) => { ui.q = e.target.value; draw(); } }),
-        // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
-        items.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(cur.friends ? `friends:${cur.fid}` : 'family')}` }, 'Make a cookbook') : null)),
-    h('p.muted', members.length ? `Added by ${members.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
-      'Open a recipe to look, then copy it into your box or a group.'),
-    pendingPanel(),
-    count, grid, after);
-  if (!watching.loaded) grid.append(h('div.empty', `Loading the ${cur.word} box…`));
-  else draw();
+  const marks = sharedMarksNow();
+  const boxKey = cur.friends ? `friends:${cur.fid}` : 'family';
+  // The same Recipes screen as My box and the groups (box_finder.js): every filter reads these tiles (the titles index
+  // as a recipe, family_box.js tileRecipe) with your own stars and heart laid over them.
+  renderBoxFinder(main, {
+    boxKey, recipes: items.map((x) => tileRecipe(x, marks.get(familyMarkKey(cur.fid, x.key)))), loaded: watching.loaded,
+    loading: `Loading the ${cur.word} box…`,
+    empty: `Nothing in the ${cur.word} box yet. In your recipe box, Ctrl-click recipes (or Select all) and choose Add to ${cur.friends ? (cur.doc.name || 'the group') : 'family'}.`,
+    card: (r) => card(r._item),
+    // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
+    tools: [items.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(boxKey)}` }, 'Make a cookbook') : null],
+    above: [
+      h('p.muted', members.length ? `Added by ${members.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
+        'Open a recipe to look, then copy it into your box or a group.'),
+      pendingPanel(),
+    ],
+    below: [after],
+  });
+}
+
+/** Your own marks on every family and group recipe, live (one watch for the visit); a change redraws the page. */
+const allMarks = { uid: null, unsub: null, map: new Map() };
+export function sharedMarksNow() {
+  const me = uid();
+  if (me && allMarks.uid !== me) {
+    allMarks.unsub?.();
+    Object.assign(allMarks, { uid: me, map: new Map() });
+    allMarks.unsub = watchSharedMarks(me, (m) => { allMarks.map = m; changed(); });
+  }
+  return allMarks.map;
 }
 
 /** The owner's approval list, or a member's "N waiting". */

@@ -19,6 +19,31 @@ export function familyBoxItems(parts, family) {
   return out.sort((a, b) => a.entry.t.localeCompare(b.entry.t, undefined, { sensitivity: 'base' }) || (a.key < b.key ? -1 : 1));
 }
 
+/**
+ * A shared-box item as a recipe the finder (filters.js) reads, the web twin of the app's FamilyBoxLists.tileRecipe:
+ * title, tags, courses (c), ease (e), protein (p), minutes, servings and ingredient names from the titles index
+ * (functions/familyRecipes.js entryOf, index v3). Todd (2026-12-01): "make Me, Family and Group the exact same, you're
+ * literally just switching boxes". An index written before v3 has no c/e/p; course tags still count.
+ */
+export function tileRecipe(item, marks = null) {
+  const e = item.entry;
+  const at = Number.isFinite(e.a) ? e.a : 0;
+  const r = {
+    id: item.key, title: e.t, tags: Array.isArray(e.tg) ? e.tg : [], courses: Array.isArray(e.c) ? e.c : [],
+    easeRating: Number.isInteger(e.e) ? e.e : null, protein: typeof e.p === 'string' && e.p ? e.p : null,
+    totalMinutes: Number.isFinite(e.m) ? e.m : null, servings: Number.isFinite(e.s) ? e.s : null,
+    ingredients: (Array.isArray(e.g) ? e.g : []).map((name) => ({ raw: name, name })),
+    createdAt: at, updatedAt: at, favorite: false, rating: null, cookedCount: 0, _item: item,
+  };
+  return marks ? withMarks(r, marks) : r;
+}
+
+/** The person's own marks on a shared recipe (stars, ease face, heart) laid over it, as the app's SharedMarkKeys.apply. */
+export function withMarks(r, marks) {
+  const m = marksFrom(marks);
+  return { ...r, favorite: m.favorite, rating: m.rating ?? r.rating ?? null, easeRating: m.easeRating ?? r.easeRating ?? null };
+}
+
 /** The members and how many family recipes each added (null = none yet). */
 export function familyBoxMembers(parts, family) {
   const counts = new Map();

@@ -1,0 +1,83 @@
+// One Recipes screen for every box (Todd, 2026-12-01: "can we make Me, Family and Group views the exact same and
+// you're literally just switching boxes? they should all behave the same way"). My box, the family's box, a friend
+// group's box and a Cooking Class group's box all draw through here: the pills to switch box, the finder (search, Filters
+// with Course, Ease, Time, Under 30, Protein, Lifestyle, Ingredient and Tags, Favorites, sort), Have everything, the
+// count and the grid. A box brings only its recipes (the same shape as My box's, see family_box.js tileRecipe), how a
+// card looks, and what only it can do (select and delete in My box, the approval list in the family box).
+import { boxPills } from './box_pills.js';
+import { h, add } from '../dom.js';
+import { state, hiddenFeatures } from '../store.js';
+import { finderState, finderControls, finderResults } from './recipe_filters.js';
+import { haveEverythingOffered, onlyReady, readyRunner } from '../have_everything.js';
+
+const fs = finderState('coquina.boxSort');
+const readyWork = readyRunner(() => import('../pantry_core.js'));
+let lastBox = null;
+let ready = false;
+
+/**
+ * @param main     the page
+ * @param o.boxKey the box on screen ('me', 'family', 'friends:<fid>' or a group id): switching box clears the filters
+ * @param o.recipes the box's recipes as finder recipes
+ * @param o.loaded false while the box is still arriving
+ * @param o.card   (recipe) => node
+ * @param o.empty, o.loading  the words for an empty or loading box
+ * @param o.tools  nodes on the pill bar's right (Add a recipe, Make a cookbook)
+ * @param o.above  nodes between the pill bar and the finder (the approval list)
+ * @param o.below  nodes under the grid
+ * @param o.bar    a node kept under the count (My box's selection bar); [o.onDraw(list, all)] fills it
+ * @returns {{redraw: Function}}
+ */
+export function renderBoxFinder(main, o) {
+  if (lastBox !== o.boxKey) {
+    lastBox = o.boxKey;
+    fs.q = finderState('x').q; // a fresh query: filters belong to the box they were set in
+    fs.find = '';
+    ready = false;
+  }
+  const all = o.recipes;
+  const grid = h('div.grid');
+  const offered = haveEverythingOffered(state.pantry, hiddenFeatures());
+  let readyIds = null;
+  const readyOn = () => ready && offered;
+  const startReady = () => {
+    readyIds = null;
+    readyWork.start(all, state.pantry, (ids) => { readyIds = ids; wrap.redraw(); draw(); });
+  };
+  const narrow = (list) => (readyOn() ? (readyIds ? onlyReady(list, readyIds) : []) : list);
+
+  const readyChip = !offered ? null : h('button.chip.have-everything', {
+    type: 'button', title: 'Only recipes you have every ingredient for', class: readyOn() ? 'on' : '',
+    'aria-pressed': readyOn() ? 'true' : 'false',
+    onclick: () => {
+      ready = !ready;
+      if (ready) startReady(); else readyWork.stop();
+      readyChip.classList.toggle('on', readyOn());
+      readyChip.setAttribute('aria-pressed', readyOn() ? 'true' : 'false');
+      wrap.redraw();
+      draw();
+    },
+  }, '✓ Have everything');
+  if (readyOn()) startReady(); else readyWork.stop();
+
+  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow });
+
+  function draw() {
+    const list = narrow(finderResults(fs, all));
+    grid.replaceChildren(...list.map(o.card));
+    o.onDraw?.(list, all);
+    if (!list.length && !(readyOn() && !readyIds)) {
+      grid.append(h('div.empty', all.length
+        ? (readyOn() ? 'Nothing you have everything for yet. Turn off Have everything to see them all.' : 'Nothing matches. Try another word or filter.')
+        : o.empty));
+    }
+  }
+
+  add(main,
+    h('div.pillbar.ms-keep', boxPills(o.boxKey), h('div.tools', ...(o.tools || []).filter(Boolean))),
+    ...(o.above || []).filter(Boolean),
+    wrap, o.bar || null, grid, ...(o.below || []).filter(Boolean));
+  if (!o.loaded) grid.append(h('div.empty', o.loading || 'Loading…'));
+  else draw();
+  return { redraw: draw };
+}
