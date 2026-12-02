@@ -962,7 +962,24 @@ const cleanFeedbackImages = onSchedule({ schedule: '30 3 * * *', timeZone: 'Amer
   console.log('feedback images cleanup', JSON.stringify(counts));
 });
 
+// ------------------------------------------------------------- Future sync stamps (SY-2, Todd 2026-12-02)
+// Every night: per-field `_ts` stamps more than a day in the future are set back to now (lib/tsClamp.js), on the sync
+// documents written since the last run. DRY RUN until config.js TS_CLAMP.apply is true. Reads ~ the documents
+// changed that day; needs the `_m` collection-group indexes in firestore.indexes.json (deployed by hand: the deploy
+// workflow ships functions and rules only). Without them it logs the missing index and does nothing.
+const { TS_CLAMP } = require('./config');
+const tsClamp = require('./lib/tsClamp');
+const clampFutureStamps = onSchedule({ schedule: '45 3 * * *', timeZone: 'America/Chicago', region: REGION,
+  timeoutSeconds: 540 }, async () => {
+  const { Timestamp, FieldPath, FieldValue: FV } = require('firebase-admin/firestore');
+  const now = Date.now();
+  const res = await tsClamp.clampFutureStamps(db, { Timestamp, FieldPath, FieldValue: FV }, {
+    nowMs: now, aheadMs: TS_CLAMP.aheadMs, sinceMs: now - TS_CLAMP.lookbackMs, apply: TS_CLAMP.apply, maxDocs: TS_CLAMP.maxDocs,
+  });
+  console.log('future sync stamps', JSON.stringify(res));
+});
+
 module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
-  familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
+  familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages, clampFutureStamps,
   stopBilling, onFamilyGroceryAdded, speak };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

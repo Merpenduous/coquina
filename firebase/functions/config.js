@@ -195,6 +195,14 @@ const ADAPT_PENDING_HOURS = 24;
 /** Callable region; must match FirebaseConfig.FUNCTIONS_REGION in the app. */
 const REGION = 'us-central1';
 
+/**
+ * SY-2 (Todd 2026-12-02, "build all your recommendations"): the nightly clampFutureStamps job (lib/tsClamp.js).
+ * apply: false = DRY RUN, it only logs what it would change. Turn it on (a one-line PR) after a few nights of logs
+ * look right. aheadMs: a stamp further ahead of the server's clock than this is set back to now. lookbackMs: each run
+ * reads the sync documents whose `_m` is newer than this (a little over a day, so a late run misses nothing).
+ */
+const TS_CLAMP = Object.freeze({ apply: false, aheadMs: 24 * 60 * 60 * 1000, lookbackMs: 26 * 60 * 60 * 1000, maxDocs: 20000 });
+
 /** Todd, 2026-11-27 17:40Z: the web app's origins, allowed ONLY on the family callables and deleteAccount (never aiRequest). */
 const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.web.app'];
 
@@ -249,4 +257,4 @@ const AI_FUNCTION_TIMEOUT_SECONDS = 180;
  */
 const REVENUECAT_WEBHOOK_ENABLED = true; // 2026-11-27 02:35Z: secret set (Secret Manager v1), webhook deployed
 
-module.exports = { AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
+module.exports = { TS_CLAMP, AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
