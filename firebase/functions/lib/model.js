@@ -530,6 +530,15 @@ function recheckCached(kind, payload, text) {
   return checkAnswer(kind, payload, rest, 'cache');
 }
 
+/**
+ * Tidy in the background (2026-12-02): the note a refused Simplify answer is asked again with (callModel's one retry),
+ * or null when aiRequest would not ask again. The batch path (lib/tidyJobs.js) asks again in a follow-up batch.
+ */
+function retryNoteFor(e) {
+  if (!(e instanceof ModelAnswerError) || !RETRY_NOTES[e.message]) return null;
+  return e.retryNote || RETRY_NOTES[e.message];
+}
+
 const defaultModel = createModel();
 
 /**
@@ -545,5 +554,5 @@ module.exports = {
   modelFor, numbersIn, lostNumbers,
   callModel, createModel, buildRequest, makeIdentityTokenProvider, realModelAllowed, matchesSchema,
   ModelAnswerError, CANNED, METADATA_IDENTITY_URL, withTimeout, errorInfo, defaultClientFactory, userContent, scanPayloadProblem,
-  unchangedFurtherPass, stepRange, sectionNames, keepSections, checkAnswer, recheckCached,
+  unchangedFurtherPass, stepRange, sectionNames, keepSections, checkAnswer, recheckCached, retryNoteFor, stubAnswer,
 };
