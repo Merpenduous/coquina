@@ -23,6 +23,7 @@ import { renderFriendGroup, renderFriendGroupPage } from './views/friends.js';
 import { renderCollection } from './views/collection.js';
 import { renderRate } from './views/rate.js';
 import { renderTidy } from './views/tidy.js';
+import { renderDigest } from './views/digest.js';
 import { boxHome } from './views/box_pills.js';
 import { openFeedback } from './views/feedback.js';
 import { shareHref } from './share_in.js';
@@ -190,10 +191,12 @@ function render(fromData = false) {
     collection: () => renderCollection(main),
     rate: () => renderRate(main),
     tidy: () => renderTidy(main, r.arg, r.params),
+    // The nightly feedback digest: owner-only (the server answers only the owner's verified account).
+    digest: () => renderDigest(main, r.arg),
   };
   (views[r.name] || views.box)();
   const here = location.hash;
-  const tab = r.name === 'recipe' || r.name === 'adapt' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' || r.name === 'collection' || r.name === 'grouprecipes' || r.name === 'rate' || r.name === 'tidy' ? 'box' : r.name === 'family' || r.name === 'friendgroup' ? 'groups' : r.name === 'planned' ? 'plan' : r.name;
+  const tab = r.name === 'recipe' || r.name === 'adapt' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' || r.name === 'collection' || r.name === 'grouprecipes' || r.name === 'rate' || r.name === 'tidy' ? 'box' : r.name === 'family' || r.name === 'friendgroup' ? 'groups' : r.name === 'planned' ? 'plan' : r.name === 'digest' ? 'account' : r.name;
   keepFocus(() => clear(root, shell(main, tab)));
   if (state.browserSaving) maybeFirstNotice();
   if (here !== lastRoute) {

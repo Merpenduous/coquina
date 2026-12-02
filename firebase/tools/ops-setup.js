@@ -17,6 +17,8 @@
 //                                                                    email, or given by id). The address is never
 //                                                                    written to the repo or a file. Includes the
 //                                                                    scale reminder (coquina.scale.alert, docs/SCALE.md)
+//                                                                    and the nightly feedback digest's email
+//                                                                    (coquina.feedback.digest)
 //   node firebase/tools/ops-setup.js restore-drill [--backup <name>] [--to restore-drill-YYYYMMDD] [--apply]
 //                                                                    restores a backup into a NEW database (never
 //                                                                    (default)); see docs/BACKUPS.md
@@ -34,6 +36,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { ALERTS, MARKER } = require('../functions/lib/opsLog');
 const { ALERT_MARKER: SCALE_ALERT_MARKER } = require('../functions/lib/scaleWatch');
+const { FEEDBACK_DIGEST } = require('../functions/feedbackDigestConfig');
 
 const PROJECT = 'recipe-14bb2';
 const DATABASE = '(default)';
@@ -218,6 +221,79 @@ function planScaleAlerts({ scaleMetricExists, policies, channel }) {
   ];
 }
 
+// The nightly feedback digest (functions/feedbackDigest.js): one line `coquina.feedback.digest` a day when there was new
+// feedback, with a headline of counts only ("Feedback digest for Dec 3: 2 urgent bugs, 14 items"). Its own metric, so
+// the email can carry the headline (the policy documentation reads the labels). Never any feedback text.
+const FEEDBACK_METRIC = 'coquina_feedback_digest';
+const FEEDBACK_ALERT_ID = 'feedback-digest';
+
+/** The logs-based metric for the feedback digest: one counter, labelled by the headline and the day. */
+function feedbackMetricConfig() {
+  return {
+    description: 'Coquina nightly feedback digest (firebase/functions/feedbackDigest.js): a digest was stored. '
+      + 'Managed by firebase/tools/ops-setup.js.',
+    filter: `resource.type="cloud_run_revision" AND jsonPayload.message="${FEEDBACK_DIGEST.alertMarker}"`,
+    metricDescriptor: {
+      metricKind: 'DELTA', valueType: 'INT64', unit: '1',
+      labels: [
+        { key: 'headline', valueType: 'STRING', description: 'jsonPayload.headline: counts only, e.g. 2 urgent bugs, 14 items' },
+        { key: 'day', valueType: 'STRING', description: 'jsonPayload.day: the digest date (YYYY-MM-DD, America/Chicago)' },
+      ],
+    },
+    labelExtractors: { headline: 'EXTRACT(jsonPayload.headline)', day: 'EXTRACT(jsonPayload.day)' },
+  };
+}
+
+/** The feedback digest policy: fires on every digest line; the email carries the headline and where to read it. */
+function feedbackPolicyBody(channel) {
+  return {
+    displayName: 'Coquina: feedback digest',
+    documentation: {
+      content: [
+        '**${metric.label.headline}**',
+        '',
+        `Read it on the website, signed in as the owner: ${FEEDBACK_DIGEST.pageUrl} (Account > Feedback digest). Urgent `
+          + 'bugs come first, then other bugs, top requests and questions with draft replies. Nothing was sent to anyone: '
+          + 'the reply drafts are only suggestions.',
+        '',
+        `Log query: jsonPayload.message="${FEEDBACK_DIGEST.alertMarker}". At most one a day, and none on a day with no new `
+          + 'feedback. Managed by firebase/tools/ops-setup.js; change it there and re-run, not in the console.',
+      ].join('\n'),
+      mimeType: 'text/markdown',
+    },
+    userLabels: { managed_by: MANAGED_LABEL, alert: FEEDBACK_ALERT_ID },
+    combiner: 'OR',
+    severity: 'WARNING',
+    enabled: true,
+    notificationChannels: [channel],
+    alertStrategy: { autoClose: '1800s' },
+    conditions: [{
+      displayName: `${FEEDBACK_DIGEST.alertMarker} logged`,
+      conditionThreshold: {
+        filter: `resource.type = "cloud_run_revision" AND metric.type = "logging.googleapis.com/user/${FEEDBACK_METRIC}"`,
+        // No cross-series reducer: each day's headline is its own series, so the email can show it.
+        aggregations: [{ alignmentPeriod: '300s', perSeriesAligner: 'ALIGN_SUM' }],
+        comparison: 'COMPARISON_GT',
+        thresholdValue: 0,
+        duration: '0s',
+        trigger: { count: 1 },
+        evaluationMissingData: 'EVALUATION_MISSING_DATA_INACTIVE',
+      },
+    }],
+  };
+}
+
+/** The feedback digest metric and policy, given what exists (same shape as planAlerts). */
+function planFeedbackAlerts({ feedbackMetricExists, policies, channel }) {
+  if (!channel) throw new Error('no notification channel');
+  const found = (policies || []).find((p) => p.userLabels && p.userLabels.managed_by === MANAGED_LABEL
+    && p.userLabels.alert === FEEDBACK_ALERT_ID);
+  return [
+    { kind: 'metric', name: FEEDBACK_METRIC, op: feedbackMetricExists ? 'update' : 'create', body: feedbackMetricConfig() },
+    { kind: 'policy', op: found ? 'update' : 'create', id: found ? found.name : undefined, body: feedbackPolicyBody(channel) },
+  ];
+}
+
 /** What to do for the metric and each policy, given what exists: [{kind, op: 'create'|'update', id?, body}]. */
 function planAlerts({ metricExists, policies, channel }) {
   if (!channel) throw new Error('no notification channel');
@@ -329,12 +405,15 @@ async function cmdStatus() {
   const metric = gcloud(['logging', 'metrics', 'describe', METRIC], { json: true, allowFail: true });
   console.log(`Log metric ${METRIC}: ${metric ? 'present' : 'MISSING'}`);
   const policies = gcloud(['monitoring', 'policies', 'list'], { json: true, allowFail: true }) || [];
-  for (const a of [...ALERTS, { id: SCALE_ALERT_ID, title: 'Coquina: scale reminder' }]) {
+  for (const a of [...ALERTS, { id: SCALE_ALERT_ID, title: 'Coquina: scale reminder' },
+    { id: FEEDBACK_ALERT_ID, title: 'Coquina: feedback digest' }]) {
     const p = policies.find((x) => x.userLabels && x.userLabels.alert === a.id && x.userLabels.managed_by === MANAGED_LABEL);
     console.log(`Alert "${a.title}": ${p ? `${p.enabled === false ? 'DISABLED' : 'on'}, ${(p.notificationChannels || []).length} channel(s)` : 'MISSING'}`);
   }
   const scaleMetric = gcloud(['logging', 'metrics', 'describe', SCALE_METRIC], { json: true, allowFail: true });
   console.log(`Log metric ${SCALE_METRIC}: ${scaleMetric ? 'present' : 'MISSING'}`);
+  const feedbackMetric = gcloud(['logging', 'metrics', 'describe', FEEDBACK_METRIC], { json: true, allowFail: true });
+  console.log(`Log metric ${FEEDBACK_METRIC}: ${feedbackMetric ? 'present' : 'MISSING'}`);
 }
 
 function cmdBackups(apply) {
@@ -367,8 +446,10 @@ async function cmdAlerts(opts) {
   console.log(`Notification channel: ${channel}`);
   const metricExists = Boolean(gcloud(['logging', 'metrics', 'describe', METRIC], { json: true, allowFail: true }));
   const scaleMetricExists = Boolean(gcloud(['logging', 'metrics', 'describe', SCALE_METRIC], { json: true, allowFail: true }));
+  const feedbackMetricExists = Boolean(gcloud(['logging', 'metrics', 'describe', FEEDBACK_METRIC], { json: true, allowFail: true }));
   const policies = gcloud(['monitoring', 'policies', 'list'], { json: true }) || [];
-  const steps = [...planAlerts({ metricExists, policies, channel }), ...planScaleAlerts({ scaleMetricExists, policies, channel })];
+  const steps = [...planAlerts({ metricExists, policies, channel }), ...planScaleAlerts({ scaleMetricExists, policies, channel }),
+    ...planFeedbackAlerts({ feedbackMetricExists, policies, channel })];
   for (const step of steps) {
     const metricName = step.name || METRIC;
     const what = step.kind === 'metric' ? `log metric ${metricName}` : `alert policy "${step.body.displayName}"`;
@@ -431,3 +512,5 @@ module.exports = { PROJECT, DATABASE, RETENTION, METRIC, MANAGED_LABEL, parseArg
   policyBody, planAlerts, findEmailChannel, channelName, checkDrillTarget, drillId, latestBackup };
 // Scale reminders (docs/SCALE.md), on their own lines.
 Object.assign(module.exports, { SCALE_METRIC, SCALE_ALERT_ID, scaleMetricConfig, scalePolicyBody, planScaleAlerts });
+// The nightly feedback digest's email (functions/feedbackDigest.js), on its own lines.
+Object.assign(module.exports, { FEEDBACK_METRIC, FEEDBACK_ALERT_ID, feedbackMetricConfig, feedbackPolicyBody, planFeedbackAlerts });
