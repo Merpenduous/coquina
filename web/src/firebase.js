@@ -521,16 +521,24 @@ export function watchFamilyBoxIndex(fid, onChange, onError) {
  */
 export async function backUpPulledPhoto(uid, recipeId, base64) {
   try {
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    if (!bytes.length || bytes.length > 512 * 1024) return null;
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-    const hash = [...digest.subarray(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
-    const path = `users/${uid}/recipes/${recipeId}/${hash}.jpg`;
-    await uploadBytes(storageRef(storage, path), bytes, { contentType: 'image/jpeg', cacheControl: 'private, max-age=31536000, immutable' });
-    return path;
+    return await uploadRecipePhoto(uid, recipeId, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
   } catch {
     return null;
   }
+}
+
+/**
+ * A recipe photo (JPEG bytes) into the person's own Storage folder, where the app's photo backup keeps one (core
+ * photo/photoBackup.ts PhotoRefs: users/{uid}/recipes/{recipeId}/{hash}.jpg, the hash the first 16 bytes of the
+ * JPEG's SHA-256 in hex; storage.rules allow JPEGs up to 512 KB). Resolves to the photoRef; throws when it can't.
+ */
+export async function uploadRecipePhoto(uid, recipeId, bytes) {
+  if (!bytes.length || bytes.length > 512 * 1024) throw new Error('photo size');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const hash = [...digest.subarray(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const path = `users/${uid}/recipes/${recipeId}/${hash}.jpg`;
+  await uploadBytes(storageRef(storage, path), bytes, { contentType: 'image/jpeg', cacheControl: 'private, max-age=31536000, immutable' });
+  return path;
 }
 
 // ------------------------------------------------------------------ your own marks on a family recipe (2026-12-01)
@@ -606,4 +614,32 @@ export async function readGroupVote(gid, recipeId, me) {
 export function setGroupVote(gid, recipeId, me, stars) {
   const ref = doc(db, `groups/${gid}/recipes/${recipeId}/ratings/${me}`);
   return stars == null ? deleteDocHard(ref) : setDoc(ref, { stars, at: Date.now() });
+}
+
+// ------------------------------------------------------------------ Report and Block (the app's safetyRemote.ts)
+
+/** reports/{autoId}: [fields] from core ContentReports.fields, stamped with the server's time (firestore.rules reportOk
+ *  wants createdAt == request.time). Create-only; nobody reads them back but Todd. */
+export function sendReport(fields) {
+  return addDoc(collection(db, 'reports'), { ...fields, createdAt: serverTimestamp() });
+}
+
+/** People this person blocked, live: users/{uid}/blocked/{other} {name, at}; [onChange] gets uid -> name. */
+export function watchBlocked(uid, onChange) {
+  return onSnapshot(collection(db, `users/${uid}/blocked`), (snap) => {
+    const m = new Map();
+    for (const d of snap.docs) {
+      const name = d.data()?.name;
+      m.set(d.id, typeof name === 'string' ? name : '');
+    }
+    onChange(m);
+  }, () => {});
+}
+
+export function blockPerson(uid, other, name) {
+  return setDoc(doc(db, `users/${uid}/blocked/${other}`), { name, at: serverTimestamp() });
+}
+
+export function unblockPerson(uid, other) {
+  return deleteDocHard(doc(db, `users/${uid}/blocked/${other}`));
 }

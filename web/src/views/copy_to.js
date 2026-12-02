@@ -11,6 +11,7 @@ import { state, uid, friendGroupList, hiddenFeatures } from '../store.js';
 import { pushFields, watchGroupRecipes } from '../firebase.js';
 import { newId } from '../model.js';
 import { fingerprint, copiedFields } from '../family_box.js';
+import { groupShareFields } from '../recipe_page.js';
 
 /** Where a copy can go, leaving out [here] ('mine' | 'family' | {group: id} | {friends: id}). */
 export function copyDestinations(here) {
@@ -59,6 +60,20 @@ function groupRecipesOnce(gid) {
 
 function myName() {
   return state.user?.displayName?.split(' ')[0] || state.user?.email?.split('@')[0] || 'Me';
+}
+
+/**
+ * Your own recipe [r] shared to Cooking Class [gid] (the app's copyRecipeTo with own = true): the group's copy keeps
+ * the recipe's id, so sharing it again updates that copy (and the group recipe page offers Edit), and it is skipped
+ * only when ANOTHER recipe there is the same one. Returns what to tell the person.
+ */
+export async function shareOwnToGroup(gid, r) {
+  const name = state.groups?.get(gid)?.name || 'the group';
+  const fp = fingerprint(r);
+  const there = await groupRecipesOnce(gid);
+  if ([...there.values()].some((x) => x.id !== r.id && fingerprint(x) === fp)) return `${name} already has this recipe, so it was skipped.`;
+  await pushFields(`groups/${gid}`, 'recipes', r.id, groupShareFields(r, { ownerUid: uid(), ownerName: myName(), now: Date.now() }));
+  return `Copied to ${name}.`;
 }
 
 /** A copy of [fields] (a recipe's fields from anywhere) shared to group [gid], with Tidy up flags [tidy] (else the
