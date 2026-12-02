@@ -26,6 +26,7 @@ permissions:
 env:
   PROJECT: recipe-14bb2
   DEPLOYER: coquina-deployer@recipe-14bb2.iam.gserviceaccount.com
+  BUCKET: recipe-14bb2.firebasestorage.app
 
 jobs:
   # What changed since the last deploy that SUCCEEDED (not just this push), so a deploy that failed or was cancelled is
@@ -72,7 +73,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   firebase:
-    name: Firebase (backup, then functions + rules + hosting)
+    name: Firebase (backup, then functions + rules + Storage rules + indexes + hosting)
     needs: [changes, ci]
     if: needs.changes.outputs.firebase == 'true' || needs.changes.outputs.hosting == 'true'
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
@@ -122,6 +123,53 @@ jobs:
         if: needs.changes.outputs.hosting == 'true'
         working-directory: hosting
         run: npx --yes firebase-tools@14 deploy --only hosting --project "$PROJECT" --non-interactive
+      # RO-2 (db review): firestore.indexes.json and storage.rules deploy too now. These steps come LAST, so a missing
+      # permission or an index guard stop never holds back the functions, rules or hosting above (the job still goes
+      # red, and the next push deploys again). Backup first, read-only, its own artifact. Rollback: `firebase deploy
+      # --only storage` from the previous commit, or paste storage-ruleset.json's source in the console; indexes:
+      # tools/index-drift.js shows what changed (a deploy never deletes one).
+      - name: Back up the live indexes and Storage rules
+        if: needs.changes.outputs.firebase == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p backup-ix
+          if ! npx --yes firebase-tools@14 firestore:indexes --project "$PROJECT" --json > backup-ix/firestore-indexes.json; then
+            echo "::error::firestore:indexes failed (the deployer needs datastore.indexes.list):"; cat backup-ix/firestore-indexes.json; exit 1
+          fi
+          TOKEN=$(gcloud auth print-access-token)
+          code=$(curl -sS -o backup-ix/storage-release.json -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
+            "https://firebaserules.googleapis.com/v1/projects/$PROJECT/releases/firebase.storage/$BUCKET")
+          if [ "$code" = "200" ]; then
+            RULESET=$(node -e "console.log(require('./backup-ix/storage-release.json').rulesetName||'')")
+            curl -fsS -H "Authorization: Bearer $TOKEN" "https://firebaserules.googleapis.com/v1/$RULESET" > backup-ix/storage-ruleset.json
+          elif [ "$code" = "404" ]; then
+            echo "::warning::No live Storage rules release for $BUCKET yet; the deploy below creates it."
+          else
+            echo "::error::Reading the live Storage rules failed (HTTP $code)"; cat backup-ix/storage-release.json; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: needs.changes.outputs.firebase == 'true'
+        with:
+          name: live-backup-indexes-storage-${{ github.sha }}
+          path: backup-ix/
+          retention-days: 90
+      # RO-2: storage.rules were only ever deployed by hand. CI (ci.yml emulator job) has already loaded them into the
+      # Storage emulator and run storage.rules.test.js against them; the deploy compiles them again server-side.
+      - name: Deploy Storage rules
+        if: needs.changes.outputs.firebase == 'true'
+        working-directory: firebase
+        run: npx --yes firebase-tools@14 deploy --only storage --project "$PROJECT" --non-interactive
+      # RO-2: firestore.indexes.json (deleteAccount's collection-group overrides, the recipes exemptions) was only ever
+      # deployed by hand. Its OWN step, and NEVER with --force: with --force the CLI deletes every live index and field
+      # override that is not in the file. Without it (non-interactive) live-only ones are KEPT and only logged. The
+      # guard first refuses a deploy that would shrink a live field override (the CLI replaces an override whole).
+      - name: Deploy Firestore indexes (never deletes; no --force)
+        if: needs.changes.outputs.firebase == 'true'
+        working-directory: firebase
+        run: |
+          set -euo pipefail
+          node tools/index-drift.js ../backup-ix/firestore-indexes.json firestore.indexes.json --guard
+          npx --yes firebase-tools@14 deploy --only firestore:indexes --project "$PROJECT" --non-interactive
 
   web:
     name: Cloudflare web app

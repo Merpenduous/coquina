@@ -1,0 +1,81 @@
+# Read-only drift check (db review RO-2): are the LIVE Firestore indexes, Storage rules and Firestore rules the same as
+# the files on main? Run it by hand only (Actions > drift > Run workflow); it never deploys, writes or deletes anything,
+# and reads no Firestore data. It is the check to run once BEFORE the first deploy that includes firestore:indexes and
+# storage, and any time later. Red = a difference (listed in the run summary), not a broken deploy.
+# Same Google access as deploy.yml (coquina-deployer through Workload Identity Federation, Environment production).
+# Permissions it uses: datastore.indexes.list, firebaserules.releases.get, firebaserules.rulesets.get.
+name: drift
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: drift
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT: recipe-14bb2
+  DEPLOYER: coquina-deployer@recipe-14bb2.iam.gserviceaccount.com
+  BUCKET: recipe-14bb2.firebasestorage.app
+
+jobs:
+  drift:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER }}
+          create_credentials_file: true
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Live indexes vs firebase/firestore.indexes.json
+        id: indexes
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p live
+          npx --yes firebase-tools@14 firestore:indexes --project "$PROJECT" --json > live/firestore-indexes.json
+          set +e
+          node firebase/tools/index-drift.js live/firestore-indexes.json firebase/firestore.indexes.json | tee live/indexes.txt
+          code=${PIPESTATUS[0]}
+          { echo '### Firestore indexes'; echo '```'; cat live/indexes.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Live rules vs storage.rules and firestore.rules
+        id: rules
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          TOKEN=$(gcloud auth print-access-token)
+          bad=0
+          check() { # $1 = release name, $2 = local file
+            local rel ruleset
+            rel=$(curl -fsS -H "Authorization: Bearer $TOKEN" "https://firebaserules.googleapis.com/v1/projects/$PROJECT/releases/$1") \
+              || { echo "- $2: no live release $1 (never deployed?)" | tee -a "$GITHUB_STEP_SUMMARY"; bad=1; return; }
+            ruleset=$(node -e "console.log(JSON.parse(process.argv[1]).rulesetName||'')" "$rel")
+            curl -fsS -H "Authorization: Bearer $TOKEN" "https://firebaserules.googleapis.com/v1/$ruleset" > live/ruleset.json
+            if node -e "const fs=require('fs');const r=JSON.parse(fs.readFileSync('live/ruleset.json','utf8'));process.exit(r.source.files[0].content===fs.readFileSync(process.argv[1],'utf8')?0:1)" "$2"; then
+              echo "- $2: same as live" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $2: DIFFERS from live ($1)" | tee -a "$GITHUB_STEP_SUMMARY"; bad=1
+            fi
+          }
+          echo '### Rules' >> "$GITHUB_STEP_SUMMARY"
+          check "firebase.storage/$BUCKET" firebase/storage.rules
+          check cloud.firestore firebase/firestore.rules
+          exit $bad
+      - name: Result
+        if: steps.indexes.outcome != 'success' || steps.rules.outcome != 'success'
+        run: |
+          echo "::error::Live and main differ (see the run summary). The next deploy that changes firebase/ applies the files: it creates and updates, never deletes (no --force)."
+          exit 1

@@ -65,7 +65,10 @@ jobs:
         working-directory: firebase/functions
       # The webhook's emulator-only test secret (the same placeholder the tests use; never a real value).
       - run: echo "REVENUECAT_WEBHOOK_AUTH=test-webhook-secret-emulator-only" > functions/.secret.local
+      # RO-2: storage.rules deploy from CI now, so their tests must run, never skip (test/storageRulesGuard.test.js).
       - run: npx --yes firebase-tools@14 emulators:exec --only firestore,functions,auth,storage --project demo-coquina "npm test"
+        env:
+          COQUINA_REQUIRE_STORAGE_EMULATOR: '1'
 
   web:
     name: Web build + tests
