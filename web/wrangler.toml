@@ -17,3 +17,18 @@ directory = "./dist"
 binding = "ASSETS"
 run_worker_first = true
 not_found_handling = "single-page-application"
+
+# STAGING (2026-12-02, docs/STAGING.md): `node build.mjs --env staging && npx wrangler deploy --env staging` (the
+# deploy-staging workflow does both). A separate Worker, coquina-web-staging, on the account's workers.dev subdomain only
+# (no custom domain): routes are inherited by environments, so they are emptied here. FIREBASE_PROJECT points the
+# Worker's auth proxy, ID-token check and CSP at the staging project. The workflow passes the real id from
+# firebase/.firebaserc (alias "staging") with --var, so the placeholder below only matters for a deploy by hand. Until it
+# is a real id the Worker falls back to recipe-14bb2's values (src/worker.js projectOf), so never deploy it by hand
+# without --var FIREBASE_PROJECT:<staging id>.
+[env.staging]
+name = "coquina-web-staging"
+workers_dev = true
+routes = []
+
+[env.staging.vars]
+FIREBASE_PROJECT = "REPLACE-WITH-STAGING-PROJECT-ID"

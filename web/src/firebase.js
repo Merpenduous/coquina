@@ -14,11 +14,13 @@ import {
 import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, writeCursor } from './delta.js';
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
-import { stampedWrite, newId, isLive, withCopyAt } from './model.js';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } from 'firebase/app-check';
+import { stampedWrite, newId, isLive, withCopyAt, tombstoneSpecFor, tombstoneWrite, contentOf } from './model.js';
 import { SyncClock, feedClock, modifiedMillis } from './sync_clock.js';
 import { votesFrom } from './family_box.js';
 import { foodCourtWrite } from './rate_writes.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
+import { photoPathFor, photoSrcset, PHOTO_SIZES_ATTR, SRCSET_FOR_USE } from './photo_sizes.js';
 
 /* global __COQUINA_CONFIG__ */
 const CONFIG = __COQUINA_CONFIG__;
@@ -29,6 +31,29 @@ export const appleEnabled = !!CONFIG.appleEnabled;
 export const familyEnabled = !!CONFIG.familyEnabled;
 
 const app = initializeApp(CONFIG.firebase);
+
+/**
+ * App Check (2026-12-02): only when the build has a reCAPTCHA site key (build.mjs, "appCheckSiteKey"); never in the
+ * emulator build. Started before Auth, Firestore, Storage and Functions so their first requests can carry a token.
+ * The server only LOGS requests without one for now (firebase/functions/lib/appCheck.js), so a browser where reCAPTCHA
+ * fails (blocked script, quota) keeps working. A failure here never stops the site.
+ */
+export const appCheckOn = startAppCheck(CONFIG.appCheck);
+function startAppCheck(ac) {
+  if (isEmulator || !ac || !ac.siteKey) return false;
+  try {
+    // A local build against a real project (COQUINA_APPCHECK_DEBUG=1): the SDK prints a debug token to register in the
+    // Firebase console (App Check > Apps > web app > Manage debug tokens). Never in a deployed build.
+    if (ac.debug) globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    const provider = ac.provider === 'v3' ? new ReCaptchaV3Provider(ac.siteKey) : new ReCaptchaEnterpriseProvider(ac.siteKey);
+    initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+    return true;
+  } catch (e) {
+    console.warn('App Check did not start', e);
+    return false;
+  }
+}
+
 export const auth = getAuth(app);
 let cache;
 // Delta reads (delta.js) draw the page from this cache, so it must keep every document: no size limit, no clean-up.
@@ -56,8 +81,8 @@ if (isEmulator) {
 }
 
 /**
- * The app's own deleteAccount callable (functions/index.js): deletes the caller's cloud data and sign-in. It needs a
- * server without App Check enforcement on that function, because the web has no App Check.
+ * The app's own deleteAccount callable (functions/index.js): deletes the caller's cloud data and sign-in. Before App
+ * Check is enforced on it (config.js APP_CHECK), the website must be sending tokens (a site key in its build).
  */
 export async function deleteAccountNow() {
   const res = await httpsCallable(functions, 'deleteAccount', { timeout: 300000 })({});
@@ -267,7 +292,9 @@ export function onLocalMode(fn) { localModeListeners.add(fn); }
 function pushLocal(uid, segment, id, fields) {
   const docs = readLocal(uid, segment);
   const current = docs[id] || cloudCopies.get(`users/${uid}/${segment}`)?.get(id) || null;
-  const next = applyLocal(current, fields, syncClock.tick());
+  const path = `users/${uid}/${segment}/${id}`;
+  if (fields[DELETED_FIELD] === true && current) rememberCleared(path, contentOf(current, tombstoneSpecFor(`users/${uid}/${segment}`)));
+  const next = applyLocal(current, fields, syncClock.tick(), tombstoneSpecFor(`users/${uid}/${segment}`));
   if (!next) return null;
   writeLocal(uid, segment, { ...docs, [id]: next });
   return next;
@@ -324,20 +351,30 @@ export function watchDoc(path, onChange, onError) {
  * Writes [fields] to {base}/{segment}/{id} the way the phone does: one transaction that reads the document, stamps
  * each changed field in `_ts`, and sets only those with merge (FirestoreFieldSync.push).
  */
-export async function pushFields(owner, segment, id, fields) {
-  const personal = personalGated(`${basePath(owner)}/${segment}`);
+export async function pushFields(owner, segment, id, fieldsAsked) {
+  const colPath = `${basePath(owner)}/${segment}`;
+  const path = `${colPath}/${id}`;
+  // Undo right after a delete ({isDeleted: false}): the delete cleared the content, so it comes back with the flag.
+  const fields = fieldsAsked[DELETED_FIELD] === false && recentlyCleared.has(path)
+    ? { ...recentlyCleared.get(path), ...fieldsAsked } : fieldsAsked;
+  const personal = personalGated(colPath);
   if (personal && personal.uid === localUid) return pushLocal(personal.uid, segment, id, fields);
-  const ref = doc(db, `${basePath(owner)}/${segment}/${id}`);
-  const docPath = `${basePath(owner)}/${segment}/${id}`;
-  const delta = DELTA_SYNCED.test(`${basePath(owner)}/${segment}`);
+  const ref = doc(db, path);
+  const docPath = path;
+  const delta = DELTA_SYNCED.test(colPath);
+  // A delete (privacy, 2026-12-02): the tombstone keeps no content (model.js tombstoneWrite), where the rules let it.
+  const spec = fields[DELETED_FIELD] === true ? tombstoneSpecFor(colPath) : null;
   const sent = syncClock.wallNow();
   try {
     return await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
+      const remote = snap.exists() ? snap.data() : null;
       // The server copy's `_m` was the server's time at its last write: this computer's clock is at least that far on.
-      const m = snap.exists() ? modifiedMillis(snap.data()._m) : null;
+      const m = remote ? modifiedMillis(remote._m) : null;
       if (m !== null) syncClock.sawServerTime(m, syncClock.wallNow());
-      const write = stampedWrite(snap.exists() ? snap.data() : null, fields, syncClock.tick());
+      if (spec && remote) rememberCleared(path, contentOf(remote, spec));
+      const now = syncClock.tick();
+      const write = spec ? tombstoneWrite(remote, spec, now) : stampedWrite(remote, fields, now);
       // Delta sync (app 1.0.36): phones re-read only documents whose `_m` (server time of the last write) is newer than
       // their last sync, so every write to these collections stamps it in the same set. `_m` stays the server's
       // timestamp (serverTimestamp()), never this computer's time.
@@ -363,8 +400,9 @@ export async function pushFields(owner, segment, id, fields) {
 }
 
 /** Collections the phones read by `_m` (delta sync): users/{uid}/recipes|pantry|plan|grocery, families/{fid}/plan|grocery,
- * and the family pantry (2026-12-01), which the phones listen to by `_m` too. */
-const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery|pantry))$/;
+ * and the family pantry (2026-12-01), which the phones listen to by `_m` too; and (db review CP-4) the family's meal wishes
+ * and recipe snapshots. */
+const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery|pantry|mealWishes|recipes))$/;
 
 /** The collections the server's sync gate covers (keep in step with firestore.rules mayCloudSync). */
 export const SYNC_GATED = ['recipes', 'plan', 'pantry', 'grocery'];
@@ -416,9 +454,19 @@ export async function createDoc(owner, segment, fields) {
   return id;
 }
 
-/** A soft delete, exactly the phone's tombstone. */
+/** A soft delete: the tombstone, with the content cleared (model.js tombstoneWrite). An Undo that writes
+ * {isDeleted: false} soon after puts the content back (pushFields). */
 export function deleteDoc(owner, segment, id) {
   return pushFields(owner, segment, id, { isDeleted: true });
+}
+
+const DELETED_FIELD = 'isDeleted';
+/** path -> the content the last delete of it cleared in this tab, for Undo (the newest 200). */
+const recentlyCleared = new Map();
+function rememberCleared(path, content) {
+  recentlyCleared.delete(path);
+  recentlyCleared.set(path, content);
+  while (recentlyCleared.size > 200) recentlyCleared.delete(recentlyCleared.keys().next().value);
 }
 
 /** Calls one of the app's callable functions (us-central1) and returns its data. */
@@ -459,7 +507,8 @@ export function shareRecipe(fid, recipeId, snapshot, sharedBy) {
   // The whole copy (2026-12-02, model.js snapshotCopy) counts only while its `at` is this sharedAt.
   const body = { id: recipeId, ...snapshot, sharedBy, sharedAt };
   if (snapshot && snapshot.copy) body.copy = withCopyAt(snapshot.copy, sharedAt);
-  return setDoc(doc(db, `families/${fid}/recipes/${recipeId}`), body, { merge: true });
+  // `_m`: readers ask for these by it (db review CP-4).
+  return setDoc(doc(db, `families/${fid}/recipes/${recipeId}`), { ...body, _m: serverTimestamp() }, { merge: true });
 }
 
 // ------------------------------------------------------------------ groups (cooking classes etc.; app GroupDocs)
@@ -544,22 +593,71 @@ export async function renameFamily(fid, name) {
   return updateDoc(doc(db, `families/${fid}`), { name });
 }
 const photoUrls = new Map();
+/** Storage refused a thumbnail (storage.rules from before thumbnails): originals only for this visit. */
+let thumbsOff = false;
+
+/** The download address of one of my own Storage objects, asked for once a visit. Firebase keeps one token per object,
+ * so it is the same address every time and the browser's cache (a year, immutable) works. */
+function urlOfPath(path) {
+  if (photoUrls.has(path)) return photoUrls.get(path);
+  const promise = getDownloadURL(storageRef(storage, path)).catch((e) => {
+    if (e?.code === 'storage/unauthorized' && path.endsWith('.webp')) thumbsOff = true;
+    return null;
+  });
+  photoUrls.set(path, promise);
+  return promise;
+}
+
+/** My own backed-up photo's path, or null (Storage lets only the owner read one, so a group copy's is not asked for). */
+function ownPhotoRef(recipe) {
+  const r = recipe.photoRef;
+  if (typeof r !== 'string' || !r) return null;
+  const me = auth.currentUser?.uid;
+  return me && r.startsWith(`users/${me}/`) ? r : null;
+}
 
 /**
  * A recipe's photo to show: an http(s) URL as is, else its backed-up copy (photoRef), else null. Storage lets only
  * the owner read a backed-up photo, so a ref under someone else's folder (a group's shared copy) is not asked for.
+ * size (2026-12-02, photo_sizes.js): 'small' or 'medium' is the server's thumbnail when it has been made, else the
+ * original; the default is the original (sharing, export and the cookbook use it).
  */
-export async function photoUrlOf(recipe) {
+export async function photoUrlOf(recipe, size = 'original') {
   const p = recipe.photo;
   if (typeof p === 'string' && /^https?:\/\//i.test(p)) return p;
-  const r = recipe.photoRef;
-  if (typeof r !== 'string' || !r) return null;
-  const me = auth.currentUser?.uid;
-  if (!me || !r.startsWith(`users/${me}/`)) return null;
-  if (photoUrls.has(r)) return photoUrls.get(r);
-  const promise = getDownloadURL(storageRef(storage, r)).catch(() => null);
-  photoUrls.set(r, promise);
-  return promise;
+  const r = ownPhotoRef(recipe);
+  if (!r) return null;
+  if (size !== 'original' && !thumbsOff) {
+    const t = photoPathFor(r, size);
+    const u = t ? await urlOfPath(t) : null;
+    if (u) return u;
+  }
+  return urlOfPath(r);
+}
+
+/**
+ * What an <img> shows for a recipe's photo in [use] ('grid' or 'page'): {src, srcset, sizes}, or null for none. The
+ * browser picks one address from srcset for the space and the screen, and downloads only that one. A website photo is
+ * its own address; a thumbnail not made yet is left out, and with none the original is the src.
+ */
+export async function photoSourcesOf(recipe, use = 'grid') {
+  const p = recipe.photo;
+  if (typeof p === 'string' && /^https?:\/\//i.test(p)) return { src: p, srcset: null, sizes: null };
+  const r = ownPhotoRef(recipe);
+  if (!r) return null;
+  const want = SRCSET_FOR_USE[use] || SRCSET_FOR_USE.grid;
+  const urls = {};
+  await Promise.all(want.map(async (size) => {
+    if (size !== 'original' && thumbsOff) return;
+    const path = photoPathFor(r, size);
+    urls[size] = path ? await urlOfPath(path) : null;
+  }));
+  const thumbs = want.filter((s) => s !== 'original' && urls[s]);
+  if (!thumbs.length) {
+    const src = urls.original ?? await urlOfPath(r);
+    return src ? { src, srcset: null, sizes: null } : null;
+  }
+  return { src: urls[thumbs[0]], srcset: photoSrcset(urls), sizes: PHOTO_SIZES_ATTR[use] || PHOTO_SIZES_ATTR.grid };
 }
 
 // ------------------------------------------------------------------ family recipe box (Todd, 2026-12-01)

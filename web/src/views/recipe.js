@@ -7,7 +7,7 @@
 // Adapt to my preferences, where the app has them (views/recipe_ai.js, views/adapt.js).
 import { h, add, letterTile, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid, inFamilySpace, hiddenFeatures, recipeList, pantryDocs, pantryOwner } from '../store.js';
-import { photoUrlOf, pushFields, deleteDoc, uploadRecipePhoto } from '../firebase.js';
+import { photoUrlOf, photoSourcesOf, pushFields, deleteDoc, uploadRecipePhoto } from '../firebase.js';
 import {
   amountText, minutesText, totalMinutes, scaleAmount, mergeIngredients, mergeSteps, ingredientsToText, stepsToText,
   webLink, averageMakeMinutes,
@@ -75,7 +75,7 @@ export function recipeBody(r, factor = 1, servingsControl = null, page = null) {
   }
   // The app's STEPS header: "Show simplified" / "Show original" (a switch) whenever the recipe has simplified steps and
   // Advanced features are off; with them on, the Simplify and standardize card (views/recipe_ai.js) takes its place.
-  const simplifyLink = page && !page.advanced && hasSimplified(r) ? h('button.link.small', {
+  const simplifyLink = page && !page.simplifyOn && hasSimplified(r) ? h('button.link.small', {
     type: 'button', role: 'switch', 'aria-checked': page.simplified ? 'true' : 'false', onclick: page.toggleSimplified,
   }, page.simplified ? 'Show original' : 'Show simplified') : null;
   return h('div.recipe-body',
@@ -169,9 +169,10 @@ export function recipePage(main, r, host) {
   let photo = host?.photo || null;
   if (!photo) {
     const box = h('div.hero-photo', letterTile(r.title));
-    photoUrlOf(r).then((url) => {
-      if (!url) return;
-      const i = h('img', { src: url, alt: '', referrerpolicy: 'no-referrer' });
+    // The medium thumbnail (or the original on a large, sharp screen; srcset), not always the original (2026-12-02).
+    photoSourcesOf(r, 'page').then((got) => {
+      if (!got) return;
+      const i = h('img', { src: got.src, srcset: got.srcset, sizes: got.sizes, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' });
       i.onload = () => box.replaceChildren(i);
     });
     photo = box;
@@ -199,7 +200,7 @@ export function recipePage(main, r, host) {
   // Advanced features (Todd, 2026-12-02: "AI features should come to the website"): Simplify, Standardize, Adapt.
   const ai = aiParts(r, host, v);
   const page = {
-    ticked: v.ticked, simplified: v.simplified, advanced: ai.advanced, ingsExtra: ai.ings, stepsExtra: ai.steps,
+    ticked: v.ticked, simplified: v.simplified, advanced: ai.advanced, simplifyOn: ai.simplifyOn, ingsExtra: ai.ings, stepsExtra: ai.steps,
     toggleSimplified: () => { v.simplified = !v.simplified; dispatchEvent(new HashChangeEvent('hashchange')); },
   };
   // Todd (2026-11-30, app): "Your Avg 30 min" under the recipe's own times, nothing before the first timed cook.

@@ -98,6 +98,37 @@ describe('callable speak', { skip }, () => {
     assert.equal(await read(`voiceReads/${speakLib.voiceReadId(u.uid, key(4))}`), null, 'not marked paid');
   });
 
+  // db review DM-4: the month's characters are sharded; near the cap every shard is read in the transaction.
+  it('the month character cap counts every shard: refused at the edge, the use given back', async () => {
+    const u = newUser();
+    await giveActions(u, 2);
+    const path = `usage/${speakLib.globalMonthId(quota.monthKey(new Date()))}`;
+    const counters = require('../functions/lib/shardedCounter');
+    const shards = Array.from({ length: counters.SHARDS }, (_, k) => `${path}/shards/${k}`);
+    const saved = await Promise.all([path, ...shards].map(read));
+    const text = `Near the edge ${u.uid}.`;
+    try {
+      const cap = speakLib.LIMITS.globalMonthlyChars;
+      await seed(async (f) => {
+        await setDoc(doc(f, path), { chars: 1 });
+        for (const [k, p] of shards.entries()) await setDoc(doc(f, p), { chars: k === 0 ? cap - text.length - 9 : 1 });
+      });
+      // one character too many in total: refused, nothing charged
+      const r = (await say(u, text, key(6))).result;
+      assert.equal(r.reason, 'global');
+      assert.equal(await balance(u), 2);
+      // with room for exactly this line: it goes, and its characters land on a shard
+      await seed((f) => setDoc(doc(f, shards[0]), { chars: cap - text.length - 10 }));
+      assert.equal((await say(u, text, key(7))).result.ok, true);
+      const after = counters.sum(await Promise.all([path, ...shards].map(read)));
+      assert.equal(after.chars, cap);
+    } finally {
+      await seed(async (f) => {
+        for (const [k, p] of [path, ...shards].entries()) await (saved[k] ? setDoc(doc(f, p), saved[k]) : deleteDoc(doc(f, p)));
+      });
+    }
+  });
+
   it('the server switch config/speak {off: true} stops it without charging', async () => {
     const u = newUser();
     await giveActions(u, 2);

@@ -12,9 +12,13 @@
 //   purchases/{store}_{transaction}   {uid, productId, actions, store, environment, refunded, ...}: one per store
 //                                     transaction, so a repeated webhook never credits twice. No client access.
 //   usage/_global_YYYY-MM             also {packActions, bonusMicros}: packs sold this month raise the month's caps.
+//                                     And {packNetMicros} (DB review CP-1, 2026-12-02): the month's net revenue from
+//                                     real (not SANDBOX) packs, refunds taken off, which raises the paid month cap.
+//   purchases/{id}                    also {netMicros}: what that purchase added to packNetMicros (a refund takes
+//                                     exactly this back off, whatever the refund event says).
 'use strict';
 
-const { ACTION_PACKS, ACTION_COSTS, AI_LIMITS, PAID_LIMITS } = require('../config');
+const { ACTION_PACKS, ACTION_COSTS, AI_LIMITS, PAID_LIMITS, PACK_REVENUE } = require('../config');
 const { testerCapReached } = require('./quota');
 
 /** Actions a product credits, or 0 for an unknown product. */
@@ -71,6 +75,43 @@ function bonusMicrosFor(actions) {
   return Math.round(actions * AI_LIMITS.packSpendPerActionDollars * 1e6);
 }
 
+/** A RevenueCat share (0.15, or 15 meaning 15%) as a fraction in [0, 1]; null when missing or not a number. */
+function shareOf(x) {
+  if (x === null || x === undefined || x === '') return null;
+  const n = Number(x);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.min(1, n > 1 ? n / 100 : n);
+}
+
+/**
+ * DB review CP-1: what one purchase event brings in after store commission and tax, in micro-dollars (0 or more).
+ * RevenueCat's USD `price` when it is a positive number, else the product's US list price (PACK_REVENUE); minus its
+ * `tax_percentage` (none assumed when missing) and `commission_percentage` (PACK_REVENUE.fallbackCommission when
+ * missing). Only called for real (not SANDBOX) purchases.
+ */
+function netRevenueMicros(event) {
+  const e = event || {};
+  const p = Number(e.price);
+  const price = Number.isFinite(p) && p > 0 ? p : Number(PACK_REVENUE.listPriceUsd[String(e.product_id || '')] || 0);
+  const tax = shareOf(e.tax_percentage) ?? 0;
+  const commission = shareOf(e.commission_percentage) ?? PACK_REVENUE.fallbackCommission;
+  return Math.max(0, Math.round(price * Math.max(0, 1 - tax - commission) * 1e6));
+}
+
+/**
+ * DB review CP-1: the paid month cap in micro-dollars, from usage/_global_YYYY-MM:
+ *   min(monthlyCeilingDollars, monthlyCapDollars + revenueShare x max(0, packNetMicros)).
+ * No doc or no sales = the old fixed cap. A month with more refunds than sales never goes below it.
+ */
+function paidCapMicros(globalSnapData) {
+  const d = globalSnapData || {};
+  const base = Math.round(PAID_LIMITS.monthlyCapDollars * 1e6);
+  const ceiling = Math.round(PAID_LIMITS.monthlyCeilingDollars * 1e6);
+  const net = Math.max(0, Number(d.packNetMicros) || 0);
+  const share = Math.max(0, Number(PAID_LIMITS.revenueShare) || 0);
+  return Math.min(ceiling, base + Math.round(share * net));
+}
+
 /**
  * A non-family request: {allowed:true} or {allowed:false, reason:'balance'|'global'}. The balance is checked first
  * (that is the person's own answer: buy a pack); then the month's caps for the whole app.
@@ -90,13 +131,17 @@ function decideLedger({ balance, cost, globalCount, spentMicros, globalData }) {
  * (config PAID_LIMITS), never the $50 free/family cap. {allowed:true} or {allowed:false, reason:'balance'|'paused'}.
  * Todd 2026-12-01: with [tester] (ledger.isTesterOnly) also 'tester' once [accountSpentMicros] (this account's month in
  * aiCosts/{YYYY-MM}/people/{uid}) reaches AI_LIMITS.testerMonthlyDollars.
+ * DB review CP-1: [monthCapMicros] is this month's paid cap (paidCapMicros), which grows with pack revenue.
  */
-function decidePaid({ balance, cost, paidSpentMicros = 0, userDaySpentMicros = 0, tester = false, accountSpentMicros = 0 }) {
+function decidePaid({ balance, cost, paidSpentMicros = 0, userDaySpentMicros = 0, tester = false, accountSpentMicros = 0,
+  monthCapMicros = paidCapMicros(null) }) {
   const b = Number(balance) || 0;
   if (b < cost) return { allowed: false, reason: 'balance' };
   // Todd 2026-12-01: an account with only test packs stops at AI_LIMITS.testerMonthlyDollars this month.
   if (tester && testerCapReached(accountSpentMicros)) return { allowed: false, reason: 'tester' };
-  if ((Number(paidSpentMicros) || 0) >= Math.round(PAID_LIMITS.monthlyCapDollars * 1e6)) {
+  // DB review CP-1: [monthCapMicros] is paidCapMicros(this month's usage/_global doc); without it, the base cap.
+  const cap = Number.isFinite(Number(monthCapMicros)) && monthCapMicros !== null ? Number(monthCapMicros) : paidCapMicros(null);
+  if ((Number(paidSpentMicros) || 0) >= cap) {
     return { allowed: false, reason: 'paused', which: 'month' };
   }
   if ((Number(userDaySpentMicros) || 0) >= Math.round(PAID_LIMITS.perUserDailyDollars * 1e6)) {
@@ -197,6 +242,7 @@ function planPurchase(action, existing, actions) {
 }
 
 module.exports = { packActions, actionCost, batchSize, caps, bonusMicrosFor, decideLedger, decidePaid, PAUSED_MESSAGE, paidUsageId,
+  netRevenueMicros, paidCapMicros,
   isTestEnvironment, isTesterOnly,
   paidUserUsageId, crossesWarning, balanceMessage, candidateUids,
   purchaseId, eventAction, planPurchase };

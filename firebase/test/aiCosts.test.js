@@ -10,6 +10,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const costLog = require('../functions/lib/costLog');
+const counters = require('../functions/lib/shardedCounter');
 const { AI_LIMITS } = require('../functions/config');
 const { decideTarget, render, daysOf } = require('../tools/ai-costs');
 const { PROJECT_ID, firestoreEmulator } = require('./helpers');
@@ -37,7 +38,9 @@ function fakeDb() {
   });
   return {
     docs,
-    db: { collection: (c) => ({ doc: (id) => ref(`${c}/${id}`) }) },
+    db: { collection: (c) => ({ doc: (id) => ref(`${c}/${id}`) }), getAll: (...refs) => Promise.all(refs.map((r) => r.get())) },
+    /** A sharded month doc (db review DM-4) as a reader sees it: the doc and its shards, summed. */
+    total: (p) => counters.sum([...docs].filter(([k]) => k === p || k.startsWith(`${p}/shards/`)).map(([, v]) => v)),
     FieldValue: { increment: (n) => ({ __inc: n }), serverTimestamp: () => ({ __ts: true }) },
   };
 }
@@ -63,8 +66,9 @@ describe('cost ledger (pure + fake Firestore)', () => {
       usages: [{ input_tokens: 800, output_tokens: 400 }], now: NOW });
     await costLog.recordCost(f.db, f.FieldValue, { uid: null, kind: 'moderation', source: 'app', micros: 5000, units: 20,
       usages: [{ input_tokens: 900, output_tokens: 100 }], now: NOW });
-    const m = f.docs.get('aiCosts/2026-12');
+    const m = f.total('aiCosts/2026-12');
     assert.equal(m.micros, 47000);
+    assert.ok([...f.docs.keys()].some((k) => k.startsWith('aiCosts/2026-12/shards/')), 'the month is counted in shards');
     assert.equal(m.calls, 3);
     assert.equal(m.units, 27);
     assert.deepEqual(m.tokens, { input: 3700, output: 1500, cacheRead: 0, cacheWrite: 0 });
@@ -103,6 +107,10 @@ describe('cost ledger (pure + fake Firestore)', () => {
       console.warn = orig;
     }
     assert.equal(warnings.filter((w) => /one account/.test(w)).length, 1);
+    // DB review RO-6: a structured line with the marker the alert policy matches (lib/opsLog.js).
+    const line = JSON.parse(warnings.find((w) => /one account/.test(w)));
+    assert.deepEqual({ ops: line.coquinaOps, severity: line.severity, uid: line.uid },
+      { ops: 'cost_account_warning', severity: 'WARNING', uid: 'heavy' });
     assert.ok(AI_LIMITS.costWarnDayDollars > AI_LIMITS.costWarnPersonDollars);
     assert.equal(costLog.crosses(9, 1, 10), true);
     assert.equal(costLog.crosses(10, 1, 10), false);
@@ -113,7 +121,7 @@ describe('cost ledger (pure + fake Firestore)', () => {
     const f = fakeDb();
     await costLog.recordTts(f.db, f.FieldValue, { uid: 'u1', chars: 120, now: NOW });
     await costLog.recordTts(f.db, f.FieldValue, { uid: 'u1', chars: 80, now: NOW });
-    assert.deepEqual(f.docs.get('aiCosts/2026-12').tts, { chars: 200, calls: 2, byDay: { '03': { chars: 200 } } });
+    assert.deepEqual(f.total('aiCosts/2026-12').tts, { chars: 200, calls: 2, byDay: { '03': { chars: 200 } } });
     assert.equal(f.docs.get('aiCosts/2026-12/people/u1').tts.chars, 200);
   });
 });

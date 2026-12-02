@@ -10,9 +10,12 @@
 // All need a signed-in user. App Check is NOT enforced on any callable (AI_ENFORCE_APP_CHECK = false in config.js,
 // reused by every callable): Todd's GrapheneOS phone never passes Play Integrity and the website has no App Check.
 // Sign-in, the per-account and app-wide spend caps, and the rules are the protection.
+// Since 2026-12-02 every callable is made with lib/appCheck.js's onCall, which logs requests without a valid App Check
+// token (MONITOR mode, marker `coquina.appcheck`) and can refuse them later by one switch (config.js APP_CHECK).
 'use strict';
 
-const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onCall } = require('./lib/appCheck'); // App Check monitor in front of every callable (lib/appCheck.js)
 const { defineSecret } = require('firebase-functions/params');
 const { initializeApp, getApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
@@ -28,8 +31,11 @@ const { modelFailure } = require('./lib/aiErrors');
 const { getAuth } = require('firebase-admin/auth');
 const { getStorage } = require('firebase-admin/storage');
 const { deleteUserData, deletePhotosAndUser } = require('./lib/deleteAccount');
+const { opsLog, OPS_EVENTS } = require('./lib/opsLog'); // DB review RO-6: structured lines the alert policies match
 const ledger = require('./lib/ledger');
 const costLog = require('./lib/costLog');
+// db review DM-4: the app-wide month counters are sharded (lib/shardedCounter.js).
+const counters = require('./lib/shardedCounter');
 const aiConfig = require('./lib/aiConfig');
 const aiReplies = require('./lib/aiReplies');
 const { applyRevenueCatEvent } = require('./lib/revenueCat');
@@ -109,9 +115,11 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     const uses = kind === 'tidybatch' ? ledger.batchSize(payload) : 1;
     const { userRef, identityRef } = usageRefs(auth, now);
     const personRef = accountCostRef(auth.uid, now);
+    // Only the spend ceiling stops it, and spend is added after the model answers: a fresh read of the shards is the
+    // same check the transaction made (lib/shardedCounter.js).
+    const g = await counters.total(db, globalRef);
     const outcome = await db.runTransaction(async (tx) => {
-      const [globalSnap, personSnap] = await Promise.all([tx.get(globalRef), tx.get(personRef)]);
-      const g = globalSnap.exists ? globalSnap.data() : {};
+      const personSnap = await tx.get(personRef);
       const c = ledger.caps(g);
       const spent = Number(g.spentMicros) || 0;
       if (spent >= c.spendMicros) return { allowed: false, left: 0 };
@@ -121,7 +129,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       const add = { bulkCount: FieldValue.increment(uses), month: quota.monthKey(now), updatedAt: FieldValue.serverTimestamp() };
       tx.set(userRef, { ...add, plus, uid: auth.uid }, { merge: true });
       if (identityRef) tx.set(identityRef, add, { merge: true });
-      tx.set(globalRef, add, { merge: true });
+      counters.add(globalRef, add, tx);
       return { allowed: true, left: Math.min(quota.bulkUsesLeft(spent, c.spendMicros), quota.accountUsesLeft(mine)) };
     });
     if (!outcome.allowed && outcome.account) {
@@ -136,7 +144,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       return Promise.all([
         userRef.update(giveBack),
         identityRef ? identityRef.update(giveBack) : Promise.resolve(),
-        globalRef.update(giveBack),
+        counters.add(globalRef, giveBack),
       ]);
     };
     answerExtra = { remaining: Math.max(0, outcome.left - uses), resetsOn };
@@ -149,15 +157,20 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     const today = quota.dayKey(now);
     const { userRef, identityRef } = usageRefs(auth, now);
     const personRef = accountCostRef(auth.uid, now);
+    // The app-wide count: a fresh read of its shards, and read again inside the transaction (exact) once a count cap
+    // is within reach (lib/shardedCounter.js). Spend is added after the model answers, so a fresh read is exact enough.
+    const pre = await counters.total(db, globalRef);
+    const preCaps = ledger.caps(pre);
+    const exact = counters.nearCap(preCaps.count == null ? null : preCaps.count - (Number(pre.count) || 0), uses);
     const outcome = await db.runTransaction(async (tx) => {
-      const [userSnap, identitySnap, globalSnap, personSnap] = await Promise.all([
-        tx.get(userRef), identityRef ? tx.get(identityRef) : Promise.resolve(null), tx.get(globalRef), tx.get(personRef)]);
+      const [userSnap, identitySnap, g, personSnap] = await Promise.all([
+        tx.get(userRef), identityRef ? tx.get(identityRef) : Promise.resolve(null),
+        exact ? counters.totalTx(tx, globalRef) : pre, tx.get(personRef)]);
       const mine = personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0;
       const u = countsFrom(userSnap, now);
       const id = countsFrom(identitySnap, now);
       const userCount = Math.max(u.month, id.month);
       const dayCount = Math.max(u.day, id.day);
-      const g = globalSnap.exists ? globalSnap.data() : {};
       const globalCount = Number(g.count) || 0;
       const spentMicros = Number(g.spentMicros) || 0;
       const c = ledger.caps(g);
@@ -179,8 +192,8 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       tx.set(userRef, { ...counter, plus, uid: auth.uid }, { merge: true });
       // The identity doc holds only the hash (in its id) and the counts: no uid, no email.
       if (identityRef) tx.set(identityRef, counter, { merge: true });
-      tx.set(globalRef, { count: globalCount + uses, month: quota.monthKey(now),
-        updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      counters.add(globalRef, { count: FieldValue.increment(uses), month: quota.monthKey(now),
+        updatedAt: FieldValue.serverTimestamp() }, tx);
       return { ...decision, userCount: userCount + uses, room: room - uses };
     });
     // Uses left this month (+ [back] given back): to the person's cap, or with none (family) to the app-wide count.
@@ -201,7 +214,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       return Promise.all([
         userRef.update(giveBack),
         identityRef ? identityRef.update(giveBack) : Promise.resolve(),
-        globalRef.update({ count: FieldValue.increment(-k) }),
+        counters.add(globalRef, { count: FieldValue.increment(-k) }),
       ]);
     };
     answerExtra = { remaining: left(), resetsOn };
@@ -218,9 +231,16 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       user: db.collection(PATHS.usageCollection).doc(ledger.paidUserUsageId(auth.uid, quota.dayKey(now))),
     };
     const personRef = accountCostRef(auth.uid, now);
+    // The paid month's spend: sharded, and added after the model answers, so a fresh read outside the transaction is
+    // the same check (lib/shardedCounter.js).
+    const paidMonth = await counters.total(db, paidRefs.month);
+    // DB review CP-1: the paid month cap grows with this month's net pack revenue (usage/_global packNetMicros). Read
+    // outside the transaction as the shard total (DM-4): packNetMicros / packActions / bonusMicros stay on the base doc
+    // (the RevenueCat webhook's rare writes), which the total includes, and the count's shards add to it.
+    const monthCapMicros = ledger.paidCapMicros(await counters.total(db, globalRef));
     const outcome = await db.runTransaction(async (tx) => {
-      const [actionsSnap, paidSnap, userSnap, personSnap] = await Promise.all([
-        tx.get(actionsRef), tx.get(paidRefs.month), tx.get(paidRefs.user), tx.get(personRef)]);
+      const [actionsSnap, userSnap, personSnap] = await Promise.all([
+        tx.get(actionsRef), tx.get(paidRefs.user), tx.get(personRef)]);
       const balance = (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0;
       const actionsData = actionsSnap.exists ? actionsSnap.data() : null;
       // Todd 2026-12-01 ("anything I have to pay for becomes an advanced feature"): a label read needs a bought pack,
@@ -231,20 +251,21 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       // Todd 2026-12-01 ("add a $5 limit to testers"): only test packs = this month's AI_LIMITS.testerMonthlyDollars.
       // A 0-action label read still meets every check below except the balance one (tester cap, paid backstops).
       const decision = ledger.decidePaid({ balance, cost: thisCost,
-        paidSpentMicros: paidSnap.exists ? Number(paidSnap.get('spentMicros')) || 0 : 0,
+        paidSpentMicros: Number(paidMonth.spentMicros) || 0,
         userDaySpentMicros: userSnap.exists ? Number(userSnap.get('spentMicros')) || 0 : 0,
         tester: ledger.isTesterOnly(actionsSnap.exists ? actionsSnap.data() : null),
-        accountSpentMicros: personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0 });
-      if (!decision.allowed) return { ...decision, balance, cost: thisCost };
+        accountSpentMicros: personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0, monthCapMicros });
+      if (!decision.allowed) return { ...decision, balance, cost: thisCost, monthCapMicros };
       tx.set(actionsRef, { balance: balance - thisCost, used: FieldValue.increment(thisCost),
         ...(isLabel ? { labelReads: reads + 1 } : {}), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      tx.set(globalRef, { count: FieldValue.increment(thisCost), month: quota.monthKey(now),
-        updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      return { allowed: true, balance: balance - thisCost, cost: thisCost, labelReads: reads + 1 };
+      counters.add(globalRef, { count: FieldValue.increment(thisCost), month: quota.monthKey(now),
+        updatedAt: FieldValue.serverTimestamp() }, tx);
+      return { allowed: true, balance: balance - thisCost, cost: thisCost, labelReads: reads + 1, monthCapMicros };
     });
     cost = outcome.cost;
+    paidRefs.monthCapMicros = outcome.monthCapMicros; // for recordPaidSpend's 80% warning
     if (!outcome.allowed && outcome.reason === 'paused') {
-      console.warn('aiRequest paid backstop reached', outcome.which);
+      opsLog('WARNING', OPS_EVENTS.PAID_PAUSED, `aiRequest paid backstop reached ${outcome.which}`, { which: outcome.which });
       return { refused: { ok: false, reason: 'paused', message: ledger.PAUSED_MESSAGE, counted: false,
         remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), cost, resetsOn } };
     }
@@ -264,7 +285,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
         // A label read given back is not a read: the next one is charged (or not) as this one was.
         actionsRef.update({ balance: FieldValue.increment(k), used: FieldValue.increment(-k),
           ...(isLabel ? { labelReads: FieldValue.increment(-1) } : {}) }),
-        globalRef.update({ count: FieldValue.increment(-k) }),
+        counters.add(globalRef, { count: FieldValue.increment(-k) }),
       ]);
     };
     const block = (reads) => (isLabel ? { labelReadsLeftInBlock: labelLib.readsLeftInBlock(reads) } : {});
@@ -394,7 +415,7 @@ async function handleAiRequest(request) {
     const logged = costLog.recordCost(db, FieldValue, { uid: auth.uid, kind, source: taken.paidRefs ? 'paid' : String(source),
       micros: spend, usages, units: kind === 'tidybatch' ? ledger.batchSize(payload) : 1, now });
     if (!taken.paidRefs) {
-      return Promise.all([globalRef.set({ spentMicros: FieldValue.increment(spend) }, { merge: true }).catch(fail), logged]);
+      return Promise.all([counters.add(globalRef, { spentMicros: FieldValue.increment(spend) }).catch(fail), logged]);
     }
     return Promise.all([recordPaidSpend(taken.paidRefs, spend).catch(fail), logged]);
   };
@@ -488,14 +509,18 @@ async function takeLabelDay(uid, now) {
 }
 
 async function recordPaidSpend(refs, spend) {
-  const month = Math.round(PAID_LIMITS.monthlyCapDollars * 1e6);
+  // DB review CP-1: this month's cap as the request saw it (ledger.paidCapMicros); the base cap if it is missing.
+  const month = Number(refs.monthCapMicros) > 0 ? Number(refs.monthCapMicros) : ledger.paidCapMicros(null);
   const day = Math.round(PAID_LIMITS.perUserDailyDollars * 1e6);
-  const [m, u] = await Promise.all([refs.month.get(), refs.user.get()]);
-  const before = (s) => (s.exists ? Number(s.get('spentMicros')) || 0 : 0);
-  if (ledger.crossesWarning(before(m), spend, month)) console.warn('aiRequest paid month spend passed 80% of its cap');
-  if (ledger.crossesWarning(before(u), spend, day)) console.warn('aiRequest one account passed 80% of its paid day cap');
+  const [m, u] = await Promise.all([counters.total(db, refs.month), refs.user.get()]);
+  if (ledger.crossesWarning(Number(m.spentMicros) || 0, spend, month)) {
+    opsLog('WARNING', OPS_EVENTS.PAID_80, 'aiRequest paid month spend passed 80% of its cap', { which: 'month', capMicros: month });
+  }
+  if (ledger.crossesWarning(u.exists ? Number(u.get('spentMicros')) || 0 : 0, spend, day)) {
+    opsLog('WARNING', OPS_EVENTS.PAID_80, 'aiRequest one account passed 80% of its paid day cap', { which: 'day', capMicros: day });
+  }
   await Promise.all([
-    refs.month.set({ spentMicros: FieldValue.increment(spend), updatedAt: FieldValue.serverTimestamp() }, { merge: true }),
+    counters.add(refs.month, { spentMicros: FieldValue.increment(spend), updatedAt: FieldValue.serverTimestamp() }),
     refs.user.set({ spentMicros: FieldValue.increment(spend), updatedAt: FieldValue.serverTimestamp() }, { merge: true }),
   ]);
 }
@@ -541,8 +566,8 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
       labelReadsLeftInBlock: labelLeft };
   }
   const { userRef, identityRef, globalRef } = usageRefs(auth, now);
-  const [userSnap, identitySnap, globalSnap, personSnap] = await Promise.all([userRef.get(),
-    identityRef ? identityRef.get() : null, globalRef.get(), accountCostRef(auth.uid, now).get()]);
+  const [userSnap, identitySnap, g, personSnap] = await Promise.all([userRef.get(),
+    identityRef ? identityRef.get() : null, counters.total(db, globalRef), accountCostRef(auth.uid, now).get()]);
   // Todd 2026-12-01: what this account's own month cap still allows (Infinity with no cap).
   const accountLeft = quota.accountUsesLeft(personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0);
   const u = countsFrom(userSnap, now);
@@ -551,7 +576,6 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
   const dailyLimit = quota.dailyLimitFor(plus);
   // Todd's change (2026-11-30): a family account has no monthly cap of its own (limitFor = null). The app needs a
   // number, so it gets the app-wide uses left this month as its room: limit = used + room, remaining = room.
-  const g = globalSnap && globalSnap.exists ? globalSnap.data() : {};
   // Todd's change (2026-12-01): Tidy everything asks with {bulk: 'everything'}; for a family account it is told the uses
   // the spend ceiling still allows and no daily numbers.
   if (quota.isBulk(request.data, 'tidy', plus, source)) {
@@ -598,7 +622,7 @@ const deleteAccount = onCall({ ...aiCallableOptions(), timeoutSeconds: 300, cors
     return { ok: true, deleted };
   } catch (e) {
     // Never echo internals (paths can hold other people's ids); the count of what went is enough.
-    console.error('deleteAccount failed', e && e.code);
+    opsLog('ERROR', OPS_EVENTS.DELETE_ACCOUNT_FAILED, 'deleteAccount failed', { code: (e && e.code) || null });
     throw new HttpsError('internal', 'Your account could not be fully deleted. Try again in a minute.');
   }
 });
@@ -743,8 +767,8 @@ const moderateIdeas = onSchedule({ schedule: '0 3 * * *', timeZone: 'America/Chi
   }
   const now = new Date();
   const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
-  const g = await globalRef.get();
-  if (g.exists && (Number(g.get('spentMicros')) || 0) >= quota.spendCapMicros()) {
+  const g = await counters.total(db, globalRef);
+  if ((Number(g.spentMicros) || 0) >= quota.spendCapMicros()) {
     console.warn('ideas moderation skipped: the month spend cap is reached');
     return;
   }
@@ -762,7 +786,7 @@ const moderateIdeas = onSchedule({ schedule: '0 3 * * *', timeZone: 'America/Chi
       });
       const spend = quota.costMicros(response.usage || {}, response.model || moderation.MODEL, false);
       if (spend > 0) {
-        await globalRef.set({ spentMicros: FieldValue.increment(spend) }, { merge: true });
+        await counters.add(globalRef, { spentMicros: FieldValue.increment(spend) });
         await costLog.recordCost(db, FieldValue, { uid: null, kind: 'moderation', source: 'app', micros: spend,
           usages: [response.usage || {}], units: batch.length, now });
       }
@@ -799,11 +823,12 @@ const stopBilling = onMessagePublished({ topic: 'billing-kill', region: REGION }
     console.log('stopBilling: no action,', d.reason);
     return;
   }
-  console.error('stopBilling: BUDGET REACHED, detaching billing from', billingStop.PROJECT_ID, '-', d.reason);
+  opsLog('ERROR', OPS_EVENTS.STOP_BILLING, `stopBilling: BUDGET REACHED, detaching billing from ${billingStop.PROJECT_ID} - ${d.reason}`,
+    { phase: 'detaching', reason: d.reason });
   const { GoogleAuth } = require('google-auth-library');
   const client = await new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-billing'] }).getClient();
   const outcome = await billingStop.detachBilling((opts) => client.request(opts));
-  console.error('stopBilling:', outcome);
+  opsLog('ERROR', OPS_EVENTS.STOP_BILLING, 'stopBilling: detach finished', { phase: 'finished', outcome });
 });
 
 // Todd's change (app 1.0.37, "Build the family shopping notify, deploy the server part"): a NEW item on a family's
@@ -900,13 +925,17 @@ const speak = onCall({ ...aiCallableOptions(), timeoutSeconds: 60 }, async (requ
   if (!audio) {
     const userRef = db.collection(PATHS.usageCollection).doc(speakLib.userDayId(auth.uid, quota.dayKey(now)));
     const globalRef = db.collection(PATHS.usageCollection).doc(speakLib.globalMonthId(quota.monthKey(now)));
+    // The month's characters: sharded; checked in the transaction (every shard read, exact) once within reach of the
+    // cap, else on a fresh read (lib/shardedCounter.js).
+    const pre = await counters.total(db, globalRef);
+    const exact = counters.nearCap(speakLib.LIMITS.globalMonthlyChars - (Number(pre.chars) || 0), speakLib.LIMITS.maxChars);
     const room = await db.runTransaction(async (tx) => {
-      const [u, g] = await Promise.all([tx.get(userRef), tx.get(globalRef)]);
+      const [u, g] = await Promise.all([tx.get(userRef), exact ? counters.totalTx(tx, globalRef) : pre]);
       const num = (s) => (s.exists && Number(s.get('chars'))) || 0;
-      const d = speakLib.decideChars({ userDayChars: num(u), globalMonthChars: num(g), chars: text.length });
+      const d = speakLib.decideChars({ userDayChars: num(u), globalMonthChars: Number(g.chars) || 0, chars: text.length });
       if (!d.allowed) return d;
       tx.set(userRef, { chars: num(u) + text.length, uid: auth.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      tx.set(globalRef, { chars: num(g) + text.length, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      counters.add(globalRef, { chars: FieldValue.increment(text.length), updatedAt: FieldValue.serverTimestamp() }, tx);
       return d;
     });
     if (!room.allowed) {
@@ -967,7 +996,75 @@ const cleanFeedbackImages = onSchedule({ schedule: '30 3 * * *', timeZone: 'Amer
   console.log('feedback images cleanup', JSON.stringify(counts));
 });
 
+// db review CP-3 / CP-4 (2026-12-02): a group's votes copied into a few docs read with one listener (groupVotes.js),
+// and `_m` on family recipe snapshots and meal wishes from app builds that don't stamp it (familyStamps.js).
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const groupVotes = require('./groupVotes');
+const familyStamps = require('./familyStamps');
+const onGroupVoteWritten = onDocumentWritten({ document: 'groups/{gid}/recipes/{rid}/ratings/{uid}', region: REGION },
+  (event) => groupVotes.applyVote(db, FieldValue, event.params));
+const onFamilyRecipeWritten = onDocumentWritten({ document: 'families/{fid}/recipes/{id}', region: REGION },
+  (event) => familyStamps.stampIfNeeded(event, FieldValue));
+const onFamilyWishWritten = onDocumentWritten({ document: 'families/{fid}/mealWishes/{id}', region: REGION },
+  (event) => familyStamps.stampIfNeeded(event, FieldValue));
+
+// ------------------------------------------------------------- Photo thumbnails (Todd, 2026-12-02: ready for scale)
+// Every recipe, cook and family/friend box photo gets a 384 px and a 768 px WebP next to it (lib/photoThumbs.js), so
+// grids download about a tenth of the bytes and the recipe page about a third. Fires for every object written to the
+// default bucket (us-central1, like these functions) and returns at once for anything that is not an original photo.
+// maxInstances bounds the cost of a burst; a photo missed then is caught by tools/backfill-photo-thumbs.js, and the
+// clients show the original meanwhile. Admin SDK, so the storage rules do not apply to what it writes.
+const { onObjectFinalized, onObjectDeleted } = require('firebase-functions/v2/storage');
+const photoThumbs = require('./lib/photoThumbs');
+const photoThumbnails = onObjectFinalized({ region: REGION, memory: '512MiB', cpu: 1, concurrency: 8, maxInstances: 10,
+  timeoutSeconds: 60 }, async (event) => {
+  const o = event.data || {};
+  if (!photoThumbs.originalOf(o.name)) return;
+  const sharp = require('sharp');
+  const r = await photoThumbs.makeThumbnails(getStorage().bucket(o.bucket), o, { sharp });
+  if (r.skipped && r.skipped !== 'already there') console.log('photo thumbnails skipped', r.skipped);
+});
+// An original deleted (the app's 30-day clean-up, a family box removal): its thumbnails go too.
+const photoThumbnailsCleanup = onObjectDeleted({ region: REGION, memory: '256MiB', maxInstances: 5, timeoutSeconds: 60 },
+  async (event) => {
+    const o = event.data || {};
+    if (!photoThumbs.originalOf(o.name)) return;
+    await photoThumbs.deleteThumbnails(getStorage().bucket(o.bucket), o.name);
+  });
+
+// ------------------------------------------------------------- Future sync stamps (SY-2, Todd 2026-12-02)
+// Every night: per-field `_ts` stamps more than a day in the future are set back to now (lib/tsClamp.js), on the sync
+// documents written since the last run. DRY RUN until config.js TS_CLAMP.apply is true. Reads ~ the documents
+// changed that day; needs the `_m` collection-group indexes in firestore.indexes.json (deployed by hand: the deploy
+// workflow ships functions and rules only). Without them it logs the missing index and does nothing.
+const { TS_CLAMP } = require('./config');
+const tsClamp = require('./lib/tsClamp');
+const clampFutureStamps = onSchedule({ schedule: '45 3 * * *', timeZone: 'America/Chicago', region: REGION,
+  timeoutSeconds: 540 }, async () => {
+  const { Timestamp, FieldPath, FieldValue: FV } = require('firebase-admin/firestore');
+  const now = Date.now();
+  const res = await tsClamp.clampFutureStamps(db, { Timestamp, FieldPath, FieldValue: FV }, {
+    nowMs: now, aheadMs: TS_CLAMP.aheadMs, sinceMs: now - TS_CLAMP.lookbackMs, apply: TS_CLAMP.apply, maxDocs: TS_CLAMP.maxDocs,
+  });
+  console.log('future sync stamps', JSON.stringify(res));
+});
+
+// ------------------------------------------------------------- Deleted documents (privacy, 2026-12-02)
+// Every night: any deleted document (isDeleted tombstone) that still holds content is cleared down to the tombstone
+// shape (lib/tombstones.js): older app builds and tombstones written before 2026-12-02 still carry the recipe, item or
+// entry. Once Todd sets config/tombstonePurge {enabled: true} (after the app's OTA with the 90-day re-read is out),
+// tombstones deleted more than PURGE_AFTER_DAYS ago are hard-deleted too, with a purged recipe's backed-up photo folder.
+// Reads only documents with isDeleted == true; logs counts only.
+const tombstones = require('./lib/tombstones');
+const tombstoneCleanup = onSchedule({ schedule: '45 3 * * *', timeZone: 'America/Chicago', region: REGION,
+  timeoutSeconds: 540, memory: '512MiB' }, async () => {
+  const cfg = await db.doc('config/tombstonePurge').get();
+  const purge = cfg.exists && cfg.get('enabled') === true;
+  const counts = await tombstones.cleanTombstones(db, { write: true, purge, bucket: photoBucket() });
+  console.log('tombstone cleanup', JSON.stringify({ purge, ...counts }));
+});
+
 module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, transferGroupOwner, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
-  stopBilling, onFamilyGroceryAdded, speak };
+  stopBilling, onFamilyGroceryAdded, speak, onGroupVoteWritten, onFamilyRecipeWritten, onFamilyWishWritten, photoThumbnails, photoThumbnailsCleanup, clampFutureStamps, tombstoneCleanup };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

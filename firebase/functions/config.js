@@ -78,14 +78,45 @@ const AI_LIMITS = Object.freeze({
 /**
  * Todd's change (2026-11-27, "50 dollar cap is for paid?" -> "Yes"): requests paid with bought pack actions do NOT
  * stop at the $50 month cap above (that cap is for free, demo and family use). They have their own backstops:
- *  - monthlyCapDollars: all paid AI together per calendar month (UTC), counted in usage/_paid_YYYY-MM spentMicros;
+ *  - the month cap: all paid AI together per calendar month (UTC), counted in usage/_paid_YYYY-MM spentMicros.
+ *    DB review CP-1 (2026-12-02): it grows with the month's real pack revenue instead of staying at a fixed $200,
+ *    so paying customers are not "paused" in a month that sells well (ledger.paidCapMicros):
+ *
+ *      month cap = min(monthlyCeilingDollars, monthlyCapDollars + revenueShare x net PRODUCTION pack revenue)
+ *               = min($1,000, $200 + 0.75 x net revenue this UTC month)
+ *
+ *    net revenue = what the stores pay out for this month's real packs (RevenueCat price x (1 - tax - commission)),
+ *    minus refunds, kept in usage/_global_YYYY-MM packNetMicros. Test (SANDBOX / TestFlight) packs never count.
+ *    With no sales it is the old $200; it reaches the ceiling at about $1,067 net (~$1,250 of packs) in a month.
  *  - perUserDailyDollars: one account per UTC day (usage/_paiduser_<uid>_<YYYY-MM-DD> spentMicros), so a bug loop or
  *    a misused account cannot burn money (about 350 tidied recipes a day at ~1.4c, far above any real use);
  *  - warnAt: a warning is logged once a counter passes this share of its cap.
  * When a backstop is reached the request is refused with reason 'paused' and nothing is charged.
+ * None of this is the $100 Cloud Billing hard stop (lib/billingStop.js), which is unchanged.
  */
-const PAID_LIMITS = Object.freeze({ monthlyCapDollars: 200, perUserDailyDollars: 5, warnAt: 0.8 });
+const PAID_LIMITS = Object.freeze({
+  /** The month cap with no pack sales (the fixed cap until 2026-12-02). */
+  monthlyCapDollars: 200,
+  /** Share of each net revenue dollar from real packs sold this month that is added to the month cap. Below 1, so
+   *  paid AI never costs more than the packs bring in on top of the base; ~0.75 x ~4.3-5.7c net per action is
+   *  ~3.2-4.2c of room per action sold, above the ~2.9c an action costs on average (useEstimateDollars). */
+  revenueShare: 0.75,
+  /** The month cap never goes above this, however many packs sell (raise it by hand after a review). */
+  monthlyCeilingDollars: 1000,
+  perUserDailyDollars: 5,
+  warnAt: 0.8,
+});
 const PAID_MONTHLY_CAP_USD = PAID_LIMITS.monthlyCapDollars;
+
+/**
+ * DB review CP-1: what a pack brings in, when RevenueCat's event does not say. US list price per product (the same
+ * products as ACTION_PACKS below), and the store commission assumed when the event has none (30%, the highest Apple
+ * and Google charge, so an unknown sale never raises the paid cap by more than it should).
+ */
+const PACK_REVENUE = Object.freeze({
+  listPriceUsd: Object.freeze({ coquina_pack_75: 4.99, coquina_pack_175: 9.99, coquina_pack_400: 19.99 }),
+  fallbackCommission: 0.3,
+});
 
 /**
  * Phase 8 billing (Todd 2026-11-25, final; 2026-11-26: "No free actions. Do a demo of a recipe"). Consumable packs,
@@ -195,9 +226,20 @@ const ADAPT_PENDING_HOURS = 24;
 /** Callable region; must match FirebaseConfig.FUNCTIONS_REGION in the app. */
 const REGION = 'us-central1';
 
+/**
+ * SY-2 (Todd 2026-12-02, "build all your recommendations"): the nightly clampFutureStamps job (lib/tsClamp.js).
+ * apply: false = DRY RUN, it only logs what it would change. Turn it on (a one-line PR) after a few nights of logs
+ * look right. aheadMs: a stamp further ahead of the server's clock than this is set back to now. lookbackMs: each run
+ * reads the sync documents whose `_m` is newer than this (a little over a day, so a late run misses nothing).
+ */
+const TS_CLAMP = Object.freeze({ apply: false, aheadMs: 24 * 60 * 60 * 1000, lookbackMs: 26 * 60 * 60 * 1000, maxDocs: 20000 });
+
 /** Todd, 2026-11-27 17:40Z: the web app's origins, allowed on the family callables and deleteAccount. Todd, 2026-12-02 ("AI
- * features should come to the website"): aiRequest too, so the website's recipe page runs the same advanced features. */
-const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.web.app'];
+ * features should come to the website"): aiRequest too, so the website's recipe page runs the same advanced features.
+ * A staging deploy adds its own site from functions/.env.staging (COQUINA_EXTRA_WEB_ORIGINS, comma-separated; the
+ * Firebase CLI loads that file only for `--project staging`, docs/STAGING.md). Production never sets it. */
+const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.web.app',
+  ...String(process.env.COQUINA_EXTRA_WEB_ORIGINS || '').split(',').map((o) => o.trim()).filter((o) => /^https:\/\/[^/\s]+$/.test(o))];
 
 /**
  * Kill switch for the real model. false = every aiRequest gets the canned stub answer ("stub": true) and the app
@@ -209,7 +251,20 @@ const AI_ENABLED = true;
 // App Check on every callable (all of them read this flag). Monitor mode during rollout; see docs/SCALE.md.
 // Enforce after App Check metrics are clean. Until then, sign-in and AI_LIMITS are the protection:
 // raising those limits or opening the app to the public is the time to revisit this.
+// Keep this false: refusing is now done by APP_CHECK below (lib/appCheck.js), which logs every request it would refuse
+// first. Turning this on would make firebase-functions refuse before anything is logged.
 const AI_ENFORCE_APP_CHECK = false;
+
+/**
+ * App Check on every callable (2026-12-02, "prepare for 500,000 users"; lib/appCheck.js). THE switch for callables.
+ *   mode: 'monitor'  log requests with a missing or invalid App Check token (marker `coquina.appcheck`), refuse nothing
+ *   mode: 'enforce'  refuse them on every callable ('unauthenticated')
+ *   enforce: [...]   callable names to refuse on while mode is still 'monitor', e.g. ['aiRequest'] first
+ * Flip only after the metric shows the current app and website send valid tokens (docs/SCALE.md, App Check). Todd's
+ * GrapheneOS phone can pass Play Integrity only while the console's device-integrity requirement stays off (and only
+ * with sandboxed Google Play and a Play-installed app): confirm his own calls stop showing in the metric first.
+ */
+const APP_CHECK = Object.freeze({ mode: 'monitor', enforce: Object.freeze([]) });
 
 /**
  * Claude via Anthropic Workload Identity Federation: NO API key anywhere. The deployed function asks the Google
@@ -248,4 +303,5 @@ const AI_FUNCTION_TIMEOUT_SECONDS = 180;
  */
 const REVENUECAT_WEBHOOK_ENABLED = true; // 2026-11-27 02:35Z: secret set (Secret Manager v1), webhook deployed
 
-module.exports = { AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
+module.exports = { TS_CLAMP, AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, PACK_REVENUE, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
+module.exports.APP_CHECK = APP_CHECK; // App Check switch (lib/appCheck.js), on its own line

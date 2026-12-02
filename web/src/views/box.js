@@ -1,11 +1,13 @@
 // My recipe box: the shared Recipes screen (box_finder.js) plus selecting, sending and deleting.
 import { h, add, clear, letterTile, toast, confirmDialog, dialog } from '../dom.js';
 import { state, recipeList, uid, friendGroupList, hiddenFeatures } from '../store.js';
-import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
+import { photoSourcesOf, pushFields, deleteDoc } from '../firebase.js';
 import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 import { makeSelection, selectable, inChunks, MOD_KEY } from '../multiselect.js';
-import { addToFamily } from './family_box.js';
+import { sendToBox } from './family_box.js';
+import { sendTargets, moveQuestion, sendSummary, photoOnlyHere } from '../box_send.js';
+import { shareToClass } from '../group_writes.js';
 import { renderBoxFinder } from './box_finder.js';
 import { emptyBoxStart } from './first_run.js';
 
@@ -65,27 +67,19 @@ export function whenNearScreen(box, load) {
   nearScreen.observe(box);
 }
 
-export function sortRecipes(list, sort) {
-  const by = {
-    recent: (a, b) => (b.createdAt || 0) - (a.createdAt || 0),
-    az: (a, b) => (a.title || '').localeCompare(b.title || ''),
-    rated: (a, b) => (b.rating || 0) - (a.rating || 0) || (a.title || '').localeCompare(b.title || ''),
-    cooked: (a, b) => (b.cookedCount || 0) - (a.cookedCount || 0) || (a.title || '').localeCompare(b.title || ''),
-  }[sort];
-  return [...list].sort(by);
-}
-
 /**
  * The recipe's photo over its letter tile, in [box]. The <img> goes into the page straight away and fades in once
  * loaded: a lazy image that is not in the page never loads, which kept every photo off the recipe box until
- * 2026-11-30. [lazy] for long lists, so only the photos scrolled to are downloaded.
+ * 2026-11-30. [lazy] for long lists, so only the photos scrolled to are downloaded. [use] (2026-12-02): 'grid' for
+ * cards (the small thumbnail), 'page' for a recipe page's photo (medium); srcset lets the browser pick for the screen.
  */
-export function photoInto(box, r, { lazy = true } = {}) {
+export function photoInto(box, r, { lazy = true, use = 'grid' } = {}) {
   box.classList.add('photo-box');
   box.append(letterTile(r.title));
-  const load = () => photoUrlOf(r).then((url) => {
-    if (!url) return;
-    const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, referrerpolicy: 'no-referrer' });
+  const load = () => photoSourcesOf(r, use).then((got) => {
+    if (!got) return;
+    const i = h('img.photo', { src: got.src, srcset: got.srcset, sizes: got.sizes, alt: '', loading: lazy ? 'lazy' : null,
+      decoding: 'async', referrerpolicy: 'no-referrer' });
     i.onload = () => i.classList.add('loaded');
     i.onerror = () => i.remove();
     box.append(i);
@@ -167,31 +161,50 @@ function drawBar(bar, all, list, draw) {
       picked.length ? h('button.btn.ghost.small', { onclick: () => sel.clear() }, 'Clear') : null,
       // Todd (2026-12-01): the picked recipes into the family's own box (the owner approves a member's).
       // Friend Groups (2026-12-01) take recipes the same way; with more than one place to send, a dialog asks which.
-      picked.length && sendTargets().length ? h('button.btn.small', { onclick: () => sendToFamily(picked) },
-        sendTargets().length === 1 ? `Add ${picked.length} to ${sendTargets()[0].short}` : `Add ${picked.length} to…`) : null,
+      // As the app's select bar (2026-12-02): Add to… (a Cooking Class too, as a shared copy) and Move to….
+      picked.length && targetsNow().length ? h('button.btn.small', { onclick: () => send(picked, false) },
+        targetsNow().length === 1 ? `Add ${picked.length} to ${targetsNow()[0].short}` : `Add ${picked.length} to…`) : null,
+      picked.length && targetsNow(true).length ? h('button.btn.small.ghost', { onclick: () => send(picked, true) },
+        targetsNow(true).length === 1 ? `Move ${picked.length} to ${targetsNow(true)[0].short}` : `Move ${picked.length} to…`) : null,
       picked.length ? h('button.btn.small.danger', { onclick: () => massDelete(picked) },
         `Delete ${picked.length} recipe${picked.length === 1 ? '' : 's'}`) : null));
 }
 
-/** Where picked recipes can go: the current family's box, then each friend group's. */
-function sendTargets() {
+/** Where picked recipes can go: the current family's box, each friend group's, and (Add only) each Cooking Class. */
+function targetsNow(move = false) {
   if (hiddenFeatures().has('groups')) return []; // Experience hides Groups
-  const out = state.familyId ? [{ id: null, short: 'family', label: state.family?.name || 'Family', kind: 'Family' }] : [];
-  for (const g of friendGroupList()) out.push({ id: g.id, short: g.name || 'friend group', label: g.name || 'Friend group', kind: 'Friend Group' });
-  return out;
+  const classes = [...(state.groups?.values() || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  return sendTargets({ family: state.familyId && state.family ? state.family : null, friends: friendGroupList(), classes }, { move });
 }
 
-/** Add to family recipes, or to a friend group's box (a copy: the website has no Move, because a recipe's photo may be
- *  only on a phone). */
-async function sendToFamily(list) {
-  const targets = sendTargets();
-  const target = targets.length === 1 ? targets[0] : await dialog(`Add ${list.length} recipe${list.length === 1 ? '' : 's'} to…`,
-    (close) => h('div.kinds', targets.map((t) => h('button.kind', { onclick: () => close(t) }, h('strong', t.label), h('span', t.kind)))));
+/** Add to… or Move to… (the app's LibraryScreen send): the family box or a friend group's through addToFamilyBox (the
+ *  owner approves a family member's), a Cooking Class as copies shared by you (the app's Share recipes). A Move takes
+ *  each recipe out of My box once the box has its copy; one whose photo is only on a phone stays (the website can't
+ *  send that photo). A member's move that waits for the family owner leaves My box once approved (family_box.js). */
+async function send(list, move) {
+  const targets = targetsNow(move);
+  const n = list.length;
+  const target = targets.length === 1 ? targets[0] : await dialog(move ? 'Move them to' : 'Add them to',
+    (close) => h('div.kinds', targets.map((t) => h('button.kind', { onclick: () => close(t) }, h('strong', t.label), h('span', t.note)))));
   if (!target) return;
-  deleting = { done: 0, total: list.length, label: 'Sending' };
+  if (move) {
+    const q = moveQuestion(n, target);
+    if (!(await confirmDialog(q.title, q.text, 'Move'))) return;
+  }
+  deleting = { done: 0, total: n, label: 'Sending' };
   redrawBox();
+  const progress = (d) => { if (deleting) deleting.done = d; redrawBox(); };
   try {
-    const said = await addToFamily(list, (d) => { if (deleting) deleting.done = d; redrawBox(); }, target.id);
+    let said;
+    if (target.kind === 'class') {
+      const k = await shareToClass(target.id, list, { ownerUid: uid(), ownerName: myName(), onProgress: progress });
+      said = `Shared ${k} recipe${k === 1 ? '' : 's'} with "${target.label}".`;
+    } else {
+      const sum = await sendToBox(list, progress, target.id, { move, onlyHere: photoOnlyHere });
+      // Out of My box once the box has its copy (the same tombstone as Delete, so every device drops it).
+      if (sum.gone.length) sum.moved = sum.gone.length - (await inChunks(sum.gone, (id) => deleteDoc(uid(), 'recipes', id))).length;
+      said = `${move ? `Moved to ${target.label}` : `Added to ${target.label}`}. ${sendSummary(sum, move, target.title)}`;
+    }
     ui.sel.clear();
     toast(said, { ms: 10000 });
   } catch (e) {
@@ -200,6 +213,10 @@ async function sendToFamily(list) {
     deleting = null;
     redrawBox();
   }
+}
+
+function myName() {
+  return state.user?.displayName?.split(' ')[0] || state.user?.email?.split('@')[0] || 'Me';
 }
 
 async function massDelete(list) {

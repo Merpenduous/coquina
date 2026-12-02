@@ -702,12 +702,19 @@ service cloud.firestore {
             || (resource.data.groupId is string && isGroupOwner(resource.data.groupId)));
     }
 
-    // Other group content: members read. Meal trains, recipes and Cook Together have their own rules. SR-1
-    // (2026-12-02): no client writes any other group collection (the app and website write only those three), so
+    // Other group content: members read. Meal trains, recipes, Cook Together and the vote copy have their own rules.
+    // SR-1 (2026-12-02): no client writes any other group collection (the app and website write only those), so
     // nothing else can be written either: before, a member could create any collection, any shape, under a group.
     match /groups/{groupId}/{collection}/{rest=**} {
       allow read: if collection != 'mealTrains' && collection != 'recipes' && collection != 'cookSessions'
-        && isMember(groupId);
+        && collection != 'recipeVotes' && isMember(groupId);
+    }
+
+    // db review CP-3: every member's vote copied by the server (functions/groupVotes.js) into a few docs, so a member
+    // reads a group's votes with one listener instead of one per shared recipe. Members read; only the server writes.
+    match /groups/{groupId}/recipeVotes/{docId} {
+      allow read: if isMember(groupId);
+      allow write: if false;
     }
 
     // ------------------------------------------------------------------ Cook Together

@@ -34,6 +34,42 @@
     { "collectionGroup": "recipes", "fieldPath": "_ts", "indexes": [] },
     { "collectionGroup": "recipes", "fieldPath": "notes", "indexes": [] },
     { "collectionGroup": "recipes", "fieldPath": "description", "indexes": [] },
-    { "collectionGroup": "recipes", "fieldPath": "sourceUrl", "indexes": [] }
+    { "collectionGroup": "recipes", "fieldPath": "sourceUrl", "indexes": [] },
+    {
+      "collectionGroup": "recipes",
+      "fieldPath": "_m",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "pantry",
+      "fieldPath": "_m",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "plan",
+      "fieldPath": "_m",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "grocery",
+      "fieldPath": "_m",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    }
   ]
 }
