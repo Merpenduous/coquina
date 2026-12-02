@@ -261,13 +261,35 @@ export function clearFilters(q) {
   return { ...e, text: q.text, fields: q.fields, favorites: q.favorites };
 }
 
+// Todd (2026-12-01): "when I hit the filter and 'lunch' it doesn't find anything". Imports put the site's category
+// ("Lunch", "Lunch Recipes") in the tags and leave courses empty, so a recipe counts for a course when it is saved with it
+// or a tag names only that course (ignoring case, plurals and filler such as "recipes"). Twin of the app's courseOfTag.
+const COURSE_TAG_WORDS = {
+  breakfast: 'BREAKFAST', breakfasts: 'BREAKFAST', brunch: 'BREAKFAST',
+  lunch: 'LUNCH', lunches: 'LUNCH', luncheon: 'LUNCH',
+  dinner: 'DINNER', dinners: 'DINNER', supper: 'DINNER', suppers: 'DINNER', entree: 'DINNER', entrees: 'DINNER',
+  snack: 'SNACKS', snacks: 'SNACKS', appetizer: 'SNACKS', appetizers: 'SNACKS', starter: 'SNACKS', starters: 'SNACKS',
+};
+const COURSE_TAG_FILLER = new Set(['recipe', 'recipes', 'idea', 'ideas', 'meal', 'meals', 'food', 'foods', 'dish', 'dishes', 'course', 'courses', 'menu', 'easy', 'quick', 'simple', 'healthy']);
+const COURSE_TAG_PHRASES = { main: 'DINNER', 'main dish': 'DINNER', 'main course': 'DINNER', 'main dishes': 'DINNER', mains: 'DINNER' };
+
+export function courseOfTag(tag) {
+  const ws = String(tag).toLowerCase().split(/[^a-z0-9à-ÿ]+/).filter(Boolean);
+  const phrase = COURSE_TAG_PHRASES[ws.filter((w) => !COURSE_TAG_FILLER.has(w) || w === 'dish' || w === 'dishes' || w === 'course').join(' ')];
+  if (phrase) return phrase;
+  const named = ws.filter((w) => Object.hasOwn(COURSE_TAG_WORDS, w));
+  if (named.length !== 1 || !ws.every((w) => w === named[0] || COURSE_TAG_FILLER.has(w))) return null;
+  return COURSE_TAG_WORDS[named[0]];
+}
+const hasCourse = (r, c) => (r.courses || []).includes(c) || (r.tags || []).some((t) => courseOfTag(t) === c);
+
 const hasTag = (r, name) => (r.tags || []).some((t) => String(t).trim().toLowerCase() === name.toLowerCase());
 
 /** The recipes that match, in the order given. */
 export function filterRecipes(recipes, q) {
   const ws = words(q.text);
   return recipes.filter((r) =>
-    (!q.courses.size || (r.courses || []).some((c) => q.courses.has(c)))
+    (!q.courses.size || [...q.courses].some((c) => hasCourse(r, c)))
     && (!q.diets.size || (r.tags || []).some((t) => q.diets.has(dietKey(t))))
     && (!q.ingredients.size || [...keysOf(r)].some((k) => q.ingredients.has(k)))
     && (!q.tags.size || [...q.tags].some((name) => hasTag(r, name)))
