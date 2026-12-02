@@ -103,6 +103,8 @@ describe('storage.rules', { skip }, () => {
     const thumbs = [`users/ann/recipes/r-1_A/${H}_384.webp`, `users/ann/recipes/r-1_A/${H}_768.webp`, `users/ann/cooks/log-1/${H}_384.webp`];
     const webp = { contentType: 'image/webp' };
     const seedThumb = (p) => env.withSecurityRulesDisabled(async (c) => { await uploadBytes(ref(c.storage(), p), bytes(10), webp); });
+    // Each test starts from an empty bucket and uses paths of its own (nothing left for the feedback tests below).
+    beforeEach(async () => { await env.clearStorage(); });
 
     it('the owner gets one, its metadata and its download address', async () => {
       for (const p of thumbs) {
@@ -114,7 +116,7 @@ describe('storage.rules', { skip }, () => {
     });
 
     it('a thumbnail not made yet reads as not found (the apps then show the original)', async () => {
-      await assert.rejects(getBytes(ref(as('ann'), thumbs[0])), (e) => e.code === 'storage/object-not-found');
+      await assert.rejects(getBytes(ref(as('ann'), `users/ann/recipes/never/${H2}_384.webp`)), (e) => e.code === 'storage/object-not-found');
     });
 
     it('nobody else reads one', async () => {
@@ -149,7 +151,7 @@ describe('storage.rules', { skip }, () => {
       await assertSucceeds(uploadBytes(ref(as('ann'), `users/ann/recipes/r9/${H}.jpg`), bytes(150 * 1024), real));
       await assertSucceeds(uploadBytes(ref(as('ann'), `users/ann/cooks/c9/${H}.jpg`), bytes(400 * 1024), real));
       // The feedback screenshot upload (apps/mobile/src/services/feedbackImages.ts).
-      await assertSucceeds(uploadBytes(ref(as('ann'), 'feedbackImages/ann/AbCdEfGhIjKlMnOpQrSt/1.jpg'), bytes(100), { contentType: 'image/jpeg', cacheControl: 'private, max-age=0' }));
+      await assertSucceeds(uploadBytes(ref(as('ann'), 'feedbackImages/ann/ZyXwVuTsRqPoNmLkJiHg/1.jpg'), bytes(100), { contentType: 'image/jpeg', cacheControl: 'private, max-age=0' }));
     });
   });
 
