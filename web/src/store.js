@@ -6,9 +6,10 @@
 import { Experience } from '@coquina/core-src/settings/experience';
 import {
   watchCollection, watchDoc, familyEnabled, call, watchGroups, onSyncRefused, watchEntitlement, setLocalMode, onLocalMode,
-  probeCloudSync, moveLocalToCloud, localModeUid, watchAdvanced, watchInvites,
+  probeCloudSync, moveLocalToCloud, localModeUid, watchAdvanced, watchStores, watchInvites,
 } from './firebase.js';
 import { hasLocal } from './localstore.js';
+import { storesFromDoc } from './stores_sync.js';
 import { toast } from './dom.js';
 
 export const state = {
@@ -28,6 +29,9 @@ export const state = {
   syncBlocked: false,
   entitled: null, // from users/{uid}/entitlements/actions; null = unknown (family-allowlist accounts read as false here)
   advanced: null, // users/{uid}/settings/advanced (the account's Advanced features switches); null = not set (all on)
+  // Todd (2026-12-01, "is there a reason stores aren't setup-able in web?"): users/{uid}/settings/stores, the stores
+  // the app and this site share (src/stores_sync.js storesFromDoc); null = not read yet.
+  stores: null,
   // "Saved in this browser" (Todd, 2026-11-30): true while the person's own recipes, plan and grocery list save in this
   // browser because the server's sync gate refuses them (no pack). Moves up to the account once a pack arrives.
   browserSaving: false,
@@ -177,6 +181,7 @@ export function setUser(user) {
   state.syncBlocked = false;
   state.entitled = null;
   state.advanced = null;
+  state.stores = null;
   state.browserSaving = false;
   setLocalMode(null);
   savingCheckedFor = null;
@@ -206,6 +211,7 @@ export function setUser(user) {
       changed();
     }));
     unsubs.push(watchAdvanced(user.uid, (d) => { state.advanced = d; changed(); }));
+    unsubs.push(watchStores(user.uid, (d) => { state.stores = storesFromDoc(d); changed(); }));
     unsubs.push(watchGroups(user.uid, (groups) => { state.groups = groups; state.loaded.groups = true; changed(); },
       () => { state.loaded.groups = true; changed(); }));
     unsubs.push(watchInvites(user.uid, 'groupInvites', (l) => { state.invites = { ...state.invites, groups: l }; changed(); }));
