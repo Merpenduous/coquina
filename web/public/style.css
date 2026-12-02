@@ -674,3 +674,11 @@ a.group-card:hover { border-color: var(--accent); }
 .bar-fill { height: 8px; border-radius: 4px; background: var(--accent); }
 .bar-fill.unsorted { background: var(--rule); }
 .tm-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+
+/* Grocery > Stores (2026-12-01): the stores shared with the app. */
+.stores-panel h3 { margin: 0; }
+.store-list { list-style: none; margin: 8px 0; padding: 0; }
+.store-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--rule); }
+.store-name { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.store-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.stores-panel .chips { margin: 6px 0 0; }
