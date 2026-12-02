@@ -547,14 +547,14 @@ describe('family: rules and callables', { skip }, () => {
       assert.deepEqual((await read(`${F}/familyBox/${pie}`)).tidy, { organize: 3, cleanup: 4 });
     });
 
-    it('family box index written before v 2 is rebuilt from the box on the next write', async () => {
+    it('family box index written before the current version is rebuilt from the box on the next write', async () => {
       await seedFamily();
       const old = (await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Old', ingredients: [{ name: 'leek' }] } }] }, { uid: 'ann' })).body.result.results[0].id;
       // make it look like an old index: no v, no g/a
       await seed((f) => setDoc(doc(f, `${F}/familyBoxIndex/0`), { part: 0, entries: [{ i: old, t: 'Old', by: 'ann' }], at: 1 }));
       await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'New' } }] }, { uid: 'ann' });
       const idx = await read(`${F}/familyBoxIndex/0`);
-      assert.equal(idx.v, 2);
+      assert.equal(idx.v, 3);
       assert.deepEqual(idx.entries.find((e) => e.t === 'Old').g, ['leek']);
     });
 
