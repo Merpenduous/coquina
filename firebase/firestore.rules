@@ -12,6 +12,8 @@ rules_version = '2';
 //   usage/{uid}_{YYYY-MM}, usage/_global_*  AI counters: read your own doc, writes only by Cloud Functions
 //   usage/id_<sha256>_{YYYY-MM}             per-person counter (hash of the verified email): no client access
 //   config/familyAllowlist                  {emails, uids}: read/write only by todd@bluegrass.digital (verified)
+//   config/app                              the minimum-version gate's numbers: ANYONE may get it (signed out too);
+//                                           no client writes it (Todd edits it in the Firebase console)
 //   groups/{groupId}                        {name, ownerUid, members: {uid: {name, role, ...}}, memberUids, inviteCode}
 //     .../recipes/{recipeId}                shared recipe copies; .../ratings/{uid} one vote per member
 //   invites/{code}                          {groupId, createdBy, expiresAt}: no client reads; joinGroup uses it
@@ -584,6 +586,17 @@ service cloud.firestore {
     match /config/familyAllowlist {
       // Functions read it with the Admin SDK. Only Todd can see or edit it from a client.
       allow read, write: if isTodd();
+    }
+
+    // ------------------------------------------------------------------ minimum-version gate (public)
+    // config/app {minBuild: {android, ios}, recommendBuild: {android, ios}, minWeb, recommendWeb, message}: the app
+    // (coquina-app core misc/appUpdate.ts) and the website (web/src/update_gate.js) read it on launch, before anyone
+    // signs in, to show "A new version of Coquina is ready" or the blocking update screen; functions/lib/appVersion.js
+    // reads it with the Admin SDK. Only build numbers and a short public message belong in it: anyone can read it.
+    // get only (no listing the config collection); no client writes it, Todd included (Firebase console only).
+    match /config/app {
+      allow get: if true;
+      allow list, write: if false;
     }
 
     // ------------------------------------------------------------------ groups (Groups agent)
