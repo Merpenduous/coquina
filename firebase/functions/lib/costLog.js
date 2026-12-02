@@ -102,12 +102,19 @@ function crosses(before, add, limit) {
  * AI_LIMITS.costWarnDayDollars, so a runaway account shows up in the Cloud Functions log the same day.
  */
 async function recordCost(db, FieldValue, { uid, kind, source, micros, usages, units, now = new Date(), verdict = null,
-  cache = null }) {
+  cache = null, batch = null }) {
   const e = entryOf({ kind, source, micros, usages, units, now, verdict });
   if (e.micros <= 0) return;
   const inc = (x) => FieldValue.increment(x);
   const { month, day } = keys(now);
   const cacheBody = cache === 'miss' ? { cache: cacheIncrements(inc, { kind: e.kind, day, hits: 0, misses: 1, savedMicros: 0 }) } : {};
+  // Tidy in the background (2026-12-02, lib/tidyJobs.js): [batch] {savedMicros} = these calls went through the Message
+  // Batches API at half price. micros is already the batch price; the month doc's batch.{micros, calls, units,
+  // savedMicros} show how much of the month ran that way and what it saved against one at a time.
+  if (batch) {
+    const saved = Math.max(0, Math.round(Number(batch.savedMicros) || 0));
+    cacheBody.batch = { micros: inc(e.micros), calls: inc(e.calls), units: inc(e.units), savedMicros: inc(saved) };
+  }
   const monthRef = db.collection(COLLECTION).doc(month);
   const personRef = uid ? monthRef.collection('people').doc(String(uid)) : null;
   try {

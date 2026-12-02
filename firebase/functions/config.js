@@ -400,6 +400,45 @@ const ANTHROPIC = Object.freeze({
 const AI_FUNCTION_TIMEOUT_SECONDS = 180;
 
 /**
+ * "Tidy in the background" (Todd 2026-12-02): a Tidy everything, Clean up or Organize run over TIDY_BATCH_MIN_RECIPES or
+ * more recipes goes through Anthropic's Message Batches API (half the token price; most batches end within an hour,
+ * at most 24 h) instead of one aiRequest at a time. lib/tidyJobs.js has the whole design.
+ *   minRecipes     THE threshold. The app's core (packages/core TIDY_BATCH_MIN_RECIPES, also the website's) uses the
+ *                  same number to choose the way before it starts; `start` checks it again here.
+ *   kinds          the only kinds a job may hold (Clean up batches of 6, Organize 20 at a time, Simplify one each).
+ *   priceFactor    what batch tokens cost against MODEL_PRICES (50% off). The saving is Coquina's: the person pays the
+ *                  same actions as for an instant run (Todd: "same action price as today").
+ *   cacheTtl       the system prompt is cached for 1 hour in a batch (the batch docs recommend it: a batch can run past
+ *                  5 minutes); a 1-hour cache write costs 2x the input price, cacheWrite1hFactor below.
+ *   resultDays     a finished job's answers wait this long for the person to collect them, then the poller deletes it.
+ *   maxRequests    requests (one Clean up batch, one Organize group or one Simplify) one job may hold. Anthropic takes
+ *                  100,000 / 256 MB a batch; 3000 here covers a box of about 2,000 recipes with every tool.
+ *   maxPerAdd      requests one `add` call may carry (the app sends them in chunks).
+ *   resultsPage    answers one `results` call returns.
+ *   pollSchedule   the one scheduled poller (lib/tidyJobs.js: about $0.10 a month of Cloud Scheduler + invocations).
+ *   statusPollMs   a person asking `status` makes their own job be checked at most this often (else the poller does).
+ *   leaseMs        one poll of a job at a time (the poller and a status call never both process the same job).
+ *   buildingMinutes a job still being built (begin/add without start) this long is abandoned and deleted.
+ */
+const TIDY_BATCH = Object.freeze({
+  minRecipes: 50,
+  kinds: Object.freeze(['tidybatch', 'organize', 'simplify']),
+  priceFactor: 0.5,
+  cacheTtl: '1h',
+  cacheWrite1hFactor: 2,
+  resultDays: 7,
+  maxRequests: 3000,
+  maxPerAdd: 40,
+  resultsPage: 40,
+  pollSchedule: 'every 5 minutes',
+  statusPollMs: 60 * 1000,
+  leaseMs: 8 * 60 * 1000,
+  buildingMinutes: 60,
+  collection: 'tidyJobs',
+  orphans: 'tidyJobOrphans',
+});
+
+/**
  * Phase 8: export (and so deploy) revenueCatWebhook. false until Todd has turned on Secret Manager and set
  * REVENUECAT_WEBHOOK_AUTH (billing-setup.md step 4): while the function is exported, every deploy of this codebase
  * checks its secret, and with the Secret Manager API off that check fails the whole deploy (2026-11-27). The emulator
@@ -407,7 +446,7 @@ const AI_FUNCTION_TIMEOUT_SECONDS = 180;
  */
 const REVENUECAT_WEBHOOK_ENABLED = true; // 2026-11-27 02:35Z: secret set (Secret Manager v1), webhook deployed
 
-module.exports = { TS_CLAMP, AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, PACK_REVENUE, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
+module.exports = { TIDY_BATCH, TS_CLAMP, AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, PACK_REVENUE, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
 module.exports.APP_CHECK = APP_CHECK; // App Check switch (lib/appCheck.js), on its own line
 module.exports.STARTER = STARTER; // one-time starter actions (lib/starter.js), on its own line
 module.exports.FAMILY_SYNC = FAMILY_SYNC; // family sync window (lib/familySync.js), on its own line

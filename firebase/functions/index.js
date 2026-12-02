@@ -115,11 +115,15 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false, op
   let paidRefs = null; // Todd's change (1.0.25 server): where a paid request's real cost is counted
   let costTaken = 0; // what was taken: actions (pack buyers) or uses (family)
   let starterSpendRef = null; // 2026-12-02: a request the starter alone paid counts its cost here (the starter pool)
+  // Tidy in the background (2026-12-02): what was taken, as plain data (giveBackHeld), so a batch job can give it back
+  // hours later from another function instance. charge() below is giveBackHeld on it.
+  let held = null;
   if (plus && bulk) {
     // Todd's change (2026-12-01): a family Tidy everything request (quota.isBulk) skips the daily cap and the app-wide
     // monthly count, and is counted in bulkCount instead of count/dayCount, so it uses up nobody's day or month. Only
     // the month's spend ceiling stops it (the same check as below).
-    const uses = kind === 'tidybatch' ? ledger.batchSize(payload) : 1;
+    // Tidy in the background (2026-12-02): a held batch job says its own count (opts.uses).
+    const uses = opts.uses ?? (kind === 'tidybatch' ? ledger.batchSize(payload) : 1);
     const { userRef, identityRef } = usageRefs(auth, now);
     const personRef = accountCostRef(auth.uid, now);
     // Only the spend ceiling stops it, and spend is added after the model answers: a fresh read of the shards is the
@@ -145,15 +149,9 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false, op
     if (!outcome.allowed) {
       return { refused: { ok: false, reason: 'global', message: quota.globalMessage(now), remaining: 0, resetsOn } };
     }
-    charge = (n = uses) => {
-      const k = Math.max(0, Math.min(uses, n));
-      const giveBack = { bulkCount: FieldValue.increment(-k) };
-      return Promise.all([
-        userRef.update(giveBack),
-        identityRef ? identityRef.update(giveBack) : Promise.resolve(),
-        counters.add(globalRef, giveBack),
-      ]);
-    };
+    held = { branch: 'bulk', uses, userDoc: userRef.id, identityDoc: identityRef ? identityRef.id : null, globalDoc: globalRef.id,
+      spendTo: 'global' };
+    charge = (n = uses) => giveBackHeld(auth.uid, held, n);
     answerExtra = { remaining: Math.max(0, outcome.left - uses), resetsOn };
     refunded = { remaining: outcome.left, resetsOn };
     costTaken = uses;
@@ -161,7 +159,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false, op
     // A photo scan counts as two uses (Todd's change, app 1.0.10); everything else as one.
     // Todd's change (1.0.38): a batch Clean up counts one use per recipe.
     // AI economics review (2026-12-02): Adapt and Snap count as many uses as they cost in actions on their model.
-    const uses = kind === 'tidybatch' ? ledger.batchSize(payload)
+    const uses = opts.uses != null ? opts.uses : kind === 'tidybatch' ? ledger.batchSize(payload)
       : kind === 'adapt' || kind === 'scan' ? Math.max(1, opts.cost ?? ledger.actionCost(kind, payload, opts.model))
         : (AI_LIMITS.usesPerKind && AI_LIMITS.usesPerKind[kind]) || 1;
     const today = quota.dayKey(now);
@@ -218,15 +216,9 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false, op
       return { refused: { ok: false, reason: outcome.reason, message, remaining: left(), resetsOn } };
     }
     // giveBack(n) returns n of the uses (a batch Clean up gives back the recipes it left unchanged); default all.
-    charge = (n = uses) => {
-      const k = Math.max(0, Math.min(uses, n));
-      const giveBack = { count: FieldValue.increment(-k), dayCount: FieldValue.increment(-k) };
-      return Promise.all([
-        userRef.update(giveBack),
-        identityRef ? identityRef.update(giveBack) : Promise.resolve(),
-        counters.add(globalRef, { count: FieldValue.increment(-k) }),
-      ]);
-    };
+    held = { branch: 'plus', uses, userDoc: userRef.id, identityDoc: identityRef ? identityRef.id : null, globalDoc: globalRef.id,
+      spendTo: 'global' };
+    charge = (n = uses) => giveBackHeld(auth.uid, held, n);
     answerExtra = { remaining: left(), resetsOn };
     refunded = { remaining: left(uses), resetsOn };
     costTaken = uses;
@@ -336,26 +328,52 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false, op
       paidRefs = null;
       starterSpendRef = starterRef;
     }
-    charge = (n = cost) => {
-      const back = starterLib.giveBackSplit(n, paid);
-      const k = back.toPack + back.toStarter;
-      const change = {};
-      if (back.toPack > 0) Object.assign(change, { balance: FieldValue.increment(back.toPack), used: FieldValue.increment(-back.toPack) });
-      if (back.toStarter > 0) Object.assign(change, { starterBalance: FieldValue.increment(back.toStarter), starterUsed: FieldValue.increment(-back.toStarter) });
-      // A label read given back is not a read: the next one is charged (or not) as this one was.
-      if (isLabel) change.labelReads = FieldValue.increment(-1);
-      return Promise.all([
-        Object.keys(change).length ? actionsRef.update(change) : Promise.resolve(),
-        k > 0 ? counters.add(globalRef, { count: FieldValue.increment(-k) }) : Promise.resolve(),
-      ]);
-    };
+    held = { branch: 'paid', cost, paid: { fromStarter: paid.fromStarter, fromPack: paid.fromPack }, isLabel,
+      globalDoc: globalRef.id, spendTo: paidRefs ? 'paid' : 'starter',
+      ...(paidRefs ? { paidMonthDoc: paidRefs.month.id, paidUserDoc: paidRefs.user.id, monthCapMicros: paidRefs.monthCapMicros }
+        : { starterDoc: starterSpendRef.id }) };
+    charge = (n = cost) => giveBackHeld(auth.uid, held, n);
     const block = (reads) => (isLabel ? { labelReadsLeftInBlock: labelLib.readsLeftInBlock(reads) } : {});
     answerExtra = { ...both(outcome), ...block(outcome.labelReads) };
     refunded = { ...both({ balance: outcome.balance + paid.fromPack, starterBalance: outcome.starterBalance + paid.fromStarter }),
       ...block(outcome.labelReads - 1) };
     costTaken = cost;
   }
-  return { giveBack: charge, extra: answerExtra, refunded, paidRefs, cost: costTaken, starterSpendRef };
+  return { giveBack: charge, extra: answerExtra, refunded, paidRefs, cost: costTaken, starterSpendRef, held };
+}
+
+/**
+ * Gives back [n] of what takeUses took ([held], its plain-data record; default all of it), exactly as each branch's
+ * charge() always did: family bulk uses off bulkCount, family uses off count / dayCount, actions back to the pack first
+ * then the starter (and a label read un-counted). Used by aiRequest's charge() and by Tidy in the background, which keeps
+ * [held] on the job (tidyJobs) and gives back what a batch did not finish, hours later.
+ */
+function giveBackHeld(uid, held, n) {
+  if (!held) return Promise.resolve();
+  const usage = db.collection(PATHS.usageCollection);
+  const globalRef = usage.doc(held.globalDoc);
+  if (held.branch === 'bulk' || held.branch === 'plus') {
+    const k = Math.max(0, Math.min(held.uses, n ?? held.uses));
+    if (k <= 0) return Promise.resolve();
+    const giveBack = held.branch === 'bulk' ? { bulkCount: FieldValue.increment(-k) }
+      : { count: FieldValue.increment(-k), dayCount: FieldValue.increment(-k) };
+    return Promise.all([
+      usage.doc(held.userDoc).update(giveBack),
+      held.identityDoc ? usage.doc(held.identityDoc).update(giveBack) : Promise.resolve(),
+      counters.add(globalRef, held.branch === 'bulk' ? giveBack : { count: FieldValue.increment(-k) }),
+    ]);
+  }
+  const back = starterLib.giveBackSplit(n ?? held.cost, held.paid);
+  const k = back.toPack + back.toStarter;
+  const change = {};
+  if (back.toPack > 0) Object.assign(change, { balance: FieldValue.increment(back.toPack), used: FieldValue.increment(-back.toPack) });
+  if (back.toStarter > 0) Object.assign(change, { starterBalance: FieldValue.increment(back.toStarter), starterUsed: FieldValue.increment(-back.toStarter) });
+  // A label read given back is not a read: the next one is charged (or not) as this one was.
+  if (held.isLabel) change.labelReads = FieldValue.increment(-1);
+  return Promise.all([
+    Object.keys(change).length ? db.doc(PATHS.actions(uid)).update(change) : Promise.resolve(),
+    k > 0 ? counters.add(globalRef, { count: FieldValue.increment(-k) }) : Promise.resolve(),
+  ]);
 }
 
 /**
@@ -1222,6 +1240,51 @@ const clampFutureStamps = onSchedule({ schedule: '45 3 * * *', timeZone: 'Americ
   console.log('future sync stamps', JSON.stringify(res));
 });
 
+// ------------------------------------------------------------- Tidy in the background (Todd, 2026-12-02)
+// A Tidy everything, Clean up or Organize run over TIDY_BATCH.minRecipes (50) recipes goes through Anthropic's Message
+// Batches API at half the token price (tidyBatch.js, lib/tidyJobs.js). Held and given back with aiRequest's own
+// takeUses / giveBackHeld; its cost goes on the same spend counters and cost ledger (recordHeldSpend).
+
+/** Books what a held request cost, as aiRequest's addSpend does: the starter pool, the paid counters (month + this
+ *  person's day) or the free/family month, by where its hold was paid from; and the cost ledger (as a batch call). */
+async function recordHeldSpend(uid, held, { kind, micros, usages, units, now, savedMicros, source }) {
+  if (!(micros > 0) || !held) return;
+  const fail = (e) => console.error('tidyBatch spend not recorded', micros, e && e.code);
+  const usage = db.collection(PATHS.usageCollection);
+  const logged = costLog.recordCost(db, FieldValue, { uid, kind,
+    source: held.spendTo === 'paid' ? 'paid' : held.spendTo === 'starter' ? 'starter' : String(source || 'none'),
+    micros, usages, units, now, batch: { savedMicros } });
+  if (held.spendTo === 'starter') {
+    return Promise.all([counters.add(usage.doc(ledger.starterUsageId(quota.monthKey(now))), { spentMicros: FieldValue.increment(micros),
+      month: quota.monthKey(now), updatedAt: FieldValue.serverTimestamp() }).catch(fail), logged]);
+  }
+  if (held.spendTo === 'paid') {
+    const refs = { month: usage.doc(ledger.paidUsageId(quota.monthKey(now))), user: usage.doc(ledger.paidUserUsageId(uid, quota.dayKey(now))),
+      monthCapMicros: held.monthCapMicros };
+    return Promise.all([recordPaidSpend(refs, micros).catch(fail), logged]);
+  }
+  return Promise.all([counters.add(usage.doc(quota.globalUsageId(now)), { spentMicros: FieldValue.increment(micros) }).catch(fail), logged]);
+}
+
+const tidyBatchLib = require('./tidyBatch').makeTidyBatch({
+  db, FieldValue, HttpsError, requireUser, takeUses, giveBackHeld, recordHeldSpend, resolvePlus,
+  advancedOff: (uid) => require('./families').advancedOffByOwner(uid),
+  clientFactory: () => require('./lib/model').defaultClientFactory(),
+  inEmulator,
+  // A deleted account's batch: its cost goes on the month's free/family spend and the ledger, with no uid.
+  recordOrphanSpend: ({ micros, usages, now, savedMicros }) => Promise.all([
+    counters.add(db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now)), { spentMicros: FieldValue.increment(micros) }),
+    costLog.recordCost(db, FieldValue, { uid: null, kind: 'tidyjob', source: 'deleted', micros, usages, units: usages.length, now,
+      batch: { savedMicros } })]),
+});
+// The website's origins may call it too (CORS), as aiRequest. App Check monitor and the build gate: lib/appCheck.js onCall.
+const tidyBatch = onCall({ ...aiCallableOptions(), timeoutSeconds: 300, memory: '512MiB', cors: require('./config').WEB_ORIGINS },
+  (request) => tidyBatchLib.handle(request));
+const tidyBatchPoll = onSchedule({ schedule: require('./config').TIDY_BATCH.pollSchedule, region: REGION, timeoutSeconds: 540,
+  memory: '512MiB', retryCount: 0 }, async () => {
+  await tidyBatchLib.poll();
+});
+
 // ------------------------------------------------------------- Deleted documents (privacy, 2026-12-02)
 // Every night: any deleted document (isDeleted tombstone) that still holds content is cleared down to the tombstone
 // shape (lib/tombstones.js): older app builds and tombstones written before 2026-12-02 still carry the recipe, item or
@@ -1239,7 +1302,7 @@ const tombstoneCleanup = onSchedule({ schedule: '45 3 * * *', timeZone: 'America
 
 module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, transferGroupOwner, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
-  stopBilling, onFamilyGroceryAdded, speak, onGroupVoteWritten, groupSoundsGood, onFamilyRecipeWritten, onFamilyWishWritten, photoThumbnails, photoThumbnailsCleanup, clampFutureStamps, tombstoneCleanup };
+  stopBilling, onFamilyGroceryAdded, speak, onGroupVoteWritten, groupSoundsGood, onFamilyRecipeWritten, onFamilyWishWritten, photoThumbnails, photoThumbnailsCleanup, clampFutureStamps, tombstoneCleanup, tidyBatch, tidyBatchPoll };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;
 // Daily scale reminders (docs/SCALE.md): its own file, so the busy lines above stay untouched.
 module.exports.scaleWatch = require('./scaleWatch').scaleWatch;
