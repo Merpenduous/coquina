@@ -9,6 +9,7 @@ import {
   probeCloudSync, moveLocalToCloud, localModeUid, watchAdvanced, watchStores, watchInvites,
 } from './firebase.js';
 import { hasLocal } from './localstore.js';
+import { familySyncsNow } from './model.js';
 import { storesFromDoc } from './stores_sync.js';
 import { toast } from './dom.js';
 
@@ -100,7 +101,8 @@ function useSpace(space) {
 
 function pickSpace() {
   if (!state.user) return useSpace(null);
-  const shared = familyEnabled && state.familyId && state.family && state.family.entitled === true
+  // 2026-12-02: and its 12-month window (families/{fid}.syncUntil) not over, even before familyStatus has rewritten it.
+  const shared = familyEnabled && state.familyId && familySyncsNow(state.family)
     && (state.family.memberUids || []).includes(state.user.uid);
   useSpace(shared ? `families/${state.familyId}` : `users/${state.user.uid}`);
 }

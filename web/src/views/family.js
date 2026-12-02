@@ -13,7 +13,7 @@ import { copyAllFamilyRecipes, familyBoxCount, boxMemberCounts } from './family_
 import { memberTable } from './members.js';
 import { designateOwnerButton } from './owner_transfer.js';
 import { call, renameFamily, createDoc, shareRecipe, photoUrlOf } from '../firebase.js';
-import { normalizeInviteCode, todayEpochDay, newPlanFields, recipeSnapshot, familyOwner, invitablePeople } from '../model.js';
+import { normalizeInviteCode, todayEpochDay, newPlanFields, recipeSnapshot, familyOwner, invitablePeople, familySyncNote } from '../model.js';
 import { itemOf, itemFields } from '../grocery_core.js';
 
 const ui = { invite: null, busy: false };
@@ -56,6 +56,14 @@ export async function offerMerge(fid) {
   } catch {
     toast("Couldn't copy everything. You can add the rest by hand.");
   }
+}
+
+/** The sync line under the family's name: plain while it is on, a soft banner to remind, pause or explain. */
+function syncNoteOf(f) {
+  const n = familySyncNote(f);
+  if (!n.text) return null;
+  if (n.kind === 'on') return h('p.muted.small.family-sync', { role: 'note' }, n.text);
+  return h('div.banner.soft.family-sync', { role: 'note' }, n.text);
 }
 
 export function renderFamily(main, codeFromLink) {
@@ -104,8 +112,8 @@ export function renderFamily(main, codeFromLink) {
     h('p.crumb', h('a', { href: '#/groups' }, '← Groups')),
     h('div.page-head', h('h1', f.name || 'Family'),
       h('div.tools', h('button.btn.ghost.small', { onclick: () => rename(fid, f.name) }, 'Rename'))),
-    f.entitled === true ? null : h('div.banner.soft', { role: 'note' },
-      'Family sharing starts once someone in the family has a Coquina feature pack. Until then, everyone keeps their own plan and list.'),
+    // 2026-12-02: the 12-month sync window, with a gentle reminder before it pauses (the app's family screen says the same).
+    syncNoteOf(f),
     h('section.panel',
       h('h2', 'Invite someone'),
       h('p.muted', 'Anyone in the family can invite. Each person signs in with their own Google or Apple account.'),

@@ -11,7 +11,7 @@ import {
   call, createGroup, rotateGroupInvite, leaveGroup, deleteGroup, renameGroup, watchGroupRecipes, createDoc, familyEnabled,
   dismissInvite, readSharedMark, readGroupVote,
 } from '../firebase.js';
-import { normalizeInviteCode, formatCodeInput, looksLikeEmail, emailInviteSent, invitablePeople } from '../model.js';
+import { normalizeInviteCode, formatCodeInput, looksLikeEmail, emailInviteSent, invitablePeople, familySyncsNow, syncUntilMs } from '../model.js';
 import { offerMerge } from './family.js';
 import { photoInto } from './box.js';
 import { boxPills } from './box_pills.js';
@@ -195,7 +195,7 @@ function familyCard() {
     return h('a.group-card.family', { href: '#/family' },
       h('span.gc-kind', 'Family'),
       h('strong.gc-name', f.name || 'Family'),
-      h('span.muted', `${n} member${n === 1 ? '' : 's'} · ${f.entitled === true ? 'sharing one meal plan and grocery list' : 'sharing starts once someone has a feature pack'}`));
+      h('span.muted', `${n} member${n === 1 ? '' : 's'} · ${familySyncsNow(f) ? 'sharing one meal plan and grocery list' : syncUntilMs(f) != null ? 'family sync paused' : 'sharing starts once someone has a feature pack'}`));
   }
   return h('div.group-card.family.empty-card',
     h('span.gc-kind', 'Family'),

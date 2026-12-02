@@ -674,6 +674,58 @@ export function actionsLine(quota, failed = false) {
   return n === 1 ? '1 action left' : `${n} actions left`;
 }
 
+// ---------------------------------------------------------------- family sync window (2026-12-02)
+// AI economics review (Todd: "your recommendations"): a family syncs for FAMILY_SYNC_MONTHS after the family's last pack
+// purchase, by anyone in it (server functions/lib/familySync.js writes families/{fid}.syncUntil next to entitled). The
+// app's core family.ts FAMILY_SYNC / FamilySyncStatus says the same words; switch to it once web/coquina-core.ref has it.
+export const FAMILY_SYNC_MONTHS = 12;
+export const FAMILY_SYNC_REMIND_DAYS = 30;
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+  'November', 'December'];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** families/{fid}.syncUntil as epoch ms (a Firestore Timestamp, {seconds}, or a number), or null. */
+export function syncUntilMs(family) {
+  const v = family && family.syncUntil;
+  if (v == null) return null;
+  if (typeof v === 'number') return v;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v.seconds === 'number') return v.seconds * 1000;
+  return null;
+}
+
+/** "March 3, 2028" (UTC, the day the server's date falls on). */
+export function syncDate(ms) {
+  const d = new Date(ms);
+  return `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}
+
+/** Does the family share its plan and list now: entitled, and its window (if it has one) not over. */
+export function familySyncsNow(family, nowMs = Date.now()) {
+  if (!family || family.entitled !== true) return false;
+  const until = syncUntilMs(family);
+  return until == null || until > nowMs;
+}
+
+/**
+ * The family screen's sync line: {kind, text}. kind: 'none' (no end date: say nothing new), 'on', 'remind' (within
+ * FAMILY_SYNC_REMIND_DAYS), 'paused' (the window is over) or 'never' (nobody has bought a pack yet).
+ */
+export function familySyncNote(family, nowMs = Date.now()) {
+  const until = syncUntilMs(family);
+  if (familySyncsNow(family, nowMs)) {
+    if (until == null) return { kind: 'none', text: null };
+    if (until - nowMs <= FAMILY_SYNC_REMIND_DAYS * DAY_MS) {
+      return { kind: 'remind', text: `Family sync pauses on ${syncDate(until)}. Nothing will be deleted. Any pack purchase by anyone in the family keeps it on for another ${FAMILY_SYNC_MONTHS} months.` };
+    }
+    return { kind: 'on', text: `Sync on until ${syncDate(until)}. Any pack purchase by anyone in the family extends it.` };
+  }
+  if (until != null) {
+    return { kind: 'paused', text: `Family sync paused on ${syncDate(until)}. Nothing was deleted: the family's plan and list are kept, and everyone has their own meanwhile. Any pack purchase by anyone in the family turns it back on.` };
+  }
+  return { kind: 'never', text: `Your family shares one plan and one grocery list for ${FAMILY_SYNC_MONTHS} months after anyone in it buys a feature pack. Until then, everyone keeps their own.` };
+}
+
 const joinedMs = (m) => {
   const j = m && m.joinedAt;
   if (j == null) return Number.MAX_SAFE_INTEGER;

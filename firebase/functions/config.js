@@ -140,6 +140,21 @@ const ACTION_PACKS = Object.freeze({
 });
 
 /**
+ * AI economics review (Todd 2026-12-02, "your recommendations"): family sync stays on for [months] after the family's
+ * LAST pack purchase (any member's purchase renews it), instead of for ever from one pack. Each knob is one value here
+ * so a later review can retune it (the app's core family.ts FAMILY_SYNC mirrors months / remindDays / maxMembers):
+ *   months            the window after the last purchase
+ *   remindDays        new app builds and the website show a gentle reminder this many days before it pauses
+ *   maxMembers        people in one family (MAX_FAMILY in families.js)
+ *   grandfatherUntil  families that already synced before this change keep sync at least until this date (UTC), at
+ *                     least 12 months from any December 2026 deploy, whatever their last purchase date (lib/familySync.js)
+ * When the window passes, nothing is deleted: the family's plan and list stay saved under families/{fid}, everyone's
+ * own plan and list come back on their phones, and the next pack anyone in the family buys turns sharing back on.
+ * The family allowlist has no end date. Advanced-feature actions stay per person, as before.
+ */
+const FAMILY_SYNC = Object.freeze({ months: 12, remindDays: 30, maxMembers: 20, grandfatherUntil: '2028-01-01T00:00:00Z' });
+
+/**
  * Actions per request: 1 = one tidied recipe or one small help; organize = 3 for every 20 recipes; scan = 2.
  * AI economics review (Todd 2026-12-02, "your recommendations"):
  *  - learnformat = 0: learning an import file's layout is free to the person (once per new layout, for everyone). It
@@ -340,3 +355,4 @@ const REVENUECAT_WEBHOOK_ENABLED = true; // 2026-11-27 02:35Z: secret set (Secre
 
 module.exports = { TS_CLAMP, AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, PACK_REVENUE, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
 module.exports.APP_CHECK = APP_CHECK; // App Check switch (lib/appCheck.js), on its own line
+module.exports.FAMILY_SYNC = FAMILY_SYNC; // family sync window (lib/familySync.js), on its own line
