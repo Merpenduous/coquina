@@ -668,6 +668,12 @@ a.group-card:hover { border-color: var(--accent); }
 .pc-containers h3 { margin: 6px 0 0; }
 .pc-containers ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .pc-containers li { align-items: center; margin: 0; }
+/* Add to the pantry: Brand, Size, Note and the "already have" line; the Probably low card (2026-12-02, app parity). */
+.pantry-add .dup-line { margin: -4px 0 0; color: var(--brand); }
+.pantry-add .size-line { margin: -6px 0 0; }
+.pantry-add .size-line.error-line { color: var(--danger); }
+.pantry-add input.bad { border-color: var(--danger); }
+.low-card { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 0 0 12px; }
 @media (max-width: 700px) {
   .pantry-page { margin: 0 4px; } /* .page's 12px + 4px: a 16px gutter */
   .pantry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
