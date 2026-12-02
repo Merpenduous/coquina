@@ -3,7 +3,9 @@ import { h, clear, toast } from './dom.js';
 import { state, setUser, onStateChange, hiddenFeatures } from './store.js';
 import { dialog } from './dom.js';
 import { browserBanner, maybeFirstNotice } from './views/browser_saving.js';
-import { watchUser, signInGoogle, signInApple, appleEnabled, isEmulator, familyEnabled } from './firebase.js';
+import { watchUser, signInGoogle, signInApple, appleEnabled, isEmulator, familyEnabled, webBuild, readAppConfig, setUpdateRequiredHandler } from './firebase.js';
+import { startUpdateGate } from './update_gate.js';
+import { showUpdatePrompt } from './views/update_prompt.js';
 import { renderBox } from './views/box.js';
 import { renderRecipe } from './views/recipe.js';
 import { renderAdapt } from './views/adapt.js';
@@ -22,6 +24,7 @@ import { renderRate } from './views/rate.js';
 import { renderTidy } from './views/tidy.js';
 import { boxHome } from './views/box_pills.js';
 import { openFeedback } from './views/feedback.js';
+import { shareHref } from './share_in.js';
 
 const root = document.getElementById('app');
 let authKnown = false;
@@ -44,6 +47,9 @@ const NAV = [
   if (m) history.replaceState(null, '', `/#/family/${m[1]}`);
   const j = /^\/join\/([A-Za-z0-9-]{8,9})\/?$/.exec(location.pathname);
   if (j) history.replaceState(null, '', `/#/groups/join/${j[1]}`);
+  // A recipe shared into the installed site (manifest share_target, Todd 2026-12-02): Add a recipe, in the last box used.
+  const shared = shareHref(location.pathname, location.search);
+  if (shared) history.replaceState(null, '', shared);
 }
 
 function route() {
@@ -196,6 +202,11 @@ function render(fromData = false) {
     document.title = title ? `${title} · Coquina` : 'Coquina';
   }
 }
+
+// The minimum-version gate (update_gate.js): config/app's minWeb / recommendWeb against this build, on load and when the
+// tab comes back; a callable's "update required" brings up the same screen.
+const updateGate = startUpdateGate({ build: webBuild, read: readAppConfig, show: showUpdatePrompt });
+setUpdateRequiredHandler(() => updateGate.refused());
 
 watchUser((user) => {
   authKnown = true;

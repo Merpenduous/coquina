@@ -33,6 +33,15 @@ function verdictOf(text) {
   return { verdict: o.verdict, reason: oneLine(o.reason), unmet };
 }
 
+/**
+ * AI economics review (2026-12-02): one word for the cost ledger's verdict count (lib/costLog.js): 'adaptable',
+ * 'partly', 'not', or 'none' (no verdict: the stand-in, or an answer the checks will refuse).
+ */
+function verdictLabel(text) {
+  const v = verdictOf(text);
+  return v ? v.verdict : 'none';
+}
+
 function notAdaptableMessage(reason) {
   return [NOT_ADAPTABLE_MESSAGE, reason, 'No use was counted.'].filter(Boolean).join(' ');
 }
@@ -71,6 +80,6 @@ function emulatorAnswer(payload) {
 }
 
 module.exports = {
-  verdictOf, notAdaptableMessage, saveTokenOf, emulatorAnswer, oneLine,
+  verdictOf, verdictLabel, notAdaptableMessage, saveTokenOf, emulatorAnswer, oneLine,
   NOT_ADAPTABLE_MESSAGE, CONSENT_MESSAGE, EXPIRED_MESSAGE, BUSY_MESSAGE,
 };

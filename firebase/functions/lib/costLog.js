@@ -10,6 +10,10 @@
 // micros = US$ x 1e6 from the API's own token usage x MODEL_PRICES (quota.costMicros), the same number the spend
 // ceiling uses. units = recipes in a batch Clean up, else 1, so cost per recipe can be read off. No payload, answer,
 // email or name is ever written here: only numbers, the kind and the uid.
+//
+// AI economics review (Todd 2026-12-02): an Adapt answer also adds to byKind.adapt.verdicts.{adaptable, partly, not,
+// none} (calls) and byKind.adapt.verdictMicros.{...} (what those calls cost). "not" answers are free to the person but
+// still a paid model call, so their share is the number to watch (tools/ai-costs.js prints it; above 15% is a warning).
 'use strict';
 
 const { AI_LIMITS } = require('../config');
@@ -17,6 +21,9 @@ const { opsLog, OPS_EVENTS } = require('./opsLog');
 const counters = require('./shardedCounter');
 
 const COLLECTION = 'aiCosts';
+
+/** Adapt verdicts the ledger counts (anything else is filed as 'none'). */
+const VERDICTS = Object.freeze(['adaptable', 'partly', 'not', 'none']);
 
 /** "2026-12" and "01" for the UTC month and day of [now]. */
 function keys(now) {
@@ -49,7 +56,7 @@ function safeKey(s) {
  * Pure: the increments one request adds, as a plain description { micros, calls, units, tokens, kind, source, day }.
  * [calls] is how many API calls it took (a retry is 2). Exported for tests.
  */
-function entryOf({ kind, source, micros, usages, units, now }) {
+function entryOf({ kind, source, micros, usages, units, now, verdict = null }) {
   return {
     micros: Math.max(0, Math.round(Number(micros) || 0)),
     calls: Math.max(1, (usages || []).length),
@@ -58,6 +65,7 @@ function entryOf({ kind, source, micros, usages, units, now }) {
     kind: safeKey(kind),
     source: safeKey(source),
     day: keys(now).day,
+    ...(verdict == null ? {} : { verdict: VERDICTS.includes(verdict) ? verdict : 'none' }),
   };
 }
 
@@ -69,7 +77,8 @@ function bodyOf(e, inc, extra = {}) {
     units: inc(e.units),
     tokens: { input: inc(e.tokens.input), output: inc(e.tokens.output), cacheRead: inc(e.tokens.cacheRead),
       cacheWrite: inc(e.tokens.cacheWrite) },
-    byKind: { [e.kind]: { micros: inc(e.micros), calls: inc(e.calls), units: inc(e.units) } },
+    byKind: { [e.kind]: { micros: inc(e.micros), calls: inc(e.calls), units: inc(e.units),
+      ...(e.verdict ? { verdicts: { [e.verdict]: inc(1) }, verdictMicros: { [e.verdict]: inc(e.micros) } } : {}) } },
     bySource: { [e.source]: { micros: inc(e.micros), calls: inc(e.calls) } },
     byDay: { [e.day]: { micros: inc(e.micros), calls: inc(e.calls) } },
     ...extra,
@@ -87,8 +96,8 @@ function crosses(before, add, limit) {
  * Logs a warning the first time one account's month passes AI_LIMITS.costWarnPersonDollars, or the app's day passes
  * AI_LIMITS.costWarnDayDollars, so a runaway account shows up in the Cloud Functions log the same day.
  */
-async function recordCost(db, FieldValue, { uid, kind, source, micros, usages, units, now = new Date() }) {
-  const e = entryOf({ kind, source, micros, usages, units, now });
+async function recordCost(db, FieldValue, { uid, kind, source, micros, usages, units, now = new Date(), verdict = null }) {
+  const e = entryOf({ kind, source, micros, usages, units, now, verdict });
   if (e.micros <= 0) return;
   const inc = (x) => FieldValue.increment(x);
   const { month, day } = keys(now);
@@ -141,4 +150,4 @@ async function recordTts(db, FieldValue, { uid, chars, now = new Date() }) {
   }
 }
 
-module.exports = { COLLECTION, keys, tokensOf, safeKey, entryOf, bodyOf, crosses, recordCost, recordTts };
+module.exports = { COLLECTION, VERDICTS, keys, tokensOf, safeKey, entryOf, bodyOf, crosses, recordCost, recordTts };

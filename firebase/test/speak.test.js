@@ -17,7 +17,7 @@ const skip = firestoreEmulator() && storageEmulator() ? false
 
 let n = 0;
 const newUser = () => ({ uid: `sp${Date.now().toString(36)}${n++}` });
-const VOICE = 'en-US-Neural2-F';
+const VOICE = 'en-US-Wavenet-F';
 const key = (i) => `${'ab'.repeat(8)}${String(i).padStart(4, '0')}`;
 
 describe('callable speak', { skip }, () => {
@@ -75,6 +75,24 @@ describe('callable speak', { skip }, () => {
     assert.equal(again.cached, true);
     const day = await read(`usage/${speakLib.userDayId(u.uid, quota.dayKey(new Date()))}`);
     assert.equal(day.chars, unique.length + `Add the pasta ${u.uid}.`.length, 'a cache hit costs no characters');
+  });
+
+  // AI economics review (Todd 2026-12-02): WaveNet, not Neural2. Store build 1012 and its OTA updates still send the
+  // Neural2 id they offered: it is read in its WaveNet twin, costs the same one use, and shares the twin's cached sound.
+  it("an older app's Neural2 voice is read in its WaveNet twin, at the same price, from the same cache", async () => {
+    const u = newUser();
+    await giveActions(u, 2);
+    const line = `Whisk the eggs ${u.uid}.`;
+    const old = (await say(u, line, key(8), 'en-US-Neural2-F')).result;
+    assert.equal(old.ok, true);
+    assert.equal(old.counted, true);
+    assert.equal(Buffer.from(old.audio, 'base64').toString(), `FAKE-MP3:en-US-Wavenet-F:${line.length}`);
+    assert.equal(await balance(u), 1);
+    const now = (await say(u, line, key(8), 'en-US-Wavenet-F')).result;
+    assert.deepEqual({ ok: now.ok, cached: now.cached, counted: now.counted }, { ok: true, cached: true, counted: false });
+    const uk = (await say(u, `Fold ${u.uid}.`, key(8), 'en-GB-Neural2-A')).result;
+    assert.equal(Buffer.from(uk.audio, 'base64').toString(), `FAKE-MP3:en-GB-Wavenet-A:${`Fold ${u.uid}.`.length}`);
+    assert.equal(await balance(u), 1, 'same recipe: free');
   });
 
   it('with no uses left a new recipe is refused and nothing is said', async () => {

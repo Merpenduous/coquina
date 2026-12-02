@@ -751,6 +751,77 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal(await read('boxMarks/f_f1_r1/people/ann'), null);
     });
 
+    it('move to the family box carries everything of the mover: marks, notes, cook history, Rate answers (owner now, member on approval)', async () => {
+      await seedFamily(); // ann owns f1, bob is a member
+      const today = new Date().toISOString().slice(0, 10);
+      const old = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
+      await seed(async (f) => {
+        await setDoc(doc(f, `users/ann/foodCourt/${old}`), { votes: { m_own1: 'up', m_keep: 'down' }, at: 1 });
+        await setDoc(doc(f, `users/bob/foodCourt/${today}`), { votes: { m_own2: 'down' }, at: 1 });
+        // ann already had marks on that box recipe from an earlier time (kept, merged)
+      });
+      // The app's FamilyBoxLists.fieldsOf: the whole recipe, the person's own fields too; ownId beside it.
+      const stew = { title: 'Stew', ingredients: [{ raw: '1 onion', name: 'onion' }], steps: [{ text: 'Cook' }], tags: ['winter'],
+        rating: 5, easeRating: 4, favorite: true, notes: 'double the garlic', cookedCount: 3, makeSecondsTotal: 5400, makeTimedCount: 2 };
+      const add = await callCallable('addToFamilyBox', { recipes: [{ fields: stew, move: true, ownId: 'own1' }] }, { uid: 'ann' });
+      assert.equal(add.status, 200, JSON.stringify(add.body));
+      const id = add.body.result.results[0].id;
+      assert.equal(add.body.result.results[0].outcome, 'added');
+      assert.equal(add.body.result.rateMoves, undefined);
+      // shared fields in the box copy, private ones not
+      const box = await read(`${F}/familyBox/${id}`);
+      assert.deepEqual(box.fields.tags, ['winter']);
+      for (const k of ['rating', 'easeRating', 'favorite', 'notes', 'cookedCount', 'makeSecondsTotal', 'makeTimedCount']) assert.equal(box.fields[k], undefined, k);
+      // the mover's own, on the recipe in its new home
+      const marks = await read(`users/ann/sharedMarks/f_f1_${id}`);
+      assert.deepEqual({ ...marks, at: 0 }, { rating: 5, easeRating: 4, favorite: true, notes: 'double the garlic', cookedCount: 3, makeSecondsTotal: 5400, makeTimedCount: 2, at: 0 });
+      const seen = await callCallable('boxMarks', { box: 'family', boxId: 'f1', recipeId: id }, { uid: 'bob' });
+      assert.deepEqual(seen.body.result.people.map((p) => [p.uid, p.rating, p.easeRating, p.favorite]), [['ann', 5, 4, true]]);
+      assert.equal((await read(`boxMarks/f_f1_${id}/people/ann`)).notes, undefined);
+      // Rate's answer moved from m_own1 to the box key (30 days ago: only the server may write that day)
+      assert.deepEqual((await read(`users/ann/foodCourt/${old}`)).votes, { m_keep: 'down', [`f_f1_${id}`]: 'up' });
+      // The clients' own writes still pass the rules unchanged: the app and website now merge their five keys (the
+      // cook history stays); an older build's plain set is allowed too (it only drops the cook history).
+      await assertSucceeds(setDoc(doc(db('ann'), `users/ann/sharedMarks/f_f1_${id}`), { rating: 4, easeRating: 4, favorite: true, notes: 'double the garlic', at: Date.now() }, { merge: true }));
+      assert.equal((await read(`users/ann/sharedMarks/f_f1_${id}`)).cookedCount, 3);
+      await assertFails(setDoc(doc(db('ann'), `users/ann/sharedMarks/f_f1_${id}`), { cookedCount: 9 }, { merge: true }));
+      await assertSucceeds(setDoc(doc(db('ann'), `users/ann/sharedMarks/f_f1_${id}`), { rating: 4, easeRating: null, favorite: true, notes: '', at: Date.now() }));
+
+      // bob (a member): it waits with the owner, his marks with it (never handed out), and land on approval
+      const pie = { title: 'Pie', ingredients: [{ raw: 'apples', name: 'apples' }], rating: 3, notes: 'use tart apples', cookedCount: 1 };
+      const sent = await callCallable('addToFamilyBox', { recipes: [{ fields: pie, move: true, ownId: 'own2' }] }, { uid: 'bob' });
+      const pieId = sent.body.result.results[0].id;
+      assert.equal(sent.body.result.results[0].outcome, 'pending');
+      assert.equal(await read(`users/bob/sharedMarks/f_f1_${pieId}`), null);
+      const waiting = (await callCallable('familyBoxRecipe', { id: pieId, pending: true }, { uid: 'ann' })).body.result;
+      assert.equal(waiting.carry, undefined);
+      assert.equal(waiting.recipe.notes, undefined);
+      assert.equal(JSON.stringify((await callCallable('familyBoxPending', {}, { uid: 'ann' })).body.result).includes('tart'), false);
+      await callCallable('decideFamilyBoxPending', { ids: [pieId], approve: true }, { uid: 'ann' });
+      const bobs = await read(`users/bob/sharedMarks/f_f1_${pieId}`);
+      assert.deepEqual([bobs.rating, bobs.notes, bobs.cookedCount, bobs.favorite], [3, 'use tart apples', 1, false]);
+      assert.equal((await read(`boxMarks/f_f1_${pieId}/people/bob`)).rating, 3);
+      assert.deepEqual((await read(`users/bob/foodCourt/${today}`)).votes, { [`f_f1_${pieId}`]: 'down' });
+
+      // declined: nothing of his is written anywhere (his own copy keeps its marks)
+      const tart = await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Tart', rating: 2, notes: 'n' }, move: true, ownId: 'own3' }] }, { uid: 'bob' });
+      const tartId = tart.body.result.results[0].id;
+      await callCallable('decideFamilyBoxPending', { ids: [tartId], approve: false }, { uid: 'ann' });
+      assert.equal(await read(`users/bob/sharedMarks/f_f1_${tartId}`), null);
+      assert.equal(await read(`boxMarks/f_f1_${tartId}/people/bob`), null);
+
+      // an Add (not a move) carries nothing: the person's own copy stays with its marks
+      const copy = await callCallable('addToFamilyBox', { recipes: [{ fields: { title: 'Bread', rating: 5, notes: 'mine' }, ownId: 'own4' }] }, { uid: 'ann' });
+      assert.equal(await read(`users/ann/sharedMarks/f_f1_${copy.body.result.results[0].id}`), null);
+
+      // moved again (the adder updates it): merged, not doubled; existing notes kept
+      await seed((f) => setDoc(doc(f, `users/ann/sharedMarks/f_f1_${id}`), { rating: 2, easeRating: null, favorite: false, notes: 'kids love it', cookedCount: 3, at: 1 }));
+      const again = await callCallable('addToFamilyBox', { recipes: [{ fields: { ...stew, rating: null, notes: 'double the garlic' }, move: true, ownId: 'own5' }] }, { uid: 'ann' });
+      assert.equal(again.body.result.results[0].outcome, 'updated');
+      const merged = await read(`users/ann/sharedMarks/f_f1_${id}`);
+      assert.deepEqual([merged.rating, merged.notes, merged.cookedCount, merged.favorite], [2, 'kids love it\n\ndouble the garlic', 3, true]);
+    });
+
     it('leaveFamily: you leave; only the owner removes another; the last one out deletes the family and its data', async () => {
       await seedFamily();
       await seed(async (f) => {

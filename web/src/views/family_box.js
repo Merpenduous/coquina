@@ -9,7 +9,7 @@ import { state, uid, changed } from '../store.js';
 import { call, createDoc, deleteDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks, readSharedMarks } from '../firebase.js';
 import { minutesText, familyOwner } from '../model.js';
 import {
-  familyBoxItems, tileRecipe, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+  familyBoxItems, tileRecipe, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom, cookHistoryOf,
   simplifiedToBoxRequest, simplifiedToBoxMessage, simplifiedToBoxFailed,
   settleMoves,
 } from '../family_box.js';
@@ -517,6 +517,8 @@ function renderOne(main, id) {
   // SharedMarkKeys.apply). Only an http(s) photo of its own is kept; the family box photo comes from its tile.
   const r = { ...base, id, photoRef: null, photo: typeof base.photo === 'string' && /^https?:\/\//.test(base.photo) ? base.photo : null,
     rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, cookedCount: 0,
+    // The cook history the person brought when they moved it in (2026-12-02: "move everything"): "Made 3 times".
+    ...cookHistoryOf(m),
     // Its Tidy up flags, so planning it shares them in the snapshot (2026-12-02).
     ...(got.tidy ? { tidy: got.tidy } : {}) };
   const same = [...state.recipes.values()].some((x) => fingerprint(x) === fingerprint(base));

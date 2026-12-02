@@ -100,14 +100,18 @@ function countsFrom(snap, now) {
  * Todd's change (1.0.22): moved out of aiRequest unchanged, so the Save of a "partly" Adapt answer ('adaptsave') pays
  * the same way. Answers {refused} (the ok:false answer to send) or {giveBack, extra, refunded}: giveBack() returns the
  * request, extra = what an ok answer adds (remaining, balance), refunded = the same numbers once given back.
+ * AI economics review (Todd 2026-12-02): [opts.model] is the model the request runs on (lib/aiConfig.js modelFor), which
+ * sets what a kind like Adapt costs (ledger.actionCost); [opts.cost] overrides it (the Save of a "partly" Adapt answer
+ * pays what the answer was priced at). The answer also carries [cost], what was taken (actions, or family uses).
  */
-async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
+async function takeUses(auth, kind, payload, now, plus, source, bulk = false, opts = {}) {
   const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
   const resetsOn = quota.isoDate(quota.resetDate(now));
   let charge; // how to give the request back if the model call fails
   let answerExtra; // what an ok answer adds (remaining, balance)
   let refunded;
   let paidRefs = null; // Todd's change (1.0.25 server): where a paid request's real cost is counted
+  let costTaken = 0; // what was taken: actions (pack buyers) or uses (family)
   if (plus && bulk) {
     // Todd's change (2026-12-01): a family Tidy everything request (quota.isBulk) skips the daily cap and the app-wide
     // monthly count, and is counted in bulkCount instead of count/dayCount, so it uses up nobody's day or month. Only
@@ -149,11 +153,14 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     };
     answerExtra = { remaining: Math.max(0, outcome.left - uses), resetsOn };
     refunded = { remaining: outcome.left, resetsOn };
+    costTaken = uses;
   } else if (plus) {
     // A photo scan counts as two uses (Todd's change, app 1.0.10); everything else as one.
     // Todd's change (1.0.38): a batch Clean up counts one use per recipe.
+    // AI economics review (2026-12-02): Adapt and Snap count as many uses as they cost in actions on their model.
     const uses = kind === 'tidybatch' ? ledger.batchSize(payload)
-      : (AI_LIMITS.usesPerKind && AI_LIMITS.usesPerKind[kind]) || 1;
+      : kind === 'adapt' || kind === 'scan' ? Math.max(1, opts.cost ?? ledger.actionCost(kind, payload, opts.model))
+        : (AI_LIMITS.usesPerKind && AI_LIMITS.usesPerKind[kind]) || 1;
     const today = quota.dayKey(now);
     const { userRef, identityRef } = usageRefs(auth, now);
     const personRef = accountCostRef(auth.uid, now);
@@ -219,11 +226,15 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     };
     answerExtra = { remaining: left(), resetsOn };
     refunded = { remaining: left(uses), resetsOn };
+    costTaken = uses;
   } else {
     // Todd 2026-12-01: a label read costs 1 action on the read that starts each block of AI_LIMITS.labelReadsPerAction
     // and 0 on the rest (lib/label.js); worked out inside the transaction from the ledger's labelReads.
     const isLabel = kind === 'label';
-    let cost = isLabel ? 1 : ledger.actionCost(kind, payload);
+    // AI economics review (2026-12-02): the price follows the model this request runs on (Adapt: 2 on Opus, 1 else);
+    // learnformat is free (0) but, like label reads, only for someone who has bought a pack.
+    const needsPack = isLabel || kind === 'learnformat';
+    let cost = isLabel ? 1 : (opts.cost ?? ledger.actionCost(kind, payload, opts.model));
     const actionsRef = db.doc(PATHS.actions(auth.uid));
     // Todd's change (1.0.25 server): paid requests skip the $50 free/family cap and meet the paid backstops instead.
     paidRefs = {
@@ -246,6 +257,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       // Todd 2026-12-01 ("anything I have to pay for becomes an advanced feature"): a label read needs a bought pack,
       // checked here on its own because a 0-action read would pass decidePaid's balance check.
       if (isLabel && labelLib.neverPaid(actionsData)) return { allowed: false, reason: 'balance', balance: 0, cost: 1 };
+      if (needsPack && labelLib.neverPaid(actionsData)) return { allowed: false, reason: 'balance', balance, cost };
       const reads = isLabel ? Math.max(0, Number(actionsData && actionsData.labelReads) || 0) : 0;
       const thisCost = isLabel ? labelLib.readCost(reads) : cost;
       // Todd 2026-12-01 ("add a $5 limit to testers"): only test packs = this month's AI_LIMITS.testerMonthlyDollars.
@@ -292,23 +304,28 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     answerExtra = { remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), ...block(outcome.labelReads) };
     refunded = { remaining: Math.max(0, outcome.balance + cost), balance: Math.max(0, outcome.balance + cost),
       ...block(outcome.labelReads - 1) };
+    costTaken = cost;
   }
-  return { giveBack: charge, extra: answerExtra, refunded, paidRefs };
+  return { giveBack: charge, extra: answerExtra, refunded, paidRefs, cost: costTaken };
 }
 
 /**
  * Todd's change (1.0.22): Save of a "partly" Adapt answer (kind 'adaptsave', payload {"token"}): one action (family:
  * one use), no model call. The token is the answer's saveToken (users/{uid}/entitlements/adaptPending, server
  * writes only); paying twice for one token is impossible (a repeat answers ok with nothing taken).
+ * AI economics review (Todd 2026-12-02): it costs what the answer was priced at (adaptPending `cost`, from the model
+ * that answered: 2 actions on Opus, 1 on Sonnet). A pending answer from before that field = today's Adapt price.
  */
 async function adaptSave(auth, payload) {
   const token = adaptLib.saveTokenOf(payload);
   const pendingRef = db.doc(PATHS.adaptPending(auth.uid));
   const now = new Date();
+  let pricedAt = null; // the pending answer's cost, when it has one
   const claim = await db.runTransaction(async (tx) => {
     const s = await tx.get(pendingRef);
     const d = s.exists ? s.data() : null;
     if (!token || !d || d.token !== token) return 'expired';
+    pricedAt = Number.isInteger(d.cost) && d.cost >= 0 ? d.cost : null;
     if (d.state === 'paid') return 'paid';
     const millis = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : 0);
     if (d.state === 'charging') return now.getTime() - millis(d.updatedAt) > 120000 ? 'expired' : 'busy';
@@ -324,7 +341,8 @@ async function adaptSave(auth, payload) {
   let taken;
   try {
     const { plus, source } = await resolvePlus(db, auth);
-    taken = await takeUses(auth, 'adapt', '', now, plus, source);
+    const opts = pricedAt != null ? { cost: pricedAt } : { model: aiConfig.modelFor('adapt', await aiConfig.aiSettings(db)) };
+    taken = await takeUses(auth, 'adapt', '', now, plus, source, false, opts);
   } catch (e) {
     await reopen();
     throw e;
@@ -362,6 +380,9 @@ async function handleAiRequest(request) {
   // Todd 2026-12-01: config/ai {off: true} pauses AI without a deploy; nothing is counted (lib/aiConfig.js).
   const settings = await aiConfig.aiSettings(db);
   if (settings.off) return { ok: false, reason: 'paused', message: aiConfig.PAUSED_MESSAGE, counted: false };
+  // AI economics review (2026-12-02): the model this request runs on (config/ai override, else the kind's default). It is
+  // sent to the model and it sets the price (ledger.actionCost: Adapt 2 actions on Opus, 1 on Sonnet).
+  const model = aiConfig.modelFor(kind, settings);
   const payload = data.payload == null ? '' : String(data.payload);
   const maxChars = kind === 'scan' ? AI_LIMITS.scanMaxPayloadChars
     : kind === 'label' ? AI_LIMITS.labelMaxPayloadChars
@@ -382,15 +403,20 @@ async function handleAiRequest(request) {
   // Todd 2026-12-01: at most AI_LIMITS.labelPerDay label reads per account a UTC day, whoever pays.
   const labelDay = kind === 'label' ? await takeLabelDay(auth.uid, now) : null;
   if (labelDay && labelDay.refused) return labelDay.refused;
+  // AI economics review (2026-12-02): learning a file layout is free, so it has its own day cap (AI_LIMITS
+  // .learnFormatPerDay). Given back only when nothing was sent: a failed answer was still paid for.
+  const learnDay = kind === 'learnformat' ? await takeLearnDay(auth.uid, now) : null;
+  if (learnDay && learnDay.refused) return learnDay.refused;
+  const dayBack = () => Promise.all([labelDay && labelDay.giveBack(), learnDay && learnDay.giveBack()]).catch(() => {});
   let taken;
   try {
-    taken = await takeUses(auth, kind, payload, now, plus, source, quota.isBulk(data, kind, plus, source));
+    taken = await takeUses(auth, kind, payload, now, plus, source, quota.isBulk(data, kind, plus, source), { model });
   } catch (e) {
-    if (labelDay) await labelDay.giveBack().catch(() => {});
+    await dayBack();
     throw e;
   }
   if (taken.refused) {
-    if (labelDay) await labelDay.giveBack().catch(() => {});
+    await dayBack();
     return taken.refused;
   }
   const charge = labelDay
@@ -408,12 +434,13 @@ async function handleAiRequest(request) {
   };
   // Todd's change (1.0.25 server): a paid request's cost goes on the paid counters (month + this person's day), not on
   // the $50 free/family counter; a warning is logged when a counter passes 80% of its cap.
-  const addSpend = () => {
+  // [verdict] (Adapt only): the answer's verdict, so the cost ledger counts "not" answers (given back, still paid for).
+  const addSpend = (verdict = null) => {
     if (spend <= 0) return Promise.resolve();
     const fail = (e) => console.error('aiRequest spend not recorded', spend, e && e.code);
     // The detailed ledger: who, which feature, how many recipes, which tokens (never the payload or the answer).
     const logged = costLog.recordCost(db, FieldValue, { uid: auth.uid, kind, source: taken.paidRefs ? 'paid' : String(source),
-      micros: spend, usages, units: kind === 'tidybatch' ? ledger.batchSize(payload) : 1, now });
+      micros: spend, usages, units: kind === 'tidybatch' ? ledger.batchSize(payload) : 1, now, verdict });
     if (!taken.paidRefs) {
       return Promise.all([counters.add(globalRef, { spentMicros: FieldValue.increment(spend) }).catch(fail), logged]);
     }
@@ -422,8 +449,10 @@ async function handleAiRequest(request) {
 
   let text;
   try {
-    text = await callModel(kind, payload, onUsage, { model: settings.models[kind] });
-    await addSpend();
+    text = await callModel(kind, payload, onUsage, { model });
+    // AI economics review (2026-12-02): every Adapt answer's verdict is counted (aiCosts byKind.adapt.verdicts), so the
+    // share of "not" answers (free to the person, a paid model call for Coquina) can be watched (tools/ai-costs.js).
+    await addSpend(kind === 'adapt' ? adaptLib.verdictLabel(text) : null);
   } catch (e) {
     await addSpend();
     // Status / stop reason only: never the payload or the answer. A ModelAnswerError's message is always one of our own
@@ -458,7 +487,8 @@ async function handleAiRequest(request) {
     if (v && v.verdict === 'partly') {
       await charge().catch(() => {});
       const saveToken = randomUUID();
-      await db.doc(PATHS.adaptPending(auth.uid)).set({ token: saveToken, state: 'open',
+      // AI economics review (2026-12-02): `cost` = what Save will take, the price on the model that answered.
+      await db.doc(PATHS.adaptPending(auth.uid)).set({ token: saveToken, state: 'open', cost: taken.cost,
         createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
       return { ok: true, text: JSON.stringify({ ...JSON.parse(text), saveToken }), counted: false, ...taken.refunded };
     }
@@ -485,7 +515,9 @@ async function handleAiRequest(request) {
       return { ok: true, text, ...bump(answerExtra), givenBack: back };
     }
   }
-  return { ok: true, text, ...(kind === 'label' ? { brand: labelBrand, category: labelCategory } : {}), ...answerExtra };
+  // AI economics review (2026-12-02): a free request (learnformat) says nothing was counted.
+  const free = kind === 'learnformat' && taken.cost === 0 ? { counted: false } : {};
+  return { ok: true, text, ...(kind === 'label' ? { brand: labelBrand, category: labelCategory } : {}), ...answerExtra, ...free };
 }
 
 /**
@@ -506,6 +538,40 @@ async function takeLabelDay(uid, now) {
     return { refused: { ok: false, reason: 'daily', message: labelLib.DAILY_MESSAGE, counted: false, remaining: 0 } };
   }
   return { giveBack: () => ref.update({ count: FieldValue.increment(-1) }) };
+}
+
+const LEARN_DAY_MESSAGE = "You've learned enough file layouts for today. Try again tomorrow. Nothing was used.";
+const LEARN_GLOBAL_MESSAGE = 'Learning new file layouts is resting until tomorrow. Try again then. Nothing was used.';
+
+/**
+ * AI economics review (Todd 2026-12-02): learning an import file's layout is free to the person, so at most
+ * AI_LIMITS.learnFormatPerDay asks per account a UTC day, whoever pays. Counted as `learnCount` on the day's format-saves
+ * doc (usage/formats_<uid>_<YYYY-MM-DD>, which saveImportFormat counts `count` on and deleteAccount already removes),
+ * and at most AI_LIMITS.learnFormatGlobalPerDay for the whole app (usage/_learnformat_<YYYY-MM-DD> count: rare, one doc).
+ * Answers {refused} once the day's asks are used, else {giveBack}.
+ */
+async function takeLearnDay(uid, now) {
+  const day = quota.dayKey(now);
+  const ref = db.collection(PATHS.usageCollection).doc(`formats_${uid}_${day}`);
+  const globalRef = db.collection(PATHS.usageCollection).doc(`_learnformat_${day}`);
+  const outcome = await db.runTransaction(async (tx) => {
+    const [snap, g] = await Promise.all([tx.get(ref), tx.get(globalRef)]);
+    const count = snap.exists ? Number(snap.get('learnCount')) || 0 : 0;
+    if (count >= AI_LIMITS.learnFormatPerDay) return 'mine';
+    const all = g.exists ? Number(g.get('count')) || 0 : 0;
+    if (all >= AI_LIMITS.learnFormatGlobalPerDay) return 'global';
+    tx.set(ref, { learnCount: count + 1, uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    tx.set(globalRef, { count: all + 1, day, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return 'ok';
+  });
+  if (outcome !== 'ok') {
+    if (outcome === 'global') console.warn('aiRequest: the app-wide learnformat day cap is reached');
+    // 'daily' is a reason every app version shows as a limit that clears tomorrow (no month date is shown).
+    return { refused: { ok: false, reason: 'daily', message: outcome === 'global' ? LEARN_GLOBAL_MESSAGE : LEARN_DAY_MESSAGE,
+      counted: false, remaining: 0 } };
+  }
+  return { giveBack: () => Promise.all([ref.update({ learnCount: FieldValue.increment(-1) }),
+    globalRef.update({ count: FieldValue.increment(-1) })]) };
 }
 
 async function recordPaidSpend(refs, spend) {
@@ -542,7 +608,15 @@ function unchangedAnswer(text) {
 
 // Todd (2026-11-30): the website's Account page shows the same count, so its origins may call this (CORS). It only
 // reads the caller's own numbers. (aiRequest takes the same origins since 2026-12-02.)
+// AI economics review (Todd 2026-12-02): every answer also carries `costs` ({kind: actions}, ledger.kindCosts), the price
+// of each single-request feature on the model it runs on right now (config/ai included), so the app and the website show
+// the right cost before the tap ("Adapt: 2 actions") and a config/ai switch needs no app update. Older apps ignore it.
 const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_ORIGINS }, async (request) => {
+  const [answer, settings] = await Promise.all([quotaFor(request), aiConfig.aiSettings(db)]);
+  return { ...answer, costs: ledger.kindCosts(settings) };
+});
+
+async function quotaFor(request) {
   const auth = requireUser(request);
   const now = new Date();
   const { plus, source } = await resolvePlus(db, auth);
@@ -596,7 +670,7 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
     // "family" | "play" | null: the app's PlusEntitlementService maps this to AiQuota.plusSource.
     source: String(source).toLowerCase(),
     resetsOn, usedToday: dailyLimit == null ? null : Math.max(u.day, id.day), dailyLimit, ledger: true, balance };
-});
+}
 
 /** The project's default bucket (FIREBASE_CONFIG storageBucket), or null when none is named. */
 function photoBucket() {
@@ -1068,3 +1142,5 @@ module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, dele
   familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, transferGroupOwner, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
   stopBilling, onFamilyGroceryAdded, speak, onGroupVoteWritten, onFamilyRecipeWritten, onFamilyWishWritten, photoThumbnails, photoThumbnailsCleanup, clampFutureStamps, tombstoneCleanup };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;
+// Daily scale reminders (docs/SCALE.md): its own file, so the busy lines above stay untouched.
+module.exports.scaleWatch = require('./scaleWatch').scaleWatch;

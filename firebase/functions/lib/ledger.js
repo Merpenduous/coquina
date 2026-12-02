@@ -20,17 +20,26 @@
 
 const { ACTION_PACKS, ACTION_COSTS, AI_LIMITS, PAID_LIMITS, PACK_REVENUE } = require('../config');
 const { testerCapReached } = require('./quota');
+const { modelFor } = require('./aiConfig');
 
 /** Actions a product credits, or 0 for an unknown product. */
 function packActions(productId) {
   return Number(ACTION_PACKS[String(productId || '')] || 0);
 }
 
+/** True for an Opus model id (the dearest tier; ACTION_COSTS.onOpus prices kinds that run on it). */
+function isOpus(model) {
+  return /^claude-opus-/.test(String(model || ''));
+}
+
 /**
  * What one request costs, in actions. organize = 3 for every started 20 recipes in the payload; scan = 2 (handwritten
- * card); everything else 1. An organize payload that cannot be read counts as one batch.
+ * card); learnformat = 0; everything else 1. An organize payload that cannot be read counts as one batch.
+ * AI economics review (Todd 2026-12-02): [model] is the model the request ACTUALLY runs on (lib/aiConfig.js modelFor,
+ * config/ai override included; that kind's default when not given). A kind in ACTION_COSTS.onOpus costs that much
+ * while on Opus (Adapt: 2), its usual price on any other model (Adapt: 1).
  */
-function actionCost(kind, payload) {
+function actionCost(kind, payload, model = null) {
   if (kind === 'tidybatch') return batchSize(payload);
   if (kind === 'organize' || kind === 'filecollections') {
     let n = 0;
@@ -43,7 +52,42 @@ function actionCost(kind, payload) {
     const batches = Math.max(1, Math.ceil(n / ACTION_COSTS.organizeBatch));
     return batches * ACTION_COSTS.organizePerBatch;
   }
-  return Number(ACTION_COSTS[kind] || ACTION_COSTS.default);
+  const onOpus = ACTION_COSTS.onOpus ? ACTION_COSTS.onOpus[kind] : undefined;
+  if (onOpus !== undefined && isOpus(model || modelFor(kind))) return Number(onOpus);
+  if (kind === 'scan' && isOpus(model || modelFor(kind))) return scanCostOnOpus(photosIn(payload));
+  const own = Object.prototype.hasOwnProperty.call(ACTION_COSTS, kind) ? Number(ACTION_COSTS[kind]) : NaN;
+  return Number.isFinite(own) && own >= 0 ? own : Number(ACTION_COSTS.default);
+}
+
+/** Photos in a scan payload ({images: [...]}, as lib/model.js scanPayloadProblem reads it); 0 when unreadable. */
+function photosIn(payload) {
+  try {
+    const p = JSON.parse(String(payload || ''));
+    return p && Array.isArray(p.images) ? p.images.length : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+/** Packs-only economics (2026-12-02): Snap on Opus by photo count (ACTION_COSTS.scanOnOpusByPhotos; more = the last). */
+function scanCostOnOpus(photos) {
+  const t = ACTION_COSTS.scanOnOpusByPhotos;
+  return Number(t[Math.max(0, Math.min(t.length - 1, Number(photos) || 0))]);
+}
+
+/** The single-request kinds getQuota prices for the app and the website (the cost shown before the tap). */
+const PRICED_KINDS = Object.freeze(['simplify', 'standardize', 'compare', 'tidy', 'adapt', 'scan', 'learnformat']);
+
+/**
+ * getQuota's `costs` (AI economics review, 2026-12-02): {kind: actions} for PRICED_KINDS, from the models the kinds run
+ * on right now ([settings] = lib/aiConfig.js aiSettings, so a config/ai switch shows up without a deploy).
+ */
+function kindCosts(settings = null) {
+  const out = {};
+  for (const kind of PRICED_KINDS) out[kind] = actionCost(kind, '', modelFor(kind, settings));
+  // Snap with three photos (2026-12-02: 3 actions on Opus, the same as `scan` on any other model).
+  out.scan3 = actionCost('scan', JSON.stringify({ images: [1, 2, 3] }), modelFor('scan', settings));
+  return out;
 }
 
 /** Todd's change (1.0.38): recipes in a tidybatch payload (1 action / use each); an unreadable payload counts as 1. */
@@ -183,6 +227,8 @@ function crossesWarning(beforeMicros, addMicros, capMicros) {
 
 function balanceMessage(balance, cost) {
   const b = Math.max(0, Number(balance) || 0);
+  // AI economics review (2026-12-02): a free kind (learnformat) still needs a bought pack.
+  if (b > 0 && Number(cost) <= 0) return 'This comes with any pack. Get one in Settings > Advanced features. Nothing was used.';
   if (b <= 0) {
     return 'Advanced features need actions. See an example or get a pack in Settings > Advanced features.';
   }
@@ -241,7 +287,7 @@ function planPurchase(action, existing, actions) {
   return null;
 }
 
-module.exports = { packActions, actionCost, batchSize, caps, bonusMicrosFor, decideLedger, decidePaid, PAUSED_MESSAGE, paidUsageId,
+module.exports = { packActions, actionCost, isOpus, kindCosts, PRICED_KINDS, photosIn, scanCostOnOpus, batchSize, caps, bonusMicrosFor, decideLedger, decidePaid, PAUSED_MESSAGE, paidUsageId,
   netRevenueMicros, paidCapMicros,
   isTestEnvironment, isTesterOnly,
   paidUserUsageId, crossesWarning, balanceMessage, candidateUids,

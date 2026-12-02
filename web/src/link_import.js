@@ -3,8 +3,12 @@
 // (/api/page, worker.js). So the website reads the page exactly as the phone does: its schema.org JSON-LD first, then
 // microdata, then the page reader that finds a recipe in an ordinary blog post, and the same plain words when a link
 // can't be read. Loaded as its own chunk the first time someone imports a link. No AI involved.
-import { WebRecipeImporter, IMPORT_ERROR_MESSAGES } from '@coquina/core-src/importer/webImporter';
+import { WebRecipeImporter, IMPORT_ERROR_MESSAGES, SharedText } from '@coquina/core-src/importer/webImporter';
 import { extractRecipe } from './import.js';
+
+/** The first web address in what was shared into Coquina (the app's own rule, core SharedText.firstUrl: the phone's
+ *  share sheet reads a shared text the same way), or null. */
+export const firstSharedUrl = (text) => SharedText.firstUrl(text);
 
 export const SITE_REFUSED = "That site wouldn't let Coquina read the page (some sites only allow people in a browser). "
   + 'Copy the recipe from the page and paste it in instead.';

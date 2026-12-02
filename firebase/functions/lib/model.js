@@ -1,6 +1,6 @@
 // The AI model call: callModel(kind, payload) -> JSON text for the app.
 //
-// Real path: Claude (config ANTHROPIC.model) through the Anthropic SDK, authenticated with Workload Identity
+// Real path: Claude (the kind's model, lib/aiConfig.js modelFor) through the Anthropic SDK, authenticated with Workload Identity
 // Federation. No API key exists anywhere: the deployed function fetches a fresh Google identity token from the
 // metadata server for its runtime service account and the SDK exchanges it for a short-lived Anthropic token.
 // Passing `credentials` explicitly also means the SDK never reads ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN (a
@@ -15,12 +15,12 @@
 // Every failure (refusal, max_tokens, bad JSON, network/API error) throws, and index.js gives the help back.
 'use strict';
 
-const { AI_ENABLED, ANTHROPIC, AI_LIMITS, AI_MODELS, MODELS_WITHOUT_FALLBACK } = require('../config');
+const { AI_ENABLED, ANTHROPIC, AI_LIMITS, MODELS_WITHOUT_FALLBACK } = require('../config');
 
-/** Todd 2026-12-01: the model a kind uses unless config/ai says otherwise (config.js AI_MODELS; else Opus 5.5). */
-function modelFor(kind) {
-  return AI_MODELS[kind] || ANTHROPIC.model;
-}
+/** Todd 2026-12-01: the model a kind uses unless config/ai says otherwise (config.js AI_MODELS; else ANTHROPIC.model,
+ *  Sonnet 5.5 since 2026-12-02). One definition, in lib/aiConfig.js, which also takes the config/ai override. */
+const aiConfig = require('./aiConfig');
+const modelFor = (kind) => aiConfig.modelFor(kind);
 const { KINDS, systemPrompt } = require('./aiKinds');
 const { payloadProblem, answerProblem, repairAnswer } = require('./aiGuards');
 const adaptLib = require('./adapt');

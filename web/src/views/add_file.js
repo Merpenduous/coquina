@@ -11,7 +11,7 @@ import { boxHref } from '../box_choice.js';
 /** [where]: () => {target} (the Add page's "Adding to", add.js destination()): Todd (2026-12-01) "pick the recipe box
  *  first, at the top"; 2026-12-02 any box. The family or a Friend Group's box takes them with no copy left in your own box
  *  (a family member's wait there for the owner's approval, as in the app); a Cooking Class group gets each one shared by you. */
-export function filePanel(where = () => ({ target: { kind: 'me', key: 'me', label: 'My recipes' } })) {
+export function filePanel(where = () => ({ target: { kind: 'me', key: 'me', label: 'My recipes' } }), settled = async () => where()) {
   const status = h('p.muted', { role: 'status' });
   const results = h('div');
   const input = h('input', { type: 'file', 'aria-label': 'Recipe file' });
@@ -59,7 +59,8 @@ export function filePanel(where = () => ({ target: { kind: 'me', key: 'me', labe
       go.disabled = true;
       let done = 0;
       const now = Date.now();
-      const t = where().target;
+      // Right after a share or a new tab, the box last used may still be loading: wait for it (add.js settledDestination).
+      const t = (await settled()).target;
       if (t.kind === 'family' || t.kind === 'friends') {
         try {
           const said = await importToBox(picked.map((r, k) => fieldsFromImported(r, now + k)),

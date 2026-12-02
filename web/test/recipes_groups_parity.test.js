@@ -97,8 +97,8 @@ test('a photo only on a phone keeps a recipe in My box on a Move', () => {
 test('the words after a send are the app\'s', () => {
   const none = { added: 0, updated: 0, pending: 0, duplicates: [], moved: 0, failed: 0, photoKept: [] };
   assert.equal(sendSummary({ ...none, added: 2 }, false), '2 recipes added to the family box.');
-  assert.equal(sendSummary({ ...none, pending: 1 }, true), "1 recipe sent to the family's owner for approval. They leave your box once approved.");
-  assert.equal(sendSummary({ ...none, added: 1, moved: 1 }, true, 'Life Group'), '1 recipe added to Life Group. 1 recipe moved out of your box.');
+  assert.equal(sendSummary({ ...none, pending: 1 }, true), "1 recipe sent to the family's owner for approval. They leave your box once approved, with your stars, notes and cook history.");
+  assert.equal(sendSummary({ ...none, added: 1, moved: 1 }, true, 'Life Group'), '1 recipe added to Life Group. 1 recipe moved out of your box. Your stars, notes and cook history went with it.');
   assert.match(sendSummary({ ...none, duplicates: ['a', 'b', 'c', 'd'] }, true), /so skipped and kept in your box: a, b, c and 1 more\./);
   assert.equal(sendSummary(none, false), 'Nothing to send.');
   assert.equal(moveQuestion(1, { label: 'Clarks', title: 'the family box' }).title, 'Move 1 recipe to Clarks?');

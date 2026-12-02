@@ -17,6 +17,7 @@
 'use strict';
 
 const { describe, it, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
@@ -225,6 +226,13 @@ describe('write shapes: the app and website still write, everything else is refu
     // saveSharedMarks (firebase.js) and taking them away
     await assertSucceeds(setDoc(doc(db(), `users/${ME}/sharedMarks/g_grp1_r1`), { rating: null, easeRating: 3, favorite: false, notes: '', at: Date.now() }));
     await assertSucceeds(deleteDoc(doc(db(), `users/${ME}/sharedMarks/g_grp1_r1`)));
+    // 2026-12-02: saveSharedMark (website) and the app's sharedMarksRemote.put now merge their five keys, so the cook
+    // history the server put on a recipe moved into the family box (functions/lib/moveCarry.js) stays. No rules change.
+    await seed((f) => setDoc(doc(f, `users/${ME}/sharedMarks/f_fam1_r9`), { rating: 5, easeRating: null, favorite: false, notes: 'moved', cookedCount: 3, makeSecondsTotal: 600, makeTimedCount: 1, at: 1 }));
+    await assertSucceeds(setDoc(doc(db(), `users/${ME}/sharedMarks/f_fam1_r9`), { rating: 4, easeRating: 2, favorite: true, notes: 'moved', at: Date.now() }, { merge: true }));
+    assert.equal((await read(`users/${ME}/sharedMarks/f_fam1_r9`)).cookedCount, 3);
+    // a client still never writes the cook history itself
+    await assertFails(setDoc(doc(db(), `users/${ME}/sharedMarks/f_fam1_r9`), { cookedCount: 4, at: Date.now() }, { merge: true }));
     // probeCloudSync: deleting a doc that doesn't exist answers "may this account sync?"
     await assertSucceeds(deleteDoc(doc(db(), `users/${ME}/grocery/_coquinaSyncProbe`)));
     await assertFails(deleteDoc(doc(db('freeuser'), 'users/freeuser/grocery/_coquinaSyncProbe')));
