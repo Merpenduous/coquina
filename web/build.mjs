@@ -74,12 +74,22 @@ if (!coreDir) {
   }
   console.warn('! coquina-app packages/core not found: building without Import a file (the Add page says so).');
 }
+/** Core files the website can do without while coquina-core.ref predates them (see src/core_pending.js). */
+const PENDING_CORE = new Set(['@coquina/core-src/pantry/pantryCleanUp']);
 const corePlugin = {
   name: 'coquina-core',
   setup(b) {
-    b.onResolve({ filter: /^@coquina\/core-src\// }, (a) => (coreDir
-      ? { path: join(coreDir, 'src', `${a.path.slice('@coquina/core-src/'.length)}.ts`) }
-      : { path: join(here, 'src', 'core_missing.js') }));
+    b.onResolve({ filter: /^@coquina\/core-src\// }, (a) => {
+      if (!coreDir) return { path: join(here, 'src', 'core_missing.js') };
+      const file = join(coreDir, 'src', `${a.path.slice('@coquina/core-src/'.length)}.ts`);
+      // A core file newer than coquina-core.ref (Clean up pantry, pantry/pantryCleanUp.ts, until the ref moves past
+      // coquina-app#162): an empty stand-in, so the page keeps the older tool instead of the build failing.
+      if (!existsSync(file) && PENDING_CORE.has(a.path)) {
+        console.warn(`! ${a.path} is not in the pinned core yet (coquina-core.ref): built without it.`);
+        return { path: join(here, 'src', 'core_pending.js') };
+      }
+      return { path: file };
+    });
   },
 };
 

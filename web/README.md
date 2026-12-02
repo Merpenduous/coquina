@@ -70,6 +70,18 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
   they live on the phone. Tests: `test/tidy.test.js` (bundles the core like `build.mjs`; skips without it).
 - Tidy everything asks through its own gateway that marks each request `bulk: 'everything'`, as the app's.
 
+## Added 2026-12-02: Clean up pantry
+- Pantry: **Clean up pantry** (the button that was Fix categories). The app's own plan (coquina-app
+  `packages/core/src/pantry/pantryCleanUp.ts`, bundled into the Pantry chunk through `src/pantry_core.js`): a known brand
+  comes off the product's name into Brand ("McCormick Ground Cumin" -> "Ground Cumin", McCormick), a size in the name
+  goes to Size, items go on the right shelf, and the same thing listed twice becomes one item with containers. A preview
+  lists every change, ticked; untick any; Make N changes saves them through pushFields / deleteDoc (`src/pantry_cleanup.js`),
+  with Undo. The brand list is the app's `KNOWN_BRANDS` (firebase/tools/lib/pantry-note-split.js keeps a checked copy).
+  While `coquina-core.ref` predates pantryCleanUp.ts (coquina-app#162), build.mjs puts an empty stand-in there
+  (`src/core_pending.js`, PENDING_CORE) and the page keeps the older Fix categories button; bump the ref to get Clean
+  up pantry, then drop the stand-in and fixCategories. `test/pantry_cleanup.test.js` runs the app's shared name cases
+  against the bundled core (skipped while the ref predates it).
+
 ## The data contract (do not drift from the app)
 Writes follow the phone's sync exactly (`coquina_flutter/lib/services/sync/firestore_field_sync.dart`): one
 transaction per document, each changed field stamped in `_ts`, `set(..., {merge: true})`, deletes as `isDeleted:

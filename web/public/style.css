@@ -892,3 +892,11 @@ input.switch:checked::after { transform: translateX(20px); }
 .gmove .icon[disabled] { opacity: .35; cursor: default; }
 .sharetext { width: 100%; font: inherit; font-size: 14px; white-space: pre; }
 @media print { .gsuggest, .ghint, .gsorted, .gmove { display: none !important; } }
+
+/* Clean up pantry (2026-12-02): the preview list, one tick per change, the detail under the name. */
+.cleanup-list { max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.cleanup-list h3 { margin: 12px 0 4px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.cleanup-list label.check.cleanup-row { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; padding: 4px 0; }
+.cleanup-row input { margin-top: 3px; }
+.cleanup-title { display: block; font-weight: 600; }
+.cleanup-detail { display: block; }
