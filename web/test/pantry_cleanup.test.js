@@ -75,12 +75,7 @@ async function bundledPantryCore() {
 }
 
 const skip = coreDir ? false : 'the app\'s core with pantryCleanUp.ts was not found (coquina-core.ref predates it)';
-// COQUINA_CORE_REQUIRED=1 (CI) only fails when there is no core checkout at all. A checkout at a coquina-core.ref from
-// before coquina-app#162 has no pantryCleanUp.ts yet: build.mjs then uses its stand-in (src/core_pending.js) and the
-// page keeps Fix categories, so these parity tests skip until the ref is bumped past #162.
-const anyCore = [process.env.COQUINA_CORE_DIR, join(web, '.core', 'packages', 'core')]
-  .some((d) => d && existsSync(join(d, 'src')));
-if (skip && !anyCore && process.env.COQUINA_CORE_REQUIRED === '1') throw new Error(skip);
+if (skip && process.env.COQUINA_CORE_REQUIRED === '1') throw new Error(skip);
 
 test('parity: the app\'s shared name cases split the same way here', { skip }, async () => {
   const core = await bundledPantryCore();

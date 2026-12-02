@@ -8,17 +8,15 @@ import { pantryItem, topFraction, levelOfFraction } from '@coquina/core-src/mode
 import { PantryPackage } from '@coquina/core-src/pantry/package';
 // Clean up pantry (Todd 2026-12-02: "can you clean up my pantry and split out brand into the field"): the app's plan,
 // preview words and writes, so the website splits names, moves shelves and merges exactly as the phone does. The brand
-// list is the app's (brand.ts KNOWN_BRANDS). Until coquina-core.ref includes it (coquina-app#162) the build puts an empty
-// stand-in here (build.mjs PENDING_CORE): hasCleanUp is false and the Pantry page keeps Fix categories.
-import * as cleanUpCore from '@coquina/core-src/pantry/pantryCleanUp';
-import { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, proposedCategoryMoves, FixCategoriesWords } from '@coquina/core-src/pantry/pantryScreen';
+// list is the app's (brand.ts KNOWN_BRANDS). It replaced Fix categories, as in the app.
+import { planPantryCleanUp, pantryCleanUpWrites, pantryCleanUpCount, pantryCleanUpEditKey, pantryCleanUpMergeKey, PantryCleanUpWords } from '@coquina/core-src/pantry/pantryCleanUp';
+import { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS } from '@coquina/core-src/pantry/pantryScreen';
 import { reconcileContainers, textField } from './pantry_containers.js';
 
 export * from './pantry_containers.js';
 export * from './pantry_cleanup.js';
-export { PantryPackage, pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, proposedCategoryMoves, FixCategoriesWords, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
-export const hasCleanUp = typeof cleanUpCore.planPantryCleanUp === 'function';
-export const { planPantryCleanUp, pantryCleanUpWrites, pantryCleanUpCount, pantryCleanUpEditKey, pantryCleanUpMergeKey, PantryCleanUpWords } = cleanUpCore;
+export { PantryPackage, pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
+export { planPantryCleanUp, pantryCleanUpWrites, pantryCleanUpCount, pantryCleanUpEditKey, pantryCleanUpMergeKey, PantryCleanUpWords };
 
 // The five-bar gauge, the same as the app's (coquina-app models.ts pantryBars / barsFraction and pantryScreen.ts
 // PANTRY_AMOUNTS). Written out here because coquina-core.ref predates them; use the core's once the ref moves past.
