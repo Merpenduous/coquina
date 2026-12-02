@@ -10,7 +10,7 @@ import { call, createDoc, deleteDoc, pushFields, watchFamilyBoxIndex, backUpPull
 import { minutesText, familyOwner, recipeSnapshot } from '../model.js';
 import { followMoves, followCopies } from '../plan_follow.js';
 import {
-  familyBoxItems, tileRecipe, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom, cookHistoryOf,
+  familyBoxItems, tileRecipe, openingByline, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom, cookHistoryOf,
   simplifiedToBoxRequest, simplifiedToBoxMessage, simplifiedToBoxFailed,
   settleMoves,
 } from '../family_box.js';
@@ -523,7 +523,7 @@ function renderOne(main, id) {
         (e) => opened.set(id, { error: errText(e) }))
       .finally(changed);
   }
-  if (!got || got.loading) { add(main, head, h('div.empty', 'Loading…')); return; }
+  if (!got || got.loading) { add(main, head, openingPage(id)); return; }
   if (got.error || !got.fields) { add(main, head, h('div.empty', got.error || 'This recipe is not available.')); return; }
   const base = got.fields;
   const key = familyMarkKey(cur.fid, id);
@@ -556,6 +556,25 @@ function renderOne(main, id) {
     removeLabel: cur.friends ? 'Remove from the group box' : 'Remove from family recipes',
     actions: [btn],
   });
+}
+
+/**
+ * Faster recipe pages (Todd, 2026-12-02: "it's taking a long time to load stuff"; the app's FamilyBoxRecipeScreen):
+ * while the recipe comes from the server, the page already shows what the box's titles know, its photo (asked for now,
+ * not after the recipe), title, time, servings and who added it, instead of a bare "Loading…". Nothing more is read.
+ */
+function openingPage(id) {
+  const item = familyBoxItems(watching.parts, cur.doc).find((x) => x.key === id);
+  if (!item) return h('div.empty', 'Loading…');
+  const r = tileRecipe(item);
+  return h('article.recipe', { 'aria-busy': 'true' },
+    h('header.recipe-head',
+      item.entry.ph ? familyPhotoInto(h('div.hero-photo'), id, r.title, { lazy: false, size: 'medium' }) : h('div.hero-photo', letterTile(r.title)),
+      h('div.recipe-title',
+        h('h1', r.title),
+        h('p.meta', metaLine(r).join(' · ')),
+        h('p.muted', openingByline(item, cur.friends ? (cur.doc?.name || 'the group box') : 'the family box')),
+        h('p.muted', { role: 'status' }, 'Loading the recipe…'))));
 }
 
 /** Edit in place (the adder or the owner): the owner's change goes straight in, the adder's waits for the owner. */
