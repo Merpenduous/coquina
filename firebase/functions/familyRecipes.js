@@ -4,7 +4,7 @@
 //
 //   families/{fid}/familyBox/{id}        one family recipe: {fields, fp, addedBy, addedByName, addedAt, updatedAt,
 //                                        photoPath?}. Server only: no client reads or writes it.
-//   families/{fid}/familyBoxIndex/{n}    the titles, ≤ INDEX_PART entries a doc: {part, entries: [{i, t, tg?, c?, e?, m?, s?,
+//   families/{fid}/familyBoxIndex/{n}    the titles, ≤ INDEX_PART entries a doc: {part, entries: [{i, t, tg?, c?, e?, p?, m?, s?,
 //                                        ph?, by}], at}. Members read it (firestore.rules); only the server writes it.
 //   families/{fid}/familyBox/{id}/{hash}.jpg in Storage: the recipe's photo, copied here from the adder's own backed-up
 //                                        photo (server side, nothing uploads from the phone). Nobody reads it directly.
@@ -52,11 +52,11 @@ const PENDING = 'familyBoxPending';
 const DECIDE_MAX = 150;
 const MAX_ADD = 40;
 const MAX_FIELDS_BYTES = 80 * 1024;
-const INDEX_PART = 800;
+const INDEX_PART = 300; // was 800: entries now carry up to 60 ingredient names, and a Firestore doc is 1 MiB at most
 // Todd (2026-12-01): Lifestyle found nothing in the family box; diet tags (Organize adds them last) fell past the old 8-tag cut.
 const MAX_TAGS = 24;
 const INDEX_VERSION = 3; // 3: entries also carry courses (c) and ease (e)
-const MAX_NAMES = 20;
+const MAX_NAMES = 60; // was 20: Have everything and the Ingredient chip need every ingredient
 const PHOTO_REF = /^users\/([A-Za-z0-9_-]{1,128})\/recipes\/([A-Za-z0-9_-]{1,128})\/([0-9a-f]{32})\.jpg$/;
 const MAX_PHOTO_BYTES = 512 * 1024;
 // The adder's own marks never go to the family (same list as familyBox.js).
@@ -136,6 +136,7 @@ function entryOf(id, fields, by, hasPhoto, addedAt) {
   // Todd (2026-12-01): the Course and Ease filter chips found nothing in the family box: the index had no courses/ease.
   const c = (Array.isArray(fields.courses) ? fields.courses : []).filter((x) => ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'].includes(x));
   if (c.length) e.c = [...new Set(c)];
+  if (typeof fields.protein === 'string' && fields.protein.trim()) e.p = fields.protein.trim().slice(0, 30);
   if (Number.isFinite(fields.easeRating) && fields.easeRating >= 1 && fields.easeRating <= 5) e.e = Math.trunc(fields.easeRating);
   if (Number.isFinite(addedAt) && addedAt > 0) e.a = Math.trunc(addedAt);
   return e;
@@ -582,5 +583,5 @@ async function deleteFamilyBoxPhotos(fid) {
 module.exports = {
   addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
   visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
-  fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
+  fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, MAX_NAMES, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };
