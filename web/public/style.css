@@ -458,7 +458,7 @@ body.offline .top::after { content: 'Offline: changes are saved here and sync wh
   .plan-actions .spacer { display: none; }
 }
 @media print {
-  .addbar, .gitem select, .gitem .icon, .chips, .plan-actions, .side, .seg { display: none !important; }
+  .addbar, .gitem select, .gitem .icon, .chips, .plan-actions, .side, .seg, .grocery-finder .finder-row, .grocery-finder .finder-count { display: none !important; }
   .glist { border: 0; }
   .gitem { grid-template-columns: 1fr auto; padding: 3px 0; border-bottom: 1px solid #ddd; }
 }
@@ -569,14 +569,21 @@ a.group-card:hover { border-color: var(--accent); }
    links on Recipes; the quiet line when a page shows Me for a place it doesn't have; Pantry's search in the body. */
 .place-note { margin: -4px 0 12px; }
 .pantry-finder { margin: 0 0 6px; }
+/* The List's control (2026-12-02): the add box where the search is, the Store choice where Filters is, then the count
+   line with a store's Sort; as wide as the list under it. */
+.grocery-finder { max-width: 760px; margin: 0 0 12px; }
+.grocery-finder .addbar { margin: 0; }
+.store-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.store-pick select { font-weight: 700; font-size: 15px; min-height: 38px; min-width: 0; max-width: 100%; border-color: var(--accent); }
 .family-pick { min-height: 40px; border-radius: 999px; padding: 0 12px; border: 1px solid var(--rule); background: var(--paper); }
 
 /* Recipe finder (the phone's Recipes screen filters, 2026-11-30): search, one row of Filters / ticks / heart, panel. */
 .finder { display: flex; flex-direction: column; gap: 6px; }
-.finder-row { display: flex; align-items: center; gap: 4px; }
+.finder-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .finder-row .filters-btn { padding: 4px 12px; font-size: 13px; }
 .finder-row .badge { background: var(--on-accent); color: var(--accent); border-radius: 999px; font-size: 11px; padding: 0 6px; min-width: 18px; text-align: center; }
 .finder-row .chip:not(.on) .badge { background: var(--accent); color: var(--on-accent); }
+.finder-end { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .tick { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .tick input { margin: 0; accent-color: var(--accent); }
 .icon.heart { font-size: 20px; padding: 2px 4px; }
@@ -691,7 +698,6 @@ a.group-card:hover { border-color: var(--accent); }
 .pc-count .count-n { display: inline-flex; align-items: center; justify-content: center; gap: 3px; font-weight: 800; font-size: 16px; }
 .pc-count .count-n.out { color: var(--danger); }
 .can-icon { width: 13px; height: 16px; flex: none; color: var(--muted); }
-.pantry-sort .chip { min-height: 36px; }
 .methods { display: flex; gap: 6px; margin-top: 4px; }
 .methods .chip input { position: absolute; opacity: 0; pointer-events: none; }
 .methods .chip:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
