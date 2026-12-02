@@ -400,12 +400,65 @@ export function recipeSnapshot(r, photoUrl = null) {
   if (url && /^https:\/\//i.test(url)) s.photoUrl = url;
   for (const k of ['servings', 'prepMinutes', 'cookMinutes', 'totalMinutes']) if (Number.isInteger(r[k]) && r[k] > 0) s[k] = r[k];
   if (r.sourceUrl) s.sourceUrl = r.sourceUrl;
+  s.copy = snapshotCopy(r);
   return s;
+}
+
+// The whole recipe in a family snapshot (Todd, 2026-12-02: a copy carries "flags and everything as-is"; twin of the
+// app's FamilyRecipes.copyOf / whole): one JSON text {at, fields, tidy?}, every recipe field but anyone's own marks,
+// and its Tidy up flags, so the app's Save a copy keeps the recipe exactly. One string, so a merge write by an app that
+// doesn't know it can't leave half of an old one behind; it counts only while `at` is the snapshot's sharedAt
+// (firebase.js shareRecipe sets both), so a later share without it (an older app) makes it stale.
+const NOT_IN_COPY = ['id', '_ts', '_m', 'isDeleted', 'photoRef', 'favorite', 'rating', 'easeRating', 'cookedCount',
+  'makeSecondsTotal', 'makeTimedCount', 'boxId', 'notes', 'tidy', 'snapshot'];
+const TIDY_KEYS = ['cleanup', 'organize', 'simplify', 'simplify_aggressive', 'simplify_further'];
+
+export function snapshotCopy(r, at = 0) {
+  const fields = {};
+  for (const [k, v] of Object.entries(r || {})) if (!NOT_IN_COPY.includes(k) && !k.startsWith('_') && v !== undefined) fields[k] = v;
+  if (typeof fields.photo === 'string' && !/^https?:\/\//.test(fields.photo)) fields.photo = null;
+  const out = { at, fields };
+  const t = r && r.tidy && typeof r.tidy === 'object' ? r.tidy : null;
+  const tidy = t ? Object.fromEntries(TIDY_KEYS.filter((k) => Number.isFinite(t[k]) && t[k] > 0).map((k) => [k, Math.trunc(t[k])])) : {};
+  if (Object.keys(tidy).length) out.tidy = tidy;
+  return JSON.stringify(out);
+}
+
+/** The copy text stamped with the snapshot's sharedAt (null when it isn't one). */
+export function withCopyAt(text, at) {
+  try {
+    const c = JSON.parse(text);
+    return c && typeof c === 'object' ? JSON.stringify({ ...c, at }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A snapshot's whole copy {fields, tidy}, when it has a current one; else null. */
+export function snapshotWhole(snap) {
+  if (!snap || typeof snap.copy !== 'string') return null;
+  try {
+    const c = JSON.parse(snap.copy);
+    if (!c || c.at !== snap.sharedAt || !c.fields || typeof c.fields !== 'object' || Array.isArray(c.fields)) return null;
+    return { fields: c.fields, tidy: c.tidy && typeof c.tidy === 'object' ? c.tidy : null };
+  } catch {
+    return null;
+  }
 }
 
 /** A snapshot back into a recipe-shaped object the screens can show (read-only; id = the original recipe id). */
 export function recipeFromSnapshot(snap, id = null) {
   if (!snap || typeof snap !== 'object') return null;
+  // The whole recipe when the snapshot carries a current copy (2026-12-02), as the app shows it.
+  const whole = snapshotWhole(snap);
+  if (whole && typeof whole.fields.title === 'string' && whole.fields.title.trim()) {
+    const f = whole.fields;
+    return {
+      description: '', photo: null, servings: null, prepMinutes: null, cookMinutes: null, totalMinutes: null, sourceUrl: null,
+      ingredients: [], steps: [], courses: [], tags: [], ...f, id, snapshot: true, notes: '',
+      ...(whole.tidy ? { tidy: whole.tidy } : {}),
+    };
+  }
   return {
     id, snapshot: true, title: snap.title || 'Untitled', description: '', photo: snap.photoUrl || null,
     servings: snap.servings ?? null, prepMinutes: snap.prepMinutes ?? null, cookMinutes: snap.cookMinutes ?? null,

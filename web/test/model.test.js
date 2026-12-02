@@ -108,8 +108,12 @@ test('a new recipe has every field', () => {
 test('family snapshot, plan entry and wish shapes', () => {
   const r = { title: 'Pie', ingredients: [{ raw: '1 crust' }], steps: [{ text: 'Bake.' }], servings: 8, photo: '/local/file.jpg' };
   const s = recipeSnapshot(r);
-  assert.deepEqual(s, { title: 'Pie', ingredients: ['1 crust'], steps: ['Bake.'], servings: 8 });
+  // 2026-12-02: the whole recipe rides along as one `copy` text (snapshotCopy); the rest is the snapshot as before.
+  const { copy, ...plain } = s;
+  assert.deepEqual(plain, { title: 'Pie', ingredients: ['1 crust'], steps: ['Bake.'], servings: 8 });
+  assert.equal(JSON.parse(copy).fields.photo, null); // a phone's file is never shared
   assert.equal(recipeSnapshot(r, 'https://x/y.jpg').photoUrl, 'https://x/y.jpg');
+  // Without a current copy (at is not the snapshot's sharedAt): read from the snapshot's own lines.
   const back = recipeFromSnapshot(s, 'r1');
   assert.equal(back.ingredients[0].name, 'crust');
   const w = newWishFields({ recipeId: 'r1', title: 'Pie', uid: 'u1', name: 'Ann', now: 9 });
