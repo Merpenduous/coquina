@@ -30,6 +30,8 @@ const { getStorage } = require('firebase-admin/storage');
 const { deleteUserData, deletePhotosAndUser } = require('./lib/deleteAccount');
 const ledger = require('./lib/ledger');
 const costLog = require('./lib/costLog');
+// db review DM-4: the app-wide month counters are sharded (lib/shardedCounter.js).
+const counters = require('./lib/shardedCounter');
 const aiConfig = require('./lib/aiConfig');
 const aiReplies = require('./lib/aiReplies');
 const { applyRevenueCatEvent } = require('./lib/revenueCat');
@@ -109,9 +111,11 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     const uses = kind === 'tidybatch' ? ledger.batchSize(payload) : 1;
     const { userRef, identityRef } = usageRefs(auth, now);
     const personRef = accountCostRef(auth.uid, now);
+    // Only the spend ceiling stops it, and spend is added after the model answers: a fresh read of the shards is the
+    // same check the transaction made (lib/shardedCounter.js).
+    const g = await counters.total(db, globalRef);
     const outcome = await db.runTransaction(async (tx) => {
-      const [globalSnap, personSnap] = await Promise.all([tx.get(globalRef), tx.get(personRef)]);
-      const g = globalSnap.exists ? globalSnap.data() : {};
+      const personSnap = await tx.get(personRef);
       const c = ledger.caps(g);
       const spent = Number(g.spentMicros) || 0;
       if (spent >= c.spendMicros) return { allowed: false, left: 0 };
@@ -121,7 +125,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       const add = { bulkCount: FieldValue.increment(uses), month: quota.monthKey(now), updatedAt: FieldValue.serverTimestamp() };
       tx.set(userRef, { ...add, plus, uid: auth.uid }, { merge: true });
       if (identityRef) tx.set(identityRef, add, { merge: true });
-      tx.set(globalRef, add, { merge: true });
+      counters.add(globalRef, add, tx);
       return { allowed: true, left: Math.min(quota.bulkUsesLeft(spent, c.spendMicros), quota.accountUsesLeft(mine)) };
     });
     if (!outcome.allowed && outcome.account) {
@@ -136,7 +140,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       return Promise.all([
         userRef.update(giveBack),
         identityRef ? identityRef.update(giveBack) : Promise.resolve(),
-        globalRef.update(giveBack),
+        counters.add(globalRef, giveBack),
       ]);
     };
     answerExtra = { remaining: Math.max(0, outcome.left - uses), resetsOn };
@@ -149,15 +153,20 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     const today = quota.dayKey(now);
     const { userRef, identityRef } = usageRefs(auth, now);
     const personRef = accountCostRef(auth.uid, now);
+    // The app-wide count: a fresh read of its shards, and read again inside the transaction (exact) once a count cap
+    // is within reach (lib/shardedCounter.js). Spend is added after the model answers, so a fresh read is exact enough.
+    const pre = await counters.total(db, globalRef);
+    const preCaps = ledger.caps(pre);
+    const exact = counters.nearCap(preCaps.count == null ? null : preCaps.count - (Number(pre.count) || 0), uses);
     const outcome = await db.runTransaction(async (tx) => {
-      const [userSnap, identitySnap, globalSnap, personSnap] = await Promise.all([
-        tx.get(userRef), identityRef ? tx.get(identityRef) : Promise.resolve(null), tx.get(globalRef), tx.get(personRef)]);
+      const [userSnap, identitySnap, g, personSnap] = await Promise.all([
+        tx.get(userRef), identityRef ? tx.get(identityRef) : Promise.resolve(null),
+        exact ? counters.totalTx(tx, globalRef) : pre, tx.get(personRef)]);
       const mine = personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0;
       const u = countsFrom(userSnap, now);
       const id = countsFrom(identitySnap, now);
       const userCount = Math.max(u.month, id.month);
       const dayCount = Math.max(u.day, id.day);
-      const g = globalSnap.exists ? globalSnap.data() : {};
       const globalCount = Number(g.count) || 0;
       const spentMicros = Number(g.spentMicros) || 0;
       const c = ledger.caps(g);
@@ -179,8 +188,8 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       tx.set(userRef, { ...counter, plus, uid: auth.uid }, { merge: true });
       // The identity doc holds only the hash (in its id) and the counts: no uid, no email.
       if (identityRef) tx.set(identityRef, counter, { merge: true });
-      tx.set(globalRef, { count: globalCount + uses, month: quota.monthKey(now),
-        updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      counters.add(globalRef, { count: FieldValue.increment(uses), month: quota.monthKey(now),
+        updatedAt: FieldValue.serverTimestamp() }, tx);
       return { ...decision, userCount: userCount + uses, room: room - uses };
     });
     // Uses left this month (+ [back] given back): to the person's cap, or with none (family) to the app-wide count.
@@ -201,7 +210,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       return Promise.all([
         userRef.update(giveBack),
         identityRef ? identityRef.update(giveBack) : Promise.resolve(),
-        globalRef.update({ count: FieldValue.increment(-k) }),
+        counters.add(globalRef, { count: FieldValue.increment(-k) }),
       ]);
     };
     answerExtra = { remaining: left(), resetsOn };
@@ -218,9 +227,12 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       user: db.collection(PATHS.usageCollection).doc(ledger.paidUserUsageId(auth.uid, quota.dayKey(now))),
     };
     const personRef = accountCostRef(auth.uid, now);
+    // The paid month's spend: sharded, and added after the model answers, so a fresh read outside the transaction is
+    // the same check (lib/shardedCounter.js).
+    const paidMonth = await counters.total(db, paidRefs.month);
     const outcome = await db.runTransaction(async (tx) => {
-      const [actionsSnap, paidSnap, userSnap, personSnap] = await Promise.all([
-        tx.get(actionsRef), tx.get(paidRefs.month), tx.get(paidRefs.user), tx.get(personRef)]);
+      const [actionsSnap, userSnap, personSnap] = await Promise.all([
+        tx.get(actionsRef), tx.get(paidRefs.user), tx.get(personRef)]);
       const balance = (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0;
       const actionsData = actionsSnap.exists ? actionsSnap.data() : null;
       // Todd 2026-12-01 ("anything I have to pay for becomes an advanced feature"): a label read needs a bought pack,
@@ -231,15 +243,15 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
       // Todd 2026-12-01 ("add a $5 limit to testers"): only test packs = this month's AI_LIMITS.testerMonthlyDollars.
       // A 0-action label read still meets every check below except the balance one (tester cap, paid backstops).
       const decision = ledger.decidePaid({ balance, cost: thisCost,
-        paidSpentMicros: paidSnap.exists ? Number(paidSnap.get('spentMicros')) || 0 : 0,
+        paidSpentMicros: Number(paidMonth.spentMicros) || 0,
         userDaySpentMicros: userSnap.exists ? Number(userSnap.get('spentMicros')) || 0 : 0,
         tester: ledger.isTesterOnly(actionsSnap.exists ? actionsSnap.data() : null),
         accountSpentMicros: personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0 });
       if (!decision.allowed) return { ...decision, balance, cost: thisCost };
       tx.set(actionsRef, { balance: balance - thisCost, used: FieldValue.increment(thisCost),
         ...(isLabel ? { labelReads: reads + 1 } : {}), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      tx.set(globalRef, { count: FieldValue.increment(thisCost), month: quota.monthKey(now),
-        updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      counters.add(globalRef, { count: FieldValue.increment(thisCost), month: quota.monthKey(now),
+        updatedAt: FieldValue.serverTimestamp() }, tx);
       return { allowed: true, balance: balance - thisCost, cost: thisCost, labelReads: reads + 1 };
     });
     cost = outcome.cost;
@@ -264,7 +276,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
         // A label read given back is not a read: the next one is charged (or not) as this one was.
         actionsRef.update({ balance: FieldValue.increment(k), used: FieldValue.increment(-k),
           ...(isLabel ? { labelReads: FieldValue.increment(-1) } : {}) }),
-        globalRef.update({ count: FieldValue.increment(-k) }),
+        counters.add(globalRef, { count: FieldValue.increment(-k) }),
       ]);
     };
     const block = (reads) => (isLabel ? { labelReadsLeftInBlock: labelLib.readsLeftInBlock(reads) } : {});
@@ -391,7 +403,7 @@ async function handleAiRequest(request) {
     const logged = costLog.recordCost(db, FieldValue, { uid: auth.uid, kind, source: taken.paidRefs ? 'paid' : String(source),
       micros: spend, usages, units: kind === 'tidybatch' ? ledger.batchSize(payload) : 1, now });
     if (!taken.paidRefs) {
-      return Promise.all([globalRef.set({ spentMicros: FieldValue.increment(spend) }, { merge: true }).catch(fail), logged]);
+      return Promise.all([counters.add(globalRef, { spentMicros: FieldValue.increment(spend) }).catch(fail), logged]);
     }
     return Promise.all([recordPaidSpend(taken.paidRefs, spend).catch(fail), logged]);
   };
@@ -487,12 +499,11 @@ async function takeLabelDay(uid, now) {
 async function recordPaidSpend(refs, spend) {
   const month = Math.round(PAID_LIMITS.monthlyCapDollars * 1e6);
   const day = Math.round(PAID_LIMITS.perUserDailyDollars * 1e6);
-  const [m, u] = await Promise.all([refs.month.get(), refs.user.get()]);
-  const before = (s) => (s.exists ? Number(s.get('spentMicros')) || 0 : 0);
-  if (ledger.crossesWarning(before(m), spend, month)) console.warn('aiRequest paid month spend passed 80% of its cap');
-  if (ledger.crossesWarning(before(u), spend, day)) console.warn('aiRequest one account passed 80% of its paid day cap');
+  const [m, u] = await Promise.all([counters.total(db, refs.month), refs.user.get()]);
+  if (ledger.crossesWarning(Number(m.spentMicros) || 0, spend, month)) console.warn('aiRequest paid month spend passed 80% of its cap');
+  if (ledger.crossesWarning(u.exists ? Number(u.get('spentMicros')) || 0 : 0, spend, day)) console.warn('aiRequest one account passed 80% of its paid day cap');
   await Promise.all([
-    refs.month.set({ spentMicros: FieldValue.increment(spend), updatedAt: FieldValue.serverTimestamp() }, { merge: true }),
+    counters.add(refs.month, { spentMicros: FieldValue.increment(spend), updatedAt: FieldValue.serverTimestamp() }),
     refs.user.set({ spentMicros: FieldValue.increment(spend), updatedAt: FieldValue.serverTimestamp() }, { merge: true }),
   ]);
 }
@@ -538,8 +549,8 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
       labelReadsLeftInBlock: labelLeft };
   }
   const { userRef, identityRef, globalRef } = usageRefs(auth, now);
-  const [userSnap, identitySnap, globalSnap, personSnap] = await Promise.all([userRef.get(),
-    identityRef ? identityRef.get() : null, globalRef.get(), accountCostRef(auth.uid, now).get()]);
+  const [userSnap, identitySnap, g, personSnap] = await Promise.all([userRef.get(),
+    identityRef ? identityRef.get() : null, counters.total(db, globalRef), accountCostRef(auth.uid, now).get()]);
   // Todd 2026-12-01: what this account's own month cap still allows (Infinity with no cap).
   const accountLeft = quota.accountUsesLeft(personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0);
   const u = countsFrom(userSnap, now);
@@ -548,7 +559,6 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
   const dailyLimit = quota.dailyLimitFor(plus);
   // Todd's change (2026-11-30): a family account has no monthly cap of its own (limitFor = null). The app needs a
   // number, so it gets the app-wide uses left this month as its room: limit = used + room, remaining = room.
-  const g = globalSnap && globalSnap.exists ? globalSnap.data() : {};
   // Todd's change (2026-12-01): Tidy everything asks with {bulk: 'everything'}; for a family account it is told the uses
   // the spend ceiling still allows and no daily numbers.
   if (quota.isBulk(request.data, 'tidy', plus, source)) {
@@ -738,8 +748,8 @@ const moderateIdeas = onSchedule({ schedule: '0 3 * * *', timeZone: 'America/Chi
   }
   const now = new Date();
   const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
-  const g = await globalRef.get();
-  if (g.exists && (Number(g.get('spentMicros')) || 0) >= quota.spendCapMicros()) {
+  const g = await counters.total(db, globalRef);
+  if ((Number(g.spentMicros) || 0) >= quota.spendCapMicros()) {
     console.warn('ideas moderation skipped: the month spend cap is reached');
     return;
   }
@@ -757,7 +767,7 @@ const moderateIdeas = onSchedule({ schedule: '0 3 * * *', timeZone: 'America/Chi
       });
       const spend = quota.costMicros(response.usage || {}, response.model || moderation.MODEL, false);
       if (spend > 0) {
-        await globalRef.set({ spentMicros: FieldValue.increment(spend) }, { merge: true });
+        await counters.add(globalRef, { spentMicros: FieldValue.increment(spend) });
         await costLog.recordCost(db, FieldValue, { uid: null, kind: 'moderation', source: 'app', micros: spend,
           usages: [response.usage || {}], units: batch.length, now });
       }
@@ -895,13 +905,17 @@ const speak = onCall({ ...aiCallableOptions(), timeoutSeconds: 60 }, async (requ
   if (!audio) {
     const userRef = db.collection(PATHS.usageCollection).doc(speakLib.userDayId(auth.uid, quota.dayKey(now)));
     const globalRef = db.collection(PATHS.usageCollection).doc(speakLib.globalMonthId(quota.monthKey(now)));
+    // The month's characters: sharded; checked in the transaction (every shard read, exact) once within reach of the
+    // cap, else on a fresh read (lib/shardedCounter.js).
+    const pre = await counters.total(db, globalRef);
+    const exact = counters.nearCap(speakLib.LIMITS.globalMonthlyChars - (Number(pre.chars) || 0), speakLib.LIMITS.maxChars);
     const room = await db.runTransaction(async (tx) => {
-      const [u, g] = await Promise.all([tx.get(userRef), tx.get(globalRef)]);
+      const [u, g] = await Promise.all([tx.get(userRef), exact ? counters.totalTx(tx, globalRef) : pre]);
       const num = (s) => (s.exists && Number(s.get('chars'))) || 0;
-      const d = speakLib.decideChars({ userDayChars: num(u), globalMonthChars: num(g), chars: text.length });
+      const d = speakLib.decideChars({ userDayChars: num(u), globalMonthChars: Number(g.chars) || 0, chars: text.length });
       if (!d.allowed) return d;
       tx.set(userRef, { chars: num(u) + text.length, uid: auth.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      tx.set(globalRef, { chars: num(g) + text.length, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      counters.add(globalRef, { chars: FieldValue.increment(text.length), updatedAt: FieldValue.serverTimestamp() }, tx);
       return d;
     });
     if (!room.allowed) {

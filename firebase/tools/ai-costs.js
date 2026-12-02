@@ -158,9 +158,10 @@ async function main() {
   const app = initializeApp(options, 'ai-costs');
   const db = getFirestore(app);
   const monthRef = db.collection('aiCosts').doc(target.month); // read only
-  const [monthSnap, peopleSnap, globalSnap] = await Promise.all([monthRef.get(), monthRef.collection('people').get(),
-    db.collection('usage').doc(`_global_${target.month}`).get()]);
-  const g = globalSnap.exists ? globalSnap.data() : {};
+  // Both month docs are sharded since the db review (DM-4): the doc plus its shards, summed (functions/lib/shardedCounter.js).
+  const counters = require(path.join(functionsDir, 'lib', 'shardedCounter.js'));
+  const [monthData, peopleSnap, g] = await Promise.all([counters.total(db, monthRef), monthRef.collection('people').get(),
+    counters.total(db, db.collection('usage').doc(`_global_${target.month}`))]);
   const people = peopleSnap.docs.map((x) => ({ id: x.id, data: x.data() }));
   const emails = new Map();
   if (target.real || process.env.FIREBASE_AUTH_EMULATOR_HOST) {
@@ -175,11 +176,11 @@ async function main() {
       console.error('Could not look up account emails; the report shows uids only.', (e && e.code) || '');
     }
   }
-  const md = render({ month: target.month, monthDoc: monthSnap.exists ? monthSnap.data() : null, people,
+  const md = render({ month: target.month, monthDoc: Object.keys(monthData).length ? monthData : null, people,
     ceiling: { spentMicros: g.spentMicros, capMicros: caps(g).spendMicros }, emails, top: target.top });
   fs.mkdirSync(path.dirname(target.out), { recursive: true });
   fs.writeFileSync(target.out, md);
-  const d = monthSnap.exists ? monthSnap.data() : {};
+  const d = monthData;
   console.log(`${target.month}: spend limit ${dollars(g.spentMicros)} of ${dollars(caps(g).spendMicros)}; logged ${dollars(d.micros)} over ${num(d.calls)} calls by ${people.length} account(s).`);
   console.log(`Report: ${target.out}`);
 }
