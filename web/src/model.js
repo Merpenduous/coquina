@@ -6,6 +6,8 @@
 // every field of the model, defaults included (SyncMappers.*Fields, encodeDefaults = true, without "id").
 // The shapes below follow lib/domain/model/models.dart; keep them in step with it.
 
+import { stampAfter } from './sync_clock.js';
+
 export const TS = '_ts';
 export const DELETED = 'isDeleted';
 
@@ -71,8 +73,9 @@ export function isLive(data) {
 
 /**
  * The write for a set of field changes on a document whose server copy is [remote] (null = no document yet).
- * Each changed field is stamped max(now, its server stamp + 1), so what the person just did on the web is the newest
- * write of that field even when a phone's clock runs ahead; the app's per-field merge then keeps it everywhere.
+ * Each changed field is stamped max(now, its server stamp + 1) (sync_clock.js stampAfter, the app's rule too), so what
+ * the person just did on the web is the newest write of that field even when a phone's clock runs ahead; the app's
+ * per-field merge then keeps it everywhere. now is the sync clock's tick (server-corrected, never repeats).
  * Returns null when nothing would change. The result is for `set(ref, result, {merge: true})`, which merges `_ts`
  * key by key exactly as the phone's push does.
  */
@@ -84,7 +87,7 @@ export function stampedWrite(remote, fields, now) {
     if (k === TS || k === 'id') continue;
     if (remote && k in remote && sameValue(remote[k], v)) continue;
     write[k] = v;
-    ts[k] = Math.max(now, Number(rts[k] ?? 0) + 1);
+    ts[k] = stampAfter(now, Number(rts[k] ?? 0));
   }
   // A deleted document that gets an edit is revived by the app's merge (FieldMerge._revive); say so explicitly.
   if (remote && !isLive(remote) && !(DELETED in write) && Object.keys(write).length) {

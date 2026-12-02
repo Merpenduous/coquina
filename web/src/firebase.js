@@ -15,6 +15,7 @@ import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, 
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { stampedWrite, newId, isLive } from './model.js';
+import { SyncClock, feedClock, modifiedMillis } from './sync_clock.js';
 import { votesFrom } from './family_box.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
 
@@ -126,9 +127,32 @@ function basePath(owner) {
 /** Documents the server has sent these listeners, as Firestore bills them (a diagnostic for cost checks). */
 const billed = (n) => { globalThis.__coquinaReads = (globalThis.__coquinaReads || 0) + n; };
 
+/**
+ * The sync clock (sync_clock.js, SY-1): every stamp this site writes is its tick, i.e. this computer's clock corrected
+ * by what the server's `_m` says about it. Fed by every server snapshot below and by this site's own writes.
+ */
+export const syncClock = SyncClock.device();
+/** Full doc path -> {sent: this computer's time when pushFields sent a write to it, ts: its stamps}, until it comes back. */
+const ownWrites = new Map();
+
+/** A snapshot that came from the server: its changed documents' `_m` are evidence for the sync clock. */
+function feedFromServer(path, snap) {
+  if (snap.metadata.fromCache) return;
+  const docs = [];
+  for (const c of snap.docChanges()) {
+    if (c.type !== 'removed' && !c.doc.metadata.hasPendingWrites) docs.push({ id: c.doc.id, data: c.doc.data() });
+  }
+  if (docs.length) feedClock(syncClock, path, docs, ownWrites);
+}
+
 function listenCloud(path, onSnap, onError) {
   const col = collection(db, path);
-  if (!persistent || !DELTA_READ.test(path)) return onSnapshot(col, { includeMetadataChanges: false }, onSnap, onError);
+  if (!persistent || !DELTA_READ.test(path)) {
+    return onSnapshot(col, { includeMetadataChanges: false }, (snap) => {
+      if (DELTA_READ.test(path)) feedFromServer(path, snap);
+      onSnap(snap);
+    }, onError);
+  }
   const unsubs = [];
   let stopped = false;
   const stopAll = () => { for (const u of unsubs.splice(0)) u(); };
@@ -145,6 +169,7 @@ function listenCloud(path, onSnap, onError) {
       if (!shown || snap.docChanges().length > 0) onSnap(snap);
       shown = true;
       if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      feedFromServer(path, snap);
       billed(fullAt === null ? Math.max(1, snap.size) : snap.docChanges().length);
       // The first answer from the server holds every document: the whole read is done.
       fullAt ??= Date.now();
@@ -178,6 +203,7 @@ function listenCloud(path, onSnap, onError) {
     // can be skipped.
     unsubs.push(onSnapshot(query(col, where('_m', '>=', new Timestamp(cursor.s, cursor.ns))), { includeMetadataChanges: true }, (snap) => {
       if (stopped || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      feedFromServer(path, snap);
       billed(first ? Math.max(1, snap.size) : snap.docChanges().length);
       first = false;
       mark = laterOf(mark, newestStamp(snap.docs.map((d) => d.data())));
@@ -240,7 +266,7 @@ export function onLocalMode(fn) { localModeListeners.add(fn); }
 function pushLocal(uid, segment, id, fields) {
   const docs = readLocal(uid, segment);
   const current = docs[id] || cloudCopies.get(`users/${uid}/${segment}`)?.get(id) || null;
-  const next = applyLocal(current, fields, Date.now());
+  const next = applyLocal(current, fields, syncClock.tick());
   if (!next) return null;
   writeLocal(uid, segment, { ...docs, [id]: next });
   return next;
@@ -301,16 +327,25 @@ export async function pushFields(owner, segment, id, fields) {
   const personal = personalGated(`${basePath(owner)}/${segment}`);
   if (personal && personal.uid === localUid) return pushLocal(personal.uid, segment, id, fields);
   const ref = doc(db, `${basePath(owner)}/${segment}/${id}`);
+  const docPath = `${basePath(owner)}/${segment}/${id}`;
+  const delta = DELTA_SYNCED.test(`${basePath(owner)}/${segment}`);
+  const sent = syncClock.wallNow();
   try {
     return await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
-      const write = stampedWrite(snap.exists() ? snap.data() : null, fields, Date.now());
+      // The server copy's `_m` was the server's time at its last write: this computer's clock is at least that far on.
+      const m = snap.exists() ? modifiedMillis(snap.data()._m) : null;
+      if (m !== null) syncClock.sawServerTime(m, syncClock.wallNow());
+      const write = stampedWrite(snap.exists() ? snap.data() : null, fields, syncClock.tick());
       // Delta sync (app 1.0.36): phones re-read only documents whose `_m` (server time of the last write) is newer than
-      // their last sync, so every write to these collections stamps it in the same set.
-      if (write) tx.set(ref, DELTA_SYNCED.test(`${basePath(owner)}/${segment}`) ? { ...write, _m: serverTimestamp() } : write, { merge: true });
+      // their last sync, so every write to these collections stamps it in the same set. `_m` stays the server's
+      // timestamp (serverTimestamp()), never this computer's time.
+      if (write) tx.set(ref, delta ? { ...write, _m: serverTimestamp() } : write, { merge: true });
+      if (write && delta) ownWrites.set(docPath, { sent, ts: write._ts });
       return write;
     });
   } catch (e) {
+    ownWrites.delete(docPath);
     // "Cloud sync needs a pack" (firestore.rules sync gate): the server refuses saves to the person's own recipes,
     // plan, pantry and grocery when no pack is on the account. Say so once, plainly, instead of a connection error.
     // With "Saved in this browser" the save is kept here instead, and saving switches to this browser from now on.
