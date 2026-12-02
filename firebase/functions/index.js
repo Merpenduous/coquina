@@ -993,7 +993,19 @@ const cleanFeedbackImages = onSchedule({ schedule: '30 3 * * *', timeZone: 'Amer
   console.log('feedback images cleanup', JSON.stringify(counts));
 });
 
+// db review CP-3 / CP-4 (2026-12-02): a group's votes copied into a few docs read with one listener (groupVotes.js),
+// and `_m` on family recipe snapshots and meal wishes from app builds that don't stamp it (familyStamps.js).
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const groupVotes = require('./groupVotes');
+const familyStamps = require('./familyStamps');
+const onGroupVoteWritten = onDocumentWritten({ document: 'groups/{gid}/recipes/{rid}/ratings/{uid}', region: REGION },
+  (event) => groupVotes.applyVote(db, FieldValue, event.params));
+const onFamilyRecipeWritten = onDocumentWritten({ document: 'families/{fid}/recipes/{id}', region: REGION },
+  (event) => familyStamps.stampIfNeeded(event, FieldValue));
+const onFamilyWishWritten = onDocumentWritten({ document: 'families/{fid}/mealWishes/{id}', region: REGION },
+  (event) => familyStamps.stampIfNeeded(event, FieldValue));
+
 module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, transferGroupOwner, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
-  stopBilling, onFamilyGroceryAdded, speak };
+  stopBilling, onFamilyGroceryAdded, speak, onGroupVoteWritten, onFamilyRecipeWritten, onFamilyWishWritten };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;

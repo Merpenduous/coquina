@@ -132,6 +132,41 @@ describe('groups: rules and joinGroup', { skip }, () => {
     await assertFails(getDoc(doc(anon(), G)));
   });
 
+  // db review CP-3: the server's copy of every vote (functions/groupVotes.js), read with one listener.
+  it('vote copy: members read it, nobody writes it; the trigger builds it, then follows each vote', async () => {
+    await seedGroup(); // r1 with mem's 4 stars
+    const waitFor = async (check, what) => {
+      for (let i = 0; i < 120; i++) {
+        const v = await check();
+        if (v) return v;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      throw new Error(`timed out waiting for ${what}`);
+    };
+    const votesOf = async (rid) => {
+      const out = {};
+      await seed(async (f) => {
+        for (const d of (await getDocs(collection(f, `${G}/recipeVotes`))).docs) Object.assign(out, (d.data().votes || {})[rid] || {});
+      });
+      return out;
+    };
+    // the app's own vote write (ratings/{uid} {stars, at}) starts it; the first one builds the whole group
+    await assertSucceeds(setDoc(doc(db('mem2'), `${G}/recipes/r1/ratings/mem2`), { stars: 2, at: Date.now() }));
+    await waitFor(async () => (await read(`${G}/recipeVotes/meta`))?.built === true, 'the copy to be built');
+    await waitFor(async () => { const v = await votesOf('r1'); return v.mem === 4 && v.mem2 === 2; }, 'both votes');
+    // a changed vote and a removed one follow
+    await assertSucceeds(setDoc(doc(db('mem2'), `${G}/recipes/r1/ratings/mem2`), { stars: 5, at: Date.now() }));
+    await waitFor(async () => (await votesOf('r1')).mem2 === 5, 'the changed vote');
+    await assertSucceeds(deleteDoc(doc(db('mem'), `${G}/recipes/r1/ratings/mem`)));
+    await waitFor(async () => (await votesOf('r1')).mem === undefined, 'the removed vote');
+    // rules: members read (one listener's query), outsiders don't, nobody writes
+    await assertSucceeds(getDocs(collection(db('mem'), `${G}/recipeVotes`)));
+    await assertFails(getDocs(collection(db('outsider'), `${G}/recipeVotes`)));
+    await assertFails(setDoc(doc(db('mem'), `${G}/recipeVotes/b0`), { votes: { r1: { mem: 1 } } }));
+    await assertFails(setDoc(doc(db('own'), `${G}/recipeVotes/meta`), { built: true }));
+    await assertFails(deleteDoc(doc(db('own'), `${G}/recipeVotes/meta`)));
+  });
+
   // ---------------------------------------------------------------- membership changes
   it('nobody adds themselves from a client; owner renames and removes; members only leave', async () => {
     await seedGroup();

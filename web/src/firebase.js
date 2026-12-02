@@ -363,8 +363,9 @@ export async function pushFields(owner, segment, id, fields) {
 }
 
 /** Collections the phones read by `_m` (delta sync): users/{uid}/recipes|pantry|plan|grocery, families/{fid}/plan|grocery,
- * and the family pantry (2026-12-01), which the phones listen to by `_m` too. */
-const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery|pantry))$/;
+ * and the family pantry (2026-12-01), which the phones listen to by `_m` too; and (db review CP-4) the family's meal wishes
+ * and recipe snapshots. */
+const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery|pantry|mealWishes|recipes))$/;
 
 /** The collections the server's sync gate covers (keep in step with firestore.rules mayCloudSync). */
 export const SYNC_GATED = ['recipes', 'plan', 'pantry', 'grocery'];
@@ -459,7 +460,8 @@ export function shareRecipe(fid, recipeId, snapshot, sharedBy) {
   // The whole copy (2026-12-02, model.js snapshotCopy) counts only while its `at` is this sharedAt.
   const body = { id: recipeId, ...snapshot, sharedBy, sharedAt };
   if (snapshot && snapshot.copy) body.copy = withCopyAt(snapshot.copy, sharedAt);
-  return setDoc(doc(db, `families/${fid}/recipes/${recipeId}`), body, { merge: true });
+  // `_m`: readers ask for these by it (db review CP-4).
+  return setDoc(doc(db, `families/${fid}/recipes/${recipeId}`), { ...body, _m: serverTimestamp() }, { merge: true });
 }
 
 // ------------------------------------------------------------------ groups (cooking classes etc.; app GroupDocs)

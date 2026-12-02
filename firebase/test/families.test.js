@@ -102,6 +102,28 @@ describe('family: rules and callables', { skip }, () => {
     await assertFails(getDoc(doc(anon(), `${F}/plan/p1`)));
   });
 
+  // db review CP-4: readers ask for family recipes and wishes by `_m`; a write from an app build that doesn't stamp it
+  // gets the server's stamp (functions/familyStamps.js), and a stamped write is left alone.
+  it('family recipes and wishes: an unstamped write (an older app) gets `_m` from the server', async () => {
+    await seedFamily();
+    const waitFor = async (check, what) => {
+      for (let i = 0; i < 120; i++) {
+        const v = await check();
+        if (v) return v;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      throw new Error(`timed out waiting for ${what}`);
+    };
+    // the shapes app build 1012 writes (familyRemote putRecipe / putWish): no `_m`
+    await assertSucceeds(setDoc(doc(db('ann'), `${F}/recipes/r9`), { id: 'r9', title: 'Soup', ingredients: [], steps: [], sharedBy: 'ann', sharedAt: 1 }, { merge: true }));
+    await assertSucceeds(setDoc(doc(db('bob'), `${F}/mealWishes/w9`), { recipeId: 'r9', title: 'Soup', wishedBy: 'bob', wishedAt: 1, isDeleted: false, _ts: { title: 1 } }, { merge: true }));
+    const first = await waitFor(async () => (await read(`${F}/recipes/r9`))?._m, 'the recipe stamp');
+    await waitFor(async () => (await read(`${F}/mealWishes/w9`))?._m, 'the wish stamp');
+    // an older app edits it again without `_m`: a newer stamp, so a reader past the first one still sees the edit
+    await assertSucceeds(setDoc(doc(db('bob'), `${F}/recipes/r9`), { title: 'Better soup' }, { merge: true }));
+    await waitFor(async () => { const m = (await read(`${F}/recipes/r9`))?._m; return m && m.toMillis() > first.toMillis(); }, 'a newer stamp');
+  });
+
   it('every member writes plan, grocery and wishes (create and update); nobody hard-deletes; other collections are closed', async () => {
     await seedFamily();
     await assertSucceeds(setDoc(doc(db('bob'), `${F}/plan/p2`), { id: 'p2', title: 'Tacos', _ts: { title: 2 } }));
