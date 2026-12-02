@@ -59,7 +59,7 @@ function opsLog(severity, event, message, fields = {}) {
     const line = JSON.stringify(entryOf(severity, event, message, fields));
     if (severity === 'ERROR') console.error(line);
     else console.warn(line);
-  } catch (_) {
+  } catch {
     console.error(String(message)); // a field that cannot be serialized never hides the line itself
   }
 }
