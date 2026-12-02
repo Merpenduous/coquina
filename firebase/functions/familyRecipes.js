@@ -18,6 +18,10 @@
 //        -> {recipes: [{id, fields}], next}    for "copy all the family's recipes" when leaving
 //   removeFromFamilyBox({familyId?, ids})                          the member who added it, or the family's owner
 //   familyBoxRecipe({familyId?, id, photo?})                       any member -> {recipe, addedBy, addedByName, photo?}
+//   familyBoxRecipe({familyId?, id, photo?, pending: true})        one recipe (or change) waiting for the owner: the
+//        owner may read any, a member only their own (pendingReadable) -> {pending: true, recipe, edit, submittedBy,
+//        submittedByName, submittedAt, photo?}. Todd (2026-12-02): the owner opens a waiting recipe from its faded
+//        tile in the box and accepts or rejects it there. An older server answers without `pending`, so the app can tell.
 //
 //   markFamilyBoxTidy({familyId?, marks: [{id, tidy}]})           Tidy up's flags (Todd, 2026-12-01: "tidy up needs to
 //        have a flag on every recipe for what's been done. We don't want people accidentally re-running 10000 recipes
@@ -399,10 +403,63 @@ const removeFromFamilyBox = onCall(callOpts, async (request) => {
   return { removed: ids.length };
 });
 
+/** Pure: may [uid] read a recipe waiting for approval that [submittedBy] sent? The owner reads every one (to decide),
+ *  a member only their own (the same people familyBoxPending lists it to). */
+function pendingReadable({ uid, ownerUid, submittedBy }) {
+  return typeof uid === 'string' && uid !== '' && (uid === ownerUid || uid === submittedBy);
+}
+
+/** Pure: the reply for one waiting recipe (familyBoxRecipe with pending: true). */
+function pendingReply(data) {
+  const d = data || {};
+  return {
+    pending: true, recipe: d.fields || null, edit: d.edit === true, submittedBy: d.submittedBy || null,
+    submittedByName: d.submittedByName || 'Member', submittedAt: Number.isFinite(d.submittedAt) ? d.submittedAt : 0,
+    // The same names the box copy has, so a reader that only knows those still works.
+    addedBy: d.submittedBy || null, addedByName: d.submittedByName || 'Member',
+  };
+}
+
+/** Pure: the numbers a waiting recipe's tile shows (minutes, servings), as its index entry would carry them. */
+function pendingTileOf(fields) {
+  const f = fields || {};
+  const e = typeof f.title === 'string' ? entryOf('x', f, null, false, null) : {};
+  const out = {};
+  if (e.m) out.m = e.m;
+  if (e.s) out.s = e.s;
+  return out;
+}
+
+async function photoBase64(path) {
+  if (typeof path !== 'string' || !path) return null;
+  try {
+    const { getStorage } = require('firebase-admin/storage');
+    const [bytes] = await getStorage().bucket().file(path).download();
+    if (bytes.length > 0 && bytes.length <= MAX_PHOTO_BYTES) return bytes.toString('base64');
+  } catch (e) {
+    console.warn('family box photo not sent', e && e.code);
+  }
+  return null;
+}
+
 const familyBoxRecipe = onCall(callOpts, async (request) => {
-  const { ref: famRef } = await familyOf(request);
+  const { uid, family, ref: famRef } = await familyOf(request);
   const id = (request.data || {}).id;
   if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id)) throw new HttpsError('invalid-argument', 'Say which recipe.');
+  if ((request.data || {}).pending === true) {
+    const p = await famRef.collection(PENDING).doc(id).get();
+    const { familyOwner } = require('./families');
+    // Someone else's waiting recipe reads as gone to a member, the same as one already decided.
+    if (!p.exists || !pendingReadable({ uid, ownerUid: familyOwner(family), submittedBy: p.get('submittedBy') })) {
+      throw new HttpsError('not-found', "That recipe isn't waiting for approval any more.");
+    }
+    const out = pendingReply(p.data());
+    if ((request.data || {}).photo === true) {
+      const b = await photoBase64(p.get('photoPath'));
+      if (b) out.photo = b;
+    }
+    return out;
+  }
   const snap = await famRef.collection(BOX).doc(id).get();
   if (!snap.exists) throw new HttpsError('not-found', "That recipe isn't in the family box any more.");
   const out = { recipe: snap.get('fields'), addedBy: snap.get('addedBy') || null, addedByName: snap.get('addedByName') || null };
@@ -476,10 +533,12 @@ const familyBoxPending = onCall(callOpts, async (request) => {
   const { familyOwner } = require('./families');
   const isOwner = familyOwner(family) === uid;
   const q = isOwner ? famRef.collection(PENDING) : famRef.collection(PENDING).where('submittedBy', '==', uid);
-  const snap = await q.select('fields.title', 'submittedBy', 'submittedByName', 'submittedAt', 'move', 'photoPath', 'edit').get();
+  const snap = await q.select('fields.title', 'fields.totalMinutes', 'fields.prepMinutes', 'fields.cookMinutes', 'fields.servings', 'submittedBy', 'submittedByName', 'submittedAt', 'move', 'photoPath', 'edit').get();
+  // m, s (2026-12-02): minutes and servings for the waiting recipe's tile in the box, as an index entry has them.
   const rows = snap.docs.map((d) => ({
     id: d.id, title: String(d.get('fields.title') || ''), submittedBy: d.get('submittedBy'), submittedByName: d.get('submittedByName') || 'Member',
     submittedAt: d.get('submittedAt') || 0, move: d.get('move') === true, ph: !!d.get('photoPath'), edit: d.get('edit') === true,
+    ...pendingTileOf(d.get('fields')),
   }));
   return { owner: isOwner, pending: visiblePending(rows, uid, isOwner).sort((a, b) => a.submittedAt - b.submittedAt) };
 });
@@ -650,6 +709,6 @@ async function deleteFamilyBoxPhotos(fid) {
 
 module.exports = {
   addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
-  visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
+  visiblePending, pendingReadable, pendingReply, pendingTileOf, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
   fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, MAX_NAMES, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };

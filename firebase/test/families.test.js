@@ -421,6 +421,10 @@ describe('family: rules and callables', { skip }, () => {
       const ownerView = await callCallable('familyBoxPending', {}, { uid: 'ann' });
       assert.deepEqual(ownerView.body.result.pending.map((x) => [x.title, x.submittedByName, x.move]).sort(), [['Pie', 'Bob', false], ['Soup', 'Bob', true]]);
       assert.equal(ownerView.body.result.owner, true);
+      // a waiting recipe opens whole for the owner (not yet in the box, so the plain read can't find it)
+      const waitingSoup = (await callCallable('familyBoxRecipe', { id: soupId, pending: true }, { uid: 'ann' })).body.result;
+      assert.deepEqual([waitingSoup.pending, waitingSoup.edit, waitingSoup.recipe.title, waitingSoup.submittedByName], [true, false, 'Soup', 'Bob']);
+      assert.equal((await callCallable('familyBoxRecipe', { id: soupId }, { uid: 'ann' })).body.error?.status, 'NOT_FOUND');
       // the owner's own add of the same soup goes straight in and wins
       const own = await callCallable('addToFamilyBox', { recipes: [{ fields: { ...soup, title: 'soup' } }] }, { uid: 'ann' });
       assert.deepEqual(own.body.result.results, [{ outcome: 'added', id: soupId }]);
@@ -536,6 +540,13 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal((await read(`${F}/familyBox/${pie}`)).fields.title, 'Pie');
       const waiting = (await callCallable('familyBoxPending', {}, { uid: 'ann' })).body.result.pending;
       assert.deepEqual(waiting.map((x) => [x.title, x.edit]), [['Apple pie', true]]);
+      // the waiting change opens on its own (Todd 2026-12-02: the owner accepts or rejects it from the recipe): the
+      // owner and its sender read the proposed version; another member doesn't; the box copy is still the old one
+      const seen = (await callCallable('familyBoxRecipe', { id: pie, pending: true }, { uid: 'ann' })).body.result;
+      assert.deepEqual([seen.pending, seen.edit, seen.recipe.title, seen.submittedBy], [true, true, 'Apple pie', 'bob']);
+      assert.equal((await callCallable('familyBoxRecipe', { id: pie, pending: true }, { uid: 'bob' })).body.result.recipe.title, 'Apple pie');
+      assert.equal((await callCallable('familyBoxRecipe', { id: pie, pending: true }, { uid: 'cat' })).body.error?.status, 'NOT_FOUND');
+      assert.equal((await callCallable('familyBoxRecipe', { id: pie }, { uid: 'ann' })).body.result.recipe.title, 'Pie');
       // cat can't pile a change onto bob's waiting one
       assert.equal((await callCallable('updateFamilyBoxRecipe', { id: pie, fields: { title: 'Cat pie' } }, { uid: 'cat' })).body.error?.status, 'PERMISSION_DENIED');
       const dec = await callCallable('decideFamilyBoxPending', { all: true, approve: true }, { uid: 'ann' });
