@@ -69,6 +69,33 @@ test('visiblePending: the owner sees all, a member only their own', () => {
   assert.deepEqual(R.visiblePending(rows, 'z', true).map((r) => r.id), ['1', '2']);
 });
 
+test('pendingReadable: the owner reads every waiting recipe, a member only their own', () => {
+  assert.equal(R.pendingReadable({ uid: 'a', ownerUid: 'a', submittedBy: 'b' }), true);
+  assert.equal(R.pendingReadable({ uid: 'b', ownerUid: 'a', submittedBy: 'b' }), true);
+  assert.equal(R.pendingReadable({ uid: 'c', ownerUid: 'a', submittedBy: 'b' }), false);
+  assert.equal(R.pendingReadable({ uid: '', ownerUid: '', submittedBy: '' }), false);
+  assert.equal(R.pendingReadable({ uid: 'c', ownerUid: null, submittedBy: undefined }), false);
+});
+
+test('pendingReply: says it is the waiting copy, with who sent it and whether it is a change', () => {
+  const fields = { title: 'Soup', steps: [{ text: 'Cook' }] };
+  assert.deepEqual(R.pendingReply({ fields, submittedBy: 'b', submittedByName: 'Bee', submittedAt: 5, edit: true, fp: 'x', photoPath: 'p' }), {
+    pending: true, recipe: fields, edit: true, submittedBy: 'b', submittedByName: 'Bee', submittedAt: 5, addedBy: 'b', addedByName: 'Bee',
+  });
+  assert.deepEqual(R.pendingReply({ fields, tidy: { cleanup: 5 } }).tidy, { cleanup: 5 });
+  assert.equal('tidy' in R.pendingReply({ fields, tidy: { nonsense: 5 } }), false);
+  assert.deepEqual(R.pendingReply({ fields }), {
+    pending: true, recipe: fields, edit: false, submittedBy: null, submittedByName: 'Member', submittedAt: 0, addedBy: null, addedByName: 'Member',
+  });
+});
+
+test('pendingTileOf: minutes and servings for the tile, as an index entry has them', () => {
+  assert.deepEqual(R.pendingTileOf({ title: 'Soup', totalMinutes: 45, servings: 4 }), { m: 45, s: 4 });
+  assert.deepEqual(R.pendingTileOf({ title: 'Soup', prepMinutes: 10, cookMinutes: 20 }), { m: 30 });
+  assert.deepEqual(R.pendingTileOf({ title: 'Soup' }), {});
+  assert.deepEqual(R.pendingTileOf(null), {});
+});
+
 test('jpegBytes: a JPEG under 512 KB; anything else is refused', () => {
   const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100)]);
   assert.equal(R.jpegBytes(jpg.toString('base64')).length, 104);
