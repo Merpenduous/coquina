@@ -5,9 +5,9 @@
 // from the purchase records (purchases/*, environment SANDBOX) and, with --apply, writes them.
 //
 //   DRY RUN (default, writes nothing), real project via the deployer key:
-//     powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\coquina_flutter\firebase\tools\with-deployer.ps1 node tools/backfill-tester-marks.js --project recipe-14bb2
+//     powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 node tools/backfill-tester-marks.js --project recipe-14bb2
 //   APPLY (after reading the dry run):
-//     powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\coquina_flutter\firebase\tools\with-deployer.ps1 node tools/backfill-tester-marks.js --project recipe-14bb2 --apply --confirm recipe-14bb2
+//     powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 node tools/backfill-tester-marks.js --project recipe-14bb2 --apply --confirm recipe-14bb2
 //   Emulator (no credentials; --emulator [host:port], or FIRESTORE_EMULATOR_HOST set by `firebase emulators:exec`):
 //     node tools/backfill-tester-marks.js --project demo-coquina --emulator 127.0.0.1:8080 [--apply --confirm demo-coquina]
 //

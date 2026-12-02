@@ -205,10 +205,8 @@ const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.w
  */
 const AI_ENABLED = true;
 
-// App Check on every callable (all of them read this flag; corrected 2026-12-01, this line used to say aiRequest +
-// getQuota only). OFF on purpose since 2026-11-24, and kept off by Todd's decision of 2026-12-01.
-// Todd: "make the AI work, and assume that we aren't giving enough usage to make it worth someone's time to hack the
-// app". His phone runs GrapheneOS, which Play Integrity does not certify. Sign-in and AI_LIMITS are the protection:
+// App Check on every callable (all of them read this flag). Monitor mode during rollout; see docs/SCALE.md.
+// Enforce after App Check metrics are clean. Until then, sign-in and AI_LIMITS are the protection:
 // raising those limits or opening the app to the public is the time to revisit this.
 const AI_ENFORCE_APP_CHECK = false;
 

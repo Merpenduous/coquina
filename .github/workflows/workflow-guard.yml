@@ -1,0 +1,20 @@
+# Public-repo guard: every job on a GitHub-hosted runner, every third-party action pinned to a commit SHA, no
+# pull_request_target (tools/check-workflows.mjs, docs/CI.md "Public repo"). Not part of ci.yml, so it never blocks a
+# deploy; make it a required check on main instead.
+name: workflow-guard
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Workflow guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: node tools/check-workflows.mjs

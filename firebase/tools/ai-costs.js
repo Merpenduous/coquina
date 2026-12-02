@@ -5,7 +5,7 @@
 // 10000 recipes".
 //
 //   REAL project (the coquina-deployer key via with-deployer):
-//     powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 node tools/ai-costs.js --project recipe-14bb2
+//     powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 node tools/ai-costs.js --project recipe-14bb2
 //   Emulator:
 //     node tools/ai-costs.js --project demo-coquina --emulator 127.0.0.1:8080
 //

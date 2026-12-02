@@ -645,7 +645,7 @@ const saveImportFormat = onCall(aiCallableOptions(), async (request) => {
 // ---------------------------------------------------------------------------------------- Phase 8: RevenueCat webhook
 // RevenueCat posts every store event here (Project settings > Integrations > Webhooks). It sends the Authorization
 // header Todd sets there; the same value lives in Secret Manager as REVENUECAT_WEBHOOK_AUTH (stored with
-// D:\VS_Claude\tools\store-secret.ps1 and `firebase functions:secrets:set`, never in a file or chat). The app sets
+// a local DPAPI secret store and `firebase functions:secrets:set`, never in a file or chat). The app sets
 // the RevenueCat app user id to the Firebase uid, so app_user_id is the person whose ledger is credited.
 // Idempotent per store transaction (purchases/{store}_{transaction}); a refund (CANCELLATION on a one-time purchase)
 // takes the pack back, and REFUND_REVERSED gives it again. Always answers 200 once the event is understood (or is

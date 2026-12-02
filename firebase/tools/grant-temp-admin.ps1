@@ -1,5 +1,5 @@
 # Coquina only (project recipe-14bb2). Todd runs this himself:
-#   powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\grant-temp-admin.ps1
+#   powershell -NoProfile -File <path-to-repo>\firebase\tools\grant-temp-admin.ps1
 # Grants coquina-deployer extra roles that EXPIRE 2026-11-30 18:00 UTC, makes sure it has a JSON key, and stores
 # the key in the DPAPI secret store (coquina-deployer). Safe to re-run: roles already bound with this condition are
 # skipped, an existing key file is reused. Never touches any other project. Key contents are never printed.
@@ -33,7 +33,7 @@ try {
     Remove-Item -LiteralPath $condFile -ErrorAction SilentlyContinue
 }
 
-$keyFile = 'C:\Users\todd\keys\coquina-deployer.json'
+$keyFile = Join-Path $env:USERPROFILE 'keys\coquina-deployer.json'
 if (Test-Path $keyFile) {
     Write-Host "Using the existing key file $keyFile (no new key created)."
 } else {
