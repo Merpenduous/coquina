@@ -18,8 +18,11 @@ import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.
 import { MEAL_TRAINS_ON } from '../features.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { addFieldsToFamily, sharedMarksNow } from './family_box.js';
-import { copiedFields, sharedCountsByOwner, memberRecipeCountText, withMarks, groupMarkKey, marksFrom, marksEmpty } from '../family_box.js';
+import { copiedFields, sharedCountsByOwner, withMarks, groupMarkKey, marksFrom, marksEmpty } from '../family_box.js';
+import { memberTable } from './members.js';
 import { renderBoxFinder } from './box_finder.js';
+import { isBlocked } from '../safety.js';
+import { designateOwnerButton } from './owner_transfer.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, recipesLoaded: false, unsub: null };
 
@@ -33,11 +36,16 @@ function watchRecipes(gid) {
   ui.unsub = watchGroupRecipes(gid, (docs) => { ui.recipes = docs; ui.recipesLoaded = true; dispatchEvent(new HashChangeEvent('hashchange')); }, () => {});
 }
 
+/** The group's recipes without those of anyone you blocked (the app's GroupsRepository.setBlocked hides them). */
+function visibleRecipes() {
+  return [...ui.recipes.values()].filter((r) => !isBlocked(r.ownerUid));
+}
+
 /** A Cooking Class's shared recipes for a cookbook (Todd, 2026-12-01: groups make cookbooks too): starts watching
  *  them if need be; the page redraws when they arrive. */
 export function groupRecipesNow(gid) {
   watchRecipes(gid);
-  return { loaded: ui.recipesLoaded, recipes: [...ui.recipes.values()] };
+  return { loaded: ui.recipesLoaded, recipes: visibleRecipes() };
 }
 
 function myName() {
@@ -292,15 +300,17 @@ function renderGroup(main, gid) {
       h('a', { href: `#/grouprecipes/${encodeURIComponent(gid)}` }, `see them under Recipes`), '.'),
     MEAL_TRAINS_ON ? groupTrainsSection(g) : null,
     h('section.panel', h('h2', `Members (${members.length})`),
-      h('ul.members', members.map((m) => h('li',
-        h('span.avatar', (m.name || '?')[0].toUpperCase()),
-        h('span', m.name || 'Member', m.role === 'owner' ? h('span.muted', ' · runs the group') : null, m.id === uid() ? h('span.muted', ' (you)') : null),
-        counts ? h('span.muted.small', memberRecipeCountText(counts.get(m.id) || 0)) : null)))),
+      // Todd (2026-12-02): the recipes each member shared into the group, in one column every member lines up in.
+      memberTable(members.map((m) => ({
+        id: m.id, name: m.name,
+        badges: [m.role === 'owner' ? '· runs the group' : null, m.id === uid() ? '(you)' : null],
+        actions: [m.id === g.ownerUid ? designateOwnerButton({ kind: 'class', groupId: g.id, members, ownerUid: g.ownerUid, me: uid() }) : null],
+      })), counts)),
     h('section.panel',
       owner
         ? (members.length <= 1
           ? h('button.btn.ghost.danger-text', { onclick: () => removeGroup(g) }, 'Delete this group')
-          : h('p.muted', 'You run this group, so it stays while others are in it. Members can leave any time.'))
+          : h('p.muted', 'You run this group, so it stays while others are in it. Members can leave any time. To leave it yourself, use Designate owner next to your name first.'))
         : h('button.btn.ghost.danger-text', { onclick: () => leave(g) }, `Leave ${g.name || 'the group'}`)));
 }
 
@@ -319,12 +329,12 @@ export function renderGroupRecipes(main, gid) {
   }
   watchRecipes(gid);
   const marks = sharedMarksNow();
-  const all = [...ui.recipes.values()].map((r) => withMarks({ ...r, _doc: r }, marks.get(groupMarkKey(gid, r.id))));
+  const all = visibleRecipes().map((r) => withMarks({ ...r, _doc: r }, marks.get(groupMarkKey(gid, r.id))));
   // The same Recipes screen as My box and the family box (box_finder.js); a group's recipes are whole recipes, so every
   // filter reads them as they are, with your own stars and heart laid over them.
   renderBoxFinder(main, {
     boxKey: gid, recipes: all, loaded: ui.recipesLoaded, loading: 'Loading…',
-    empty: 'Nothing shared yet. Recipes are shared to a group from the app.',
+    empty: 'Nothing shared yet. Use + to add a recipe here, or share one from the app.',
     card: (t) => {
       const r = t._doc;
       return h('div.card-wrap',

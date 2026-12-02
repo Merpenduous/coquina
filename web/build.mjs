@@ -77,9 +77,10 @@ if (!coreDir) {
 const corePlugin = {
   name: 'coquina-core',
   setup(b) {
-    b.onResolve({ filter: /^@coquina\/core-src\// }, (a) => (coreDir
-      ? { path: join(coreDir, 'src', `${a.path.slice('@coquina/core-src/'.length)}.ts`) }
-      : { path: join(here, 'src', 'core_missing.js') }));
+    b.onResolve({ filter: /^@coquina\/core-src\// }, (a) => {
+      if (!coreDir) return { path: join(here, 'src', 'core_missing.js') };
+      return { path: join(coreDir, 'src', `${a.path.slice('@coquina/core-src/'.length)}.ts`) };
+    });
   },
 };
 
@@ -88,6 +89,8 @@ const opts = {
   plugins: [corePlugin],
   // The app's core imports parse5 (an npm package): resolve it from web\node_modules.
   nodePaths: [join(here, 'node_modules')],
+  // Tidy up's SQLite (sql.js, asm.js build) asks for these only when it runs under Node; in a browser it never does.
+  external: ['node:fs', 'node:crypto'],
   bundle: true,
   format: 'esm',
   target: ['es2022'],

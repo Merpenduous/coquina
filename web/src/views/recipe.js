@@ -1,41 +1,88 @@
 // One recipe: read it, mark favourite, rate, edit notes and title, plan it, delete it. No "Add to grocery list" here
 // (Todd, 2026-11-30): the list comes from the meal plan.
+// 2026-12-02 (app/website parity, Todd: "everything from your findings is approved to build"): Show simplified / Show
+// original, tick off ingredients, Metric units, "Your Avg", "I made this", Share, Add tags, Copy to… on your own
+// recipe, the app's full editor (photo, Source, Total, Notes, tag chips), all as the app's RecipeScreen does them.
+// 2026-12-02 (Todd: "AI features should come to the website"): Simplify and standardize, Standardize ingredients and
+// Adapt to my preferences, where the app has them (views/recipe_ai.js, views/adapt.js).
 import { h, add, letterTile, toast, dialog, confirmDialog } from '../dom.js';
-import { state, uid, inFamilySpace, hiddenFeatures } from '../store.js';
-import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
+import { state, uid, inFamilySpace, hiddenFeatures, recipeList, pantryDocs, pantryOwner } from '../store.js';
+import { photoUrlOf, pushFields, deleteDoc, uploadRecipePhoto } from '../firebase.js';
 import {
   amountText, minutesText, totalMinutes, scaleAmount, mergeIngredients, mergeSteps, ingredientsToText, stepsToText,
-  webLink,
+  webLink, averageMakeMinutes,
 } from '../model.js';
+import {
+  shareTextOf, hasTag, withTag, boxTagsOf, shownSteps, hasSimplified, madeItMessage, drawFields, sourceLinkOf, unitSystem,
+} from '../recipe_page.js';
+import { IngredientFormatter } from '@coquina/core-src/units/units';
+import { displayFull } from '@coquina/core-src/model/units';
+import { ingredientFromJson } from '@coquina/core-src/model/models';
 import { planRecipeDialog } from './plan.js';
-import { soundsGood } from './recipe_menu.js';
+import { soundsGood, showMenu } from './recipe_menu.js';
+import { copyDestinations, pickDestination, shareOwnToGroup } from './copy_to.js';
+import { addToFamily } from './family_box.js';
+import { aiParts } from './recipe_ai.js';
 
-export function ingredientLine(i, factor = 1) {
-  const amt = amountText(scaleAmount(i.amount, factor), i.unit, i.unitText);
-  if (!amt) return i.raw || i.name;
-  const rest = [i.name || i.raw, i.note].filter(Boolean).join(', ');
-  return `${amt} ${rest}`;
+/**
+ * One ingredient as shown: the app's IngredientFormatter (scaled, in the chosen units, US kitchen fractions or metric
+ * decimals), in this browser's units (Account > Metric units) unless [system] is given. A line the core can't read
+ * shows as the website always showed it.
+ */
+export function ingredientLine(i, factor = 1, system = unitSystem()) {
+  try {
+    return displayFull(IngredientFormatter.display(ingredientFromJson(i), factor, system));
+  } catch {
+    const amt = amountText(scaleAmount(i.amount, factor), i.unit, i.unitText);
+    if (!amt) return i.raw || i.name;
+    const rest = [i.name || i.raw, i.note].filter(Boolean).join(', ');
+    return `${amt} ${rest}`;
+  }
 }
 
-/** Ingredients and steps, grouped by their section headings. Shared with the cookbook. */
-export function recipeBody(r, factor = 1, servingsControl = null) {
+/**
+ * Ingredients and steps, grouped by their section headings. Shared with the cookbook. On the recipe page ([page]):
+ * tap an ingredient to tick it off while reading (the app's ticked set, kept while the page is open), and, when the
+ * recipe has simplified steps, Show simplified / Show original above the steps.
+ */
+export function recipeBody(r, factor = 1, servingsControl = null, page = null) {
   const ings = [];
   let sec;
-  for (const i of r.ingredients || []) {
+  (r.ingredients || []).forEach((i, k) => {
     if (i.section && i.section !== sec) { sec = i.section; ings.push(h('li.section', sec)); }
-    ings.push(h('li', ingredientLine(i, factor)));
-  }
+    if (!page) { ings.push(h('li', ingredientLine(i, factor))); return; }
+    const on = page.ticked.has(k);
+    const li = h('li.ing-tick', {
+      class: on ? 'ticked' : '', role: 'checkbox', tabindex: '0', 'aria-checked': on ? 'true' : 'false',
+      onclick: () => toggle(),
+      onkeydown: (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } },
+    }, h('span.tick-box', { 'aria-hidden': 'true' }), h('span.tick-text', ingredientLine(i, factor)));
+    const toggle = () => {
+      const now = !page.ticked.has(k);
+      if (now) page.ticked.add(k); else page.ticked.delete(k);
+      li.classList.toggle('ticked', now);
+      li.setAttribute('aria-checked', now ? 'true' : 'false');
+    };
+    ings.push(li);
+  });
   const steps = [];
   sec = undefined;
   let n = 0;
-  for (const s of r.steps || []) {
+  for (const s of shownSteps(r, !!page?.simplified)) {
     if (s.section && s.section !== sec) { sec = s.section; steps.push(h('li.section', { value: null }, sec)); }
     n++;
     steps.push(h('li.step', h('span.num', String(n)), h('div', h('p', s.text), s.detail ? h('p.muted', s.detail) : null)));
   }
+  // The app's STEPS header: "Show simplified" / "Show original" (a switch) whenever the recipe has simplified steps and
+  // Advanced features are off; with them on, the Simplify and standardize card (views/recipe_ai.js) takes its place.
+  const simplifyLink = page && !page.advanced && hasSimplified(r) ? h('button.link.small', {
+    type: 'button', role: 'switch', 'aria-checked': page.simplified ? 'true' : 'false', onclick: page.toggleSimplified,
+  }, page.simplified ? 'Show original' : 'Show simplified') : null;
   return h('div.recipe-body',
-    h('section.ings', h('div.row.between.ings-head', h('h2', 'Ingredients'), servingsControl), ings.length ? h('ul.ing-list', ings) : h('p.muted', 'No ingredients.')),
-    h('section.steps', h('h2', 'Steps'), steps.length ? h('ol.step-list', steps) : h('p.muted', 'No steps.')));
+    h('section.ings', h('div.row.between.ings-head', h('h2', 'Ingredients'), servingsControl), page?.ingsExtra || null,
+      ings.length ? h('ul.ing-list', ings) : h('p.muted', 'No ingredients.')),
+    h('section.steps', h('div.row.between.steps-head', h('h2', 'Steps'), simplifyLink), page?.stepsExtra || null,
+      steps.length ? h('ol.step-list', steps) : h('p.muted', 'No steps.')));
 }
 
 export function metaLine(r) {
@@ -94,16 +141,31 @@ export function renderRecipe(main, id) {
   recipePage(main, r, null);
 }
 
+/** What the page remembers while it is open (the app keeps these in the screen's state): the ticked ingredients and
+ *  Show simplified, for the recipe on screen; another recipe starts afresh. With them the advanced features' own
+ *  (views/recipe_ai.js): a Simplify or Standardize under way, their Keep / Undo, and a shared recipe's simplified steps
+ *  shown here only ([localSteps], undefined = none). */
+const FRESH = () => ({ ticked: new Set(), simplified: false, simplifying: false, undo: null, standardizing: false, stdUndo: null, localSteps: undefined });
+const view = { key: null, ...FRESH() };
+function viewFor(key) {
+  if (view.key !== key) Object.assign(view, { key, ...FRESH() });
+  return view;
+}
+
 /**
  * The recipe page, for one of your own ([host] null) or a family box recipe (Todd, 2026-12-01: the same page as your
  * own, with your own voting on it and the family's at the bottom, as the app's RecipeScreen with a SharedRecipeHost).
  * [r] is what to show (for a family recipe: the family's copy with your own marks laid over it). A host:
  *   { back: [href, label], photo: element | null, byline, setMarks(patch), others: null | [{uid, name, rating,
  *     easeRating, favorite}], ratingNote?, canChange, canRemove? (else canChange), canPlan? (else in the family space),
- *     edit(), remove(), removeLabel, actions: [elements] }
+ *     edit(), remove(), removeLabel, actions: [elements], menu?: [[label, icon, run]] (More, as the app's + menu rows) }
  * No Cook mode on the website (Todd, 2026-12-01: "no one is using a laptop to cook"); the app keeps it.
  */
 export function recipePage(main, r, host) {
+  const back = host?.back || ['#/box', '← Recipe box'];
+  const v = viewFor(`${back[0]}|${r.id}`);
+  // A shared recipe simplified on this page (views/recipe_ai.js): shown here until the box has it.
+  if (host && v.localSteps !== undefined) r = { ...r, simplifiedSteps: v.localSteps };
   let photo = host?.photo || null;
   if (!photo) {
     const box = h('div.hero-photo', letterTile(r.title));
@@ -128,12 +190,44 @@ export function recipePage(main, r, host) {
   const notes = h('textarea.notes', { rows: 4, placeholder: host ? 'Your notes (only you see these)' : 'Your notes',
     value: r.notes || '', 'data-keep': host ? 'shared-notes' : 'notes' });
   const notesBtn = h('button.btn.small', { onclick: () => mark({ notes: host ? notes.value.trim() : notes.value }, 'Notes saved') }, 'Save notes');
-  const back = host?.back || ['#/box', '← Recipe box'];
   const inFamily = inFamilySpace();
   const mayChange = !host || host.canChange;
   const mayRemove = !host || (host.canRemove ?? host.canChange);
+  const hidden = hiddenFeatures();
   // Experience hiding Plan: no way onto a plan you can't see.
-  const mayPlan = !hiddenFeatures().has('plan') && (!host || (host.canPlan ?? inFamily));
+  const mayPlan = !hidden.has('plan') && (!host || (host.canPlan ?? inFamily));
+  // Advanced features (Todd, 2026-12-02: "AI features should come to the website"): Simplify, Standardize, Adapt.
+  const ai = aiParts(r, host, v);
+  const page = {
+    ticked: v.ticked, simplified: v.simplified, advanced: ai.advanced, ingsExtra: ai.ings, stepsExtra: ai.steps,
+    toggleSimplified: () => { v.simplified = !v.simplified; dispatchEvent(new HashChangeEvent('hashchange')); },
+  };
+  // Todd (2026-11-30, app): "Your Avg 30 min" under the recipe's own times, nothing before the first timed cook.
+  const avg = averageMakeMinutes(r);
+  const sourceName = typeof r.sourceName === 'string' ? r.sourceName.trim() : '';
+  const link = sourceLinkOf(r);
+  // Security review (1.0.38): only an http(s) address becomes a link (a shared or family recipe's sourceUrl is someone
+  // else's text), and a malformed one no longer throws and blanks the whole page.
+  const sourceLine = sourceName
+    ? h('p.muted', 'From ', link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, sourceName) : sourceName)
+    : webLink(r.sourceUrl) ? h('p.muted', 'From ', h('a', { href: webLink(r.sourceUrl).href, target: '_blank',
+      rel: 'noopener noreferrer' }, webLink(r.sourceUrl).hostname)) : null;
+
+  // Your own recipe's Copy to… (the app's + menu, Todd 2026-12-01): the family box, friend groups and Cooking Classes.
+  const copyBtn = !host && copyDestinations('mine').length
+    ? h('button.btn.ghost', { type: 'button', onclick: () => copyOwn(r, copyBtn) }, 'Copy to…') : null;
+  // The rest of the app's + menu, in its order: Share, Add tags (your own), a shared box's own rows (Report, Block), and
+  // last Adapt to my preferences (your own, with Advanced features on and Adapt not switched off).
+  const more = [
+    ['Share', '↗', () => shareRecipe(r)],
+    host ? null : ['Add tags', '🏷', () => tagsSheet(r.id)],
+    ...(host?.menu || []),
+    ...ai.more,
+  ].filter(Boolean);
+  const moreBtn = h('button.btn.ghost', {
+    type: 'button', 'aria-haspopup': 'menu', title: 'More',
+    onclick: () => { const b = moreBtn.getBoundingClientRect(); showMenu(more, r.title || 'Recipe', b.left, b.bottom + 4, moreBtn); },
+  }, 'More…');
 
   add(main,
     h('p.crumb', h('a', { href: back[0] }, back[1])),
@@ -144,12 +238,11 @@ export function recipePage(main, r, host) {
           h('h1', r.title || 'Untitled'),
           r.description ? h('p.lede', r.description) : null,
           h('p.meta', metaLine(r).join(' · ')),
+          avg ? h('p.meta.avg-line', { 'aria-label': `Your average time to make it: ${minutesText(avg)}` },
+            h('span', { 'aria-hidden': 'true' }, '⏱ '), 'Your Avg ', h('strong', minutesText(avg))) : null,
           (r.courses || []).length ? h('p.tags', r.courses.map((c) => h('span.tag', c[0] + c.slice(1).toLowerCase()))) : null,
           (r.tags || []).length ? h('p.tags', r.tags.map((t) => h('span.tag.soft', t))) : null,
-          // Security review (1.0.38): only an http(s) source becomes a link (a shared or family recipe's sourceUrl is
-          // someone else's text), and a malformed one no longer throws and blanks the whole page.
-          webLink(r.sourceUrl) ? h('p.muted', 'From ', h('a', { href: webLink(r.sourceUrl).href, target: '_blank',
-            rel: 'noopener noreferrer' }, r.sourceName || webLink(r.sourceUrl).hostname)) : null,
+          sourceLine,
           host?.byline ? h('p.muted', host.byline) : null,
           // Todd (2026-11-30): "Taste" stars and "Ease of Cooking" faces, as on the phone.
           h('div.marks',
@@ -163,15 +256,20 @@ export function recipePage(main, r, host) {
             // A family recipe isn't in your box, so it goes on the family's plan (with its snapshot), as in the app.
             mayPlan ? h('button.btn', { onclick: () => planRecipeDialog(r) }, 'Add to meal plan') : null,
             ...(host?.actions || []),
+            copyBtn,
             host ? null : h('button.btn.ghost', { onclick: () => { location.hash = `#/cookbook?recipe=${encodeURIComponent(r.id)}`; } },
               'Save as PDF'),
             mayChange ? h('button.btn.ghost', { onclick: () => (host ? host.edit() : editDialog(r)) }, 'Edit') : null,
+            moreBtn,
             mayRemove ? h('button.btn.ghost.danger-text', { onclick: () => (host ? host.remove() : remove(r)) },
               host ? host.removeLabel : 'Delete') : null))),
-      recipeBody(r, factor, servingsControl),
+      recipeBody(r, factor, servingsControl, page),
       h('section.notes-box', h('h2', 'Notes'), notes, h('div.row.end', notesBtn)),
       host ? othersSection(host.others) : null,
-      r.cookedCount ? h('p.muted', `Made ${r.cookedCount} time${r.cookedCount > 1 ? 's' : ''}.`) : null));
+      // The app's actions under the recipe: "I made this" (Experience can hide it), and how many times.
+      h('section.made-it',
+        hidden.has('madeIt') ? null : h('button.btn.ghost', { type: 'button', onclick: (e) => madeIt(r, e.currentTarget) }, 'I made this'),
+        r.cookedCount ? h('p.muted', `Made ${r.cookedCount} time${r.cookedCount > 1 ? 's' : ''}.`) : null)));
 }
 
 /** Todd (2026-12-01): everyone else's stars, faces and hearts at the bottom of a family recipe (notes never shared). */
@@ -194,59 +292,281 @@ function setServings(r, n) {
   dispatchEvent(new HashChangeEvent('hashchange'));
 }
 
-/** Everything the app lets you edit, in one form. Unchanged ingredient and step lines keep their original objects. */
-async function editDialog(r) {
-  const res = await editRecipeDialog(r);
-  if (res) save(r, res);
+// ------------------------------------------------------------------------------------------------ I made this
+
+/**
+ * The app's logCook: one more time made on your own recipe (cookedCount; the app keeps the cook itself only on the
+ * phone, and a users/{uid}/cooks doc only for a cook with a photo), and the pantry the Pantry page shows (yours, or
+ * the family's) drawn down by the core's PantryDraw. On a shared recipe only the pantry moves, as in the app.
+ */
+async function madeIt(r, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const own = state.recipes.get(r.id);
+    const now = Date.now();
+    if (own) await pushFields(uid(), 'recipes', r.id, { cookedCount: (Number(own.cookedCount) || 0) + 1, updatedAt: now });
+    let drawn = 0;
+    try {
+      const { pantryUses } = await import('../made_it.js');
+      const owner = pantryOwner();
+      const uses = pantryUses(r, pantryDocs(), now);
+      for (const u of uses) await pushFields(owner, 'pantry', u.after.id, drawFields(u.before, u.after));
+      drawn = uses.length;
+    } catch {
+      // the pantry stays as it was; the cook is still logged
+    }
+    toast(madeItMessage(drawn));
+  } catch (e) {
+    if (!e?.handled) toast("Couldn't save. Check your connection and try again.");
+  } finally {
+    if (btn?.isConnected) btn.disabled = false;
+  }
 }
 
-/** The edit form; resolves to the changed fields, or null. Also edits a family recipe (family_box.js). */
-export function editRecipeDialog(r) {
+// ------------------------------------------------------------------------------------------------ Share
+
+/** The app's Share (+ menu): the system share sheet where the browser has one, else copied to paste anywhere. */
+async function shareRecipe(r) {
+  const text = shareTextOf(r);
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: r.title || 'Recipe', text });
+      return;
+    } catch (e) {
+      if (e?.name === 'AbortError') return; // closed without sharing
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied. Paste it anywhere to share it.');
+  } catch {
+    // No clipboard either (an old browser, or not allowed): the text, selected, to copy by hand.
+    dialog('Share', (close) => {
+      const box = h('textarea', { rows: 10, readonly: true, value: text });
+      setTimeout(() => { box.focus(); box.select(); });
+      return h('div.form', h('p.muted.small', 'Copy this and paste it anywhere.'), box,
+        h('div.row.end', h('button.btn', { type: 'button', onclick: () => close(null) }, 'Done')));
+    });
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ Copy to…
+
+/** Your own recipe's Copy to… (the app's copyRecipeTo with own = true): the family box and friend groups through Add
+ *  (the owner approves a member's), a Cooking Class gets it shared under the same id. */
+async function copyOwn(r, btn) {
+  const key = await pickDestination('mine');
+  if (!key) return;
+  btn.disabled = true;
+  btn.textContent = 'Copying…';
+  try {
+    if (key === 'family' || key.startsWith('friends:')) {
+      toast(await addToFamily([r], null, key === 'family' ? null : key.slice('friends:'.length)));
+    } else if (key.startsWith('group:')) {
+      toast(await shareOwnToGroup(key.slice('group:'.length), r));
+    }
+  } catch (e) {
+    if (!e?.handled) toast("That didn't work. Try again.");
+  } finally {
+    if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Copy to…'; }
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ tags
+
+/** Tag chips (tap one to take it off) and a box to type a new one, as the app's editor and Add tags sheet. */
+function tagChips(tags, onChange) {
+  return tags.length
+    ? h('div.chips.small.tag-chips', tags.map((x) => h('button.chip.on', { type: 'button', 'aria-label': `Remove tag ${x}`,
+      onclick: () => onChange(tags.filter((y) => y !== x)) }, `${x} ✕`)))
+    : h('p.muted.small', 'No tags yet.');
+}
+
+function tagInput(onAdd, withButton) {
+  const input = h('input', { placeholder: 'Add a tag', 'aria-label': 'Add a tag', enterkeyhint: 'done',
+    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } } });
+  const go = () => { const v = input.value; input.value = ''; onAdd(v); input.focus(); };
+  return h('div.row.tag-add', input, withButton ? h('button.btn.ghost.small', { type: 'button', onclick: go }, 'Add') : null);
+}
+
+/** The app's "Add tags" sheet (RecipeTags.tsx): the recipe's tags, a box for a new one and the box's other tags; each
+ *  tap saves straight away. */
+function tagsSheet(id) {
+  const all = boxTagsOf(recipeList()); // read once when the sheet opens
+  return dialog('Tags', (close) => {
+    const body = h('div.form.tags-sheet');
+    const current = () => state.recipes.get(id)?.tags || [];
+    let tags = [...current()];
+    const setTags = (next) => {
+      tags = next;
+      pushFields(uid(), 'recipes', id, { tags: [...next], updatedAt: Date.now() })
+        .catch(() => toast("Couldn't save. Check your connection and try again."));
+      draw();
+    };
+    const input = tagInput((v) => { const next = withTag(tags, v); if (next !== tags) setTags(next); }, true);
+    const draw = () => {
+      const others = all.filter((x) => !hasTag(tags, x));
+      body.replaceChildren(
+        h('p.muted.small', 'Use slashes for collections inside collections, like Italian/Pasta/Ravioli (My collection > Collections).'),
+        tagChips(tags, setTags),
+        input,
+        others.length ? h('p.muted.small', 'Your other tags') : null,
+        others.length ? h('div.chips.small.other-tags', others.map((x) => h('button.chip', { type: 'button',
+          onclick: () => setTags(withTag(tags, x)) }, x))) : null,
+        h('div.row.end', h('button.btn', { type: 'button', onclick: () => close(null) }, 'Done')));
+    };
+    draw();
+    return body;
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ Edit
+
+/** Everything the app lets you edit, in one form. Unchanged ingredient and step lines keep their original objects. */
+async function editDialog(r) {
+  const res = await editRecipeDialog(r, { own: true });
+  if (!res) return;
+  const { _photo, ...fields } = res;
+  if (_photo instanceof Uint8Array) {
+    try {
+      fields.photoRef = await uploadRecipePhoto(uid(), r.id, _photo);
+      fields.photo = null; // the phones show the backed-up copy (photoRef), as for a photo another phone took
+    } catch {
+      toast("Couldn't upload the photo. The rest is saved; try the photo again.");
+    }
+  } else if (_photo === 'remove') {
+    fields.photo = null;
+    fields.photoRef = null;
+  }
+  save(r, fields);
+}
+
+/**
+ * The edit form, in the app's order (its Check screen): photo, Title, Source, About this recipe, Prep, Cook, Total,
+ * Serves, meals, Ingredients, Steps, Notes, Tags. Resolves to the changed fields, or null. Also edits a family recipe
+ * (family_box.js) and your own recipe shared to a group (group_recipe.js); like the app's family edit, those have no
+ * photo and no notes (notes are each person's own). [own]: your own recipe (photo and notes too); a new photo comes
+ * back as `_photo` (JPEG bytes) or 'remove', for the caller to upload.
+ */
+export function editRecipeDialog(r, { own = false } = {}) {
   return dialog('Edit recipe', (close) => {
     const title = h('input', { value: r.title || '', maxlength: 200, required: true });
+    const source = h('input', { value: r.sourceName || '' });
     const desc = h('textarea', { rows: 2, value: r.description || '' });
-    const num = (v) => h('input', { type: 'number', min: 0, max: 10000, value: v ?? '' });
-    const servings = num(r.servings);
+    const num = (v) => h('input', { type: 'number', min: 0, max: 10000, inputmode: 'numeric', value: v ?? '' });
     const prep = num(r.prepMinutes);
     const cook = num(r.cookMinutes);
-    const tags = h('input', { value: (r.tags || []).join(', '), placeholder: 'comma, separated' });
+    const total = num(r.totalMinutes);
+    const servings = num(r.servings);
     const ings = h('textarea', { rows: 9, value: ingredientsToText(r.ingredients) });
     const steps = h('textarea', { rows: 9, value: stepsToText(r.steps) });
+    const notes = own ? h('textarea', { rows: 3, value: r.notes || '' }) : null;
     const courses = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'].map((c) =>
       h('label.check', h('input', { type: 'checkbox', value: c, checked: (r.courses || []).includes(c) }),
         c[0] + c.slice(1).toLowerCase()));
+    const lines = (el) => el.value.split('\n').filter((l) => l.trim()).length;
+    const ingsLabel = h('span', `Ingredients (${lines(ings)})`);
+    const stepsLabel = h('span', `Steps (${lines(steps)})`);
+    ings.addEventListener('input', () => { ingsLabel.textContent = `Ingredients (${lines(ings)})`; });
+    steps.addEventListener('input', () => { stepsLabel.textContent = `Steps (${lines(steps)})`; });
+    const error = h('p.error-text', { role: 'alert' });
+
+    let tags = [...(r.tags || [])];
+    const tagsHost = h('div');
+    const drawTags = () => tagsHost.replaceChildren(tagChips(tags, (next) => { tags = next; drawTags(); }));
+    drawTags();
+    const tagBox = tagInput((v) => { tags = withTag(tags, v); drawTags(); }, false);
+
+    // The photo (your own recipe; the app's Add a photo / Change photo / Remove photo).
+    let photo; // undefined = unchanged, Uint8Array = new, 'remove'
+    const photoSection = own && !state.browserSaving ? photoPicker(r, (p) => { photo = p; }) : null;
+
     const int = (el) => { const v = parseInt(el.value, 10); return Number.isInteger(v) && v > 0 ? v : null; };
     return h('form.form', {
       onsubmit: (e) => {
         e.preventDefault();
         const t = title.value.trim();
-        if (!t) return;
+        if (!t) { error.textContent = 'Give it a title.'; return; }
+        if (!ings.value.trim() && !steps.value.trim()) { error.textContent = 'Add an ingredient or a step.'; return; }
+        const src = source.value.trim();
         const out = {
           title: t,
+          sourceName: src === '' ? null : src,
           description: desc.value.trim(),
-          servings: int(servings), prepMinutes: int(prep), cookMinutes: int(cook),
-          tags: tags.value.split(',').map((x) => x.trim()).filter(Boolean),
+          prepMinutes: int(prep), cookMinutes: int(cook), totalMinutes: int(total), servings: int(servings),
+          tags: [...tags],
           courses: courses.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => i.value),
         };
+        if (notes) out.notes = notes.value.trim();
         // Only send the lists when their text really changed, so the app's own parsing is never disturbed.
         if (ings.value.trim() !== ingredientsToText(r.ingredients).trim()) out.ingredients = mergeIngredients(r.ingredients, ings.value);
         if (steps.value.trim() !== stepsToText(r.steps).trim()) {
           out.steps = mergeSteps(r.steps, steps.value);
           out.simplifiedSteps = null; // a simplified version of the old steps would no longer match
         }
+        if (photo !== undefined) out._photo = photo;
         close(out);
       },
     },
-    h('label', 'Title', title), h('label', 'Description', desc),
-    h('div.row.wrap', h('label', 'Servings', servings), h('label', 'Prep minutes', prep), h('label', 'Cook minutes', cook)),
+    photoSection,
+    h('label', 'Title', title),
+    h('label', 'Source', source),
+    h('label', 'About this recipe', desc),
+    h('div.row.wrap.edit-times', h('label', 'Prep', prep), h('label', 'Cook', cook), h('label', 'Total', total), h('label', 'Serves', servings)),
+    h('p.muted.small', 'Times are in minutes.'),
     h('fieldset', h('legend', 'Meals'), h('div.row.wrap', courses)),
-    h('label', 'Ingredients, one per line', ings),
-    h('label', 'Steps, one per line', steps),
+    h('label', ingsLabel, ings),
+    h('label', stepsLabel, steps),
     h('p.muted.small', 'A line ending in ":" starts an ingredient section; "## Name" starts a step section.'),
-    h('label', 'Tags', tags),
+    notes ? h('label', 'Notes', notes) : null,
+    h('fieldset', h('legend', 'Tags'), tagsHost, tagBox),
+    error,
     h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'),
-      h('button.btn', { type: 'submit' }, 'Save')));
+      h('button.btn', { type: 'submit' }, 'Save changes')));
   }, { wide: true });
+}
+
+/** Add a photo / Change photo / Remove photo, with a preview; [onPick] gets JPEG bytes, or 'remove'. */
+function photoPicker(r, onPick) {
+  const tile = h('div.edit-photo', letterTile(r.title));
+  let has = !!(r.photo || r.photoRef);
+  photoUrlOf(r).then((url) => { if (url) tile.replaceChildren(h('img', { src: url, alt: '', referrerpolicy: 'no-referrer' })); });
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
+  const pickBtn = h('button.btn.ghost.small', { type: 'button', onclick: () => file.click() });
+  const removeBtn = h('button.btn.ghost.small', { type: 'button', onclick: () => {
+    onPick('remove');
+    has = false;
+    tile.replaceChildren(letterTile(r.title));
+    labels();
+  } }, 'Remove photo');
+  const labels = () => {
+    pickBtn.textContent = has ? 'Change photo' : 'Add a photo';
+    removeBtn.hidden = !has;
+  };
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0];
+    file.value = '';
+    if (!f) return;
+    pickBtn.disabled = true;
+    pickBtn.textContent = 'Adding photo…';
+    const { encodeRecipePhoto } = await import('../photo_encode.js');
+    const bytes = await encodeRecipePhoto(f);
+    pickBtn.disabled = false;
+    if (!bytes) {
+      labels();
+      toast("That picture can't be used. Try a JPEG or PNG photo.");
+      return;
+    }
+    onPick(bytes);
+    has = true;
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+    const img = h('img', { src: url, alt: '' });
+    img.onload = () => URL.revokeObjectURL(url);
+    tile.replaceChildren(img);
+    labels();
+  });
+  labels();
+  return h('div.row.edit-photo-row', tile, h('div.edit-photo-buttons', pickBtn, removeBtn, file));
 }
 
 async function remove(r) {

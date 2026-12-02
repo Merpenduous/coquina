@@ -9,6 +9,10 @@ import { h, add } from '../dom.js';
 import { pantryDocs, hiddenFeatures } from '../store.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
 import { haveEverythingOffered, onlyReady, readyRunner } from '../have_everything.js';
+import { rateButton } from './rate.js';
+import { tidyLink } from './tidy.js';
+import { noteShownBox } from '../box_choice.js';
+import { addFab } from './box_add.js';
 
 const fs = finderState('coquina.boxSort');
 const readyWork = readyRunner(() => import('../pantry_core.js'));
@@ -26,11 +30,14 @@ let ready = false;
  * @param o.above  nodes between the pill bar and the finder (the approval list)
  * @param o.below  nodes under the grid
  * @param o.bar    a node kept under the count (My box's selection bar); [o.onDraw(list, all)] fills it
+ * @param o.waiting the family owner's count waiting for approval (the + menu offers it); [o.onWaiting] shows them
  * @param o.first  (searchText) => nodes put first in the grid whatever the sort and filters (the family box's recipes
  *                 waiting for approval, Todd 2026-12-02: "it should come up in the top left of the family box")
  * @returns {{redraw: Function}}
  */
 export function renderBoxFinder(main, o) {
+  // Every way of adding a recipe goes to the box showing (Todd, 2026-12-02), through the + below.
+  noteShownBox(o.boxKey);
   if (lastBox !== o.boxKey) {
     lastBox = o.boxKey;
     fs.q = finderState('x').q; // a fresh query: filters belong to the box they were set in
@@ -65,7 +72,9 @@ export function renderBoxFinder(main, o) {
   }, '✓ Have everything');
   if (readyOn()) startReady(); else readyWork.stop();
 
-  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow });
+  // Rate (the app's, beside the sort): the recipes as shown, in their order.
+  const rate = rateButton(o.boxKey, () => narrow(finderResults(fs, all)));
+  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow, afterSort: rate ? [rate] : [] });
 
   function draw() {
     const list = narrow(finderResults(fs, all));
@@ -80,9 +89,10 @@ export function renderBoxFinder(main, o) {
   }
 
   add(main,
-    h('div.pillbar.ms-keep', boxPills(o.boxKey), h('div.tools', ...(o.tools || []).filter(Boolean))),
+    h('div.pillbar.ms-keep', boxPills(o.boxKey), h('div.tools', ...(o.tools || []).filter(Boolean), tidyLink(o.boxKey))),
     ...(o.above || []).filter(Boolean),
-    wrap, o.bar || null, grid, ...(o.below || []).filter(Boolean));
+    wrap, o.bar || null, grid, ...(o.below || []).filter(Boolean),
+    addFab(o.boxKey, { waiting: o.waiting || 0, onWaiting: o.onWaiting }));
   if (!o.loaded) grid.append(h('div.empty', o.loading || 'Loading…'));
   else draw();
   return { redraw: draw };

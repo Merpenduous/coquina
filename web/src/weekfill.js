@@ -3,8 +3,8 @@
 // one recipe twice in the week, splits the picks between favorites and new by the slider, and "Mixed" keeps the day
 // before and after from repeating a main protein or cuisine. Pure: no Firebase or DOM, so node --test can load it.
 //
-// One difference: the phone also counts a recipe cooked in the last 60 days (its own cook log, which is not synced) as
-// a favorite. The web has no cook log, so lastCooked is empty there unless a caller passes one.
+// A recipe cooked in the last 60 days counts as a favorite, as on the phone: the Plan page passes the cook log
+// (users/{uid}/cooks, which the app syncs) as lastCooked (recipe id -> epoch ms).
 import { fold, words } from './filters.js';
 
 /** The app's MealSlot wire names, in its order, with the course each slot takes recipes from. */

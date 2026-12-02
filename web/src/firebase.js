@@ -8,14 +8,16 @@ import {
 } from 'firebase/auth';
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
-  collection, doc, getDoc, getDocs, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
+  collection, doc, getDoc, getDocFromServer, getDocs, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
   deleteField, arrayRemove, CACHE_SIZE_UNLIMITED, documentId,
 } from 'firebase/firestore';
 import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, writeCursor } from './delta.js';
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { stampedWrite, newId, isLive, withCopyAt } from './model.js';
+import { SyncClock, feedClock, modifiedMillis } from './sync_clock.js';
 import { votesFrom } from './family_box.js';
+import { foodCourtWrite } from './rate_writes.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
 
 /* global __COQUINA_CONFIG__ */
@@ -126,9 +128,32 @@ function basePath(owner) {
 /** Documents the server has sent these listeners, as Firestore bills them (a diagnostic for cost checks). */
 const billed = (n) => { globalThis.__coquinaReads = (globalThis.__coquinaReads || 0) + n; };
 
+/**
+ * The sync clock (sync_clock.js, SY-1): every stamp this site writes is its tick, i.e. this computer's clock corrected
+ * by what the server's `_m` says about it. Fed by every server snapshot below and by this site's own writes.
+ */
+export const syncClock = SyncClock.device();
+/** Full doc path -> {sent: this computer's time when pushFields sent a write to it, ts: its stamps}, until it comes back. */
+const ownWrites = new Map();
+
+/** A snapshot that came from the server: its changed documents' `_m` are evidence for the sync clock. */
+function feedFromServer(path, snap) {
+  if (snap.metadata.fromCache) return;
+  const docs = [];
+  for (const c of snap.docChanges()) {
+    if (c.type !== 'removed' && !c.doc.metadata.hasPendingWrites) docs.push({ id: c.doc.id, data: c.doc.data() });
+  }
+  if (docs.length) feedClock(syncClock, path, docs, ownWrites);
+}
+
 function listenCloud(path, onSnap, onError) {
   const col = collection(db, path);
-  if (!persistent || !DELTA_READ.test(path)) return onSnapshot(col, { includeMetadataChanges: false }, onSnap, onError);
+  if (!persistent || !DELTA_READ.test(path)) {
+    return onSnapshot(col, { includeMetadataChanges: false }, (snap) => {
+      if (DELTA_READ.test(path)) feedFromServer(path, snap);
+      onSnap(snap);
+    }, onError);
+  }
   const unsubs = [];
   let stopped = false;
   const stopAll = () => { for (const u of unsubs.splice(0)) u(); };
@@ -145,6 +170,7 @@ function listenCloud(path, onSnap, onError) {
       if (!shown || snap.docChanges().length > 0) onSnap(snap);
       shown = true;
       if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      feedFromServer(path, snap);
       billed(fullAt === null ? Math.max(1, snap.size) : snap.docChanges().length);
       // The first answer from the server holds every document: the whole read is done.
       fullAt ??= Date.now();
@@ -178,6 +204,7 @@ function listenCloud(path, onSnap, onError) {
     // can be skipped.
     unsubs.push(onSnapshot(query(col, where('_m', '>=', new Timestamp(cursor.s, cursor.ns))), { includeMetadataChanges: true }, (snap) => {
       if (stopped || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      feedFromServer(path, snap);
       billed(first ? Math.max(1, snap.size) : snap.docChanges().length);
       first = false;
       mark = laterOf(mark, newestStamp(snap.docs.map((d) => d.data())));
@@ -240,7 +267,7 @@ export function onLocalMode(fn) { localModeListeners.add(fn); }
 function pushLocal(uid, segment, id, fields) {
   const docs = readLocal(uid, segment);
   const current = docs[id] || cloudCopies.get(`users/${uid}/${segment}`)?.get(id) || null;
-  const next = applyLocal(current, fields, Date.now());
+  const next = applyLocal(current, fields, syncClock.tick());
   if (!next) return null;
   writeLocal(uid, segment, { ...docs, [id]: next });
   return next;
@@ -301,16 +328,25 @@ export async function pushFields(owner, segment, id, fields) {
   const personal = personalGated(`${basePath(owner)}/${segment}`);
   if (personal && personal.uid === localUid) return pushLocal(personal.uid, segment, id, fields);
   const ref = doc(db, `${basePath(owner)}/${segment}/${id}`);
+  const docPath = `${basePath(owner)}/${segment}/${id}`;
+  const delta = DELTA_SYNCED.test(`${basePath(owner)}/${segment}`);
+  const sent = syncClock.wallNow();
   try {
     return await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
-      const write = stampedWrite(snap.exists() ? snap.data() : null, fields, Date.now());
+      // The server copy's `_m` was the server's time at its last write: this computer's clock is at least that far on.
+      const m = snap.exists() ? modifiedMillis(snap.data()._m) : null;
+      if (m !== null) syncClock.sawServerTime(m, syncClock.wallNow());
+      const write = stampedWrite(snap.exists() ? snap.data() : null, fields, syncClock.tick());
       // Delta sync (app 1.0.36): phones re-read only documents whose `_m` (server time of the last write) is newer than
-      // their last sync, so every write to these collections stamps it in the same set.
-      if (write) tx.set(ref, DELTA_SYNCED.test(`${basePath(owner)}/${segment}`) ? { ...write, _m: serverTimestamp() } : write, { merge: true });
+      // their last sync, so every write to these collections stamps it in the same set. `_m` stays the server's
+      // timestamp (serverTimestamp()), never this computer's time.
+      if (write) tx.set(ref, delta ? { ...write, _m: serverTimestamp() } : write, { merge: true });
+      if (write && delta) ownWrites.set(docPath, { sent, ts: write._ts });
       return write;
     });
   } catch (e) {
+    ownWrites.delete(docPath);
     // "Cloud sync needs a pack" (firestore.rules sync gate): the server refuses saves to the person's own recipes,
     // plan, pantry and grocery when no pack is on the account. Say so once, plainly, instead of a connection error.
     // With "Saved in this browser" the save is kept here instead, and saving switches to this browser from now on.
@@ -385,16 +421,34 @@ export function deleteDoc(owner, segment, id) {
   return pushFields(owner, segment, id, { isDeleted: true });
 }
 
-/** One feedback/{autoId} doc ([payload] from feedback.js feedbackPayload), stamped with the server's time. */
-export function sendFeedback(payload) {
-  return addDoc(collection(db, 'feedback'), { ...payload, createdAt: serverTimestamp() });
-}
-
 /** Calls one of the app's callable functions (us-central1) and returns its data. */
 export async function call(name, data = {}) {
   const res = await httpsCallable(functions, name, { timeout: 60000 })(data);
   return res.data;
 }
+
+// ------------------------------------------------------------------ advanced features (the app's cloud.ts pieces)
+// Todd (2026-12-02): "AI features should come to the website". The app's core (ai_core.js) does the asking; these are
+// the same Firebase calls the app's services/cloud.ts makes for it.
+
+/** Any callable with its own deadline ([timeoutMs]); a failure is thrown as the SDK gives it ({code, details}). */
+export async function callWithin(name, data, timeoutMs) {
+  const res = await httpsCallable(functions, name, { timeout: timeoutMs })(data);
+  return res.data;
+}
+
+/** The app's agreementsRemote: the person's own users/{uid} doc (AI consent: aiConsentVersion, aiConsentAt). */
+export const agreementsRemote = {
+  read: async (uid) => (await getDoc(doc(db, `users/${uid}`))).data() ?? null,
+  write: (uid, a) => setDoc(doc(db, `users/${uid}`), { [a.versionField]: a.version, [a.atField]: serverTimestamp() }, { merge: true }),
+};
+
+/** The app's ConsentRemote: users/{uid}/consents/{id} (the Adapt disclaimer), read from the server and created once,
+ *  stamped with the server's time (firestore.rules: create-only). */
+export const consentRemote = {
+  exists: async (uid, id) => (await getDocFromServer(doc(db, `users/${uid}/consents/${id}`))).exists(),
+  create: (uid, id, fields) => setDoc(doc(db, `users/${uid}/consents/${id}`), { ...fields, acceptedAt: serverTimestamp() }),
+};
 
 /**
  * Shares a recipe snapshot with the family: families/{fid}/recipes/{recipeId} (set, merge), keyed by the sharer's own
@@ -510,7 +564,8 @@ export async function photoUrlOf(recipe) {
 
 // ------------------------------------------------------------------ family recipe box (Todd, 2026-12-01)
 
-/** The family box's titles, live: families/{fid}/familyBoxIndex/{n} = {part, entries: [{i, t, tg?, m?, s?, ph?, by}]}. */
+/** The family box's titles, live: families/{fid}/familyBoxIndex/* = {entries: [{i, t, tg?, m?, s?, ph?, by}]} (buckets by id
+ * prefix since index v 4; the listener only receives the buckets that changed). */
 export function watchFamilyBoxIndex(fid, onChange, onError) {
   return onSnapshot(collection(db, `families/${fid}/familyBoxIndex`), (snap) => onChange(snap.docs.map((d) => d.data())), onError);
 }
@@ -521,16 +576,24 @@ export function watchFamilyBoxIndex(fid, onChange, onError) {
  */
 export async function backUpPulledPhoto(uid, recipeId, base64) {
   try {
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    if (!bytes.length || bytes.length > 512 * 1024) return null;
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-    const hash = [...digest.subarray(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
-    const path = `users/${uid}/recipes/${recipeId}/${hash}.jpg`;
-    await uploadBytes(storageRef(storage, path), bytes, { contentType: 'image/jpeg', cacheControl: 'private, max-age=31536000, immutable' });
-    return path;
+    return await uploadRecipePhoto(uid, recipeId, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
   } catch {
     return null;
   }
+}
+
+/**
+ * A recipe photo (JPEG bytes) into the person's own Storage folder, where the app's photo backup keeps one (core
+ * photo/photoBackup.ts PhotoRefs: users/{uid}/recipes/{recipeId}/{hash}.jpg, the hash the first 16 bytes of the
+ * JPEG's SHA-256 in hex; storage.rules allow JPEGs up to 512 KB). Resolves to the photoRef; throws when it can't.
+ */
+export async function uploadRecipePhoto(uid, recipeId, bytes) {
+  if (!bytes.length || bytes.length > 512 * 1024) throw new Error('photo size');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const hash = [...digest.subarray(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const path = `users/${uid}/recipes/${recipeId}/${hash}.jpg`;
+  await uploadBytes(storageRef(storage, path), bytes, { contentType: 'image/jpeg', cacheControl: 'private, max-age=31536000, immutable' });
+  return path;
 }
 
 // ------------------------------------------------------------------ your own marks on a family recipe (2026-12-01)
@@ -574,13 +637,38 @@ export function saveSharedMark(uid, key, m) {
   return setDoc(ref, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, at: Date.now() });
 }
 
-// ------------------------------------------------------------------ Rate's answers (2026-12-02, read only)
+// ------------------------------------------------------------------ Rate's answers (2026-12-02)
 
-/** The app's Rate answers from sinceId on, live (users/{uid}/foodCourt/{yyyy-mm-dd}, the person's own; the website only
- *  reads them, for Plan my meals' "Include Sounds good recipes"). [onDays] gets [[dayId, data]] ([] on failure). */
+/** The person's cook log (users/{uid}/cooks, written by the app's Cook mode): recipe id -> when it was last cooked
+ * (epoch ms). Read once; empty when saved in this browser or unreadable. Plan my meals counts a recipe cooked lately
+ * as a favorite, as the app's WeekFill does. */
+export async function readLastCooked(uid) {
+  const out = new Map();
+  if (!uid || localModeUid() === uid) return out;
+  try {
+    const snap = await getDocs(collection(db, `users/${uid}/cooks`));
+    for (const d of snap.docs) {
+      const id = String(d.get('recipeId') ?? '');
+      const at = Number(d.get('cookedAt') ?? 0);
+      if (id !== '' && at > 0) out.set(id, Math.max(out.get(id) ?? 0, at));
+    }
+  } catch {
+    // no cook log: nothing counts as cooked lately
+  }
+  return out;
+}
+
+/** Rate's answers from sinceId on, live (users/{uid}/foodCourt/{yyyy-mm-dd}, the person's own), for Rate and Plan my
+ *  meals' "Include Sounds good recipes". [onDays] gets [[dayId, data]] ([] on failure). */
 export function watchFoodCourt(uid, sinceId, onDays) {
   return onSnapshot(query(collection(db, `users/${uid}/foodCourt`), where(documentId(), '>=', sinceId)),
     (snap) => onDays(snap.docs.map((d) => [d.id, d.data()])), () => onDays([]));
+}
+
+/** One Rate vote (null = taken back), merged into that day's doc exactly as the app writes it (rate_writes.js). */
+export function putFoodCourtVote(uid, dayId, key, verdict) {
+  const w = foodCourtWrite(uid, dayId, key, verdict, Date.now(), deleteField());
+  return setDoc(doc(db, w.path), w.data, { merge: w.merge });
 }
 
 // ------------------------------------------------------------------ Cooking Class votes (2026-12-01)
@@ -606,4 +694,32 @@ export async function readGroupVote(gid, recipeId, me) {
 export function setGroupVote(gid, recipeId, me, stars) {
   const ref = doc(db, `groups/${gid}/recipes/${recipeId}/ratings/${me}`);
   return stars == null ? deleteDocHard(ref) : setDoc(ref, { stars, at: Date.now() });
+}
+
+// ------------------------------------------------------------------ Report and Block (the app's safetyRemote.ts)
+
+/** reports/{autoId}: [fields] from core ContentReports.fields, stamped with the server's time (firestore.rules reportOk
+ *  wants createdAt == request.time). Create-only; nobody reads them back but Todd. */
+export function sendReport(fields) {
+  return addDoc(collection(db, 'reports'), { ...fields, createdAt: serverTimestamp() });
+}
+
+/** People this person blocked, live: users/{uid}/blocked/{other} {name, at}; [onChange] gets uid -> name. */
+export function watchBlocked(uid, onChange) {
+  return onSnapshot(collection(db, `users/${uid}/blocked`), (snap) => {
+    const m = new Map();
+    for (const d of snap.docs) {
+      const name = d.data()?.name;
+      m.set(d.id, typeof name === 'string' ? name : '');
+    }
+    onChange(m);
+  }, () => {});
+}
+
+export function blockPerson(uid, other, name) {
+  return setDoc(doc(db, `users/${uid}/blocked/${other}`), { name, at: serverTimestamp() });
+}
+
+export function unblockPerson(uid, other) {
+  return deleteDocHard(doc(db, `users/${uid}/blocked/${other}`));
 }

@@ -5,8 +5,8 @@
 // - the person's own thumbs up in the app's Rate on recipes in their box (users/{uid}/foodCourt/{yyyy-mm-dd}
 //   {votes: {m_<recipeId>: 'up' | 'down'}}, the last 90 days; the latest answer on a card wins), and
 // - the family's Sounds good (families/{fid}/mealWishes not yet on a day), on the family's plan.
-// A Sounds good recipe stops being preferred once it is on the plan on or after the day it got its Sounds good (the
-// app also counts its cook log, which the web does not have). Thumbs up on a group's recipe is not on the list.
+// A Sounds good recipe stops being preferred once it is on the plan, or cooked (the cook log, users/{uid}/cooks), on or
+// after the day it got its Sounds good, as in the app. Thumbs up on a group's recipe is not on the list.
 
 const DAY_MS = 86400000;
 const OWN_KEY = 'm_';

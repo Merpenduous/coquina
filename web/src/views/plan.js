@@ -2,7 +2,7 @@
 // to plan it, or use a day's + and a meal's menu (which also work by touch and keyboard).
 import { h, add, clear, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid, recipeList, space, inFamilySpace, familySpaceId } from '../store.js';
-import { pushFields, createDoc, deleteDoc, photoUrlOf, shareRecipe, watchFoodCourt } from '../firebase.js';
+import { pushFields, createDoc, deleteDoc, photoUrlOf, shareRecipe, watchFoodCourt, readLastCooked } from '../firebase.js';
 import {
   SLOTS, epochDayOf, dateOfEpochDay, todayEpochDay, weekdayOf, isoOfEpochDay, epochDayOfIso, newPlanFields, slotOf,
   recipeSnapshot, recipeFromSnapshot,
@@ -196,10 +196,10 @@ const fillPrefs = () => ({
  * (most votes first); and the person's own thumbs up in the app's Rate. Family wishes are only loaded on the family's
  * plan here, so on your own plan it is your Rate thumbs up.
  */
-function soundsGoodRecipes(rateDays) {
+function soundsGoodRecipes(rateDays, lastCooked = new Map()) {
   const marks = mergeMarks(inFamilySpace() ? fromWishes([...state.wishes.values()]) : [], fromRate(rateDays));
   const resolve = (id) => state.recipes.get(id) || (state.familyRecipes.has(id) ? recipeFromSnapshot(state.familyRecipes.get(id), id) : null);
-  return marksToRecipes(stillToTry(marks, [...state.plan.values()]), resolve);
+  return marksToRecipes(stillToTry(marks, [...state.plan.values()], lastCooked), resolve);
 }
 
 /**
@@ -222,10 +222,13 @@ async function planMeals(weekEnd) {
   const recipes = recipeList();
   let draft = null;
   let rateDays = [];
-  let soundsGood = soundsGoodRecipes(rateDays);
+  // The app's cook log (users/{uid}/cooks): as the app's WeekFill, a recipe cooked in the last 60 days counts as a
+  // favorite, and a Sounds good recipe stops being one once cooked. Read once when this opens.
+  let lastCooked = new Map();
+  let soundsGood = soundsGoodRecipes(rateDays, lastCooked);
   let sgIds = new Set(soundsGood.map((r) => r.id));
   const fresh = () => {
-    draft = draftWeek(prefs.percent, prefs.slots, range.from, today, recipes, rangeEntries(range.from, range.to), new Map(), Date.now(),
+    draft = draftWeek(prefs.percent, prefs.slots, range.from, today, recipes, rangeEntries(range.from, range.to), lastCooked, Date.now(),
       { mixed: prefs.mixed, to: range.to, soundsGood: prefs.soundsGood ? soundsGood : [] });
   };
   fresh();
@@ -233,11 +236,21 @@ async function planMeals(weekEnd) {
   // The app's Rate answers, while this is open (the person's own users/{uid}/foodCourt; read only).
   const stopRate = uid() ? watchFoodCourt(uid(), rateSinceId(today), (days) => {
     rateDays = days;
-    soundsGood = soundsGoodRecipes(rateDays);
+    soundsGood = soundsGoodRecipes(rateDays, lastCooked);
     sgIds = new Set(soundsGood.map((r) => r.id));
     fresh();
     redraw?.();
   }) : null;
+  if (uid()) {
+    readLastCooked(uid()).then((cooked) => {
+      if (!cooked.size) return;
+      lastCooked = cooked;
+      soundsGood = soundsGoodRecipes(rateDays, lastCooked);
+      sgIds = new Set(soundsGood.map((r) => r.id));
+      fresh();
+      redraw?.();
+    });
+  }
   const res = await dialog('Plan my meals', (close) => {
     const body = h('div.form.fill');
     const draw = () => {
@@ -284,7 +297,7 @@ async function planMeals(weekEnd) {
           onchange: (e) => { prefs.soundsGood = e.target.checked; localStorage.setItem('coquina.fillSoundsGood', prefs.soundsGood ? '1' : '0'); fresh(); draw(); },
         }), 'Include Sounds good recipes'),
         h('p.muted.small', soundsGood.length === 0
-          ? 'Nothing on your Sounds good list to try yet. Give recipes a thumbs up in Rate in the app.'
+          ? 'Nothing on your Sounds good list to try yet. Give recipes a thumbs up in Rate (Recipes tab).'
           : prefs.soundsGood ? `${soundsGood.length} to try. They go in first.` : `${soundsGood.length} to try. Off: they're picked like any other recipe.`),
         draft.picks.length
           ? h('div.fill-picks', draft.picks.map((p) => h('div.fill-pick',

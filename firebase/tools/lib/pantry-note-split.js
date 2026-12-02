@@ -23,6 +23,23 @@ const KNOWN_BRANDS = Object.freeze([
   'Daisy', 'Tillamook', 'Cabot', 'Sargento', 'Borden', 'Horizon', 'Fairlife', 'Silk', 'Blue Diamond', 'Planters',
   'Jif', 'Skippy', 'Smucker\'s', 'Welch\'s', 'Libby\'s', 'Green Giant', 'Birds Eye', 'Ore-Ida', 'Tyson', 'Oscar Mayer',
   'Bob\'s Red Mill', 'Hodgson Mill', 'Stonemill', 'Carlini', 'Specially Selected', 'Simply Nature', 'Great Value Organic',
+  // 2026-12-02 ("clean up my pantry and split out brand"): more US shelf brands, store brands first.
+  'Whole Foods', '365 by Whole Foods Market', '365 Everyday Value', 'Simple Truth Organic', 'Heritage Farm', 'Marketside',
+  "Sam's Choice", 'Freshness Guaranteed', 'O Organics', 'Open Nature', 'Lucerne', 'Favorite Day', "Baker's Corner",
+  'Happy Farms', 'Friendly Farms', 'Millville', 'Hy-Vee', 'H-E-B', 'HEB', 'Publix', 'Wegmans', 'Food Lion', 'Hannaford',
+  'Wild Harvest', "Nature's Promise", 'Full Circle', 'Best Choice',
+  'McCormick Gourmet', 'Frontier', 'Frontier Co-op', 'The Spice House', 'Watkins', 'Burlap & Barrel', 'Spiceology',
+  'Iberia', 'El Guapo', 'Progresso', 'Pacific Foods', 'Imagine', 'College Inn', 'Kitchen Basics', "Wyler's", 'Herb-Ox',
+  'Muir Glen', 'Cento', 'Rotel', 'Ro-Tel', 'Dole', "Van Camp's", 'Ranch Style', 'StarKist', 'Bumble Bee',
+  'Chicken of the Sea', 'Classico', "Newman's Own", 'Colavita', 'Filippo Berio', 'California Olive Ranch', 'Wesson',
+  'LouAna', 'Spectrum', 'King Arthur Baking', 'White Lily', 'Martha White', 'Arrowhead Mills', 'Bisquick', 'Imperial',
+  'Dixie Crystals', 'Sugar In The Raw', 'Splenda', 'Truvia', 'Calumet', 'SAF', 'Nielsen-Massey', 'Nestle Toll House',
+  'Guittard', 'Log Cabin', "Mrs. Butterworth's", 'Pearl Milling Company', 'Eagle Brand', 'Carnation', 'Cool Whip',
+  'Kool-Aid', 'Kerrygold', "Breakstone's", 'Knudsen', 'Organic Valley', 'Almond Breeze', 'Chobani', 'Fage', 'Yoplait',
+  'Dannon', 'Jimmy Dean', 'Johnsonville', 'Hillshire Farm', 'Perdue', 'Smithfield', 'Peter Pan', 'Nutella', 'Sun-Maid',
+  'Rice-A-Roni', 'Near East', 'Ortega', 'La Costeña', 'Herdez', 'Pace', 'Taco Bell', "Sweet Baby Ray's", "Stubb's",
+  'Cholula', 'Valentina', 'Tapatio', 'Texas Pete', 'Grey Poupon', "Gulden's", "Duke's", 'Thai Kitchen', 'Lee Kum Kee',
+  'San-J', 'Mizkan', 'Marukan', 'Maggi', "Patak's", "Amy's", 'Keebler',
 ]);
 
 // ---- the package size (PantryPackage.inNote / noteWithout; parseUnit's weight and volume names) ----

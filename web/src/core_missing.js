@@ -5,3 +5,4 @@ export class RecipeFileImporter { open() { return MISSING; } }
 export function memoryFiles() { return { write() {} }; }
 export const ImportFormats = { label: () => '', tested: () => true };
 export const REFUSAL_MESSAGES = { MISSING: "Import a file isn't in this copy of the website." };
+export function splitPaste() { return { error: "Paste isn't in this copy of the website. Type it in instead." }; }

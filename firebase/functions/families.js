@@ -46,7 +46,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Todd (18:36Z): invite links point at the web app; the old recipe-14bb2.web.app/family/ links still open the app.
 const LINK_BASE = 'https://coquina.classical.coffee/family/';
 // 'boxes' (2026-12-01): each member's family recipe box list (familyBox.js). 'pantry' (2026-12-01): the family pantry.
-const DATA_COLLECTIONS = ['plan', 'grocery', 'pantry', 'mealWishes', 'recipes', 'boxes', 'familyBox', 'familyBoxIndex', 'familyBoxPending'];
+// 'notify' (familyNotify.js): a member's waiting "added to the list" burst. The last one out deletes ALL of them
+// (deleteFamilyData deletes everything under the family, so a collection added later can't be missed); this list is
+// what the tests check against firestore.rules and the functions that write under families/{fid}.
+const DATA_COLLECTIONS = ['plan', 'grocery', 'pantry', 'mealWishes', 'recipes', 'boxes', 'familyBox', 'familyBoxIndex', 'familyBoxPending', 'notify'];
 
 /** 'anyMemberEntitled' (Todd's choice) or 'always' (every family syncs). One switch, mirrored in the app. */
 const FAMILY_SYNC_POLICY = 'anyMemberEntitled';
@@ -493,16 +496,17 @@ const joinFamily = onCall(callOpts, async (request) => {
   return { familyId: result.familyId, name: result.name, alreadyMember: result.alreadyMember, kind: result.kind };
 });
 
-/** Deletes the shared data of a family nobody is in any more (best effort; nobody can read it anyway). */
+/**
+ * Deletes the shared data of a family nobody is in any more: everything under families/{fid}, every subcollection and
+ * whatever is nested in them (recursiveDelete), so nothing is left behind as the family grows new collections. Used by
+ * leaveFamily and deleteAccount (the last member out). Refuses while the family document still exists: it is deleted
+ * first, in the same transaction that takes the last member off.
+ */
 async function deleteFamilyData(fid) {
-  for (const c of DATA_COLLECTIONS) {
-    const docs = await familyRef(fid).collection(c).listDocuments();
-    for (let i = 0; i < docs.length; i += 400) {
-      const batch = db().batch();
-      docs.slice(i, i + 400).forEach((d) => batch.delete(d));
-      await batch.commit();
-    }
-  }
+  if (typeof fid !== 'string' || !fid) throw new Error('family id required');
+  const ref = familyRef(fid);
+  if ((await ref.get()).exists) throw new Error('family still exists');
+  await db().recursiveDelete(ref);
 }
 
 const leaveFamily = onCall(callOpts, async (request) => {
@@ -641,6 +645,6 @@ module.exports = {
   familyInviteTo, decideFamilyInviteTo, deliverFamilyInvite, MAX_INVITES_PER_FAMILY,
   familyOwner, ownerAfterLeaving, advancedOffUids, decideMemberAdvanced, ownerSwitchedOff,
   cleanName, makeCode, decideFamilyJoin, decideLeave, memberEntitled, familyEntitled,
-  familiesOf, afterLeaving, pickFamily, decideSwitch, isFriends, askedKind, friendGroupsOf,
+  familiesOf, afterLeaving, pickFamily, decideSwitch, isFriends, askedKind, friendGroupsOf, deleteFamilyData, DATA_COLLECTIONS,
   FRIENDS, MAX_FRIEND_GROUPS, MAX_FAMILY, MAX_FAMILIES_PER_PERSON, INVITE_DAYS, FAMILY_SYNC_POLICY, LINK_BASE, NEEDS_PACK_TO_START,
 };

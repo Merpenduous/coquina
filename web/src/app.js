@@ -6,17 +6,20 @@ import { browserBanner, maybeFirstNotice } from './views/browser_saving.js';
 import { watchUser, signInGoogle, signInApple, appleEnabled, isEmulator, familyEnabled } from './firebase.js';
 import { renderBox } from './views/box.js';
 import { renderRecipe } from './views/recipe.js';
+import { renderAdapt } from './views/adapt.js';
 import { renderPlan } from './views/plan.js';
 import { renderGrocery } from './views/grocery.js';
 import { renderCookbook, refreshCookbook } from './views/cookbook.js';
 import { renderAccount, LEGAL } from './views/account.js';
-import { renderAdd } from './views/add.js';
+import { renderAdd, refreshAdd } from './views/add.js';
 import { renderPantry } from './views/pantry.js';
 import { renderFamily } from './views/family.js';
 import { renderGroups, renderGroupRecipes } from './views/groups.js';
 import { renderFamilyBox } from './views/family_box.js';
 import { renderFriendGroup, renderFriendGroupPage } from './views/friends.js';
 import { renderCollection } from './views/collection.js';
+import { renderRate } from './views/rate.js';
+import { renderTidy } from './views/tidy.js';
 import { boxHome } from './views/box_pills.js';
 import { openFeedback } from './views/feedback.js';
 
@@ -156,18 +159,20 @@ function render(fromData = false) {
   const r = route();
   if (fromData === true && location.hash === lastRoute && (r.name === 'add' || r.name === 'cookbook') && root.querySelector('#main')) {
     if (r.name === 'cookbook') refreshCookbook(); // redraw the cover and pages (family name, plan) and leave the form be
+    if (r.name === 'add') refreshAdd(); // the family and groups arrived: "Adding to" can name them now
     return;
   }
   const main = h('main.page', { id: 'main' });
   const views = {
     box: () => renderBox(main),
     recipe: () => renderRecipe(main, r.arg),
+    adapt: () => renderAdapt(main, r.arg),
     plan: () => renderPlan(main),
     grocery: () => renderGrocery(main),
     pantry: () => renderPantry(main),
     cookbook: () => renderCookbook(main, r.params),
     account: () => renderAccount(main),
-    add: () => renderAdd(main),
+    add: () => renderAdd(main, r.params),
     family: () => (familyEnabled ? renderFamily(main, r.arg) : renderGroups(main)),
     groups: () => renderGroups(main, r.arg, r.rest),
     familybox: () => renderFamilyBox(main, r.arg),
@@ -175,10 +180,12 @@ function render(fromData = false) {
     friendgroup: () => renderFriendGroupPage(main, r.arg),
     grouprecipes: () => renderGroupRecipes(main, r.arg),
     collection: () => renderCollection(main),
+    rate: () => renderRate(main),
+    tidy: () => renderTidy(main, r.arg, r.params),
   };
   (views[r.name] || views.box)();
   const here = location.hash;
-  const tab = r.name === 'recipe' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' || r.name === 'collection' || r.name === 'grouprecipes' ? 'box' : r.name === 'family' || r.name === 'friendgroup' ? 'groups' : r.name;
+  const tab = r.name === 'recipe' || r.name === 'adapt' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' || r.name === 'collection' || r.name === 'grouprecipes' || r.name === 'rate' || r.name === 'tidy' ? 'box' : r.name === 'family' || r.name === 'friendgroup' ? 'groups' : r.name;
   keepFocus(() => clear(root, shell(main, tab)));
   if (state.browserSaving) maybeFirstNotice();
   if (here !== lastRoute) {

@@ -1,5 +1,5 @@
 # Runs ONE command as the coquina-deployer service account (project recipe-14bb2 only).
-#   powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 firebase deploy --only functions --project recipe-14bb2
+#   powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 firebase deploy --only functions --project recipe-14bb2
 # The key is decrypted from the DPAPI store (coquina-deployer, this Windows user only) into a temp file that only the
 # child command sees through GOOGLE_APPLICATION_CREDENTIALS, and the temp file is deleted afterwards. Never prints the key.
 # Refuses any command line that mentions another project id.

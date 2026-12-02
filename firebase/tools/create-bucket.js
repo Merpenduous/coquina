@@ -1,6 +1,6 @@
 // Todd 2026-11-24 03:54:57Z: "turn on photo backup in us-central1". recipe-14bb2 only; creates the default Firebase Storage bucket.
 const path = require('path');
-const { GoogleAuth } = require(path.join('D:/VS_Claude/BluegrassDigital/Recipe/Claude/firebase/functions/node_modules/google-auth-library'));
+const { GoogleAuth } = require(path.join(__dirname, '..', 'functions', 'node_modules', 'google-auth-library'));
 const P = 'recipe-14bb2', sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   const c = await new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] }).getClient();

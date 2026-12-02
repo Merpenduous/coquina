@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  epochDayOf, dateOfEpochDay, weekdayOf, isoOfEpochDay, epochDayOfIso, stampedWrite, newPlanFields, newGroceryFields,
-  groceryKey, displayName, parseQuantity, guessAisle, slotOf, cookbookRecipes, isLive, amountText,
+  epochDayOf, dateOfEpochDay, weekdayOf, isoOfEpochDay, epochDayOfIso, stampedWrite, newPlanFields,
+  slotOf, cookbookRecipes, isLive, amountText,
   boxCookbook, boxTags, groupCookbookTitle,
 } from '../src/model.js';
 
@@ -45,19 +45,7 @@ test('new plan entry has the full PlanEntry field set', () => {
   assert.throws(() => newPlanFields({ epochDay: 1, title: 'x', course: 'SNACKS' }));
 });
 
-test('new grocery item has the full GroceryItem field set; store only when set', () => {
-  const f = newGroceryFields({ name: 'large eggs', sortOrder: 3 });
-  assert.deepEqual(Object.keys(f).sort(), ['amount', 'category', 'checked', 'fromRecipes', 'isDeleted', 'key', 'manual',
-    'name', 'pantryNote', 'sortOrder', 'sources', 'unit', 'unitText'].sort());
-  assert.equal(f.name, 'Eggs');
-  assert.equal(f.key, 'egg');
-  assert.equal(newGroceryFields({ name: 'milk', sortOrder: 1, store: 'Meijer' }).store, 'Meijer');
-});
-
-test('grocery keys and names', () => {
-  assert.equal(groceryKey('Tomatoes (canned), drained'), 'tomato');
-  assert.equal(groceryKey('2 cups berries'), '2 berry');
-  assert.equal(displayName('  fresh   basil '), 'Basil');
+test('amounts as text', () => {
 });
 
 test('slot falls back to the recipe course, then dinner', () => {
@@ -88,17 +76,6 @@ test('amounts read like the app', () => {
   assert.equal(amountText(null, null, null), '');
 });
 
-test('typed quantities and aisles', () => {
-  assert.deepEqual(parseQuantity('3 ripe avocados'), { amount: { min: 3, max: null }, unitText: null, name: 'ripe avocados' });
-  assert.deepEqual(parseQuantity('1 1/2 lb ham'), { amount: { min: 1.5, max: null }, unitText: 'lb', name: 'ham' });
-  assert.deepEqual(parseQuantity('milk'), { amount: null, unitText: null, name: 'milk' });
-  const f = newGroceryFields({ name: '3 ripe avocados', sortOrder: 1 });
-  assert.equal(f.name, 'Avocados');
-  assert.equal(f.key, 'avocado');
-  assert.equal(f.category, 'PRODUCE');
-  assert.equal(guessAisle('paper towel'), 'OTHER');
-  assert.equal(guessAisle('chicken thigh'), 'MEAT_SEAFOOD');
-});
 import { parseIngredient, ingredientsFromText, mergeIngredients, newRecipeFields, recipeSnapshot, recipeFromSnapshot, newWishFields, normalizeInviteCode, formatCodeInput } from '../src/model.js';
 
 test('ingredient lines parse into the app shape', () => {

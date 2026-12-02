@@ -10,9 +10,10 @@ import { h, add, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
 import { call, renameFamily } from '../firebase.js';
 import { familyOwner, invitablePeople } from '../model.js';
-import { memberRecipeCountText } from '../family_box.js';
+import { memberTable } from './members.js';
 import { renderFamilyBox, familyBoxCount, copyAllFamilyRecipes, watchBoxOf, boxMemberCounts } from './family_box.js';
 import { inviteInAppSection } from './groups.js';
+import { designateOwnerButton } from './owner_transfer.js';
 
 const invites = new Map(); // fid -> {code, expiresAt}
 
@@ -77,21 +78,22 @@ function manage(fid, g) {
         },
       }, invites.has(fid) ? 'Make a new invite' : 'Make an invite'),
       inviteBox,
-      // As in a family, only the one who started it invites inside Coquina (familyInviteTo / inviteByEmail).
+      // As in a family, only the owner (who started it, or whom they named) invites inside Coquina (familyInviteTo / inviteByEmail).
       iOwn ? inviteInAppSection({
         people: invitablePeople([...(state.groups?.values() || [])], null, g.memberUids || [], uid()),
         inviteOne: (toUid) => call('familyInviteTo', { familyId: fid, toUid }),
         inviteEmail: (email) => call('inviteByEmail', { family: true, familyId: fid, email }),
         note: 'They see the invite on their Groups page, here or in the app, with Join or No thanks.',
-      }) : h('p.muted.small', 'Only the person who started the group can invite people inside Coquina. Anyone can share a code.')),
+      }) : h('p.muted.small', "Only the group's owner can invite people inside Coquina. Anyone can share a code.")),
     h('section.panel',
       h('h2', `Members (${members.length})`),
-      h('ul.members', members.map((m) => h('li',
-        h('span.avatar', (m.name || '?')[0].toUpperCase()),
-        h('span.member-name', m.name || 'Member', m.id === uid() ? h('span.muted', ' (you)') : null,
-          m.id === owner ? h('span.muted', ' · started it') : null),
-        counts ? h('span.muted.small', memberRecipeCountText(counts.get(m.id) || 0)) : null,
-        iOwn && m.id !== uid() ? h('button.btn.ghost.small', { onclick: () => removeMember(fid, m) }, 'Remove') : null)))),
+      // Todd (2026-12-02): the recipes each member added, in one column every member lines up in.
+      memberTable(members.map((m) => ({
+        id: m.id, name: m.name,
+        badges: [m.id === uid() ? '(you)' : null, m.id === owner ? '· owner' : null],
+        actions: [m.id === owner ? designateOwnerButton({ kind: 'friends', groupId: fid, members, ownerUid: owner, me: uid() }) : null,
+          iOwn && m.id !== uid() ? h('button.btn.ghost.small', { onclick: () => removeMember(fid, m) }, 'Remove') : null],
+      })), counts)),
     h('section.panel',
       h('h2', 'Leave the group'),
       h('p.muted', 'Your own recipes stay in My box. You can be invited back any time.'),
