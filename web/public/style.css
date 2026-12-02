@@ -446,7 +446,7 @@ body.offline .top::after { content: 'Offline: changes are saved here and sync wh
 .members li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
 .members li:last-child { border-bottom: 0; }
 .members li .btn { margin-left: auto; }
-.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--on-accent-soft); display: grid; place-items: center; font-weight: 800; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--on-accent-soft); display: grid; place-items: center; font-weight: 800; flex: none; }
 .wishes { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
 .wish-by { color: var(--muted); font-size: 12px; }
 .side-item.wish { background: var(--breakfast); }

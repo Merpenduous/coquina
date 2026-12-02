@@ -20,6 +20,7 @@ import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { addFieldsToFamily, sharedMarksNow } from './family_box.js';
 import { copiedFields, sharedCountsByOwner, memberRecipeCountText, withMarks, groupMarkKey, marksFrom, marksEmpty } from '../family_box.js';
 import { renderBoxFinder } from './box_finder.js';
+import { designateOwnerButton } from './owner_transfer.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, recipesLoaded: false, unsub: null };
 
@@ -295,12 +296,13 @@ function renderGroup(main, gid) {
       h('ul.members', members.map((m) => h('li',
         h('span.avatar', (m.name || '?')[0].toUpperCase()),
         h('span', m.name || 'Member', m.role === 'owner' ? h('span.muted', ' · runs the group') : null, m.id === uid() ? h('span.muted', ' (you)') : null),
-        counts ? h('span.muted.small', memberRecipeCountText(counts.get(m.id) || 0)) : null)))),
+        counts ? h('span.muted.small', memberRecipeCountText(counts.get(m.id) || 0)) : null,
+        m.id === g.ownerUid ? designateOwnerButton({ kind: 'class', groupId: g.id, members, ownerUid: g.ownerUid, me: uid() }) : null)))),
     h('section.panel',
       owner
         ? (members.length <= 1
           ? h('button.btn.ghost.danger-text', { onclick: () => removeGroup(g) }, 'Delete this group')
-          : h('p.muted', 'You run this group, so it stays while others are in it. Members can leave any time.'))
+          : h('p.muted', 'You run this group, so it stays while others are in it. Members can leave any time. To leave it yourself, use Designate owner next to your name first.'))
         : h('button.btn.ghost.danger-text', { onclick: () => leave(g) }, `Leave ${g.name || 'the group'}`)));
 }
 

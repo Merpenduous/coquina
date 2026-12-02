@@ -9,6 +9,7 @@ import { h, add, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
 import { renderGroups, inviteInAppSection } from './groups.js';
 import { copyAllFamilyRecipes, familyBoxCount, boxMemberCounts } from './family_box.js';
+import { designateOwnerButton } from './owner_transfer.js';
 import { memberRecipeCountText } from '../family_box.js';
 import { call, renameFamily, createDoc, shareRecipe, photoUrlOf } from '../firebase.js';
 import { normalizeInviteCode, todayEpochDay, newPlanFields, newGroceryFields, recipeSnapshot, familyOwner, invitablePeople } from '../model.js';
@@ -132,6 +133,7 @@ export function renderFamily(main, codeFromLink) {
           m.id === owner ? h('span.muted', ' · owner') : null,
           !iOwn && offUids.includes(m.id) && m.id !== owner ? h('span.muted', ' · advanced features off') : null),
         counts ? h('span.muted.small', memberRecipeCountText(counts.get(m.id) || 0)) : null,
+        m.id === owner ? designateOwnerButton({ kind: 'family', groupId: fid, members, ownerUid: owner, me: uid() }) : null,
         iOwn && m.id !== uid() ? h('label.member-switch', { title: 'Advanced features for this person' },
           h('span.muted.small', 'Advanced'),
           h('input', { type: 'checkbox', role: 'switch', checked: !offUids.includes(m.id),
