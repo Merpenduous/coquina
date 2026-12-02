@@ -748,6 +748,7 @@ input.switch:checked::after { transform: translateX(20px); }
 .compare-col ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; line-height: 1.4; }
 .compare-col li strong { color: var(--accent); }
 .compare-col li.section { color: var(--accent); font-weight: 700; font-size: 13px; }
+.std-lines, .std-changes { list-style: none; padding: 0; }
 .std-lines { display: grid; gap: 6px; margin: 8px 0; }
 .std-lines li { display: grid; }
 .std-changes { margin: 0 0 10px; }
