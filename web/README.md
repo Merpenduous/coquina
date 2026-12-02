@@ -92,6 +92,16 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
 - Pantry: the search moved out of the header into the body, as on Recipes.
 - Account > Recipe box on startup gains **Last used** (the default): the three pages open where you left off.
 
+## Added 2026-12-02: Plan quick add, Open recipe from the plan
+- Double-click a day (or its **+ Add**, always shown on touch screens): a search box. Typing searches recipe names; the
+  first row is always `Add "<typed text>" to <day>` (a meal with no recipe: kind NOTE with that name); Breakfast / Lunch /
+  Dinner pick the meal (the one double-clicked, else Dinner); a recipe goes on that day; Leftovers is still there.
+  Your own plan searches My box; the family's searches the family box and My box (`quick_add.js`, the app's core
+  `plan/quickAdd.ts` written out until coquina-core.ref passes it; same test cases).
+- A planned meal's menu has **Open recipe** (the app could, the website couldn't): your own recipe's page, the family
+  box's page for a family-box recipe, or `#/planned/<id>` for another member's recipe on the family plan (its snapshot,
+  with Save a copy to My box, as the app's family recipe page).
+
 ## The data contract (do not drift from the app)
 Writes follow the phone's sync exactly (`coquina_flutter/lib/services/sync/firestore_field_sync.dart`): one
 transaction per document, each changed field stamped in `_ts`, `set(..., {merge: true})`, deletes as `isDeleted:

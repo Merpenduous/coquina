@@ -214,7 +214,7 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .day.over { background: var(--accent-soft); outline: 2px dashed var(--accent); outline-offset: -3px; }
 .day-head { display: flex; justify-content: space-between; align-items: center; }
 .day-head .num { font-weight: 800; font-size: 14px; }
-.day .add { opacity: 0; background: none; border: 0; cursor: pointer; font-size: 18px; color: var(--accent); width: 28px; height: 28px; border-radius: 50%; }
+.day .add { opacity: 0; background: none; border: 0; cursor: pointer; font-size: 13px; font-weight: 800; color: var(--accent); height: 26px; padding: 0 8px; border-radius: 999px; white-space: nowrap; }
 .day:hover .add, .day .add:focus-visible { opacity: 1; }
 .day .add:hover { background: var(--accent-soft); }
 @media (hover: none) { .day .add { opacity: 1; } }
@@ -395,6 +395,12 @@ label.btn { justify-self: start; margin-top: 6px; }
 .course-btn.on { border-color: var(--ink); }
 .course-btn:hover { filter: brightness(.96); }
 .pop-remove { margin-left: 2px; }
+/* Plan (2026-12-02): Open recipe from a planned meal; the quick add's first row and the family box tag. */
+.pop-open { text-decoration: none; white-space: nowrap; }
+.course-pop { flex-wrap: wrap; max-width: calc(100vw - 16px); }
+.quick-add .quick-slots { margin: 0; }
+.quick-list .quick-name { font-weight: 800; color: var(--accent); }
+.quick-from { margin-left: 6px; }
 
 /* wide dialogs, add-recipe form, scaler, cook mode */
 dialog.sheet.wide { width: min(860px, calc(100% - 24px)); }

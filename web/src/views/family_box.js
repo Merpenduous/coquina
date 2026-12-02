@@ -711,6 +711,28 @@ export async function familyBoxRecipes(groupId = null, onProgress) {
   return out;
 }
 
+/** The current family's box as {id, title} (the plan's quick add searches it), watching its index while asked;
+ *  [] until it has loaded. */
+export function familyBoxTitles() {
+  useBox(null);
+  watch(cur.fid);
+  if (!cur.fid || watching.fid !== cur.fid) return [];
+  return familyBoxItems(watching.parts, cur.doc).map((x) => ({ id: x.key, title: x.entry?.t || '' }));
+}
+
+/** Whether recipe [id] is in the current family's box (the plan opens it there). */
+export function inFamilyBox(id) {
+  return familyBoxTitles().some((x) => x.id === id);
+}
+
+/** One recipe of the current family's box, whole (familyBoxRecipe), with its id there; null when it can't be read. */
+export async function familyBoxRecipe(id) {
+  const fid = state.familyId;
+  if (!fid) return null;
+  const d = await call('familyBoxRecipe', { familyId: fid, id, photo: false });
+  return d?.recipe ? { ...d.recipe, id, photoRef: null, ...(d.tidy ? { tidy: d.tidy } : {}) } : null;
+}
+
 /** Starts reading a box's titles without showing it (the friend group page asks how many before Leave). */
 export function watchBoxOf(groupId = null) {
   useBox(groupId);
