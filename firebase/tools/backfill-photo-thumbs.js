@@ -7,9 +7,9 @@
 // many lack a thumbnail). Never prints object names, uids or family ids.
 //
 //   Dry run, REAL project (Admin SDK + Application Default Credentials, i.e. the coquina-deployer key via with-deployer):
-//     powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 node tools/backfill-photo-thumbs.js --project recipe-14bb2
+//     powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 node tools/backfill-photo-thumbs.js --project recipe-14bb2
 //   Write the missing thumbnails:
-//     powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 node tools/backfill-photo-thumbs.js --project recipe-14bb2 --write --confirm recipe-14bb2
+//     powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 node tools/backfill-photo-thumbs.js --project recipe-14bb2 --write --confirm recipe-14bb2
 //   One half only: add --prefix users/ (or families/). Emulator: --project demo-coquina --emulator [host:port].
 //
 // --write makes them with the trigger's own code (functions/lib/photoThumbs.js), 4 at a time: the same names, sizes,

@@ -15,9 +15,9 @@
 // Todd sets config/tombstonePurge {enabled: true}, after the app's OTA with the 90-day re-read is out).
 //
 //   Dry run, REAL project (Admin SDK + Application Default Credentials, i.e. the coquina-deployer key via with-deployer):
-//     powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 node tools/scrub-tombstones.js --project recipe-14bb2
+//     powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 node tools/scrub-tombstones.js --project recipe-14bb2
 //   Apply (writes):
-//     powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 node tools/scrub-tombstones.js --project recipe-14bb2 --apply --confirm recipe-14bb2
+//     powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 node tools/scrub-tombstones.js --project recipe-14bb2 --apply --confirm recipe-14bb2
 //   Emulator (no credentials):
 //     node tools/scrub-tombstones.js --project demo-coquina --emulator 127.0.0.1:8080 [--apply --confirm demo-coquina]
 //
