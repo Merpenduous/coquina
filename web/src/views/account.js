@@ -12,7 +12,7 @@ import { browserSavingPanel } from './browser_saving.js';
 import { exportPanel } from './export_panel.js';
 import { LOCAL_SEGMENTS, clearLocal } from '../localstore.js';
 import { unitSystem, setUnitSystem } from '../recipe_page.js';
-import { blockedPanel } from './safety.js';
+import { blockedPeoplePanel } from '../safety.js';
 import { yourFeedbackPanel } from './your_feedback.js';
 
 // getQuota's answer for the signed-in person (Todd, 2026-11-30: the same count as the app's Settings > Your actions).
@@ -148,9 +148,8 @@ export function renderAccount(main) {
     experiencePanel(u),
     unitsPanel(),
     advancedPanel(u),
-    // The app's Settings > Blocked people and Your feedback (P85). One Blocked people list: views/safety.js and
-    // ../safety.js both follow users/{uid}/blocked live, so an Unblock here also shows on the recipe pages.
-    blockedPanel(u.uid),
+    // The app's Settings > Blocked people and Your feedback (P85). One block list for the whole site (block_list.js).
+    blockedPeoplePanel(),
     yourFeedbackPanel(u.uid),
     h('section.panel',
       h('h2', 'Privacy'),

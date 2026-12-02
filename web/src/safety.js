@@ -1,30 +1,23 @@
 // Report and Block (the app's safetyUi.tsx and services/safetyRemote.ts, with core safety/safety.ts for the words, the
 // reasons and the report's fields; 1.0.13 store readiness, the same Firestore documents): reports/{id} create-only, and
 // users/{uid}/blocked/{other} {name, at} in the person's own tree. A blocked person's shared Cooking Class recipes are
-// hidden (groups.js), as the app's GroupsRepository.setBlocked hides them.
+// hidden (groups.js), as the app's GroupsRepository.setBlocked hides them. The block list itself is block_list.js: ONE
+// list (this module's `blocked`) that the Ideas board (views/safety.js re-exports it) and Account read too.
 import { ContentReports, ReportLimits, ReportReasons, SafetyText } from '@coquina/core-src/safety/safety';
 import { h, toast, dialog, confirmDialog } from './dom.js';
 import { state, changed } from './store.js';
 import { sendReport, watchBlocked, blockPerson, unblockPerson } from './firebase.js';
+import { createBlockList, blockedSummary } from './block_list.js';
 
 export { SafetyText };
 
-const blocked = { uid: null, map: new Map(), unsub: null };
+/** The website's one block list (users/{uid}/blocked); every change redraws the page showing. */
+export const blocked = createBlockList(watchBlocked);
+blocked.onChange(() => changed());
 
 /** uid -> name of everyone the signed-in person blocked (empty until the first read, and while signed out). */
 export function blockedNow() {
-  const me = state.user?.uid ?? null;
-  if (blocked.uid !== me) {
-    blocked.unsub?.();
-    Object.assign(blocked, { uid: me, map: new Map(), unsub: null });
-    if (me) {
-      blocked.unsub = watchBlocked(me, (m) => {
-        if (blocked.uid !== me) return;
-        blocked.map = m;
-        changed();
-      });
-    }
-  }
+  blocked.follow(state.user?.uid ?? null);
   return blocked.map;
 }
 
@@ -77,10 +70,9 @@ export async function confirmBlock(other, name) {
   if (other === me) { toast(SafetyText.notYourself); return false; }
   try {
     await blockPerson(me, other, who.slice(0, 60));
-    // Hidden at once, before the listener catches up (as core Safety.block).
-    blocked.map = new Map([...blockedNow(), [other, who]]);
+    blockedNow();
+    blocked.add(other, who); // hidden at once, before the listener catches up (as core Safety.block)
     toast(SafetyText.blocked);
-    changed();
     return true;
   } catch {
     toast(SafetyText.blockFailed);
@@ -93,10 +85,8 @@ export async function unblock(other) {
   if (!me) return;
   try {
     await unblockPerson(me, other);
-    const next = new Map(blockedNow());
-    next.delete(other);
-    blocked.map = next;
-    changed();
+    blockedNow();
+    blocked.remove(other);
   } catch {
     toast(SafetyText.unblockFailed);
   }
@@ -108,8 +98,7 @@ export function blockedPeoplePanel() {
   const n = m.size;
   return h('section.panel',
     h('h2', 'Blocked people'),
-    h('p.muted', n === 0 ? "You haven't blocked anyone." : n === 1 ? '1 person. Their ideas and shared recipes are hidden.'
-      : `${n} people. Their ideas and shared recipes are hidden.`),
+    h('p.muted', blockedSummary(n)),
     n ? h('ul.plain.blocked-list', [...m].map(([u, name]) => h('li.row.between',
       h('span', String(name || '').trim() || 'Someone'),
       h('button.btn.ghost.small', { type: 'button', onclick: () => unblock(u) }, 'Unblock')))) : null);
