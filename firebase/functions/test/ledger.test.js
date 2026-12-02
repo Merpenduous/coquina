@@ -60,7 +60,12 @@ describe('ledger', () => {
 
   it('kindCosts (getQuota costs) follows config/ai: no override = today, an Adapt switch to Sonnet = 1', () => {
     assert.deepEqual(ledger.kindCosts(null),
-      { simplify: 1, standardize: 1, compare: 1, tidy: 1, adapt: 2, scan: 2, learnformat: 0, scan3: 3 });
+      { simplify: 1, standardize: 1, compare: 1, tidy: 1, adapt: 2, scan: 2, learnformat: 0, organize: 3, filecollections: 3,
+        scan3: 3 });
+    // Todd 2026-12-02: Organize and File these for me per request of up to 20 recipes, the price actionCost charges.
+    assert.equal(ledger.kindCosts(null).organize, ledger.actionCost('organize', JSON.stringify({ recipes: Array(20).fill({}) })));
+    assert.equal(ledger.kindCosts(null).organize, require('../config').ACTION_COSTS.organizePerBatch);
+    assert.equal(ledger.kindCosts(null).filecollections, ledger.actionCost('filecollections', JSON.stringify({ recipes: [{}] })));
     assert.deepEqual(ledger.kindCosts({ off: false, models: {} }), ledger.kindCosts(null));
     const sonnet = ledger.kindCosts({ off: false, models: { adapt: 'claude-sonnet-5-5', scan: 'claude-sonnet-5-5' } });
     assert.equal(sonnet.adapt, 1);
