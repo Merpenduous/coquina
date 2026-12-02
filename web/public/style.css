@@ -590,6 +590,10 @@ a.group-card:hover { border-color: var(--accent); }
 .invites li > span:first-child { flex: 1; min-width: 200px; }
 .invite-in-app { margin-top: 16px; }
 .invite-in-app h3 { margin: 0 0 8px; font-size: 1rem; }
+/* The email box and its button wrap on a phone instead of running past the screen (an input's default width kept
+   it from shrinking). */
+.invite-in-app .addbar { flex-wrap: wrap; }
+.invite-in-app .addbar input { flex: 1 1 12em; min-width: 0; }
 .fill-dates { gap: 12px; }
 .fill-dates label { flex: 1; min-width: 140px; }
 .fill-dates input { width: 100%; min-width: 0; box-sizing: border-box; }
