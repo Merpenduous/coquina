@@ -26,7 +26,8 @@ test('resolve: falls back to My recipes and says why; waits while the boxes load
     { target: targetsOf({ ...b, family: null })[0], fallback: "You're not in a family right now. It goes in My recipes instead." });
   assert.equal(resolveBox('friends:gone', b).fallback, "You're not in that group any more. It goes in My recipes instead.");
   assert.equal(resolveBox('c2', b).fallback, 'Only the teacher adds recipes to Teacher only. It goes in My recipes instead.');
-  assert.deepEqual(resolveBox('family', { family: null, friends: [], classes: [], loaded: false }), { target: null, fallback: null });
+  // waiting, as remembered (2026-12-02: a share opens in the last box you used; test/share_move.test.js)
+  assert.deepEqual(resolveBox('family', { family: null, friends: [], classes: [], loaded: false }), { target: { key: 'family', kind: 'family', label: 'Family' }, fallback: null, waiting: true });
 });
 
 test('after adding, the box page', () => {

@@ -29,8 +29,10 @@ export function sendSummary(sum, move, where = 'the family box') {
   const n = (k, w) => `${k} ${k === 1 ? 'recipe' : 'recipes'} ${w}`;
   if (sum.added > 0) parts.push(n(sum.added, `added to ${where}.`));
   if (sum.updated > 0) parts.push(n(sum.updated, `updated in ${where} (you'd added them before).`));
-  if (sum.pending > 0) parts.push(`${n(sum.pending, "sent to the family's owner for approval.")}${move ? ' They leave your box once approved.' : ''}`);
-  if (move && sum.moved > 0) parts.push(n(sum.moved, 'moved out of your box.'));
+  // Todd (2026-12-02): "moving to family box should move everything": the mover's own part goes along (server
+  // functions/lib/moveCarry.js), so say so.
+  if (sum.pending > 0) parts.push(`${n(sum.pending, "sent to the family's owner for approval.")}${move ? ' They leave your box once approved, with your stars, notes and cook history.' : ''}`);
+  if (move && sum.moved > 0) parts.push(`${n(sum.moved, 'moved out of your box.')} Your stars, notes and cook history went with ${sum.moved === 1 ? 'it' : 'them'}.`);
   if (move && sum.photoKept.length > 0) {
     parts.push(`${n(sum.photoKept.length, 'stayed in your box too')} because their photos are only on a phone. Back them up in the app (Account, Photo backup), then move them again.`);
   }

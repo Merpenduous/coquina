@@ -11,13 +11,28 @@ export function targetsOf(b) {
   ];
 }
 
+/** Pure: the box [key] as remembered from the last visit ([label]: its name then), before the family and groups have
+ *  loaded: the family by its word, a group by that name ("your group" without one). Null for My box or no box. Twin of
+ *  the app's core ImportDestinations.remembered. */
+export function rememberedTarget(key, label = null) {
+  const name = typeof label === 'string' && label.trim() ? label.trim() : 'your group';
+  if (!key || key === 'me') return null;
+  if (key === 'family') return { key, kind: 'family', label: 'Family' };
+  if (key.startsWith('friends:')) return key.length > 'friends:'.length ? { key, kind: 'friends', id: key.slice('friends:'.length), label: name } : null;
+  return { key, kind: 'class', id: key, label: name };
+}
+
 /** Pure: where a recipe asked to go to [wanted] lands: {target, fallback} (fallback = why My box instead, or null).
- *  While the family and groups are still loading, a box not known yet is kept (null target) rather than refused. */
-export function resolveBox(wanted, b) {
+ *  While the family and groups are still loading, a box not known yet is kept as remembered ([label]: its name as last
+ *  shown) with waiting: true, rather than refused (Todd 2026-12-02: a share opens in the last box you used). */
+export function resolveBox(wanted, b, label = null) {
   const all = targetsOf(b);
   const hit = all.find((t) => t.key === (wanted || 'me'));
   if (hit) return { target: hit, fallback: null };
-  if (!b.loaded) return { target: null, fallback: null };
+  if (!b.loaded) {
+    const t = rememberedTarget(wanted, label);
+    return t ? { target: t, fallback: null, waiting: true } : { target: all[0], fallback: null };
+  }
   const cls = b.classes.find((g) => g.id === wanted);
   const why = wanted === 'family' ? "You're not in a family right now."
     : cls ? `Only the teacher adds recipes to ${cls.name}.` : "You're not in that group any more.";
@@ -30,4 +45,12 @@ export function boxHref(t) {
   if (t.kind === 'family') return '#/familybox';
   if (t.kind === 'friends') return `#/friends/${encodeURIComponent(t.id)}`;
   return `#/grouprecipes/${encodeURIComponent(t.id)}`;
+}
+
+/** Pure: the box a new recipe starts on: the one this tab's Recipes screen showed ([session]), else the one shown last
+ *  in this browser ([stored]: {key, label} from an earlier visit, so a link shared in opens there), else My box. */
+export function startingBox(session, stored) {
+  if (typeof session === 'string' && session) return { key: session, label: null };
+  if (stored && typeof stored.key === 'string' && stored.key) return { key: stored.key, label: typeof stored.label === 'string' ? stored.label : null };
+  return { key: 'me', label: null };
 }

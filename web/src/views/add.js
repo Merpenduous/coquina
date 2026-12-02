@@ -10,23 +10,39 @@ import { newId, newRecipeFields, ingredientsFromText, stepsFromText, ingredients
 import { filePanel } from './add_file.js';
 import { importToBox } from './family_box.js';
 import { copyToGroup } from './copy_to.js';
-import { boxesNow, boxHref, resolveBox, shownBox, targetsOf } from '../box_choice.js';
+import { boxesNow, boxHref, resolveBox, startBox, targetsOf } from '../box_choice.js';
+import { handedLink } from '../share_in.js';
 import { photoRow } from './add_photo.js';
 import { snapPanel, setSnapMode } from './add_snap.js';
 
-const ui = { draft: null, busy: false, url: '', dest: 'me', to: null, paste: '' };
+const ui = { draft: null, busy: false, url: '', dest: 'me', destLabel: null, to: null, paste: '', handed: null };
 let destHolder = null;
+/** How long a save made right after the page opened waits for the box it goes to to be listed (the app's BOX_WAIT_MS). */
+const BOX_WAIT_MS = 10000;
 
-/** Where a recipe saved now goes: {target, fallback}; a box still loading reads as My box only once it is known. */
+/** Where a recipe saved now goes: {target, fallback}. While the family and groups are still loading, the box last used
+ *  is kept as remembered (waiting, named as it was last shown) rather than My box (Todd 2026-12-02). */
 export function destination() {
-  const r = resolveBox(ui.dest, boxesNow());
-  return r.target ? r : { target: targetsOf(boxesNow())[0], fallback: null, loading: true };
+  const b = boxesNow();
+  const r = resolveBox(ui.dest, b, ui.destLabel);
+  return { ...r, loading: !b.loaded };
+}
+
+/** The destination once the box it goes to is known (a save right after a share waits up to BOX_WAIT_MS for the family
+ *  and groups); still not there: My box, and why. */
+export async function settledDestination() {
+  for (let w = 0; destination().waiting && w < BOX_WAIT_MS; w += 250) await new Promise((r) => setTimeout(r, 250));
+  const d = destination();
+  if (!d.waiting) return d;
+  return { target: targetsOf(boxesNow())[0], fallback: `${d.target.label} isn't available right now. It goes in My recipes instead.` };
 }
 
 /** "Adding to: <box>" with a picker; redrawn when the family and groups arrive (app.js refreshAdd). */
 function destRow() {
-  const { target, fallback, loading } = destination();
-  const opts = targetsOf(boxesNow());
+  const { target, fallback, loading, waiting } = destination();
+  const listed = targetsOf(boxesNow());
+  // The remembered box, until the family and groups arrive, is a choice too (it is the one chosen).
+  const opts = listed.some((t) => t.key === target.key) ? listed : [...listed, target];
   const sel = h('select.dest-pick', { 'aria-label': 'Add recipes to', onchange: (e) => { ui.dest = e.target.value; refreshAdd(); } },
     opts.map((t) => h('option', { value: t.key, selected: t.key === target.key ? true : null }, t.label)));
   const note = target.kind === 'family' ? "It goes into the family box, not into My box. A member's waits in My box until the family's owner approves it."
@@ -34,7 +50,8 @@ function destRow() {
       : target.kind === 'class' ? `It's shared with ${target.label} as your recipe.` : null;
   return h('div.dest-row',
     h('label.dest', h('strong', 'Adding to: '), opts.length > 1 ? sel : h('span', target.label)),
-    loading ? h('p.muted.small', 'Loading your family and groups…') : null,
+    waiting ? h('p.muted.small', 'The box you last used. Loading your family and groups…')
+      : loading ? h('p.muted.small', 'Loading your family and groups…') : null,
     fallback ? h('p.note.warn', fallback) : null,
     note ? h('p.muted.small', note) : null);
 }
@@ -68,7 +85,7 @@ function saveLabel() {
 /** Saves [fields] (one recipe) where the person is adding to, with [photo] (JPEG bytes) in My box; returns the page to
  *  open after. */
 async function saveTo(fields, photo = null) {
-  const { target, fallback } = destination();
+  const { target, fallback } = await settledDestination();
   if (target.kind === 'family' || target.kind === 'friends') {
     const said = await importToBox([fields], null, target.kind === 'friends' ? target.id : null);
     toast(said, { ms: 8000 });
@@ -192,8 +209,9 @@ function draftForm(main, src) {
  *  (the + menu's choice: that part of the page comes first into view). */
 export function renderAdd(main, params = null) {
   const to = params?.get('to') || null;
-  const wanted = to || shownBox();
-  if (ui.to !== wanted) { ui.to = wanted; ui.dest = wanted; }
+  // The + on a box names it; anything else (a link shared in, a new tab) starts on the box last used.
+  const start = to ? { key: to, label: null } : startBox();
+  if (ui.to !== start.key) { ui.to = start.key; ui.dest = start.key; ui.destLabel = start.label; }
   const from = params?.get('from') || null;
   if (from === 'snap-cookbook' || from === 'snap-handwritten') setSnapMode(from.slice(5));
   const link = h('input', { type: 'url', placeholder: 'https://… a recipe page', value: ui.url, 'aria-label': 'Recipe link', 'data-keep': 'add-url' });
@@ -225,10 +243,7 @@ export function renderAdd(main, params = null) {
       }
     } }, 'Split it up')));
 
-  const linkPanel = h('section.panel.wide', { id: 'add-link' },
-      h('h2', 'From a website'),
-      h('p.muted', 'Paste the link to a recipe page. Coquina reads the recipe from the page and lets you check it before saving.'),
-      h('form.addbar', {
+  const linkForm = h('form.addbar', {
         onsubmit: async (e) => {
           e.preventDefault();
           const v = link.value.trim();
@@ -247,12 +262,16 @@ export function renderAdd(main, params = null) {
             go.disabled = false;
           }
         },
-      }, link, go),
+      }, link, go);
+  const linkPanel = h('section.panel.wide', { id: 'add-link' },
+      h('h2', 'From a website'),
+      h('p.muted', 'Paste the link to a recipe page. Coquina reads the recipe from the page and lets you check it before saving.'),
+      linkForm,
       status);
   const typePanel = h('section.panel.wide',
     h('h2', ui.draft ? 'Check and save' : 'Or type it in'),
     holder);
-  const filePart = filePanel(() => destination());
+  const filePart = filePanel(() => destination(), settledDestination);
   // Snap a cookbook page / Scan a handwritten card (add_snap.js): the answer opens in the form below to check.
   const snapPart = snapPanel((src) => {
     ui.draft = src;
@@ -271,6 +290,20 @@ export function renderAdd(main, params = null) {
     parts[first], ...order.filter((k) => k !== first).map((k) => parts[k]));
   showDraft(ui.draft || {});
   if (!state.loaded.recipes) status.textContent = '';
+  // A recipe shared in (/share, manifest share_target) or an import link (#/add?url=...): its link, read at once, once.
+  const handed = handedLink(params);
+  if (handed && ui.handed !== handed) {
+    ui.handed = handed;
+    history.replaceState(null, '', `#/add?from=link${to ? `&to=${encodeURIComponent(to)}` : ''}`);
+    import('../link_import.js').then(({ firstSharedUrl }) => {
+      const url = firstSharedUrl(handed);
+      if (!url) { status.textContent = "There's no recipe link in what was shared. Paste the recipe below instead."; return; }
+      link.value = url;
+      ui.url = url;
+      ui.draft = null;
+      linkForm.requestSubmit();
+    }).catch(() => { status.textContent = "Couldn't read that link here. Paste it above and press Get recipe."; });
+  }
   if (from) {
     queueMicrotask(() => {
       const el = from === 'link' ? link : from === 'paste' ? pasteBox : from === 'type' ? main.querySelector('#add-type input') : null;

@@ -31,7 +31,7 @@ test('pulledSource: the recipe as a new one of your own, no notes and no phone-o
 
 test('recipeForFamily: the fields without id or stamps, with the backed-up photo', () => {
   const r = recipeForFamily({ id: 'r1', title: 'Soup', _ts: { title: 1 }, photoRef: 'users/u/recipes/r1/a.jpg', rating: 5 });
-  assert.deepEqual(r, { fields: { title: 'Soup', photoRef: 'users/u/recipes/r1/a.jpg', rating: 5 }, photoRef: 'users/u/recipes/r1/a.jpg', move: false });
+  assert.deepEqual(r, { fields: { title: 'Soup', photoRef: 'users/u/recipes/r1/a.jpg', rating: 5 }, photoRef: 'users/u/recipes/r1/a.jpg', move: false, ownId: 'r1' });
 });
 
 test('fingerprint: same recipe written differently matches; same name with other ingredients does not', () => {

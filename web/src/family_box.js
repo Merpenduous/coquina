@@ -40,10 +40,11 @@ export function tileRecipe(item, marks = null) {
   return marks ? withMarks(r, marks) : r;
 }
 
-/** The person's own marks on a shared recipe (stars, ease face, heart) laid over it, as the app's SharedMarkKeys.apply. */
+/** The person's own marks on a shared recipe (stars, ease face, heart) laid over it, as the app's SharedMarkKeys.apply,
+ *  and the cook history they brought with it when they moved it in (2026-12-02). */
 export function withMarks(r, marks) {
   const m = marksFrom(marks);
-  return { ...r, favorite: m.favorite, rating: m.rating ?? r.rating ?? null, easeRating: m.easeRating ?? r.easeRating ?? null };
+  return { ...r, favorite: m.favorite, rating: m.rating ?? r.rating ?? null, easeRating: m.easeRating ?? r.easeRating ?? null, ...cookHistoryOf(m) };
 }
 
 /** The members and how many family recipes each added (null = none yet). */
@@ -124,6 +125,8 @@ export function copiedFields(fields, now, { tidy, marks } = {}) {
     if (star(marks.easeRating) !== null) out.easeRating = marks.easeRating;
     out.favorite = marks.favorite === true;
     out.notes = typeof marks.notes === 'string' ? marks.notes : '';
+    // The cook history a move into the box brought (2026-12-02) comes back with the copy.
+    Object.assign(out, cookHistoryOf(marksFrom(marks)));
   }
   const t = cleanTidy(tidy === undefined ? f.tidy : tidy);
   if (t) out.tidy = t;
@@ -136,6 +139,9 @@ export function recipeForFamily(r) {
   const fields = {};
   for (const [k, v] of Object.entries(r || {})) if (k !== 'id' && k !== '_ts' && k !== '_m' && k !== '_fromBox' && k !== 'tidy' && v !== undefined) fields[k] = v;
   const out = { fields, photoRef: typeof r.photoRef === 'string' ? r.photoRef : null, move: false };
+  // Its id in My box (2026-12-02): on a Move, the server moves the person's Rate answers on it along with their marks
+  // and cook history (functions/lib/moveCarry.js). An Add ignores it.
+  if (r && typeof r.id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(r.id) && !r._fromBox) out.ownId = r.id;
   // A copy from another family or friend group box (2026-12-01): the server brings that box's photo along.
   if (r && r._fromBox) out.fromBox = r._fromBox;
   const tidy = cleanTidy(r && r.tidy);
@@ -170,14 +176,31 @@ export const NO_MARKS = Object.freeze({ rating: null, easeRating: null, favorite
 
 const star = (v) => (Number.isInteger(v) && v >= 1 && v <= 5 ? v : null);
 
-/** A sharedMarks doc as marks (anything unusable reads as no mark). */
+const count = (v) => (Number.isFinite(v) && v > 0 ? Math.trunc(v) : 0);
+
+/** The cook history on marks (cookedCount, and the make-time pair), only what is there: {} for none. The server puts it
+ *  there when a recipe is moved into the box (functions/lib/moveCarry.js); the app's SharedMarkKeys.from reads it too. */
+export function cookHistoryOf(m) {
+  const out = {};
+  if (count(m && m.cookedCount) > 0) out.cookedCount = count(m.cookedCount);
+  if (count(m && m.makeSecondsTotal) > 0 && count(m && m.makeTimedCount) > 0) {
+    out.makeSecondsTotal = count(m.makeSecondsTotal);
+    out.makeTimedCount = count(m.makeTimedCount);
+  }
+  return out;
+}
+
+/** A sharedMarks doc as marks (anything unusable reads as no mark). Notes up to the rules' 100000 characters (a moved
+ *  recipe's notes come whole); the cook history a move brought, when there. */
 export function marksFrom(o) {
   if (!o || typeof o !== 'object') return NO_MARKS;
   return { rating: star(o.rating), easeRating: star(o.easeRating), favorite: o.favorite === true,
-    notes: typeof o.notes === 'string' ? o.notes.slice(0, 4000) : '' };
+    notes: typeof o.notes === 'string' ? o.notes.slice(0, 100000) : '', ...cookHistoryOf(o) };
 }
 
-export const marksEmpty = (m) => m.rating === null && m.easeRating === null && !m.favorite && !String(m.notes || '').trim();
+/** Nothing left to keep: no stars, face, heart or notes, and no cook history (the doc may go). */
+export const marksEmpty = (m) => m.rating === null && m.easeRating === null && !m.favorite && !String(m.notes || '').trim()
+  && !count(m.cookedCount) && !count(m.makeTimedCount);
 
 /** boxMarks' answer as rows: [{uid, name, rating, easeRating, favorite}] (an empty list for anything else). */
 export function othersFrom(d) {
