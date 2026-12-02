@@ -9,7 +9,7 @@ import {
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
   collection, doc, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
-  deleteField, arrayRemove, CACHE_SIZE_UNLIMITED,
+  deleteField, arrayRemove, CACHE_SIZE_UNLIMITED, documentId,
 } from 'firebase/firestore';
 import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, writeCursor } from './delta.js';
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
@@ -541,6 +541,15 @@ export function saveSharedMark(uid, key, m) {
   const ref = doc(db, `users/${uid}/sharedMarks/${key}`);
   if (!m) return deleteDocHard(ref);
   return setDoc(ref, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, at: Date.now() });
+}
+
+// ------------------------------------------------------------------ Rate's answers (2026-12-02, read only)
+
+/** The app's Rate answers from sinceId on, live (users/{uid}/foodCourt/{yyyy-mm-dd}, the person's own; the website only
+ *  reads them, for Plan my meals' "Include Sounds good recipes"). [onDays] gets [[dayId, data]] ([] on failure). */
+export function watchFoodCourt(uid, sinceId, onDays) {
+  return onSnapshot(query(collection(db, `users/${uid}/foodCourt`), where(documentId(), '>=', sinceId)),
+    (snap) => onDays(snap.docs.map((d) => [d.id, d.data()])), () => onDays([]));
 }
 
 // ------------------------------------------------------------------ Cooking Class votes (2026-12-01)
