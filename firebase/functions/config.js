@@ -9,8 +9,6 @@ const AI_LIMITS = Object.freeze({
   /** All free (not Plus) helps together per calendar month (UTC), app-wide: what free people can cost in total
    *  (~1.4-3.5c each on Opus 5.5, so about $5-10 a month at most). Plus / family never count against it. */
   freeGlobalPerMonth: 300,
-  /** AI helps per person per calendar month (UTC) with a Play Plus subscription. */
-  plusPerMonth: 300,
   /** Todd's change (2026-11-30, "remove the monthly limit for family"): family allowlist accounts have NO per-person
    *  monthly cap (null = none). Their daily cap (plusPerDay), the app-wide count (globalPerMonth) and the
    *  monthlySpendDollars ceiling still apply, so the bill stays bounded. */
@@ -226,7 +224,6 @@ const AI_KINDS = Object.freeze(['simplify',
 const PATHS = Object.freeze({
   usageCollection: 'usage',
   familyAllowlist: 'config/familyAllowlist',
-  playEntitlement: (uid) => `users/${uid}/entitlements/play`,
   /** Phase 8: the person's action ledger (server writes only; the owner reads it). */
   actions: (uid) => `users/${uid}/entitlements/actions`,
   /** Phase 8: one doc per store transaction (webhook idempotency). No client access. */

@@ -4,7 +4,7 @@
 // Tests run against the emulators as project demo-coquina.
 //
 //   aiRequest({kind, payload, requestId?})  -> {ok:true, text, remaining}  |  {ok:false, reason, message, remaining, resetsOn}
-//   getQuota()                  -> {used, limit, remaining, plus, source: 'family'|'play'|null, resetsOn}
+//   getQuota()                  -> {used, limit, remaining, plus, source: 'family'|null, resetsOn}
 //   deleteAccount()             -> {ok:true, deleted:{...counts}}  (all the caller's cloud data, then the Auth user)
 //
 // All need a signed-in user. App Check is NOT enforced on any callable (AI_ENFORCE_APP_CHECK = false in config.js,
@@ -667,7 +667,7 @@ async function quotaFor(request) {
   }
   // No daily cap (null since 2026-12-01): usedToday/dailyLimit go as null, which the app reads as "no daily numbers".
   return { used, limit, remaining: Math.max(0, limit - used), plus,
-    // "family" | "play" | null: the app's PlusEntitlementService maps this to AiQuota.plusSource.
+    // "family" | "none": the app maps this to AiQuota.plusSource (no Play subscription since 2026-12-02).
     source: String(source).toLowerCase(),
     resetsOn, usedToday: dailyLimit == null ? null : Math.max(u.day, id.day), dailyLimit, ledger: true, balance };
 }
