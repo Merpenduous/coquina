@@ -2,10 +2,12 @@
 // the app's 5-bar gauge per container (bars from the amount left; a bar sets that many fifths) or a can count with − and
 // +; the pencil opens everything else (method, rename, category, size, containers, delete). The herb and spice starter
 // for an empty pantry. The logic is the app's (pantry_core.js, a chunk loaded on first visit; pantry_containers.js).
-// Documents: users/{uid}/pantry, always the person's own (as on the phone), in the app's sync format through
-// pushFields, so a person without a pack saves them in this browser.
+// Documents: users/{uid}/pantry, the person's own, in the app's sync format through pushFields, so a person without a
+// pack saves them in this browser. Family pantry (Todd, 2026-12-01: "family should share a pantry (you should switch
+// between 'Me' and 'Family' in pantry)"): while plan and list are the family's, Me | Family at the top picks
+// families/{fid}/pantry instead (same documents; remembered in this browser), and everything here works on that one.
 import { h, add, toast, dialog } from '../dom.js';
-import { state, uid, space, hiddenFeatures } from '../store.js';
+import { state, uid, space, hiddenFeatures, pantrySide, setPantrySide, pantryOwner, pantryDocs, inFamilySpace } from '../store.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId, newGroceryFields } from '../model.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
@@ -22,7 +24,7 @@ export function renderPantry(main) {
       .catch(() => toast("Couldn't open the pantry. Reload the page and try again."));
     return;
   }
-  const items = [...state.pantry.values()].filter((d) => d.name).map(core.asPantryItem);
+  const items = [...pantryDocs().values()].filter((d) => d.name).map(core.asPantryItem);
   const order = sortOrder();
   const az = order === 'az';
   const byBrand = order === 'brand';
@@ -36,7 +38,9 @@ export function renderPantry(main) {
   sel.setOrder(az ? azList.map((i) => i.id) : byBrand ? brandGroups.flatMap(([, list]) => list.map((i) => i.id)) : view.groups.flatMap(([, list]) => list.map((i) => i.id)));
   const nothing = az ? !azList.length : byBrand ? !brandGroups.length : !view.groups.length;
 
+  const family = pantrySide() === 'family';
   add(main, h('div.pantry-page',
+    sideSwitch(),
     // Todd (2026-12-01): no page title and no explainer line; the highlighted nav says where you are.
     h('div.page-head',
       h('div.tools',
@@ -48,8 +52,9 @@ export function renderPantry(main) {
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
         items.length ? h('button.btn.ghost', { onclick: () => fixCategories(items) }, core.FixCategoriesWords.menu) : null,
         items.length && starterOn ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
-    starterOn && (!items.length || ui.starterOpen) ? starterPanel(items) : null,
-    !items.length && !starterOn ? h('div.empty', 'Your pantry is empty. Add what is in your kitchen with + Add.') : null,
+    !items.length && family ? familyEmpty() : null,
+    starterOn && ((!items.length && !family) || ui.starterOpen) ? starterPanel(items) : null,
+    !items.length && !family && !starterOn ? h('div.empty', 'Your pantry is empty. Add what is in your kitchen with + Add.') : null,
     items.length && !nothing ? selectionBar(items) : null,
     // Todd (2026-12-01): "category, then boxes that fill in a grid left to right, top to bottom, then next category";
     // A-Z is one grid with no headings. Every card is the same size (style.css .pantry-grid).
@@ -89,14 +94,92 @@ function sortSwitch(order) {
 }
 
 const rerender = () => dispatchEvent(new HashChangeEvent('hashchange'));
+
+/** Me | Family (pills, as the Plan and List toggle), only while there is a family pantry. It changes only which pantry
+ * this browser shows; the account's current family stays as it is. */
+function sideSwitch() {
+  if (!inFamilySpace()) return null;
+  const side = pantrySide();
+  const name = state.family?.name || 'Family';
+  const go = (v) => {
+    if (v === side) return;
+    ui.q = '';
+    sel.clear();
+    setPantrySide(v);
+    rerender();
+  };
+  return h('div.chips.family-toggle', { role: 'group', 'aria-label': 'Whose pantry' },
+    h(`button.chip${side === 'me' ? '.on' : ''}`, { 'aria-pressed': String(side === 'me'), onclick: () => go('me') }, 'Me'),
+    h(`button.chip${side === 'family' ? '.on' : ''}`, { 'aria-pressed': String(side === 'family'), onclick: () => go('family') }, name));
+}
+
+/** The same (trimmed, any case) name is the same item, as the Add dialog's duplicate check. */
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+/** A document's own fields (no id, stamps or tombstone), to write as a new document elsewhere. */
+function ownFields(d) {
+  const out = {};
+  for (const [k, v] of Object.entries(d)) if (k !== 'id' && k !== 'isDeleted' && !k.startsWith('_')) out[k] = v;
+  return out;
+}
+
+/** An empty family pantry: start from a copy of yours (with a confirm), or add with + Add. */
+function familyEmpty() {
+  const mine = [...state.pantry.values()].filter((d) => d.name);
+  return h('section.panel.wide.starter',
+    h('h2', "Your family's pantry is empty"),
+    h('p.muted', 'Everyone in the family sees and changes this pantry. Add what is in the kitchen with + Add, or start from yours.'),
+    mine.length ? h('button.btn', { type: 'button', onclick: () => copyMine(mine) }, 'Copy my pantry to Family') : null);
+}
+
+async function copyMine(mine) {
+  const have = [...state.familyPantry.values()];
+  const fresh = [];
+  for (const d of mine) if (![...have, ...fresh].some((x) => sameName(x.name, d.name))) fresh.push(d);
+  const ok = await dialog('Copy my pantry to Family', (close) => h('div',
+    h('p', `Copy ${fresh.length === 1 ? 'the 1 item' : `all ${fresh.length} items`} in your pantry into the family pantry? Yours stays as it is.`),
+    h('div.row.end', h('button.btn.ghost', { onclick: () => close(false) }, 'Cancel'), h('button.btn', { onclick: () => close(true) }, 'Copy'))));
+  if (!ok) return;
+  const to = pantryOwner('family');
+  try {
+    for (const d of fresh) await pushFields(to, 'pantry', newId(), { ...ownFields(d), updatedAt: Date.now() });
+    toast(fresh.length ? `Copied ${fresh.length === 1 ? '1 item' : `${fresh.length} items`} to the family pantry.` : 'The family pantry already had everything in yours.');
+  } catch { toast("Couldn't copy them all. Check your connection."); }
+}
+
+/** "Move to Family pantry" / "Move to my pantry": a new document there with the same fields, then a soft delete here.
+ * If that pantry already has it, it keeps its own and this one just leaves. Undo puts it back. */
+async function moveToOther(item) {
+  const from = owner();
+  const toSide = pantrySide() === 'family' ? 'me' : 'family';
+  const to = pantryOwner(toSide);
+  const where = toSide === 'family' ? 'the family pantry' : 'your pantry';
+  const doc = pantryDocs().get(item.id);
+  if (!doc) return;
+  const dup = [...pantryDocs(toSide).values()].find((d) => d.name && sameName(d.name, item.name));
+  try {
+    const newDocId = dup ? null : newId();
+    if (newDocId) await pushFields(to, 'pantry', newDocId, { ...ownFields(doc), updatedAt: Date.now() });
+    await deleteDoc(from, 'pantry', item.id);
+    toast(dup ? `${where[0].toUpperCase()}${where.slice(1)} already has ${item.name}, so it kept that one.` : `Moved ${item.name} to ${where}.`, {
+      action: 'Undo',
+      onAction: () => Promise.all([
+        newDocId ? deleteDoc(to, 'pantry', newDocId) : null,
+        pushFields(from, 'pantry', item.id, { isDeleted: false }),
+      ]).catch(failed),
+    });
+  } catch { toast("Couldn't move it. Check your connection."); }
+}
 const label = (pairs, k) => pairs.find(([x]) => x === k)?.[1] ?? k;
+/** Where the shown pantry's documents live (the person's uid or families/{fid}). */
+const owner = () => pantryOwner();
 const failed = () => toast("Couldn't change it. Check your connection.");
 
 /** Saves an item changed to `next` (pantry_containers.js): level, fraction and containers in one stamped write. */
 function saveAmount(item, next, restock) {
   const fields = { ...core.containerSaveFields(item, next), updatedAt: Date.now() };
   if (restock) fields.usesSinceRestock = 0;
-  pushFields(uid(), 'pantry', item.id, fields).then(() => { if (next.level === 'OUT' && item.level !== 'OUT') outToast(item); }).catch(failed);
+  pushFields(owner(), 'pantry', item.id, fields).then(() => { if (next.level === 'OUT' && item.level !== 'OUT') outToast(item); }).catch(failed);
 }
 
 /** "Pepper is out." with Add to grocery list, as on the phone. */
@@ -115,13 +198,13 @@ function setBars(item, i, bars) {
 function setCount(item, n) {
   const fields = { ...core.countFields(Math.max(0, n)), updatedAt: Date.now() };
   if (fields.count > (item.count ?? 0)) fields.usesSinceRestock = 0;
-  pushFields(uid(), 'pantry', item.id, fields).then(() => { if (fields.count === 0 && (item.count ?? 0) > 0) outToast(item); }).catch(failed);
+  pushFields(owner(), 'pantry', item.id, fields).then(() => { if (fields.count === 0 && (item.count ?? 0) > 0) outToast(item); }).catch(failed);
 }
 
 /** Cans / boxes (one each for several containers) or back to the bars (two or more cans are that many containers). */
 function setCounted(item, counted) {
   const fields = counted ? { ...core.countedFields(item), ...(item.containers ? { containers: null } : {}) } : core.barsFields(item);
-  pushFields(uid(), 'pantry', item.id, { ...fields, updatedAt: Date.now() }).catch(failed);
+  pushFields(owner(), 'pantry', item.id, { ...fields, updatedAt: Date.now() }).catch(failed);
 }
 
 /** Todd (2026-12-01): "when doing cans/boxes - give plus and minus buttons to easily add another of something". A small
@@ -185,7 +268,7 @@ function selectionBar(items) {
 /** A category change, saved as the Edit dialog saves one, for each item; Undo puts them back. */
 function moveTo(list, cat) {
   moveItems(list, 'category', cat, label(core.PANTRY_CATEGORY_LABELS, cat),
-    (id, v) => pushFields(uid(), 'pantry', id, { category: v, updatedAt: Date.now() }));
+    (id, v) => pushFields(owner(), 'pantry', id, { category: v, updatedAt: Date.now() }));
 }
 
 /** Todd (2026-12-01): "make the product go all the way across the card, and then do brand smaller below it", and
@@ -203,17 +286,23 @@ function card(item) {
       low && core.amountsOf(item).length <= 1 ? h('button.btn.small.ghost.pc-list', { type: 'button', onclick: () => toGrocery(item) }, 'Add to list') : null)), sel, item.id);
 }
 
+/** Family pantry items go on the family's list, your own on your own list (2026-12-01), even while the List page
+ * shows the family's: then it waits on yours (Me on the List page). */
 function toGrocery(item) {
+  const own = pantrySide() === 'me' && inFamilySpace();
   let max = 0;
   for (const g of state.grocery.values()) if (Number.isInteger(g.sortOrder) && g.sortOrder > max) max = g.sortOrder;
-  createDoc(space(), 'grocery', newGroceryFields({ name: item.name, sortOrder: max + 1, brand: item.brand }))
-    .then(() => toast(`Added ${item.name} to the grocery list`))
+  // Your own list isn't loaded while the family's is shown: put it after anything it may hold.
+  const sortOrder = own ? Math.floor(Date.now() / 1000) : max + 1;
+  createDoc(own ? uid() : space(), 'grocery', newGroceryFields({ name: item.name, sortOrder, brand: item.brand }))
+    .then(() => toast(own ? `Added ${item.name} to your own list. Switch the List page to Me to see it.`
+      : inFamilySpace() ? `Added ${item.name} to the family list` : `Added ${item.name} to the grocery list`))
     .catch(() => toast("Couldn't add it. Check your connection."));
 }
 
 function remove(item) {
-  deleteDoc(uid(), 'pantry', item.id).then(() => toast(`Removed ${item.name}`, {
-    action: 'Undo', onAction: () => pushFields(uid(), 'pantry', item.id, { isDeleted: false }),
+  deleteDoc(owner(), 'pantry', item.id).then(() => toast(`Removed ${item.name}`, {
+    action: 'Undo', onAction: () => pushFields(owner(), 'pantry', item.id, { isDeleted: false }),
   })).catch(() => toast("Couldn't remove it."));
 }
 
@@ -231,7 +320,7 @@ async function fixCategories(items) {
         const picked = boxes.filter(([, cb]) => cb.checked).map(([m]) => m);
         if (!picked.length) { close(false); return; }
         try {
-          for (const m of picked) await pushFields(uid(), 'pantry', m.item.id, { category: m.to, updatedAt: Date.now() });
+          for (const m of picked) await pushFields(owner(), 'pantry', m.item.id, { category: m.to, updatedAt: Date.now() });
           close(true);
           toast(W.done(picked.length));
         } catch { toast("Couldn't move them all. Check your connection."); }
@@ -258,10 +347,10 @@ async function addDialog() {
         e.preventDefault();
         const item = core.makePantryItem(newId(), name.value, cat.value || null, Number(level.value), Date.now());
         if (!item) { name.focus(); return; }
-        const dup = [...state.pantry.values()].find((d) => String(d.name).trim().toLowerCase() === item.name.toLowerCase());
+        const dup = [...pantryDocs().values()].find((d) => String(d.name).trim().toLowerCase() === item.name.toLowerCase());
         if (dup) { toast(`${dup.name} is already in your pantry.`); return; }
         try {
-          await pushFields(uid(), 'pantry', item.id, core.newPantryFields(item));
+          await pushFields(owner(), 'pantry', item.id, core.newPantryFields(item));
           close(true);
           toast(`Added ${item.name}`);
         } catch { toast("Couldn't add it. Check your connection."); }
@@ -316,7 +405,7 @@ async function editDialog(item) {
         const quantity = !s ? null : s === oldSize ? s : pack.amountText;
         const wantCans = methods.querySelector('input:checked')?.value === 'cans';
         try {
-          await pushFields(uid(), 'pantry', item.id, {
+          await pushFields(owner(), 'pantry', item.id, {
             name: n, category: cat.value, brand: brand.value.replace(/\s+/g, ' ').trim() || null, quantity, note: note.value.trim() || null, updatedAt: Date.now(),
           });
           if (wantCans !== counted) setCounted(item, wantCans);
@@ -328,7 +417,10 @@ async function editDialog(item) {
     h('label', 'Name', name), h('label', 'Category', cat), h('div.row.wrap', h('label', 'Brand', brand), h('label', 'Size', size)), h('label', 'Note', note),
     containers,
     h('div.row.between',
-      h('button.btn.ghost.danger', { type: 'button', onclick: () => { close(false); remove(item); } }, 'Delete'),
+      h('span.row',
+        h('button.btn.ghost.danger', { type: 'button', onclick: () => { close(false); remove(item); } }, 'Delete'),
+        inFamilySpace() ? h('button.btn.ghost', { type: 'button', onclick: () => { close(false); moveToOther(item); } },
+          pantrySide() === 'family' ? 'Move to my pantry' : 'Move to Family pantry') : null),
       h('span.row', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save'))));
   });
 }
@@ -355,7 +447,7 @@ function starterPanel(items) {
     go.disabled = true;
     try {
       for (const it of core.SpiceStarter.toPantryItems(picked, Date.now())) {
-        await pushFields(uid(), 'pantry', it.id, core.newPantryFields(it));
+        await pushFields(owner(), 'pantry', it.id, core.newPantryFields(it));
       }
       ui.starterOpen = false;
       toast(`Added ${picked.length} to your pantry`);

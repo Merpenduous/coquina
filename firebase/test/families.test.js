@@ -107,6 +107,45 @@ describe('family: rules and callables', { skip }, () => {
     await assertFails(setDoc(doc(db('cat'), `${F}/plan/p3`), { id: 'p3' }));
   });
 
+  // Family pantry (Todd, 2026-12-01: "family should share a pantry"): as the family grocery list.
+  it('family pantry: members read and write (no pack needed), nobody hard-deletes; others, signed-out and removed members nothing', async () => {
+    await seedFamily();
+    const P = `${F}/pantry`;
+    const item = { name: 'Black pepper', category: 'SPICES', level: 'FULL', fraction: 1.0, usesSinceRestock: 0, updatedAt: 5, brand: 'McCormick', _ts: { name: 5, category: 5, level: 5, fraction: 5, brand: 5 } };
+    // ann and bob have no pack (no entitlements doc): the family's pantry is still theirs to share.
+    await assertSucceeds(setDoc(doc(db('ann'), `${P}/i1`), item));
+    await assertSucceeds(getDoc(doc(db('bob'), `${P}/i1`)));
+    await assertSucceeds(getDocs(collection(db('bob'), P)));
+    await assertSucceeds(setDoc(doc(db('bob'), `${P}/i1`), { level: 'LOW', fraction: 0.4, _ts: { level: 6, fraction: 6 } }, { merge: true }));
+    await assertSucceeds(updateDoc(doc(db('bob'), `${P}/i1`), { isDeleted: true, '_ts.isDeleted': 7 }));
+    assert.equal((await read(`${P}/i1`)).isDeleted, true);
+    await assertFails(deleteDoc(doc(db('ann'), `${P}/i1`)));
+    // not in the family, signed out
+    await assertFails(getDoc(doc(db('cat'), `${P}/i1`)));
+    await assertFails(getDocs(collection(db('cat'), P)));
+    await assertFails(setDoc(doc(db('cat'), `${P}/i2`), item));
+    await assertFails(updateDoc(doc(db('cat'), `${P}/i1`), { level: 'OUT' }));
+    await assertFails(getDoc(doc(anon(), `${P}/i1`)));
+    await assertFails(setDoc(doc(anon(), `${P}/i3`), item));
+    // removed from the family: out of reach at once, both ways
+    await seed((f) => updateDoc(doc(f, F), { memberUids: ['ann'] }));
+    await assertFails(getDoc(doc(db('bob'), `${P}/i1`)));
+    await assertFails(setDoc(doc(db('bob'), `${P}/i4`), item));
+    await assertSucceeds(getDoc(doc(db('ann'), `${P}/i1`)));
+    // The personal pantry's pack rule is untouched: without a pack ann still can't write her own.
+    await assertFails(setDoc(doc(db('ann'), 'users/ann/pantry/x'), item));
+  });
+
+  it('a Friend Group has no pantry (families only)', async () => {
+    await seed(async (f) => {
+      await setDoc(doc(f, 'families/g1'), { name: 'Friends', kind: 'friends', memberUids: ['ann', 'bob'], members: { ann: member('Ann'), bob: member('Bob') } });
+      await setDoc(doc(f, 'families/g1/pantry/i1'), { name: 'Salt' });
+    });
+    await assertFails(setDoc(doc(db('ann'), 'families/g1/pantry/i2'), { name: 'Salt' }));
+    await assertFails(getDoc(doc(db('bob'), 'families/g1/pantry/i1')));
+    await assertFails(getDocs(collection(db('bob'), 'families/g1/pantry')));
+  });
+
   it('a member may only rename the family from a client; membership and the rest are functions-only', async () => {
     await seedFamily();
     await assertSucceeds(updateDoc(doc(db('bob'), F), { name: 'The Clarks' }));

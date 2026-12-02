@@ -6,7 +6,7 @@
 // card looks, and what only it can do (select and delete in My box, the approval list in the family box).
 import { boxPills } from './box_pills.js';
 import { h, add } from '../dom.js';
-import { state, hiddenFeatures } from '../store.js';
+import { pantryDocs, hiddenFeatures } from '../store.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
 import { haveEverythingOffered, onlyReady, readyRunner } from '../have_everything.js';
 
@@ -38,12 +38,14 @@ export function renderBoxFinder(main, o) {
   }
   const all = o.recipes;
   const grid = h('div.grid');
-  const offered = haveEverythingOffered(state.pantry, hiddenFeatures());
+  // Family pantry (2026-12-01): the pantry the Pantry page's Me | Family switch shows is the kitchen you cook in.
+  const pantryNow = pantryDocs();
+  const offered = haveEverythingOffered(pantryNow, hiddenFeatures());
   let readyIds = null;
   const readyOn = () => ready && offered;
   const startReady = () => {
     readyIds = null;
-    readyWork.start(all, state.pantry, (ids) => { readyIds = ids; wrap.redraw(); draw(); });
+    readyWork.start(all, pantryNow, (ids) => { readyIds = ids; wrap.redraw(); draw(); });
   };
   const narrow = (list) => (readyOn() ? (readyIds ? onlyReady(list, readyIds) : []) : list);
 
