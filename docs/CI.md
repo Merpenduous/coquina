@@ -19,7 +19,8 @@ The server (Firebase functions and rules, hosting, the coquina.classical.coffee 
 |---|---|---|---|
 | Every push, every pull request | `workflow-guard.yml` | Runners, action pins and triggers are safe for a public repo (`tools/check-workflows.mjs`) | none, deploys nothing |
 | Every push, every pull request | `ci.yml` | Functions unit tests; Firestore rules + callables against the emulators; web tests + build | none, deploys nothing |
-| Push to `main` that changes `firebase/`, `hosting/` or `web/` | `deploy.yml` | CI, then **backup** (live Firestore rules + live functions list, kept 90 days as a run artifact), then deploys what changed since the last successful deploy: **functions + Firestore rules**, **hosting**, the **Cloudflare web app** (then checks the site answers 200) | none; jobs run in Environment **production** (main only). Run workflow by hand still deploys everything |
+| Push to `main` that changes `firebase/`, `hosting/` or `web/` | `deploy.yml` | CI, then **backup** (live Firestore rules, functions list, Firestore indexes and Storage rules, kept 90 days as a run artifact), then deploys what changed since the last successful deploy: **functions + Firestore rules**, **Storage rules**, **Firestore indexes** (never deletes, see below), **hosting**, the **Cloudflare web app** (then checks the site answers 200) | none; jobs run in Environment **production** (main only). Run workflow by hand still deploys everything |
+| By hand only (Actions > drift > Run workflow) | `drift.yml` | Read-only: live Firestore indexes vs `firestore.indexes.json`, live Storage and Firestore rules vs the files. Red = they differ (listed in the run summary) | none; deploys and writes nothing |
 
 Nothing here ever releases to Play closed/open testing or production, or submits to the App Store. Those stay manual
 (release practice 4: beta tracks first, staged rollout).
@@ -31,6 +32,37 @@ Nothing here ever releases to Play closed/open testing or production, or submits
 5. **Server and web fixes ship the same day**, automatically. Because nobody looks before it goes live, a server change
    must pass the emulator tests and stay backward compatible; ship unfinished features switched off (Remote Config or a
    Firestore config doc) rather than half-built.
+
+## Firestore indexes and Storage rules (db review RO-2, 2026-12-02)
+
+Until 2026-12-02 CI deployed only `functions,firestore:rules`, so `firestore.indexes.json` and `storage.rules` reached
+production only when someone deployed them by hand. Now `deploy.yml` deploys both whenever `firebase/` changes, as the
+LAST steps of the Firebase job (after functions, rules and hosting, with their own backup artifact
+`live-backup-indexes-storage-<sha>`), so a missing permission or a guard stop there never holds back a server fix; the
+job still goes red and the next push tries again:
+
+- **Storage rules**: `firebase deploy --only storage`. CI's emulator job runs `storage.rules.test.js` with
+  `COQUINA_REQUIRE_STORAGE_EMULATOR=1`, so a missing Storage emulator fails instead of skipping, and
+  `test/storageRulesGuard.test.js` checks the rules compile and every top-level path has an emulator test.
+- **Firestore indexes**: `firebase deploy --only firestore:indexes --non-interactive`, in its own step and **never with
+  `--force`** (the functions step keeps its `--force`; that flag on an index deploy deletes every live index and field
+  override missing from the file). Without it, firebase-tools 14 creates what the file adds and only *logs* live-only
+  indexes ("there are N indexes defined in your project that are not present in your firestore indexes file"); they
+  stay. One catch: a field override that exists live and in the file is replaced whole by the file's version, so
+  `tools/index-drift.js --guard` runs first and stops the step if that would drop a live entry.
+- `functions/test/indexes.test.js` fails if a `collectionGroup(...).where(...)` in the functions has no
+  COLLECTION_GROUP entry in the file (the emulator does not enforce indexes), or if an exempted field is queried.
+
+**Before the first such deploy**, run **drift** once (Actions > drift > Run workflow) and read its summary. It needs
+the deployer to read indexes and rules (`datastore.indexes.list`, `firebaserules.releases.get`/`rulesets.get`). The
+deploy itself also needs `datastore.indexes.create`/`update` and `firebasestorage.defaultBucket.get`: if the first
+deploy fails with 403 on those, grant coquina-deployer `roles/datastore.indexAdmin` and `roles/firebasestorage.viewer`
+(Todd's call; nothing here changes IAM). Locally, the same check:
+
+```
+npx firebase-tools@14 firestore:indexes --project recipe-14bb2 --json > live-indexes.json
+node firebase/tools/index-drift.js live-indexes.json firebase/firestore.indexes.json
+```
 
 ## Minutes per run (GitHub-hosted ubuntu-latest, rough)
 
@@ -133,7 +165,10 @@ Google side (Workload Identity Federation, no JSON keys):
 
 ## Rollback
 - Functions or rules: revert the commit on `main` (the deploy runs again by itself), or restore the rules from the
-  run's `live-backup-<sha>` artifact (`firestore-ruleset.json`).
+  run's `live-backup-<sha>` artifact (`firestore-ruleset.json`; Storage: `storage-ruleset.json`).
+- Indexes: revert the commit; a deploy never deletes, so an index added by mistake is removed by hand (console, or
+  `firebase firestore:indexes` + `gcloud firestore indexes ... delete`). The artifact's `firestore-indexes.json` is the
+  live set before the deploy.
 - Web: `npx wrangler rollback` in `web/`, or revert and redeploy.
 
 ## Local fallback (no GitHub at all)
