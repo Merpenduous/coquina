@@ -8,12 +8,13 @@
 // the retailer on the retailer's page. Kroger is different: it has a public API with the customer's own permission
 // (the krogerToken function).
 
-/** 'kroger' | 'meijer' | 'walmart' | 'other', from a store's name (the phone's storeChainOf). */
+/** 'kroger' | 'meijer' | 'walmart' | 'azure' | 'other', from a store's name (the phone's storeChainOf). */
 export function chainOf(storeName) {
   const n = String(storeName || '').toLowerCase();
   if (n.includes('kroger')) return 'kroger';
   if (n.includes('meijer')) return 'meijer';
   if (n.includes('walmart')) return 'walmart';
+  if (n.includes('azure standard') || n.includes('azurestandard')) return 'azure';
   return 'other';
 }
 
@@ -21,7 +22,20 @@ export const SITES = Object.freeze({
   kroger: { name: 'Kroger', site: 'kroger.com', url: 'https://www.kroger.com/search?query=' },
   meijer: { name: 'Meijer', site: 'meijer.com', url: 'https://www.meijer.com/shopping/search.html?text=' },
   walmart: { name: 'Walmart', site: 'walmart.com', url: 'https://www.walmart.com/search?q=' },
+  // Todd 2026-12-01: "build step through shopping for them". Azure Standard has no public API; the query is a path
+  // segment (`/shop/search/black%20beans`), so slashes and ampersands must be encoded. No affiliate parameters.
+  azure: { name: 'Azure Standard', site: 'azurestandard.com', url: 'https://www.azurestandard.com/shop/search/' },
 });
+
+/** Stores offered when setting up a store (never added for the person). Todd 2026-12-01: "show Azure Standard as one of
+ * the default stores to add". Same list as the phone's SUGGESTED_STORES. */
+export const SUGGESTED_STORES = Object.freeze(['Kroger', 'Meijer', 'Walmart', 'Azure Standard']);
+
+/** The stores to offer in a "move to a store" menu: the person's own, then the suggested ones they don't have yet. */
+export function storeChoices(stores) {
+  const have = new Set(stores.map((s) => s.toLowerCase().trim()));
+  return [...stores, ...SUGGESTED_STORES.filter((s) => !have.has(s.toLowerCase()))];
+}
 
 // Words that describe preparation or size, not the product (meijerSearch.ts PREP_WORDS). Product words ("ground"
 // beef, "shredded" cheese) are kept.
@@ -58,7 +72,7 @@ export function searchUrl(chain, item) {
   return site.url + encodeURIComponent(searchQuery(item));
 }
 
-/** Step-through shopping: a trip through [items] on Meijer or Walmart (stepShop.ts). `added` = what the person said. */
+/** Step-through shopping: a trip through [items] on Meijer, Walmart or Azure Standard (stepShop.ts). `added` = what the person said. */
 export const StepShop = {
   start: () => ({ index: 0, added: new Set(), done: false }),
   added(trip, n, id) {
