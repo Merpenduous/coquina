@@ -103,6 +103,10 @@ describe('cost ledger (pure + fake Firestore)', () => {
       console.warn = orig;
     }
     assert.equal(warnings.filter((w) => /one account/.test(w)).length, 1);
+    // DB review RO-6: a structured line with the marker the alert policy matches (lib/opsLog.js).
+    const line = JSON.parse(warnings.find((w) => /one account/.test(w)));
+    assert.deepEqual({ ops: line.coquinaOps, severity: line.severity, uid: line.uid },
+      { ops: 'cost_account_warning', severity: 'WARNING', uid: 'heavy' });
     assert.ok(AI_LIMITS.costWarnDayDollars > AI_LIMITS.costWarnPersonDollars);
     assert.equal(costLog.crosses(9, 1, 10), true);
     assert.equal(costLog.crosses(10, 1, 10), false);

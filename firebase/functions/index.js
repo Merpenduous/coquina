@@ -28,6 +28,7 @@ const { modelFailure } = require('./lib/aiErrors');
 const { getAuth } = require('firebase-admin/auth');
 const { getStorage } = require('firebase-admin/storage');
 const { deleteUserData, deletePhotosAndUser } = require('./lib/deleteAccount');
+const { opsLog, OPS_EVENTS } = require('./lib/opsLog'); // DB review RO-6: structured lines the alert policies match
 const ledger = require('./lib/ledger');
 const costLog = require('./lib/costLog');
 const aiConfig = require('./lib/aiConfig');
@@ -244,7 +245,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     });
     cost = outcome.cost;
     if (!outcome.allowed && outcome.reason === 'paused') {
-      console.warn('aiRequest paid backstop reached', outcome.which);
+      opsLog('WARNING', OPS_EVENTS.PAID_PAUSED, `aiRequest paid backstop reached ${outcome.which}`, { which: outcome.which });
       return { refused: { ok: false, reason: 'paused', message: ledger.PAUSED_MESSAGE, counted: false,
         remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), cost, resetsOn } };
     }
@@ -492,8 +493,12 @@ async function recordPaidSpend(refs, spend) {
   const day = Math.round(PAID_LIMITS.perUserDailyDollars * 1e6);
   const [m, u] = await Promise.all([refs.month.get(), refs.user.get()]);
   const before = (s) => (s.exists ? Number(s.get('spentMicros')) || 0 : 0);
-  if (ledger.crossesWarning(before(m), spend, month)) console.warn('aiRequest paid month spend passed 80% of its cap');
-  if (ledger.crossesWarning(before(u), spend, day)) console.warn('aiRequest one account passed 80% of its paid day cap');
+  if (ledger.crossesWarning(before(m), spend, month)) {
+    opsLog('WARNING', OPS_EVENTS.PAID_80, 'aiRequest paid month spend passed 80% of its cap', { which: 'month', capMicros: month });
+  }
+  if (ledger.crossesWarning(before(u), spend, day)) {
+    opsLog('WARNING', OPS_EVENTS.PAID_80, 'aiRequest one account passed 80% of its paid day cap', { which: 'day', capMicros: day });
+  }
   await Promise.all([
     refs.month.set({ spentMicros: FieldValue.increment(spend), updatedAt: FieldValue.serverTimestamp() }, { merge: true }),
     refs.user.set({ spentMicros: FieldValue.increment(spend), updatedAt: FieldValue.serverTimestamp() }, { merge: true }),
@@ -598,7 +603,7 @@ const deleteAccount = onCall({ ...aiCallableOptions(), timeoutSeconds: 300, cors
     return { ok: true, deleted };
   } catch (e) {
     // Never echo internals (paths can hold other people's ids); the count of what went is enough.
-    console.error('deleteAccount failed', e && e.code);
+    opsLog('ERROR', OPS_EVENTS.DELETE_ACCOUNT_FAILED, 'deleteAccount failed', { code: (e && e.code) || null });
     throw new HttpsError('internal', 'Your account could not be fully deleted. Try again in a minute.');
   }
 });
@@ -799,11 +804,12 @@ const stopBilling = onMessagePublished({ topic: 'billing-kill', region: REGION }
     console.log('stopBilling: no action,', d.reason);
     return;
   }
-  console.error('stopBilling: BUDGET REACHED, detaching billing from', billingStop.PROJECT_ID, '-', d.reason);
+  opsLog('ERROR', OPS_EVENTS.STOP_BILLING, `stopBilling: BUDGET REACHED, detaching billing from ${billingStop.PROJECT_ID} - ${d.reason}`,
+    { phase: 'detaching', reason: d.reason });
   const { GoogleAuth } = require('google-auth-library');
   const client = await new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-billing'] }).getClient();
   const outcome = await billingStop.detachBilling((opts) => client.request(opts));
-  console.error('stopBilling:', outcome);
+  opsLog('ERROR', OPS_EVENTS.STOP_BILLING, 'stopBilling: detach finished', { phase: 'finished', outcome });
 });
 
 // Todd's change (app 1.0.37, "Build the family shopping notify, deploy the server part"): a NEW item on a family's
