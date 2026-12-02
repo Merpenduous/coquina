@@ -23,7 +23,8 @@ export function finderState(key) {
 
 /** The search, the filter row, the count line and the panel; onChange runs after every change. */
 /** [opts.extra]: more nodes in the filter row (Have everything); [opts.narrow]: a further cut of the results, for the count;
- *  [opts.afterSort]: nodes beside the sort (Rate). */
+ *  [opts.afterSort]: nodes beside the sort (Rate); [opts.soundsGood]: the Sounds good section ({touch(open, picked),
+ *  who(), people(), loading()}), none while signed out. */
 export function finderControls(fs, recipes, onChange, opts = {}) {
   const wrap = h('div.finder');
   const draw = () => {
@@ -43,9 +44,9 @@ export function finderControls(fs, recipes, onChange, opts = {}) {
   return wrap;
 }
 
-/** The recipes the finder lets through, sorted. */
-export function finderResults(fs, recipes) {
-  return sortBy(filterRecipes(recipes, fs.q), fs.sort);
+/** The recipes the finder lets through, sorted ([who]: who said Sounds good, for the Sounds good filter). */
+export function finderResults(fs, recipes, who = null) {
+  return sortBy(filterRecipes(recipes, fs.q, who), fs.sort);
 }
 
 function controls(fs, recipes, changed, opts = {}) {
@@ -57,7 +58,11 @@ function controls(fs, recipes, changed, opts = {}) {
     set({ [kind]: s });
   };
   const count = filterCount(q);
-  const shown = (opts.narrow ? opts.narrow(finderResults(fs, recipes)) : finderResults(fs, recipes)).length;
+  const sg = opts.soundsGood || null;
+  sg?.touch(fs.open, q.people?.size > 0);
+  const who = sg ? sg.who() : null;
+  const results = finderResults(fs, recipes, who);
+  const shown = (opts.narrow ? opts.narrow(results) : results).length;
 
   const search = h('input.search', {
     type: 'search', placeholder: 'Search recipes', value: q.text, 'aria-label': 'Search recipes', 'data-keep': 'finder-q',
@@ -91,10 +96,10 @@ function controls(fs, recipes, changed, opts = {}) {
     }, SORTS.map(([v, l]) => h('option', { value: v, selected: fs.sort === v ? true : null }, l))),
     ...(opts.afterSort || []));
 
-  return [search, row, fs.open ? panel(fs, recipes, set, toggleIn, changed) : null, countLine];
+  return [search, row, fs.open ? panel(fs, recipes, set, toggleIn, changed, sg) : null, countLine];
 }
 
-function panel(fs, recipes, set, toggleIn, changed) {
+function panel(fs, recipes, set, toggleIn, changed, sg = null) {
   const q = fs.q;
   const box = offers(recipes);
   const chip = (label, on, onclick) => h('button.chip', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', onclick }, label);
@@ -132,6 +137,14 @@ function panel(fs, recipes, set, toggleIn, changed) {
     }), ingSection.children[1] || null);
   }
 
+  // Todd (2026-12-02): "sounds good filter by people in family or group". Several people mean any of them.
+  const people = sg ? sg.people() : [];
+  const picked = q.people || new Set();
+  const peopleChips = [
+    ...people.map((p) => chip(p.name, picked.has(p.uid), () => toggleIn('people', p.uid))),
+    ...[...picked].filter((u) => !people.some((p) => p.uid === u)).map((u) => chip(u === '*' ? 'Anyone' : 'Someone', true, () => toggleIn('people', u))),
+  ];
+
   const tagNames = [...box.tags, ...[...q.tags].filter((t) => !box.tags.some((b) => b.toLowerCase() === t.toLowerCase()))];
   const tags = [
     ...tagNames.map((t) => chip(t, q.tags.has(t), () => toggleIn('tags', t))),
@@ -143,6 +156,7 @@ function panel(fs, recipes, set, toggleIn, changed) {
       // Todd (2026-12-01): Clear all also empties the search box and closes the panel (Favorites, the heart, stays).
       filterCount(q) || q.text ? h('button.btn.ghost.small', { type: 'button', onclick: () => { fs.q = { ...clearFilters(q), text: '' }; fs.open = false; changed(); } }, 'Clear all') : null),
     section('Course', courses),
+    sg ? section('Sounds good', peopleChips, sg.loading() ? 'Checking…' : 'Nobody has said Sounds good on these yet. Thumbs up in Rate adds yours.') : null,
     section('Ease', ease),
     section('Time', time),
     section('Protein', proteins, 'No recipes in your box yet'),

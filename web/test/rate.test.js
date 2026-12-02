@@ -256,17 +256,52 @@ test('the family\'s Sounds good is the app\'s meal wish (FamilyService.wish), on
   assert.deepEqual(w.snapshot, recipeSnapshot(recipe));
   assert.equal(w.snapshot.title, 'Leek soup');
   assert.deepEqual(w.snapshot.ingredients, ['2 leeks']);
-  // A second thumbs up while one waits adds nothing; once it is on a day, a new one can wait.
+  // A second thumbs up adds nothing, planned or not (round 4: planning never takes a Sounds good off).
   const waiting = [{ recipeId: 'r1', wishedBy: 'u1', plannedFor: null }];
   assert.equal(wishWaiting(waiting, 'r1', 'u1'), true);
   assert.equal(wishWaiting(waiting, 'r1', 'u2'), false);
-  assert.equal(wishWaiting([{ recipeId: 'r1', wishedBy: 'u1', plannedFor: 20000 }], 'r1', 'u1'), false);
+  assert.equal(wishWaiting([{ recipeId: 'r1', wishedBy: 'u1', plannedFor: 20000 }], 'r1', 'u1'), true);
 });
 
-test('the one-line note and what the chevron opens, in and out of a family', { skip }, async () => {
+test('the one-line note and what the chevron opens, in and out of a family, and in a group', { skip }, async () => {
   const { web: W } = await load();
   assert.equal(W.RATE_LINE, 'Just for you. It won’t change the recipe.');
-  assert.match(W.rateMore(true), /Your family sees your Sounds good on the Plan tab\. Thumbs down stays private\./);
+  assert.match(W.rateMore(true), /Your family sees your Sounds good on the Plan tab and in the Sounds good filter\. Thumbs down stays private\./);
   assert.match(W.rateMore(false), /Nobody else sees your answers\./);
   for (const inFamily of [true, false]) assert.match(W.rateMore(inFamily), /^Thumbs up adds a recipe to your Sounds good list/);
+  for (const inFamily of [true, false]) assert.match(W.rateMore(inFamily), /until you change your answer/);
+  // Todd (2026-12-02): a friend group or a Cooking Class sees who said it.
+  assert.match(W.rateMore(true, 'friends', 'Pals'), /Everyone in Pals can see your Sounds good/);
+  assert.match(W.rateMore(false, 'group', 'Supper Club'), /Everyone in Supper Club can see your Sounds good/);
+  assert.equal(W.rateBoxKind({ kind: 'own' }), 'own');
+  assert.equal(W.rateBoxKind({ kind: 'family', friends: false }), 'family');
+  assert.equal(W.rateBoxKind({ kind: 'family', friends: true }), 'friends');
+  assert.equal(W.rateBoxKind({ kind: 'group' }), 'group');
+});
+
+test('a thumbs up in a friend group or a Cooking Class is that group\'s Sounds good; a friend group\'s is not the family\'s', { skip }, async () => {
+  const { web: W } = await load();
+  const { FoodCourt, MutableStateFlow: Flow } = W;
+  const remote = { listen: (u, s, cb) => { cb([]); return { close() {} }; }, put: async () => {} };
+  for (const [kind, family, group] of [['friends', 0, 1], ['group', 1, 1], ['family', 1, 0], ['own', 1, 0]]) {
+    const court = new FoodCourt(remote, new Flow('u1'));
+    const card = { key: 'k', recipe: { id: 'r', title: 'T' }, source: { kind: 'own' } };
+    const calls = { family: 0, group: 0 };
+    const s = new W.RateSession({ court, cards: [], boxName: 'Pals', inFamily: () => true, kind,
+      wish: async () => { calls.family++; }, share: async () => { calls.group++; } });
+    s.view = () => ({ kind: 'card', card });
+    s.vote('up');
+    s.vote('down');
+    await settle();
+    assert.deepEqual([calls.family, calls.group], [family, group], kind);
+    s.close();
+  }
+  // a share that didn't reach says so
+  const court = new FoodCourt(remote, new Flow('u1'));
+  const bad = new W.RateSession({ court, cards: [], boxName: 'Supper Club', kind: 'group', share: async () => { throw new Error('x'); } });
+  bad.view = () => ({ kind: 'card', card: { key: 'k', recipe: { id: 'r' }, source: { kind: 'group' } } });
+  bad.vote('up');
+  await settle();
+  assert.equal(bad.note, "Your answer counted, but Sounds good didn't reach Supper Club. Try again later.");
+  bad.close();
 });

@@ -4,7 +4,9 @@
 // same recipes on the website as in the app. Pure: no Firebase or DOM, so node --test can load it.
 //
 // Filters combine with AND, except that several of one kind (courses, lifestyles, ingredients, tags, proteins) mean
-// "any of these". Ease and Time hold one choice each.
+// "any of these". Ease and Time hold one choice each. Sounds good (people) needs who said it, from the box's page.
+
+import { saidBy } from './sounds_good.js';
 
 // ------------------------------------------------------------------------------------------------ text
 
@@ -246,13 +248,15 @@ export function emptyQuery() {
     text: '', fields: [], favorites: false,
     courses: new Set(), ease: null, time: null, proteins: new Set(), diets: new Set(), ingredients: new Set(), tags: new Set(),
     under30: false,
+    // Todd (2026-12-02): "sounds good filter by people in family or group": uids (ANYONE = anybody), any of them.
+    people: new Set(),
   };
 }
 
 /** What the Filters button counts: everything in the Filters panel (not Favorites, which is the heart). */
 export function filterCount(q) {
   return q.courses.size + (q.ease ? 1 : 0) + (q.time ? 1 : 0) + q.proteins.size + q.diets.size + q.ingredients.size
-    + q.tags.size + (q.under30 ? 1 : 0);
+    + q.tags.size + (q.under30 ? 1 : 0) + (q.people?.size || 0);
 }
 
 /** Clear all: everything in the panel off; the search text, ticks and Favorites stay. */
@@ -286,8 +290,11 @@ const hasCourse = (r, c) => (r.courses || []).includes(c) || (r.tags || []).some
 const hasTag = (r, name) => (r.tags || []).some((t) => String(t).trim().toLowerCase() === name.toLowerCase());
 
 /** The recipes that match, in the order given. */
-export function filterRecipes(recipes, q) {
+/** [who]: Map recipeId -> Set of uids who said Sounds good in this box (sounds_good.js whoInBox), for q.people;
+ *  without it, picked people let nothing through. */
+export function filterRecipes(recipes, q, who = null) {
   const ws = words(q.text);
+  const people = q.people || new Set();
   return recipes.filter((r) =>
     (!q.courses.size || [...q.courses].some((c) => hasCourse(r, c)))
     && (!q.diets.size || (r.tags || []).some((t) => q.diets.has(dietKey(t))))
@@ -298,6 +305,7 @@ export function filterRecipes(recipes, q) {
     && (!q.under30 || ((m) => m != null && m <= 30)(effectiveMinutes(r)))
     && (!q.ease || easeOf(r) === q.ease)
     && (!q.time || timeOf(r) === q.time)
+    && (!people.size || (!!who && saidBy(who, r.id, people)))
     && textMatches(r, ws, q.fields));
 }
 

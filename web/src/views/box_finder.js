@@ -6,13 +6,14 @@
 // card looks, and what only it can do (select and delete in My box, the approval list in the family box).
 import { boxPills } from './box_pills.js';
 import { h, add } from '../dom.js';
-import { pantryDocs, hiddenFeatures } from '../store.js';
+import { pantryDocs, hiddenFeatures, uid } from '../store.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
 import { haveEverythingOffered, onlyReady, readyRunner } from '../have_everything.js';
 import { rateButton } from './rate.js';
 import { tidyLink } from './tidy.js';
 import { noteShownBox } from '../box_choice.js';
 import { addFab } from './box_add.js';
+import { follow, whoFor, peopleFor, loadingNow } from '../sounds_good_live.js';
 
 const fs = finderState('coquina.boxSort');
 const readyWork = readyRunner(() => import('../pantry_core.js'));
@@ -72,12 +73,23 @@ export function renderBoxFinder(main, o) {
   }, '✓ Have everything');
   if (readyOn()) startReady(); else readyWork.stop();
 
+  // Todd (2026-12-02): "sounds good filter by people in family or group". The Filters panel's Sounds good section: who
+  // said it in this box (sounds_good_live.js), listened to only while the panel is open or someone is picked. Switching
+  // box starts a fresh query above, so the people picked belong to the box they were picked in.
+  const sg = uid() ? {
+    touch: (open, picked) => follow(o.boxKey, open || picked),
+    who: () => whoFor(o.boxKey),
+    people: () => peopleFor(o.boxKey),
+    loading: loadingNow,
+  } : null;
+  sg?.touch(fs.open, fs.q.people?.size > 0);
+  const whoNow = () => (sg ? sg.who() : null);
   // Rate (the app's, beside the sort): the recipes as shown, in their order.
-  const rate = rateButton(o.boxKey, () => narrow(finderResults(fs, all)));
-  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow, afterSort: rate ? [rate] : [] });
+  const rate = rateButton(o.boxKey, () => narrow(finderResults(fs, all, whoNow())));
+  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow, afterSort: rate ? [rate] : [], soundsGood: sg });
 
   function draw() {
-    const list = narrow(finderResults(fs, all));
+    const list = narrow(finderResults(fs, all, whoNow()));
     const first = o.first ? o.first(fs.q.text || '') : [];
     grid.replaceChildren(...first, ...list.map(o.card));
     o.onDraw?.(list, all);
