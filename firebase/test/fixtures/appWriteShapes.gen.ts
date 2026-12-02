@@ -26,6 +26,13 @@ import { FieldMerge, StampedDocs, type StampedDoc } from '../src/sync/fieldMerge
 import * as values from '../src/sync/firestoreValues';
 import { PhotoUpload } from '../src/photo/photoUpload';
 import { FamilyRecipes, MealWishes, mealWish } from '../src/family/family';
+import { ContentReports } from '../src/safety/safety';
+import { FeedbackPayloads } from '../src/feedback/feedback';
+import { AdaptConsentStore } from '../src/ai/adaptConsent';
+
+// Builds after 1012 clear a tombstone's content on push (core sync/tombstones.ts, coquina-app #173): loaded when present.
+type TombstonesApi = { forPush(p: string, r: StampedDoc, l: StampedDoc): { merged: StampedDoc; write: StampedDoc } };
+let Tombstones: TombstonesApi | null = null;
 
 const SERVER_TS = { $serverTimestamp: true };
 const AT = 1_764_633_600_000; // 2025-12-02, a plausible stamp
@@ -37,8 +44,13 @@ const stamped = (fields: Map<string, unknown>, at: number): StampedDoc =>
 
 /** firestoreRemote.push: returns [data written, the doc after] for a write of [local] over [remote]. */
 function push(collectionPath: string, remote: StampedDoc, local: StampedDoc): [Record<string, unknown> | null, StampedDoc] {
-  const merged = FieldMerge.merge(remote, local);
-  const write = FieldMerge.changes(remote, merged);
+  let merged: StampedDoc;
+  let write: StampedDoc;
+  if (Tombstones !== null) ({ merged, write } = Tombstones.forPush(collectionPath, remote, local));
+  else {
+    merged = FieldMerge.merge(remote, local);
+    write = FieldMerge.changes(remote, merged);
+  }
   if (StampedDocs.isEmpty(write)) return [null, merged];
   const data = values.toFirestore(write);
   if (values.stampsModified(collectionPath)) data[values.MODIFIED_FIELD] = SERVER_TS;
@@ -88,7 +100,11 @@ const m = (o: Record<string, unknown>) => new Map(Object.entries(o).map(([k, v])
 const DELETED = m({ isDeleted: true });
 const REVIVED = m({ isDeleted: false });
 
-it('writes the app write shapes', () => {
+it('writes the app write shapes', async () => {
+  // @ts-ignore: missing in builds up to 1012
+  Tombstones = ((await import('../src/sync/tombstones').catch(() => null)) as { Tombstones?: TombstonesApi } | null)?.Tombstones ?? null;
+  // familyRemote.ts stamps `_m` on family snapshots and wishes in the same builds (db review CP-4).
+  const familyM = Tombstones !== null ? { _m: SERVER_TS } : {};
   // ---- personal sync collections (SyncOutboxWriter + FirestoreSyncService + firestoreRemote.push)
   syncSeries('recipe', 'users/{uid}/recipes', recipeFields, [
     ['an edit', m({ title: 'Bread', notes: 'More salt.', updatedAt: AT + 1 })],
@@ -97,6 +113,13 @@ it('writes the app write shapes', () => {
     ['tombstone', DELETED],
     ['revive', REVIVED],
   ]);
+  {
+    const path = 'users/{uid}/recipes/legacy-1';
+    const seed = { ...values.toFirestore(stamped(recipeFields, AT)), someRetiredField: 'x', _ts: { ...Object.fromEntries([...recipeFields.keys()].map((k) => [k, AT])), someRetiredField: AT } };
+    const remote = values.fromFirestore(seed);
+    const [data] = push('users/u/recipes', remote, stamped(DELETED, AT + 5000));
+    out.push({ name: 'recipe: tombstone over a doc with a retired field', path, op: 'setMerge', data, seed });
+  }
   syncSeries('pantry', 'users/{uid}/pantry', SyncMappers.pantryFields(fullPantry) as Map<string, unknown>, [
     ['level change', m({ level: 'HALF', fraction: 0.6, updatedAt: AT + 1 })],
     ['counted', SyncMappers.pantryFields(countedPantry) as Map<string, unknown>],
@@ -127,20 +150,27 @@ it('writes the app write shapes', () => {
 
   // ---- familyRemote.ts putRecipe (setDoc merge of FamilyRecipes.toDoc) and putWish
   out.push({ name: 'family snapshot', path: 'families/{fid}/recipes/r1', op: 'setMerge',
-    data: FamilyRecipes.toDoc(FamilyRecipes.of(fullRecipe, '{uid}', AT)) });
+    data: { ...FamilyRecipes.toDoc(FamilyRecipes.of(fullRecipe, '{uid}', AT)), ...familyM } });
   const wish = mealWish('w1', 'r1', 'Bread', '{uid}', { wishedByName: 'Ann', wishedAt: AT });
   const wf = { ...MealWishes.fields(wish), isDeleted: false };
   out.push({ name: 'meal wish', path: 'families/{fid}/mealWishes/w1', op: 'setMerge',
-    data: { ...wf, _ts: Object.fromEntries(Object.keys(wf).map((k) => [k, AT])) } });
+    data: { ...wf, _ts: Object.fromEntries(Object.keys(wf).map((k) => [k, AT])), ...familyM } });
   // Another member's wish, planned by the writer: the whole wish is written again, wishedBy unchanged.
   const theirs = mealWish('w2', 'r1', 'Bread', '{other}', { wishedByName: 'Bob', wishedAt: AT });
   const theirFields = { ...MealWishes.fields(theirs), isDeleted: false };
   const planned = { ...MealWishes.fields({ ...theirs, plannedFor: 20424, planEntryId: 'pl1' }), isDeleted: false };
   out.push({ name: 'meal wish planned (another member\'s wish: wishedBy unchanged)', path: 'families/{fid}/mealWishes/w2', op: 'setMerge',
-    data: { ...planned, _ts: Object.fromEntries(Object.keys(planned).map((k) => [k, AT + 1])) },
+    data: { ...planned, _ts: Object.fromEntries(Object.keys(planned).map((k) => [k, AT + 1])), ...familyM },
     seed: { ...theirFields, _ts: Object.fromEntries(Object.keys(theirFields).map((k) => [k, AT])) } });
+  // putWish(deleted): from coquina-app #173 every field but the id is cleared (null) with the delete's stamp.
+  const gone: Record<string, unknown> = Tombstones !== null
+    ? { ...Object.fromEntries(Object.keys(MealWishes.fields(wish)).filter((k) => k !== 'id').map((k) => [k, null])), isDeleted: true }
+    : { isDeleted: true };
   out.push({ name: 'meal wish removed', path: 'families/{fid}/mealWishes/w1', op: 'setMerge',
-    data: { isDeleted: true, _ts: { isDeleted: AT + 2 } }, seed: { ...wf, _ts: {} } });
+    data: { ...gone, _ts: Object.fromEntries(Object.keys(gone).map((k) => [k, AT + 2])), ...familyM }, seed: { ...wf, _ts: {} } });
+  out.push({ name: 'another member\'s wish removed', path: 'families/{fid}/mealWishes/w2', op: 'setMerge',
+    data: { ...gone, _ts: Object.fromEntries(Object.keys(gone).map((k) => [k, AT + 2])), ...familyM },
+    seed: { ...theirFields, _ts: {} } });
 
   // ---- literals from apps/mobile/src/services (RN Firebase): same objects, same order
   // cloud.ts agreementsRemote.write (core ai/aiGate.ts Agreements)
@@ -167,6 +197,17 @@ it('writes the app write shapes', () => {
   // foodCourtRemote.ts vote and take-back
   out.push({ name: 'foodCourt vote', path: 'users/{uid}/foodCourt/{today}', op: 'setMerge', data: { votes: { 'r:r1': 'up' }, at: AT } });
   out.push({ name: 'foodCourt take back', path: 'users/{uid}/foodCourt/{today}', op: 'setMerge', data: { votes: { 'r:r1': { $deleteField: true } }, at: AT } });
+
+  // cloud.ts adaptConsent create (core ai/adaptConsent.ts fields + acceptedAt: serverTimestamp())
+  out.push({ name: 'consents/adapt_v*', path: `users/{uid}/consents/${AdaptConsentStore.docId}`, op: 'set',
+    data: { ...new AdaptConsentStore(null, null, null, () => 'android', () => '2.0.0 (1012)').fields(), acceptedAt: SERVER_TS } });
+  // safetyRemote.ts report (core safety ContentReports.fields + createdAt)
+  out.push({ name: 'report', path: 'reports/{auto}', op: 'set',
+    data: { ...ContentReports.fields(ContentReports.of('groupRecipe', 'groups/g1/recipes/r1', { targetOwnerUid: '{other}', reason: 'spam', note: 'not a recipe' }), '{uid}'), createdAt: SERVER_TS } });
+  // feedbackRemote.ts sendFeedbackDoc (core FeedbackPayloads.toFields + createdAt)
+  out.push({ name: 'feedback', path: 'feedback/{auto}', op: 'set',
+    data: { ...FeedbackPayloads.toFields(FeedbackPayloads.build('BUG', 'The timer stops.', 'Cook', true,
+      { appVersion: '2.0.0', device: 'Pixel', os: 'Android 15' } as never, { uid: '{uid}', email: null } as never)), createdAt: SERVER_TS } });
 
   writeFileSync(process.env.SHAPES_OUT ?? 'app-write-shapes.json', JSON.stringify({
     label: process.env.SHAPES_LABEL ?? 'unknown',

@@ -32,7 +32,9 @@ const ME = 'alice';
 const OTHER = 'bob';
 const FID = 'fam1';
 const today = () => new Date().toISOString().slice(0, 10);
-const fill = (p) => p.replaceAll('{uid}', ME).replaceAll('{fid}', FID).replaceAll('{other}', OTHER).replaceAll('{today}', today());
+let autoN = 0;
+const fill = (p) => p.replaceAll('{uid}', ME).replaceAll('{fid}', FID).replaceAll('{other}', OTHER).replaceAll('{today}', today())
+  .replaceAll('{auto}', () => `auto${++autoN}`);
 
 /** Fixture JSON -> SDK values: {$serverTimestamp} / {$deleteField} sentinels, placeholders in strings. */
 function revive(v, { forSeed = false } = {}) {
@@ -57,8 +59,17 @@ const APP_FIXTURES = ['build1012', 'main'].map((label) => ({
   shapes: require(path.join(__dirname, 'fixtures', `app-write-shapes-${label}.json`)).shapes,
 }));
 
-/** web/src/firebase.js DELTA_SYNCED: the collections whose writes stamp `_m`. */
+/** The collections the rules require `_m` on (the app's stampsModified: core sync/firestoreValues.ts). */
 const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery|pantry))$/;
+
+/** The website's own list (web/src/firebase.js DELTA_SYNCED), read from its source so the replay follows it: since
+ * coquina #154 it also stamps the family's meal wishes and recipe snapshots. */
+const WEB_DELTA = (() => {
+  const src = require('node:fs').readFileSync(path.join(__dirname, '..', '..', 'web', 'src', 'firebase.js'), 'utf8');
+  const m = /const DELTA_SYNCED = \/(.+)\/;/.exec(src);
+  if (!m) throw new Error('web/src/firebase.js DELTA_SYNCED not found');
+  return new RegExp(m[1]);
+})();
 
 describe('write shapes: the app and website still write, everything else is refused (SR-1 / SY-2)', { skip }, () => {
   let env;
@@ -114,14 +125,16 @@ describe('write shapes: the app and website still write, everything else is refu
   });
 
   // ------------------------------------------------------------------ the website (web/src/firebase.js pushFields)
-  /** pushFields: read the doc, stampedWrite, `_m` on delta-synced paths, set(merge). Returns the doc after. */
+  /** pushFields: read the doc; a delete is the tombstone (model.js tombstoneWrite, coquina #154), anything else
+   * stampedWrite; `_m` on the website's delta-synced paths; set(merge). */
   async function webPush(owner, segment, id, fields, uid = ME) {
     const base = owner.includes('/') ? owner : `users/${owner}`;
     const p = `${base}/${segment}/${id}`;
     const remote = await read(p);
-    const w = web.stampedWrite(remote, fields, Date.now());
+    const spec = fields.isDeleted === true && web.tombstoneSpecFor ? web.tombstoneSpecFor(`${base}/${segment}`) : null;
+    const w = spec ? web.tombstoneWrite(remote, spec, Date.now()) : web.stampedWrite(remote, fields, Date.now());
     if (!w) return;
-    await assertSucceeds(setDoc(doc(db(uid), p), DELTA_SYNCED.test(`${base}/${segment}`) ? { ...w, _m: serverTimestamp() } : w,
+    await assertSucceeds(setDoc(doc(db(uid), p), WEB_DELTA.test(`${base}/${segment}`) ? { ...w, _m: serverTimestamp() } : w,
       { merge: true }), `web ${p} ${Object.keys(fields).join(',')}`);
   }
 
@@ -206,6 +219,46 @@ describe('write shapes: the app and website still write, everything else is refu
     await assertFails(deleteDoc(doc(db('freeuser'), 'users/freeuser/grocery/_coquinaSyncProbe')));
   });
 
+  it('website (2026-12-02 batches): tidy flags, simplified steps, collections, I made this, photo, Rate, block, feedback, deletes', async () => {
+    const now = Date.now();
+    await webPush(ME, 'recipes', 'b1', web.newRecipeFields({ title: 'Stew', ingredients: [web.parseIngredient('1 onion')], steps: [{ text: 'Cook.', section: null }] }, now));
+    await webPush(ME, 'recipes', 'b1', { tidy: { cleanup: now, organize: now } }); // Tidy up's flags (outbox)
+    await webPush(ME, 'recipes', 'b1', { simplifiedSteps: [{ text: 'Cook it all.', section: null, ingredientRefs: [], detail: null, highlights: [] }], updatedAt: now });
+    await webPush(ME, 'recipes', 'b1', { tags: ['Italian/Pasta/Ravioli', 'weeknight'] }); // collections are tags
+    await webPush(ME, 'recipes', 'b1', { cookedCount: 1, updatedAt: now }); // I made this
+    await webPush(ME, 'recipes', 'b1', { photoRef: 'users/alice/recipes/b1/abc.jpg' }); // Add photo / Snap
+    await webPush(ME, 'recipes', 'b1', { protein: 'Beef', easeRating: 3, makeSecondsTotal: 1800, makeTimedCount: 1 });
+    // a retired field on the doc: the website's tombstone clears it with everything else
+    await seed((f) => updateDoc(doc(f, `users/${ME}/recipes/b1`), { someRetiredField: 'x' }));
+    await webPush(ME, 'recipes', 'b1', { isDeleted: true });
+    const gone = await read(`users/${ME}/recipes/b1`);
+    if (web.tombstoneWrite && (gone.ingredients !== null || gone.someRetiredField !== null)) throw new Error('tombstone kept content');
+    await webPush(ME, 'recipes', 'b1', { isDeleted: false, title: 'Stew', ingredients: [web.parseIngredient('1 onion')] }); // Undo
+    // the family: a Sounds good (snapshot + wish), planned by another member, then removed (a tombstone)
+    const snap = web.recipeSnapshot({ id: 'b1', title: 'Stew', ingredients: [{ raw: '1 onion' }], steps: [{ text: 'Cook.' }] });
+    await assertSucceeds(setDoc(doc(db(), `families/${FID}/recipes/b1`), { id: 'b1', ...snap, sharedBy: ME, sharedAt: now, _m: serverTimestamp() }, { merge: true }));
+    await webPush(`families/${FID}`, 'mealWishes', 'sg1', web.newWishFields({ recipeId: 'b1', title: 'Stew', uid: ME, name: 'Alice', now }));
+    await webPush(`families/${FID}`, 'mealWishes', 'sg1', { plannedFor: 20424, planEntryId: 'p1' }, OTHER);
+    await webPush(`families/${FID}`, 'mealWishes', 'sg1', { isDeleted: true }, OTHER);
+    for (const [owner, seg, f] of [[ME, 'pantry', { name: 'Cumin', category: 'SPICES', level: 'FULL', fraction: 1, brand: 'McCormick', quantity: '1.5 oz', note: 'big jar' }],
+      [`families/${FID}`, 'grocery', web.newGroceryFields({ name: 'milk', sortOrder: 1 })], [`families/${FID}`, 'plan', web.newPlanFields({ epochDay: 20424, title: 'Stew' })]]) {
+      await webPush(owner, seg, 'del1', f);
+      await webPush(owner, seg, 'del1', { isDeleted: true });
+    }
+    // Rate (rate_writes.js foodCourtWrite), Report and Block, feedback (feedback.js)
+    const rate = await import(pathToFileURL(path.join(__dirname, '..', '..', 'web', 'src', 'rate_writes.js')).href);
+    const day = today();
+    const w = rate.foodCourtWrite(ME, day, 'r:b1', 'up', now, deleteField());
+    await assertSucceeds(setDoc(doc(db(), w.path), w.data, { merge: true }));
+    const back = rate.foodCourtWrite(ME, day, 'r:b1', null, now, deleteField());
+    await assertSucceeds(setDoc(doc(db(), back.path), back.data, { merge: true }));
+    await assertSucceeds(setDoc(doc(db(), `users/${ME}/blocked/${OTHER}`), { name: 'Bob', at: serverTimestamp() }));
+    await assertSucceeds(deleteDoc(doc(db(), `users/${ME}/blocked/${OTHER}`)));
+    const fb = await import(pathToFileURL(path.join(__dirname, '..', '..', 'web', 'src', 'feedback.js')).href);
+    const payload = fb.feedbackPayload({ type: 'bug', message: 'The list jumps.', screen: 'grocery', includeScreen: true, user: { uid: ME, email: null }, browser: { device: 'Web browser', os: 'Linux' } });
+    await assertSucceeds(setDoc(doc(db(), 'feedback/web1'), { ...payload, createdAt: serverTimestamp() }));
+  });
+
   // ------------------------------------------------------------------ tombstones (minimal: isDeleted, _ts, _m)
   it('a minimal tombstone ({isDeleted, _ts, _m}, content fields removed) lands everywhere it can be written', async () => {
     const full = { title: 'Soup', notes: 'x', legacyField: 1, _ts: { title: 1, notes: 1 }, _m: Timestamp.fromMillis(1) };
@@ -232,6 +285,9 @@ describe('write shapes: the app and website still write, everything else is refu
     await seed((f) => setDoc(doc(f, p), { title: 'Old', someRetiredField: 'x', _ts: { title: 1 } }));
     await assertSucceeds(setDoc(doc(db(), p), { notes: 'new', _ts: { notes: 2 }, _m: serverTimestamp() }, { merge: true }));
     await assertFails(setDoc(doc(db(), p), { someRetiredField: 'y', _m: serverTimestamp() }, { merge: true }), 'but it cannot be set again');
+    // a delete clears it (to null) with the rest, but a delete can never bring in a new unknown field
+    await assertFails(setDoc(doc(db(), p), { isDeleted: true, brandNewField: 'x', _m: serverTimestamp() }, { merge: true }), 'no new field on a delete');
+    await assertSucceeds(setDoc(doc(db(), p), { isDeleted: true, title: '', notes: null, someRetiredField: null, _ts: { isDeleted: 3 }, _m: serverTimestamp() }, { merge: true }));
   });
 
   // ------------------------------------------------------------------ refused
