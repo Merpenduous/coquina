@@ -115,13 +115,15 @@ export const FILES_DIR = '/coquina';
  * The advanced features as the app wires them (services/cloud.ts): [raw] the callable, [uid] who is signed in, [files]
  * a FilePort for the per-device copies (browserFiles), [agreementsRemote] / [consentRemote] the account's records,
  * [askConsent] the AI consent sheet (true = Allow), [onOutOfActions] when the ledger has none left.
- * Answers { gate, recipeAi, consent }.
+ * [bulk] see below. Answers { gate, recipeAi, consent }.
  */
 export function makeWebAi({ raw, uid, files = null, agreementsRemote = null, consentRemote = null, askConsent = null,
-  onOutOfActions = null, retryDelays = FunctionsAiGateway.appRetryDelays, newRequestId } = {}) {
+  onOutOfActions = null, retryDelays = FunctionsAiGateway.appRetryDelays, newRequestId, bulk } = {}) {
   const signedIn = () => uid() != null;
   const agreements = new AccountAgreements(files, files ? AccountAgreements.fileIn(FILES_DIR) : null, agreementsRemote);
-  const functions = new FunctionsAiGateway(aiCallable(raw), signedIn, { retryDelays, ...(newRequestId ? { newRequestId } : {}) });
+  // [bulk] 'everything': Tidy everything's own gateway (the app's everythingFunctions), every request and quota read
+  // marked bulk, so a family account's run isn't stopped by the daily cap (the server's spend ceiling still is).
+  const functions = new FunctionsAiGateway(aiCallable(raw), signedIn, { retryDelays, ...(newRequestId ? { newRequestId } : {}), ...(bulk ? { bulk } : {}) });
   const gate = new AiGate(functions, agreements, () => uid() ?? null);
   gate.askConsent = askConsent;
   gate.onOutOfActions = onOutOfActions;

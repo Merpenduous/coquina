@@ -40,6 +40,24 @@ export function webAi() {
   return web;
 }
 
+let everything = null;
+
+/** Tidy everything's own door (the app's everythingGate): the same callable, consent and actions check as webAi(),
+ *  with every request and quota read marked bulk: 'everything' (views/tidy.js). */
+export function webAiEverything() {
+  everything ??= makeWebAi({
+    raw: callWithin,
+    uid: () => state.user?.uid ?? null,
+    files: browserFiles(),
+    agreementsRemote,
+    consentRemote,
+    askConsent: askAiConsent,
+    onOutOfActions,
+    bulk: 'everything',
+  });
+  return everything;
+}
+
 /** The app's AI consent sheet (Alert with Not now / Allow): true = Allow; closing it is Not now. */
 export function askAiConsent() {
   return dialog(AI_CONSENT.title, (close) => h('div.form.ai-consent',

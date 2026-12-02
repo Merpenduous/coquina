@@ -88,6 +88,8 @@ const opts = {
   plugins: [corePlugin],
   // The app's core imports parse5 (an npm package): resolve it from web\node_modules.
   nodePaths: [join(here, 'node_modules')],
+  // Tidy up's SQLite (sql.js, asm.js build) asks for these only when it runs under Node; in a browser it never does.
+  external: ['node:fs', 'node:crypto'],
   bundle: true,
   format: 'esm',
   target: ['es2022'],

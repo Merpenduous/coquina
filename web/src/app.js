@@ -18,6 +18,7 @@ import { renderGroups, renderGroupRecipes } from './views/groups.js';
 import { renderFamilyBox } from './views/family_box.js';
 import { renderFriendGroup, renderFriendGroupPage } from './views/friends.js';
 import { renderCollection } from './views/collection.js';
+import { renderTidy } from './views/tidy.js';
 import { boxHome } from './views/box_pills.js';
 import { openFeedback } from './views/feedback.js';
 
@@ -177,10 +178,11 @@ function render(fromData = false) {
     friendgroup: () => renderFriendGroupPage(main, r.arg),
     grouprecipes: () => renderGroupRecipes(main, r.arg),
     collection: () => renderCollection(main),
+    tidy: () => renderTidy(main, r.arg, r.params),
   };
   (views[r.name] || views.box)();
   const here = location.hash;
-  const tab = r.name === 'recipe' || r.name === 'adapt' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' || r.name === 'collection' || r.name === 'grouprecipes' ? 'box' : r.name === 'family' || r.name === 'friendgroup' ? 'groups' : r.name;
+  const tab = r.name === 'recipe' || r.name === 'adapt' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' || r.name === 'collection' || r.name === 'grouprecipes' || r.name === 'tidy' ? 'box' : r.name === 'family' || r.name === 'friendgroup' ? 'groups' : r.name;
   keepFocus(() => clear(root, shell(main, tab)));
   if (state.browserSaving) maybeFirstNotice();
   if (here !== lastRoute) {

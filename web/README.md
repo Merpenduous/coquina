@@ -15,7 +15,11 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
 - Cookbook: the recipes planned between two dates, a contents page and one recipe a page, printed with the browser's
   print dialog ("Save as PDF").
 - Account: sign out, privacy / terms / delete-account links, delete account (calls the app's `deleteAccount`).
-- **No advanced features (AI) on the web.** They stay in the app, sold as packs.
+- Advanced features (AI) come to the website too (Todd, 2026-12-02: "AI features should come to the website"; this
+  replaces "No advanced features (AI) on the web"). They are the app's, metered the same way: the same `aiRequest` /
+  `getQuota` callables and kinds, so the action ledger, the tester cap, the daily limits and the Advanced features
+  switches (the person's own, and the family owner's per member) apply exactly as on a phone. Packs are still bought
+  in the app. On the website so far: the recipe page's Simplify, Standardize and Adapt, and Tidy up (below).
 
 ## Added 2026-11-27
 - Cookbook cover designer: title, subtitle, byline, dedication page, 7 color themes, 5 layouts, patterns, title
@@ -46,6 +50,25 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
 - Account: Metric units (this browser; ingredients through the core's IngredientFormatter) and Blocked people.
 - Cooking Class recipe of someone else: Report this recipe (reports/{id}) and Block (users/{uid}/blocked/{other});
   blocked people's shared recipes are hidden. Same documents as the app; no rule changes.
+
+## Added 2026-12-02: Tidy up
+- `#/tidy` (the **Tidy up** button on a box's pill bar): the app's Tidy up screen, same entries, words and order, on
+  the box showing: My box, the family box, a Cooking Class's box (not a Friend Group's: the app doesn't offer it there
+  yet). Advanced features: Tidy everything (Clean up, Organize and Simplify at Off / Simplify / Aggressive / Ruthless),
+  Organize (Missing details, All, "Organize all new"), Clean up (Select all, "Clean up all new"); "Redo recipes already
+  tidied"; a run of more than 50 asks first with the count and the actions it uses; review, Accept all, apply, Undo,
+  and Recent changes. Free: Find duplicates (Merge, Merge all, Not duplicates); Tidy pantry is the Pantry page's
+  Clean up pantry. Hidden when Advanced features is off (own switch, or a family owner's).
+- It is the app's code: `src/tidy_core.js` builds the app's DataContainer (recipe database over sql.js, the asm.js
+  build, so no CSP change), its TidyRepository, the Organize / Clean up / Tidy everything controllers, BoxTidy, the AI
+  gate and FunctionsAiGateway, from `@coquina/core-src` at `coquina-core.ref`. The asking is the recipe page's client
+  (`ai_core.js` makeWebAi, `views/recipe_ai.js` webAi / webAiEverything): one consent sheet, one Advanced features check. The
+  per-recipe, per-tool flags (`tidy` field) are the synced ones: My box writes them as the phone's outbox does
+  (`OutboxSender` sends what the core queued through `pushFields`); the family box through `markFamilyBoxTidy`, a
+  member's edits through `updateFamilyBoxRecipe` (to the owner for approval); a group through the sharer's own copies.
+- Tidy up's undo list, "Not duplicates" and a run's saved answers live in this browser (localStorage), per account, as
+  they live on the phone. Tests: `test/tidy.test.js` (bundles the core like `build.mjs`; skips without it).
+- Tidy everything asks through its own gateway that marks each request `bulk: 'everything'`, as the app's.
 
 ## The data contract (do not drift from the app)
 Writes follow the phone's sync exactly (`coquina_flutter/lib/services/sync/firestore_field_sync.dart`): one
