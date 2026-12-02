@@ -9,7 +9,7 @@ import { state, uid, space, hiddenFeatures } from '../store.js';
 import { entryRecipe } from './plan.js';
 import { pushFields, deleteDoc, saveStores, syncClock } from '../firebase.js';
 import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, listOf, newId } from '../model.js';
-import { familyToggle } from './family_toggle.js';
+import { placePills, placeNote } from './box_pills.js';
 import {
   addItems, addRecipes, atHomeLeftovers, checkedOffIn, groceryDetailLine, itemFromTyped, lastStoreOf, localBook, localBookJson,
   movedInStore, nameSuggestions, orderedIn, planFactor, pushedTo, restockFor, settled, shareText, splitAtHome, typedName,
@@ -20,10 +20,25 @@ import {
 } from '../stores_sync.js';
 import { krogerStatus, krogerCart, stepShop, searchLink } from './shop.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
-import { choiceSelect, controlRow, countLine, sortSelect } from './list_controls.js';
+import { countLine, sortSelect } from './list_controls.js';
 import { StoreChoiceWords, storeChoices as storeChoiceList } from '@coquina/core-src/misc/listControls';
 
-const ui = { list: '', sel: new Set(), showAtHome: false, stores: false };
+const ui = { list: '', sel: new Set(), showAtHome: false, stores: false, adding: '' };
+
+// Todd (2026-12-02): "shorten grocery list header to 'List' and then add the same pill button for group as the others
+// ... Then remove the pills from the white space and replace them with the stores". The store pills' words are the
+// app's core (StoreChoiceWords); until coquina-core.ref reaches the core that added them (coquina-app #203), the same
+// words here.
+const W = {
+  addPill: '+ Store',
+  pillHint: 'Hold to rename, move or delete',
+  emptyStore: (store) => `Nothing for ${store} yet. Add items here, or pick another store.`,
+  allBought: (store) => `All done at ${store}. Everything here is bought.`,
+  tooMany: (max) => `You have ${max} stores, the most a list keeps. Delete one to add another.`,
+  notAll: '"All" is the whole list. Give the store another name.',
+  ...StoreChoiceWords,
+};
+const MAX_STORES = 20;
 // Ctrl/Shift-click rows to pick several, then drag them onto an aisle or a store, or use the bar's menus (Todd,
 // 2026-12-01; multiselect.js). The row checkboxes pick too, as before.
 const sel = makeSelection('grocery', ui.sel, () => dispatchEvent(new HashChangeEvent('hashchange')));
@@ -176,8 +191,13 @@ let settledFor = null;
 
 export function renderGrocery(main) {
   const items = [...state.grocery.values()];
-  const stores = storeNames(accountStores(), storesOf(items));
-  if (ui.list && !stores.includes(ui.list)) ui.list = '';
+  const saved = storeNames(accountStores(), storesOf(items));
+  // A store just made shows at once; it drops out of here when the account's stores come back with it.
+  if (ui.adding && saved.some((x) => storeKey(x) === storeKey(ui.adding))) ui.adding = '';
+  const stores = ui.adding ? [...saved, ui.adding] : saved;
+  // Todd's report (2026-12-02): "I selected a store, but the store wasn't in my list.... now I can't see the list or the
+  // store". The store picked is always one of the pills (spelled as the pill is), else All.
+  if (ui.list) ui.list = stores.find((x) => storeKey(x) === storeKey(ui.list)) || '';
   // As the phone when the List opens: a trip that ended since is learned now.
   if (state.stores && settledFor !== (uid() || '')) {
     settledFor = uid() || '';
@@ -256,9 +276,10 @@ export function renderGrocery(main) {
   const showList = (v) => { ui.list = v || ''; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); };
   const entry = ui.list ? storeEntry(accountStores(), ui.list) : null;
   add(main,
-    // Todd (2026-12-01): one row, not stacked: whose list (Me | family), then Print list at the far right.
-    h('div.pillbar.listbar',
-      familyToggle(),
+    // Todd (2026-12-01): one row, not stacked: whose list, then Print list at the far right. Since 2026-12-02 whose
+    // list is the place switcher Recipes, Plan and Pantry have (box_pills.js placePills: one choice for every page).
+    h('div.pillbar.page-head.listbar',
+      placePills('list'),
       h('div.tools',
         uid() ? h('button.btn.ghost', {
           'aria-expanded': ui.stores ? 'true' : 'false',
@@ -267,12 +288,23 @@ export function renderGrocery(main) {
         items.length ? h('button.btn.ghost', { onclick: () => clearAll(items.filter((g) => onList(g, ui.list))) }, 'Clear all') : null,
         h('button.btn.ghost', { onclick: () => textList(items, open) }, 'Text the list'),
         h('button.btn.ghost', { onclick: () => window.print() }, 'Print list'))),
+    placeNote('list'),
     ui.stores ? storesPanel(main, stores, items) : null,
     h('div.finder.grocery-finder',
+      // The store pills (the app's): All, each store with what is left to buy, + Store. Always here, whatever is
+      // picked; hold (or right-click) a store's pill to rename, move or delete it.
+      h('nav.chips.store-pills', { 'aria-label': W.title },
+        choices.map((c) => {
+          const on = (c.value || '') === (ui.list || '');
+          const pill = h(`button.chip${on ? '.on' : ''}`, {
+            type: 'button', 'aria-pressed': on ? 'true' : 'false', title: c.value && uid() ? W.pillHint : null,
+            onclick: () => { if (!on) showList(c.value); },
+          }, c.label);
+          return c.value && uid() ? holdable(pill, () => storeMenu(main, c.value, items, stores)) : pill;
+        }),
+        uid() ? h('button.chip.add-store', { type: 'button', 'aria-label': W.newStore, onclick: () => newStore(main, stores) }, W.addPill) : null),
       h('form.addbar', { onsubmit: submitAdd }, input, h('button.btn', { type: 'submit' }, 'Add')),
       offers, hint,
-      controlRow(h('label.store-pick', h('span.muted.small', StoreChoiceWords.title),
-        choiceSelect({ label: StoreChoiceWords.title, options: choices.map((c) => [c.value, c.label]), value: ui.list || null, onChange: showList }))),
       countLine(StoreChoiceWords.leftToBuy(leftOn(ui.list)),
         entry ? sortSelect({ options: STORE_SORTS, value: entry.sort, onChange: (v) => saveStoreChange(sortStore(accountStores(), ui.list, v, syncClock.tick())) }) : null)),
     here.length ? selectionBar(here, picked, stores) : null,
@@ -283,7 +315,8 @@ export function renderGrocery(main) {
       onclick: () => { ui.showAtHome = !ui.showAtHome; main.replaceChildren(); renderGrocery(main); },
     }, `⌂ Skipped ${atHome.length} thing${atHome.length === 1 ? '' : 's'} you have at home · ${ui.showAtHome ? 'Hide' : 'Show'}`) : null,
     state.loaded.grocery && !here.length && !atHome.length ? h('div.empty', ui.list
-      ? `Nothing for ${ui.list} right now.` : 'Your list is empty. Add something above, or add a recipe from its page.') : null,
+      ? W.emptyStore(ui.list) : 'Your list is empty. Add something above, or add a recipe from its page.') : null,
+    state.loaded.grocery && ui.list && !open.length && done.length ? h('div.empty', W.allBought(ui.list)) : null,
     // The sort itself is on the count line; how far your usual path has got stays here.
     flat?.sort === 'path' && open.length ? h('p.muted.small.gsorted', flat.label) : null,
     flat?.flat ? h('section.aisle', h('ul.glist', flat.items.map((g) => itemRow(g, stores, chainOf(ui.list), flat.move(g)))))
@@ -322,6 +355,121 @@ function storeOrder(open, store) {
   return { items: rows, flat: o.sort === 'az' || (o.sort === 'path' && o.learned), label, move, sort: o.sort };
 }
 
+/** Rename a store (the Stores panel's ✎, or its pill's hold menu): its items move to the new name. */
+async function renameStoreNamed(name, items) {
+  const entries = accountStores();
+  const now = () => syncClock.tick();
+  const itemsOf = (n) => items.filter((g) => onList(g, n));
+  const to = await dialog('Rename store', (close) => {
+    const field = h('input', { value: name, maxlength: 40, required: true, 'aria-label': 'Store name' });
+    return h('form.form', { onsubmit: (e) => { e.preventDefault(); close(field.value); } },
+      h('label', 'Store', field),
+      h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save')));
+  });
+  if (to == null) return;
+  const changes = storeEntry(entries, name) ? renameStore(entries, name, to, now()) : addStore(entries, to, now());
+  if (!changes) {
+    if (storeKey(to) !== storeKey(name) && storeEntry(entries, to)) toast('You have a store with that name already.');
+    return;
+  }
+  saveStoreChange(changes);
+  const newName = Object.values(changes).find((c) => c.name)?.name || to.trim();
+  if (ui.list === name) ui.list = newName;
+  Promise.all(itemsOf(name).map((g) => pushFields(space(), 'grocery', g.id, { store: newName })))
+    .catch(() => toast("Couldn't move every item to the new name."));
+}
+
+/** Take a store away (the Stores panel's ×, or its pill's hold menu): its items go back to All, with Undo. */
+function removeStoreNamed(name, items) {
+  const entries = accountStores();
+  const now = () => syncClock.tick();
+  const itemsOf = (n) => items.filter((g) => onList(g, n));
+  const before = storeEntry(entries, name);
+  const ids = itemsOf(name).map((g) => g.id);
+  if (before) saveStoreChange(removeStore(entries, name, now()));
+  Promise.all(ids.map((id) => pushFields(space(), 'grocery', id, { store: null }))).catch(() => toast("Couldn't move its items to All."));
+  if (ui.list === name) ui.list = '';
+  toast(`Removed ${name}${ids.length ? `; its ${ids.length} item${ids.length === 1 ? '' : 's'} went back to All` : ''}`, {
+    action: 'Undo',
+    onAction: () => {
+      if (before) saveStoreChange(restoreStore(before, syncClock.tick()));
+      ids.forEach((id) => pushFields(space(), 'grocery', id, { store: name }));
+    },
+  });
+}
+
+/** A press held on a pill (or a right-click, or the keyboard's menu key): [onHold] instead of the click. */
+function holdable(el, onHold) {
+  let timer = null;
+  let held = false;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    held = false;
+    stop();
+    timer = setTimeout(() => { held = true; onHold(); }, 550);
+  });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, stop);
+  el.addEventListener('click', (e) => { if (held) { e.preventDefault(); e.stopImmediatePropagation(); held = false; } }, true);
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    stop();
+    if (!held) onHold();
+    held = true;
+  });
+  return el;
+}
+
+/** A store pill's hold menu, as the app's: Rename, Move up, Move down, Delete store (its items go back to All). */
+async function storeMenu(main, name, items, stores) {
+  const set = !!storeEntry(accountStores(), name);
+  const i = stores.indexOf(name);
+  const item = (label, value, detail = null, disabled = false) => h('button.btn.ghost.menu-item', {
+    type: 'button', disabled: disabled ? true : null, onclick: () => close?.(value),
+  }, label, detail ? h('span.muted.small', ` ${detail}`) : null);
+  let close = null;
+  const pick = await dialog(name, (c) => {
+    close = c;
+    return h('div.menu-list', { role: 'menu' },
+      item('Rename', 'rename'),
+      set ? item('Move up', 'up', null, i <= 0) : null,
+      set ? item('Move down', 'down', null, !storeEntry(accountStores(), stores[i + 1] || '')) : null,
+      item('Delete store', 'delete', 'Its items go back to All.'));
+  });
+  if (pick === 'rename') await renameStoreNamed(name, items);
+  else if (pick === 'up' || pick === 'down') saveStoreChange(moveStore(accountStores(), name, pick === 'up' ? -1 : 1, syncClock.tick()));
+  else if (pick === 'delete') removeStoreNamed(name, items);
+  if (pick) { main.replaceChildren(); renderGrocery(main); }
+}
+
+/** + Store: name it and its list shows; a name you already have just shows that store. */
+async function newStore(main, stores) {
+  const name = await dialog('New store', (close) => {
+    const field = h('input', { maxlength: 40, required: true, 'aria-label': 'Store name', placeholder: 'Store name, like Meijer or Aldi' });
+    queueMicrotask(() => field.focus());
+    return h('form.form', { onsubmit: (e) => { e.preventDefault(); close(field.value); } },
+      h('label', 'Store', field),
+      h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Add')));
+  });
+  if (name == null || !String(name).trim()) return;
+  const had = stores.find((x) => storeKey(x) === storeKey(name));
+  if (had) {
+    ui.list = had;
+  } else {
+    const changes = storeKey(name) === 'all' ? null : addStore(accountStores(), name, syncClock.tick());
+    if (!changes) {
+      toast(storeKey(name) === 'all' ? W.notAll : stores.length >= MAX_STORES ? W.tooMany(MAX_STORES) : 'Give the store a short name.');
+      return;
+    }
+    saveStoreChange(changes);
+    ui.list = Object.values(changes).find((c) => c?.name)?.name || String(name).trim().replace(/\s+/g, ' ');
+    ui.adding = ui.list; // shown at once, before the account's stores come back with it
+  }
+  ui.sel.clear();
+  main.replaceChildren();
+  renderGrocery(main);
+}
+
 /**
  * Todd (2026-12-01): "is there a reason stores aren't setup-able in web?" The stores the person shops at, shared with
  * the app: add one (Kroger, Meijer, Walmart and Azure Standard offered), rename, put in order, choose how its list is
@@ -330,9 +478,9 @@ function storeOrder(open, store) {
 function storesPanel(main, stores, items) {
   const entries = accountStores();
   const now = () => syncClock.tick();
-  const itemsOf = (name) => items.filter((g) => onList(g, name));
   const input = h('input', { placeholder: 'Add a store, e.g. Aldi', 'aria-label': 'Store name', 'data-keep': 'store-add', maxlength: 40 });
   const addNamed = (name) => {
+    if (storeKey(name) === 'all') { toast(W.notAll); return; }
     const changes = addStore(entries, name, now());
     if (!changes) {
       toast(stores.length >= 20 ? 'That is as many stores as the list can hold.' : storeEntry(entries, name) ? 'You have that store already.' : 'Give the store a name.');
@@ -340,39 +488,8 @@ function storesPanel(main, stores, items) {
     }
     saveStoreChange(changes);
   };
-  const rename = async (name) => {
-    const to = await dialog('Rename store', (close) => {
-      const field = h('input', { value: name, maxlength: 40, required: true, 'aria-label': 'Store name' });
-      return h('form.form', { onsubmit: (e) => { e.preventDefault(); close(field.value); } },
-        h('label', 'Store', field),
-        h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save')));
-    });
-    if (to == null) return;
-    const changes = storeEntry(entries, name) ? renameStore(entries, name, to, now()) : addStore(entries, to, now());
-    if (!changes) {
-      if (storeKey(to) !== storeKey(name) && storeEntry(entries, to)) toast('You have a store with that name already.');
-      return;
-    }
-    saveStoreChange(changes);
-    const newName = Object.values(changes).find((c) => c.name)?.name || to.trim();
-    if (ui.list === name) ui.list = newName;
-    Promise.all(itemsOf(name).map((g) => pushFields(space(), 'grocery', g.id, { store: newName })))
-      .catch(() => toast("Couldn't move every item to the new name."));
-  };
-  const remove = (name) => {
-    const before = storeEntry(entries, name);
-    const ids = itemsOf(name).map((g) => g.id);
-    if (before) saveStoreChange(removeStore(entries, name, now()));
-    Promise.all(ids.map((id) => pushFields(space(), 'grocery', id, { store: null }))).catch(() => toast("Couldn't move its items to All."));
-    if (ui.list === name) ui.list = '';
-    toast(`Removed ${name}${ids.length ? `; its ${ids.length} item${ids.length === 1 ? '' : 's'} went back to All` : ''}`, {
-      action: 'Undo',
-      onAction: () => {
-        if (before) saveStoreChange(restoreStore(before, syncClock.tick()));
-        ids.forEach((id) => pushFields(space(), 'grocery', id, { store: name }));
-      },
-    });
-  };
+  const rename = (name) => renameStoreNamed(name, items);
+  const remove = (name) => removeStoreNamed(name, items);
   const suggestions = SUGGESTED_STORES.filter((s) => !stores.some((x) => storeKey(x) === storeKey(s)));
   return h('section.panel.stores-panel', { 'aria-label': 'Your stores' },
     h('div.row.between', h('h3', 'Your stores'),

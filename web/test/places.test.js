@@ -29,3 +29,11 @@ test('a page without the choice shows Me with a quiet note (the app\'s words); t
   assert.equal(placeShown('plan', 'friends:zz', all).note, null);
   assert.equal(placeShown('plan', 'me', all).note, null);
 });
+
+test("the List (Todd 2026-12-02: the same pill button as the others) lists the plan's places, with the app's words", () => {
+  assert.deepEqual(placeList('list', all).map((p) => p.key), ['me', 'family']);
+  assert.deepEqual(placeList('list', { ...all, familyShares: false }).map((p) => p.key), ['me']);
+  assert.equal(placeShown('list', 'family', all).place.key, 'family');
+  assert.equal(placeShown('list', 'friends:bk', all).note, 'Book Club has no shared list. Showing yours.');
+  assert.equal(placeShown('list', 'family', { ...all, familyShares: false }).note, "The family's list is shared once a pack turns family sharing on. Showing yours.");
+});
