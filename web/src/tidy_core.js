@@ -25,6 +25,8 @@ import { SettingsStore } from '@coquina/core-src/settings/settingsStore';
 import { BoxTidy } from '@coquina/core-src/tidy/boxTidy';
 import { OrganizeController, CleanUpController, TidyDoneStore, TidyRunFile } from '@coquina/core-src/tidy/aiTidyRun';
 import { TidyEverythingController } from '@coquina/core-src/tidy/tidyEverything';
+import { TidyBackground, TidyBatchClient } from '@coquina/core-src/tidy/tidyBatch';
+import { aiCallable } from './ai_core.js';
 import { TidyRecords } from '@coquina/core-src/tidy/tidyMarks';
 import { TidyAi } from '@coquina/core-src/ai/tidyAi';
 import { FunctionsAiGateway } from '@coquina/core-src/ai/functionsAiGateway';
@@ -51,6 +53,8 @@ export { TIDY_CONFIRM_OVER, tidyConfirmText, TidyRecords } from '@coquina/core-s
 // Tidy up's words and Tidy everything's pantry step (coquina-app#177), for tidy_home.js.
 export { TidyUpWords } from '@coquina/core-src/tidy/tidyUpWords';
 export { everythingPantryStep, everythingPantryStepDue, EverythingPantryWords } from '@coquina/core-src/tidy/tidyPantry';
+// Tidy in the background (Todd 2026-12-02): the app's words and threshold, for views/tidy.js.
+export { TidyBatchWords, TIDY_BATCH_MIN_RECIPES } from '@coquina/core-src/tidy/tidyBatch';
 export { FunctionsAiGateway, AdvancedFeatures, FamilyOwners, MutableStateFlow };
 
 // ------------------------------------------------------------------------------------------------ SQLite (sql.js)
@@ -152,37 +156,61 @@ export function tidyAiOn(gate, uid) {
 
 /** The app's makeTidyRunsOn (cloud.ts): Organize, Clean up and Tidy everything over [data]'s recipes and flags, the
  *  done stores shared between them, a single tool blocked while Tidy everything sends. [files] null = memory only. */
-export function makeRuns(data, { auth, tidyAi, everythingAi, files = null, dir = 'tidy' }) {
+export function makeRuns(data, { auth, tidyAi, everythingAi, files = null, dir = 'tidy', background = null }) {
   const done = (name, withTags = true) => new TidyDoneStore(null, null, withTags, { marks: data.tidyMarks, tool: name, clock: data.clock });
   const runFile = (name) => new TidyRunFile(files, files === null ? null : TidyRunFile.fileIn(dir, name));
   const organizeDone = done('organize');
   const cleanUpDone = done('cleanup', false);
-  const organize = new OrganizeController({ data, auth, tidyAi, runFile: runFile('organize'), done: organizeDone });
-  const cleanUp = new CleanUpController({ data, auth, tidyAi, runFile: runFile('cleanup'), done: cleanUpDone });
+  // Tidy in the background: [background](tool, runFile) makes the tool's TidyBackground (backgroundOn), or null.
+  const bg = (tool) => (background === null ? null : background(tool, runFile(`job-${tool}`)));
+  const organize = new OrganizeController({ data, auth, tidyAi, runFile: runFile('organize'), done: organizeDone, background: bg('organize') });
+  const cleanUp = new CleanUpController({ data, auth, tidyAi, runFile: runFile('cleanup'), done: cleanUpDone, background: bg('cleanup') });
   const everything = new TidyEverythingController({
     data,
     tidyAi: everythingAi,
     auth,
+    background: bg('everything'),
     runFile: runFile('everything'),
     cleanUpDone,
     organizeDone,
     simplifyDone: done('simplify', false),
     aggressiveDone: done('simplify_aggressive', false),
     furtherDone: done('simplify_further', false),
-    busyElsewhere: () => cleanUp.state.value.stage === 'RUNNING' || organize.state.value.stage === 'RUNNING',
+    busyElsewhere: () => ['RUNNING', 'WAITING'].includes(cleanUp.state.value.stage) || ['RUNNING', 'WAITING'].includes(organize.state.value.stage),
     onMarked: () => {
       cleanUp.recount();
       organize.recount();
     },
   });
-  organize.blockedBy = () => everything.state.value.stage === 'RUNNING';
-  cleanUp.blockedBy = () => everything.state.value.stage === 'RUNNING';
+  organize.blockedBy = () => everything.state.value.stage === 'RUNNING' || everything.state.value.stage === 'WAITING';
+  cleanUp.blockedBy = () => everything.state.value.stage === 'RUNNING' || everything.state.value.stage === 'WAITING';
   return { organize, cleanUp, everything };
 }
 
+/**
+ * Tidy in the background (Todd 2026-12-02), as the app's cloud.ts makes it: one box's jobs over the `tidyBatch`
+ * callable ([raw](name, data, timeoutMs), the recipe page's callWithin), the same consent sheet ([gate] AiGate), the
+ * cached actions forgotten when a job sets them aside. [box] is the server's name for the box (TidyBatchClient.boxKey).
+ * [autoResume] false for a shared box: it looks for its job once its recipes are in (openSharedBox).
+ * Answers (tool, runFile) -> TidyBackground, makeRuns' [background].
+ */
+export function backgroundOn({ raw, uid, box, gate = null, gates = [], autoResume = true, pollMs }) {
+  return (tool, file) => new TidyBackground({
+    client: new TidyBatchClient(aiCallable(raw), () => uid() != null, box),
+    file,
+    consent: () => (gate ? gate.consentGiven() : Promise.resolve(true)),
+    onCharged: () => { for (const g of [gate, ...gates]) g?.forget?.(); },
+    autoResume,
+    ...(pollMs === undefined ? {} : { pollMs }),
+  });
+}
+
+/** The server's name for a box: 'mine', 'family_<id>', 'group_<id>' (the app's). */
+export const boxKeyOf = (t) => (t.kind === 'family' ? TidyBatchClient.boxKey('family', t.id || '') : t.kind === 'group' ? TidyBatchClient.boxKey('group', t.id || '') : TidyBatchClient.boxKey('mine'));
+
 /** Is any of the runs going, applying or waiting in a review (then the box is kept as it is)? */
 export function runsBusy(runs) {
-  const one = (s) => s.stage === 'RUNNING' || s.stage === 'REVIEW' || s.busy;
+  const one = (s) => s.stage === 'RUNNING' || s.stage === 'WAITING' || s.stage === 'REVIEW' || s.busy;
   return one(runs.organize.state.value) || one(runs.cleanUp.state.value) || one(runs.everything.state.value);
 }
 
@@ -465,10 +493,10 @@ export function groupSource({ gid, name, me, docs, push, clock = () => Date.now(
 }
 
 /** A shared box's Tidy up, as the app's openBoxTidy: its container, BoxTidy over [source], and the three runs. */
-export function openSharedBox({ SQL, source, settings, auth, tidyAi, everythingAi, clock = () => Date.now(), quietMs }) {
+export function openSharedBox({ SQL, source, settings, auth, tidyAi, everythingAi, clock = () => Date.now(), quietMs, background = null }) {
   const data = boxContainer(SQL, settings, clock);
   const box = new BoxTidy(data, source, quietMs === undefined ? {} : { quietMs });
-  const runs = makeRuns(data, { auth, tidyAi, everythingAi });
+  const runs = makeRuns(data, { auth, tidyAi, everythingAi, background });
   const started = box.start().then(() => {
     // The box filled after the runs were made: read it again for the pick lists, not only the counts.
     runs.organize.reloadRecipes();
@@ -476,6 +504,10 @@ export function openSharedBox({ SQL, source, settings, auth, tidyAi, everythingA
     runs.organize.recount();
     runs.cleanUp.recount();
     runs.everything.replan();
+    // Now a background tidy of this box can be matched to its recipes.
+    void runs.everything.resumeBackground();
+    void runs.cleanUp.resumeBackground();
+    void runs.organize.resumeBackground();
   });
   return { data, box, runs, started };
 }

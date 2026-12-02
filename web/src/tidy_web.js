@@ -2,7 +2,7 @@
 // page's state when Tidy up is opened and kept while a run is going or waiting in its review (as the app keeps its
 // tidyRuns and openBoxTidy). The logic is the app's core (tidy_core.js, loaded only on the Tidy page).
 import { state, changed, uid, space } from './store.js';
-import { call, pushFields, watchFamilyBoxIndex, watchGroupRecipes } from './firebase.js';
+import { call, callWithin, pushFields, watchFamilyBoxIndex, watchGroupRecipes } from './firebase.js';
 import { webAi, webAiEverything, advancedNow } from './views/recipe_ai.js';
 
 let core = null;
@@ -134,12 +134,15 @@ function build(c, t) {
   const settings = c.settingsFor({ advancedDoc: state.advanced, families: familyDocs(), uid: me });
   const { tidyAi, everythingAi } = aiNow(c);
   const auth = webAuth(c);
+  // Tidy in the background (Todd 2026-12-02): 50 or more recipes go to the server as one job for this box, as in the app.
+  const background = c.backgroundOn({ raw: callWithin, uid, box: c.boxKeyOf(t), gate: webAiEverything().gate, gates: [webAi().gate],
+    autoResume: t.kind === 'me' });
   if (t.kind === 'me') {
     const s = storage();
     const files = s ? c.storageFiles(s, `coquina.tidy.${me}.`) : null;
     const data = c.openMyBox({ SQL: c.SQL, uid: me, recipes: state.recipes, plan: state.plan, grocery: state.grocery, settings, files });
     const sender = new c.OutboxSender(data, { push: (owner, segment, id, fields) => pushFields(owner, segment, id, fields), planSpace: () => space() });
-    const runs = c.makeRuns(data, { auth, tidyAi, everythingAi, files, dir: 'tidy' });
+    const runs = c.makeRuns(data, { auth, tidyAi, everythingAi, files, dir: 'tidy', background });
     return { key: keyOf(t), target: t, settings, data, box: null, sender, runs, opening };
   }
   const source = t.kind === 'family'
@@ -153,7 +156,7 @@ function build(c, t) {
       docs: () => firstSnapshot((ok, bad) => watchGroupRecipes(t.id, ok, bad)),
       push: (owner, segment, id, fields) => pushFields(owner, segment, id, fields),
     });
-  const made = c.openSharedBox({ SQL: c.SQL, source, settings, auth, tidyAi, everythingAi });
+  const made = c.openSharedBox({ SQL: c.SQL, source, settings, auth, tidyAi, everythingAi, background });
   made.started.then(() => changed(), () => changed());
   return { key: keyOf(t), target: t, settings, data: made.data, box: made.box, sender: null, runs: made.runs, opening };
 }
