@@ -164,3 +164,23 @@ wrangler deploy                            # OAuth login todd@bluegrass.digital,
    proxies `/__/auth/*`) and add `https://coquina.classical.coffee/__/auth/handler` to the Google OAuth web client's
    redirect URIs (and the Apple Services ID's return URLs).
 6. Web account deletion needs `deleteAccount` deployed without App Check enforcement (owned by the app thread).
+
+## Added 2026-12-02: the public website
+Real pages for visitors, search engines and affiliate-program reviewers, readable without JavaScript or a sign-in.
+Built by `site/build_site.js` (called from `build.mjs`) into `dist\`; words in `site/content/`, facts in `site/config.js`.
+- Addresses: `/` home, `/features`, `/recipes/` + 8 recipes (schema.org Recipe), `/kitchen-notes/` + 7 guides, `/about`,
+  `/contact`, `/privacy`, `/terms`, `/delete-account`, `/disclosure`, `sitemap.xml`, `robots.txt`; anything else is the
+  404 page (`wrangler.toml` `not_found_handling = "404-page"`).
+- `/` is the home page AND the app's shell. `public/boot.js` starts the app (before anything is drawn) for any `#/...`
+  address (every app link, the manifest's `start_url` `/#/plan`, `#/digest`), on `/share`, `/family/CODE`, `/join/CODE`
+  (the Worker answers those with `/`), when installed (standalone), and in a browser that has signed in before
+  (`localStorage` `coquina.web.signedIn`, kept by `app.js`). The app's stylesheets and script sit in
+  `<template id="app-head">`, so visitors load none of them. `/app` redirects to `/#/`. Manifest, `/api/*`, `/build.txt`,
+  `/kroger/callback` and the CSP are unchanged.
+- The privacy policy, terms and delete-account page are published from `hosting/public/<page>/index.html`, the same files
+  the phone app links to on recipe-14bb2.web.app, so there is one text.
+- Affiliate spots in recipes and notes are written `{{slot:name|words}}`: plain words until a program is approved and its
+  link is added to `site/config.js` `AFFILIATES.links` (then a `rel="sponsored"` link). `AFFILIATES.amazon: true` adds
+  Amazon's required sentence to `/disclosure`.
+- Screenshots on the pages (`public/site/shots/`) are the website's real views with sample data; `public/site/og-coquina.png`
+  is the share card. Tests: `test/site.test.js`.

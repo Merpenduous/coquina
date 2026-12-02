@@ -44,6 +44,15 @@ const NAV = [
   ['#/account', 'Account'],
 ];
 
+/** The public site (2026-12-02): "/" is the home page for visitors and the app for someone who has signed in in this
+ *  browser (public/boot.js reads this flag before the page is drawn). Kept while signed in, gone on sign-out. */
+function rememberSignedIn(on) {
+  try {
+    if (on) localStorage.setItem('coquina.web.signedIn', '1');
+    else localStorage.removeItem('coquina.web.signedIn');
+  } catch { /* storage blocked: "/" shows the home page, whose Open Coquina button starts the app */ }
+}
+
 // An invite link (https://coquina.classical.coffee/family/CODE) opens the Family page with the code filled in.
 {
   const m = /^\/family\/([A-Za-z0-9-]{8,9})\/?$/.exec(location.pathname);
@@ -91,7 +100,8 @@ function signInScreen() {
       h('p.small.links',
         h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy'), ' · ',
         h('a', { href: LEGAL.terms, target: '_blank', rel: 'noopener' }, 'Terms'), ' · ',
-        h('a', { href: LEGAL.deleteAccount, target: '_blank', rel: 'noopener' }, 'Delete your account'))));
+        h('a', { href: LEGAL.deleteAccount, target: '_blank', rel: 'noopener' }, 'Delete your account'), ' · ',
+        h('a', { href: '/about' }, 'About Coquina'))));
 }
 
 function shell(content, current) {
@@ -216,6 +226,7 @@ setUpdateRequiredHandler(() => updateGate.refused());
 
 watchUser((user) => {
   authKnown = true;
+  rememberSignedIn(Boolean(user));
   if ((user?.uid ?? null) !== (state.user?.uid ?? null)) setUser(user);
   else render();
 });

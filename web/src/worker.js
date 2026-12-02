@@ -238,24 +238,38 @@ export default {
       const target = new URL(url.pathname + url.search, `https://${firebaseHost(env)}`);
       return fetch(new Request(target, request));
     }
-    const res = await env.ASSETS.fetch(request);
-    const out = new Response(res.body, res);
-    const h = out.headers;
-    h.set('X-Content-Type-Options', 'nosniff');
-    // /kroger/callback carries a one-time sign-in code in its address: never send it on as a referrer.
-    h.set('Referrer-Policy', url.pathname.startsWith('/kroger/') ? 'no-referrer' : 'strict-origin-when-cross-origin');
-    h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    h.set('Strict-Transport-Security', 'max-age=31536000');
-    // Google and Apple sign-in popups need to talk back to this page.
-    h.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-    if ((h.get('Content-Type') || '').includes('text/html')) {
-      h.set('Content-Security-Policy', csp(env.LOCAL_DEV === '1', projectOf(env)));
-      h.set('Cache-Control', 'no-cache');
-    } else if (/\.(ttf|svg)$/.test(url.pathname)) {
-      h.set('Cache-Control', 'public, max-age=604800');
-    } else {
-      h.set('Cache-Control', 'no-cache');
+    // The app's own paths (an invite link, the installed site's share target) are the home page's document, where
+    // public/boot.js starts the app (the public site, 2026-12-02; site/build_site.js). Everything else that is not a
+    // file gets the 404 page (wrangler.toml not_found_handling = "404-page").
+    if (APP_PATH.test(url.pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
+      return withHeaders(await env.ASSETS.fetch(new Request(new URL('/', url), request)), url, env);
     }
-    return out;
+    if (url.pathname === '/app' || url.pathname === '/app/') return Response.redirect(new URL('/#/', url).toString(), 302);
+    return withHeaders(await env.ASSETS.fetch(request), url, env);
   },
 };
+
+/** The app's paths that are not files: /share (manifest share_target), /family/CODE and /join/CODE (invite links). */
+export const APP_PATH = /^\/(share\/?|(family|join)\/[A-Za-z0-9-]{8,9}\/?)$/;
+
+/** Security and caching headers on everything served from dist\ (public pages, the app, its files). */
+function withHeaders(res, url, env) {
+  const out = new Response(res.body, res);
+  const h = out.headers;
+  h.set('X-Content-Type-Options', 'nosniff');
+  // /kroger/callback carries a one-time sign-in code in its address: never send it on as a referrer.
+  h.set('Referrer-Policy', url.pathname.startsWith('/kroger/') ? 'no-referrer' : 'strict-origin-when-cross-origin');
+  h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  h.set('Strict-Transport-Security', 'max-age=31536000');
+  // Google and Apple sign-in popups need to talk back to this page.
+  h.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  if ((h.get('Content-Type') || '').includes('text/html')) {
+    h.set('Content-Security-Policy', csp(env.LOCAL_DEV === '1', projectOf(env)));
+    h.set('Cache-Control', 'no-cache');
+  } else if (/\.(ttf|svg)$/.test(url.pathname)) {
+    h.set('Cache-Control', 'public, max-age=604800');
+  } else {
+    h.set('Cache-Control', 'no-cache');
+  }
+  return out;
+}

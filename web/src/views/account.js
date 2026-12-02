@@ -143,9 +143,11 @@ function startBoxPanel() {
 }
 
 export const LEGAL = {
-  privacy: 'https://recipe-14bb2.web.app/privacy',
-  terms: 'https://recipe-14bb2.web.app/terms',
-  deleteAccount: 'https://recipe-14bb2.web.app/delete-account',
+  // On this site since the public pages (2026-12-02): the same texts as recipe-14bb2.web.app/<page>, which the phone
+  // app links to (web/site/content/legal.js publishes them from hosting/public).
+  privacy: '/privacy',
+  terms: '/terms',
+  deleteAccount: '/delete-account',
 };
 
 /** The owner's own tools (the verified address the rules' isTodd() and the app's isIdeaAdmin use). Only a link: the
