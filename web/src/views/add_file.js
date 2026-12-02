@@ -4,13 +4,13 @@ import { h, toast } from '../dom.js';
 import { uid, recipeList } from '../store.js';
 import { createDoc } from '../firebase.js';
 import { fieldsFromImported, alreadyInBox } from '../fileimport_map.js';
-import { addFieldsToFamily } from './family_box.js';
+import { importToBox } from './family_box.js';
 import { copyToGroup } from './copy_to.js';
 import { boxHref } from '../box_choice.js';
 
 /** [where]: () => {target} (the Add page's "Adding to", add.js destination()): Todd (2026-12-01) "pick the recipe box
- *  first, at the top"; 2026-12-02 any box. The family or a Friend Group's box takes them straight (the owner approves a
- *  member's), with no copy left in your own box; a Cooking Class group gets each one shared by you. */
+ *  first, at the top"; 2026-12-02 any box. The family or a Friend Group's box takes them with no copy left in your own box
+ *  (a family member's wait there for the owner's approval, as in the app); a Cooking Class group gets each one shared by you. */
 export function filePanel(where = () => ({ target: { kind: 'me', key: 'me', label: 'My recipes' } })) {
   const status = h('p.muted', { role: 'status' });
   const results = h('div');
@@ -62,7 +62,7 @@ export function filePanel(where = () => ({ target: { kind: 'me', key: 'me', labe
       const t = where().target;
       if (t.kind === 'family' || t.kind === 'friends') {
         try {
-          const said = await addFieldsToFamily(picked.map((r, k) => fieldsFromImported(r, now + k)),
+          const said = await importToBox(picked.map((r, k) => fieldsFromImported(r, now + k)),
             (d, n) => { status.textContent = `Sending to ${t.label}… ${d} of ${n}`; }, t.kind === 'friends' ? t.id : null);
           toast(said, { ms: 10000 });
           location.hash = boxHref(t);

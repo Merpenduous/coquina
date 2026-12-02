@@ -33,3 +33,15 @@ test('after adding, the box page', () => {
   const href = (key) => boxHref(resolveBox(key, b).target);
   assert.deepEqual(['me', 'family', 'friends:fg1', 'c1'].map(href), ['#/box', '#/familybox', '#/friends/fg1', '#/grouprecipes/c1']);
 });
+
+test("a member's import waits in My box: approved -> it leaves My box; declined or another's copy -> it stays", async () => {
+  const { settleMoves } = await import('../src/family_box.js');
+  const moves = { boxA: 'mineA', boxB: 'mineB', boxC: 'mineC', boxD: 'mineD' };
+  const r = settleMoves(moves, {
+    pendingIds: ['boxA'], // still waiting
+    entries: [{ i: 'boxB', by: 'me' }, { i: 'boxC', by: 'someoneElse' }], // B approved as mine; C is another member's
+    me: 'me', // D: declined (not in the box)
+  });
+  assert.deepEqual(r, { gone: ['mineB'], moves: { boxA: 'mineA' } });
+  assert.deepEqual(settleMoves({}, { pendingIds: [], entries: [], me: 'me' }), { gone: [], moves: {} });
+});

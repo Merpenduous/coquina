@@ -1,14 +1,14 @@
 // Add a recipe on the web: from a recipe website's link (its schema.org data, read by the Worker; no AI), pasted whole
 // (the app's own splitter), typed in, or from another app's file. Todd (2026-12-02): it goes to the box the Recipes
 // screen shows ("Adding to: Family", changeable here): My box with every field the app expects; the family or a
-// Friend Group's box through addToFamilyBox (the same call as Add to family: the owner approves a member's, duplicates
-// are checked, nothing is left in My box); a Cooking Class group as a copy shared by you (as Copy to does).
+// Friend Group's box through addToFamilyBox (the same call as Add to family: duplicates are checked; a member's waits
+// for the owner in My box, as in the app); a Cooking Class group as a copy shared by you (as Copy to does).
 import { h, add, toast } from '../dom.js';
 import { state, uid } from '../store.js';
 import { auth, createDoc } from '../firebase.js';
 import { newRecipeFields, ingredientsFromText, stepsFromText, ingredientsToText, stepsToText } from '../model.js';
 import { filePanel } from './add_file.js';
-import { addFieldsToFamily } from './family_box.js';
+import { importToBox } from './family_box.js';
 import { copyToGroup } from './copy_to.js';
 import { boxesNow, boxHref, resolveBox, shownBox, targetsOf } from '../box_choice.js';
 
@@ -27,7 +27,7 @@ function destRow() {
   const opts = targetsOf(boxesNow());
   const sel = h('select.dest-pick', { 'aria-label': 'Add recipes to', onchange: (e) => { ui.dest = e.target.value; refreshAdd(); } },
     opts.map((t) => h('option', { value: t.key, selected: t.key === target.key ? true : null }, t.label)));
-  const note = target.kind === 'family' ? "It goes straight into the family box, not into My box. A member's waits for the owner's approval."
+  const note = target.kind === 'family' ? "It goes into the family box, not into My box. A member's waits in My box until the family's owner approves it."
     : target.kind === 'friends' ? `It goes straight into ${target.label}'s box, not into My box.`
       : target.kind === 'class' ? `It's shared with ${target.label} as your recipe.` : null;
   return h('div.dest-row',
@@ -53,7 +53,7 @@ function saveLabel() {
 async function saveTo(fields) {
   const { target, fallback } = destination();
   if (target.kind === 'family' || target.kind === 'friends') {
-    const said = await addFieldsToFamily([fields], null, target.kind === 'friends' ? target.id : null);
+    const said = await importToBox([fields], null, target.kind === 'friends' ? target.id : null);
     toast(said, { ms: 8000 });
     return boxHref(target);
   }

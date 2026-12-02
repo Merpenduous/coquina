@@ -215,3 +215,23 @@ export function groupOthers(rows, votes, names, me) {
   return [...by.values()].map((p) => ({ ...p, rating: votes.get(p.uid) ?? null }))
     .sort((a, b) => (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name));
 }
+
+/**
+ * Pure: which of this browser's waiting imports have settled (Todd, 2026-12-02, parity with the app's PendingMoves). A
+ * member's recipe imported into the family box waits in their own box while the owner decides; [moves] maps the
+ * family box id it waits under to that own recipe's id. Once it no longer waits: the family box has it as the
+ * member's (approved) -> their own copy goes ([gone]); not there (declined, or another member's copy won) -> it stays.
+ * Still waiting -> kept in [moves].
+ * @returns {{gone: string[], moves: Object<string, string>}}
+ */
+export function settleMoves(moves, { pendingIds, entries, me }) {
+  const waiting = new Set(pendingIds);
+  const mine = new Set((entries || []).filter((e) => e && e.by === me).map((e) => e.i));
+  const gone = [];
+  const left = {};
+  for (const [boxId, ownId] of Object.entries(moves || {})) {
+    if (waiting.has(boxId)) { left[boxId] = ownId; continue; }
+    if (mine.has(boxId)) gone.push(ownId);
+  }
+  return { gone, moves: left };
+}
