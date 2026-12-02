@@ -4,6 +4,7 @@
 // Family = the families/{fid} model (callables). Cooking Class = the long-standing groups/{g} docs (client batches under
 // the existing rules; joining one uses the joinGroup callable). Meal Train arrives with app 1.0.33.
 import { h, add, toast, dialog, confirmDialog } from '../dom.js';
+import { pickPlace } from '../places.js';
 import { state, uid, friendGroupList, recipeList } from '../store.js';
 import { canAddToClass, classTile, notYetShared, TEACHER_ONLY } from '../class_share.js';
 import { myClassVotes, removeClassMember, shareToClass } from '../group_writes.js';
@@ -67,6 +68,8 @@ export async function joinWithCode(raw, kind = null) {
       // A friend group shares only recipes: no plan or list to bring along.
       if (res.kind === 'friends') { location.hash = `#/friends/${encodeURIComponent(res.familyId)}`; return true; }
       if (!res.alreadyMember) offerMerge(res.familyId);
+      // Recipes, Plan and Pantry show the family just joined (the place switcher, places.js), as in the app.
+      pickPlace('family');
       location.hash = '#/family';
       return true;
     } catch (e) {
@@ -117,6 +120,7 @@ async function createDialog() {
   try {
     if (kind === 'family') {
       await call('createFamily', { name });
+      pickPlace('family');
       toast(`${name} is ready. Invite someone next.`);
       location.hash = '#/family';
     } else if (kind === 'friends') {
