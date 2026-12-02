@@ -4,20 +4,28 @@
 // (authDomain = coquina.classical.coffee) instead of a third-party one, which browsers that block third-party storage
 // (Safari, Firefox, Chrome with the setting on) need for signInWithRedirect. Firebase documents this as option 3 of
 // "best practices for signInWithRedirect".
-const FIREBASE_HOST = 'recipe-14bb2.firebaseapp.com';
+//
+// The Firebase project is recipe-14bb2 unless the Worker's FIREBASE_PROJECT variable says otherwise (wrangler.toml
+// [env.staging], docs/STAGING.md); production sets nothing.
+const PRODUCTION_PROJECT = 'recipe-14bb2';
+const projectOf = (env) => (env && /^[a-z0-9-]{4,40}$/.test(env.FIREBASE_PROJECT || '') ? env.FIREBASE_PROJECT : PRODUCTION_PROJECT);
+const firebaseHost = (env) => `${projectOf(env)}.firebaseapp.com`;
 
 // On a local dev server (wrangler dev --var LOCAL_DEV:1) the page also talks to the Firebase emulators (http://127.0.0.1:9099, :8080, :9199).
-const csp = (local) => {
+// App Check on the website (2026-12-02): reCAPTCHA's script and frame (www.google.com/recaptcha, recaptcha.google.com),
+// and the App Check token exchange (content-firebaseappcheck.googleapis.com, inside *.googleapis.com).
+export const csp = (local, project = PRODUCTION_PROJECT) => {
   const emu = local ? ' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*' : '';
   return [
     "default-src 'self'",
-    "script-src 'self' https://apis.google.com https://www.gstatic.com",
+    "script-src 'self' https://apis.google.com https://www.gstatic.com https://www.google.com/recaptcha/",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     `img-src 'self' data: blob: https:${emu}`,
     "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://firebasestorage.googleapis.com "
-      + `https://us-central1-recipe-14bb2.cloudfunctions.net wss://*.firebaseio.com${emu}`,
-    `frame-src 'self' https://${FIREBASE_HOST} https://accounts.google.com https://appleid.apple.com${emu}`,
+      + `https://us-central1-${project}.cloudfunctions.net https://www.google.com/recaptcha/ wss://*.firebaseio.com${emu}`,
+    `frame-src 'self' https://${project}.firebaseapp.com https://accounts.google.com https://appleid.apple.com `
+      + `https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/${emu}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -28,13 +36,12 @@ const csp = (local) => {
 import { extractRecipe } from './import.js';
 import { verifyIdToken } from './idtoken.js';
 
-const PROJECT = 'recipe-14bb2';
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
 });
 
 const signedIn = async (request, env) => env.LOCAL_DEV === '1'
-  || verifyIdToken((request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''), PROJECT);
+  || verifyIdToken((request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''), projectOf(env));
 
 /** The ?url= of a request if it is a public http(s) address, else null. */
 function publicUrl(url) {
@@ -111,7 +118,7 @@ export default {
     if (url.pathname === '/api/import' && request.method === 'GET') return importRecipe(request, url, env);
     if (url.pathname === '/api/photo' && request.method === 'GET') return recipePhoto(request, url, env);
     if (url.pathname.startsWith('/__/auth/') || url.pathname.startsWith('/__/firebase/')) {
-      const target = new URL(url.pathname + url.search, `https://${FIREBASE_HOST}`);
+      const target = new URL(url.pathname + url.search, `https://${firebaseHost(env)}`);
       return fetch(new Request(target, request));
     }
     const res = await env.ASSETS.fetch(request);
@@ -125,7 +132,7 @@ export default {
     // Google and Apple sign-in popups need to talk back to this page.
     h.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     if ((h.get('Content-Type') || '').includes('text/html')) {
-      h.set('Content-Security-Policy', csp(env.LOCAL_DEV === '1'));
+      h.set('Content-Security-Policy', csp(env.LOCAL_DEV === '1', projectOf(env)));
       h.set('Cache-Control', 'no-cache');
     } else if (/\.(ttf|svg)$/.test(url.pathname)) {
       h.set('Cache-Control', 'public, max-age=604800');

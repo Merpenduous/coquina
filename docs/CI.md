@@ -18,6 +18,7 @@ The server (Firebase functions and rules, hosting, the coquina.classical.coffee 
 |---|---|---|---|
 | Every push, every pull request | `ci.yml` | Functions unit tests; Firestore rules + callables against the emulators; web tests + build | none, deploys nothing |
 | Push to `main` that changes `firebase/`, `hosting/` or `web/` | `deploy.yml` | CI, then **backup** (live Firestore rules + live functions list, kept 90 days as a run artifact), then deploys what changed since the last successful deploy: **functions + Firestore rules**, **hosting**, the **Cloudflare web app** (then checks the site answers 200) | none; jobs run in Environment **production** (main only). Run workflow by hand still deploys everything |
+| Push to `staging`, or Run workflow | `deploy-staging.yml` | CI, then everything to the **staging** project (alias `staging` in `.firebaserc`) and the `coquina-web-staging` Worker. Never production | Environment **staging**; refuses to run until docs/STAGING.md is done |
 
 Nothing here ever releases to Play closed/open testing or production, or submits to the App Store. Those stay manual
 (release practice 4: beta tracks first, staged rollout).

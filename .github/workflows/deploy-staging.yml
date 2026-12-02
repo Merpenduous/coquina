@@ -1,0 +1,144 @@
+# Coquina STAGING deploy (2026-12-02, docs/STAGING.md). Never touches production (recipe-14bb2): the project id comes
+# from firebase/.firebaserc alias "staging", and the first step refuses to go on if that is still the placeholder or is
+# recipe-14bb2.
+#
+# Runs on every push to the `staging` branch (deploy main to staging with: git push origin main:staging), or by hand
+# (Run workflow, any branch the `staging` Environment allows). Deploys everything: functions, Firestore rules +
+# indexes, Storage rules, hosting, and the staging Worker (coquina-web-staging on workers.dev).
+#
+# Google access: Workload Identity Federation in the STAGING project (no JSON key), impersonating its own deployer,
+# bound ONLY to subject repo:Merpenduous/coquina:environment:staging (so these jobs must keep `environment: staging`).
+# Environment `staging` variables (Settings > Environments > staging), names only:
+#   STAGING_WIF_PROVIDER   projects/<staging project NUMBER>/locations/global/workloadIdentityPools/github/providers/coquina
+#   STAGING_DEPLOYER       coquina-deployer@<staging project id>.iam.gserviceaccount.com
+#   STAGING_WEB_URL        https://coquina-web-staging.<account subdomain>.workers.dev (optional until the Worker exists)
+# The Cloudflare secrets are the repository's own (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID).
+name: deploy-staging
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  firebase:
+    name: Firebase staging (functions, rules, indexes, storage, hosting)
+    needs: ci
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Staging project (never production)
+        id: project
+        env:
+          WIF: ${{ vars.STAGING_WIF_PROVIDER }}
+          DEPLOYER: ${{ vars.STAGING_DEPLOYER }}
+        run: |
+          set -euo pipefail
+          id=$(node -e "console.log((require('./firebase/.firebaserc').projects||{}).staging||'')")
+          if [ -z "$id" ] || [ "$id" = "recipe-14bb2" ] || ! echo "$id" | grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'; then
+            echo "::error::firebase/.firebaserc has no real staging project id yet ('$id'). docs/STAGING.md step 1."; exit 1
+          fi
+          hosting=$(node -e "console.log((require('./hosting/.firebaserc').projects||{}).staging||'')")
+          if [ "$hosting" != "$id" ]; then echo "::error::hosting/.firebaserc staging ('$hosting') differs from firebase/.firebaserc ('$id')"; exit 1; fi
+          if [ -z "$WIF" ] || [ -z "$DEPLOYER" ]; then
+            echo "::error::Set STAGING_WIF_PROVIDER and STAGING_DEPLOYER in the staging Environment (docs/STAGING.md)."; exit 1
+          fi
+          case "$DEPLOYER" in *"@$id.iam.gserviceaccount.com") ;; *)
+            echo "::error::STAGING_DEPLOYER is not a service account of $id"; exit 1;; esac
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.STAGING_WIF_PROVIDER }}
+          service_account: ${{ vars.STAGING_DEPLOYER }}
+          create_credentials_file: true
+      - run: npm ci
+        working-directory: firebase/functions
+      # The staging website's origin for the family callables' CORS (config.js WEB_ORIGINS). The CLI reads
+      # functions/.env.staging for `--project staging` only; production never has it.
+      - name: Staging web origin for the callables
+        env:
+          WEB_URL: ${{ vars.STAGING_WEB_URL }}
+        run: |
+          set -euo pipefail
+          origin=$(node -e "try{const u=new URL(process.env.WEB_URL||'');console.log(u.protocol==='https:'?u.origin:'')}catch{console.log('')}")
+          echo "COQUINA_EXTRA_WEB_ORIGINS=$origin" > firebase/functions/.env.staging
+          echo "extra web origin: ${origin:-none}"
+      - name: Deploy functions + Firestore rules and indexes + Storage rules
+        working-directory: firebase
+        run: npx --yes firebase-tools@14 deploy --only functions,firestore,storage --project staging --non-interactive --force
+      - name: Deploy hosting (privacy, terms, delete-account, join pages)
+        working-directory: hosting
+        run: npx --yes firebase-tools@14 deploy --only hosting --project staging --non-interactive
+      - if: always()
+        run: rm -f firebase/functions/.env.staging
+
+  web:
+    name: Cloudflare web app (staging Worker)
+    needs: ci
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    environment: staging
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - name: Staging project (never production)
+        id: project
+        working-directory: .
+        run: |
+          set -euo pipefail
+          id=$(node -e "console.log((require('./firebase/.firebaserc').projects||{}).staging||'')")
+          if [ -z "$id" ] || [ "$id" = "recipe-14bb2" ] || ! echo "$id" | grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'; then
+            echo "::error::firebase/.firebaserc has no real staging project id yet ('$id'). docs/STAGING.md step 1."; exit 1
+          fi
+          if [ ! -f web/config/firebase-web.staging.json ]; then
+            echo "::error::web/config/firebase-web.staging.json is missing (docs/STAGING.md step 6)."; exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Fetch the app's importer
+        run: |
+          git clone --quiet --filter=blob:none https://github.com/Merpenduous/coquina-app.git .core
+          git -C .core checkout --quiet "$(tr -d '[:space:]' < coquina-core.ref)"
+      - run: npm ci
+      # build.mjs --env staging refuses a config that is recipe-14bb2. The Worker gets the project id from .firebaserc.
+      - run: node build.mjs --env staging && npx --yes wrangler@4.131.0 deploy --env staging --var "FIREBASE_PROJECT:$PROJECT_ID"
+        env:
+          PROJECT_ID: ${{ steps.project.outputs.id }}
+          COQUINA_CORE_REQUIRED: '1'
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Staging site answers
+        if: vars.STAGING_WEB_URL != ''
+        env:
+          WEB_URL: ${{ vars.STAGING_WEB_URL }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$WEB_URL/") || code=000
+            echo "attempt $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          echo "::error::$WEB_URL did not answer 200 after the deploy."
+          exit 1

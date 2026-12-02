@@ -28,8 +28,10 @@ firebase emulators:start                             # leave running for the app
 Use the global `firebase` command, never `npx firebase-tools`. Only one emulator suite can hold the ports at a time.
 
 ## Callables
-- `aiRequest({kind, payload})`: sign-in required; App Check enforced in production (`enforceAppCheck` is off only
-  when `FUNCTIONS_EMULATOR` is set, because the emulator build has no App Check). `kind` is one of
+- App Check, every callable: MONITOR mode since 2026-12-02. Requests without a valid token are logged
+  (`coquina.appcheck`) and allowed; one switch in `functions/config.js` (`APP_CHECK`) enforces later, globally or per
+  callable. Steps: `../docs/APP_CHECK.md`.
+- `aiRequest({kind, payload})`: sign-in required. `kind` is one of
   `simplify, ask, substitute, tags, remix, mealplan, cleanup, mealtrain, organize, tidy` (`organize` and `tidy`
   answers are also checked against the payload in `functions/lib/aiGuards.js`); `payload` is a JSON string up to 20,000
   characters. A Firestore transaction reads `usage/{uid}_{YYYY-MM}`, the person's identity counter

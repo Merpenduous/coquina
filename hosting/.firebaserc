@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "recipe-14bb2"
+    "default": "recipe-14bb2",
+    "staging": "REPLACE-WITH-STAGING-PROJECT-ID"
   }
 }

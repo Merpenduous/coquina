@@ -34,7 +34,8 @@
 // setMemberAdvanced is refused there, and its advancedOffUids / advancedOff never turn anyone off.
 'use strict';
 
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { HttpsError } = require('firebase-functions/v2/https');
+const { onCall } = require('./lib/appCheck'); // App Check monitor in front of every callable
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { REGION, AI_ENFORCE_APP_CHECK, PATHS, WEB_ORIGINS } = require('./config');
 const { normalizeCode, INVITE_ALPHABET, INVITE_LENGTH } = require('./groups');
