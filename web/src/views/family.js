@@ -11,7 +11,8 @@ import { renderGroups, inviteInAppSection } from './groups.js';
 import { copyAllFamilyRecipes, familyBoxCount, boxMemberCounts } from './family_box.js';
 import { memberRecipeCountText } from '../family_box.js';
 import { call, renameFamily, createDoc, shareRecipe, photoUrlOf } from '../firebase.js';
-import { normalizeInviteCode, todayEpochDay, newPlanFields, newGroceryFields, recipeSnapshot, familyOwner, invitablePeople } from '../model.js';
+import { normalizeInviteCode, todayEpochDay, newPlanFields, recipeSnapshot, familyOwner, invitablePeople } from '../model.js';
+import { itemOf, itemFields } from '../grocery_core.js';
 
 const ui = { invite: null, busy: false };
 
@@ -46,11 +47,8 @@ export async function offerMerge(fid) {
     }
     let order = 1000;
     for (const g of myList) {
-      const f = newGroceryFields({ name: g.name, sortOrder: order++ });
-      Object.assign(f, { key: g.key, name: g.name, amount: g.amount ?? null, unit: g.unit ?? null, unitText: g.unitText ?? null,
-        category: g.category || 'OTHER', fromRecipes: g.fromRecipes || [], manual: !!g.manual, pantryNote: g.pantryNote ?? null,
-        sources: g.sources || [] });
-      await createDoc(base, 'grocery', f);
+      // The line as it is (not checked, not in a store), in the phone's document shape.
+      await createDoc(base, 'grocery', itemFields({ ...itemOf(g), checked: false, store: null }, order++));
     }
     toast("Added to the family's plan and list.");
   } catch {

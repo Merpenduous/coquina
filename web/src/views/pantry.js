@@ -9,7 +9,8 @@
 import { h, add, toast, dialog } from '../dom.js';
 import { state, uid, space, hiddenFeatures, pantrySide, setPantrySide, pantryOwner, pantryDocs, inFamilySpace } from '../store.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
-import { newId, newGroceryFields } from '../model.js';
+import { newId } from '../model.js';
+import { addItems, itemFields, itemFromPantry } from '../grocery_core.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 
 let core = null; // pantry_core.js once loaded
@@ -290,12 +291,13 @@ function card(item) {
  * shows the family's: then it waits on yours (Me on the List page). */
 function toGrocery(item) {
   const own = pantrySide() === 'me' && inFamilySpace();
-  let max = 0;
-  for (const g of state.grocery.values()) if (Number.isInteger(g.sortOrder) && g.sortOrder > max) max = g.sortOrder;
-  // Your own list isn't loaded while the family's is shown: put it after anything it may hold.
-  const sortOrder = own ? Math.floor(Date.now() / 1000) : max + 1;
-  createDoc(own ? uid() : space(), 'grocery', newGroceryFields({ name: item.name, sortOrder, brand: item.brand }))
-    .then(() => toast(own ? `Added ${item.name} to your own list. Switch the List page to Me to see it.`
+  // The phone's pantryGroceryItem, merged into the list as its addItems does (grocery_core.js). Your own list isn't
+  // loaded while the family's is shown: it goes after anything that list may hold.
+  const line = itemFromPantry(item);
+  const save = own
+    ? createDoc(uid(), 'grocery', itemFields(line, Math.floor(Date.now() / 1000)))
+    : Promise.all(addItems([...state.grocery.values()], [line]).writes.map((w) => pushFields(space(), 'grocery', w.id, w.fields)));
+  save.then(() => toast(own ? `Added ${item.name} to your own list. Switch the List page to Me to see it.`
       : inFamilySpace() ? `Added ${item.name} to the family list` : `Added ${item.name} to the grocery list`))
     .catch(() => toast("Couldn't add it. Check your connection."));
 }

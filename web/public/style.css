@@ -686,3 +686,15 @@ a.group-card:hover { border-color: var(--accent); }
 .store-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .stores-panel .chips { margin: 6px 0 0; }
 .finder-row .have-everything { white-space: nowrap; padding: 4px 12px; font-size: 13px; }
+
+/* Grocery (2026-12-02, app parity): earlier names offered under the add box, the store's sort line, Move up / down,
+   and the list as text when the browser can neither share nor copy. */
+.gsuggest { margin: -8px 0 8px; max-width: 760px; }
+.gsuggest:empty { display: none; }
+.ghint { margin: -10px 0 8px; }
+.ghint:empty { display: none; }
+.gsorted { margin: 0 0 6px; }
+.gmove { display: inline-flex; gap: 2px; }
+.gmove .icon[disabled] { opacity: .35; cursor: default; }
+.sharetext { width: 100%; font: inherit; font-size: 14px; white-space: pre; }
+@media print { .gsuggest, .ghint, .gsorted, .gmove { display: none !important; } }

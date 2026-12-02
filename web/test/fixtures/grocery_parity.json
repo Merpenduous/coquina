@@ -1,0 +1,114 @@
+{
+  "about": "Shared fixtures for test/grocery_parity.test.js: each case runs through the app's core (coquina-app packages/core, the phone's own code path) and through the website's (src/grocery_core.js on synced documents), and both must give these answers.",
+  "keys": [
+    ["extra-virgin olive oil", "olive oil"],
+    ["bay leaves", "bay leaf"],
+    ["molasses", "molasses"],
+    ["whole milk", "whole milk"],
+    ["Large Eggs", "egg"],
+    ["ripe Roma tomatoes", "roma tomato"],
+    ["boneless skinless chicken thighs", "chicken thigh"],
+    ["fresh basil, chopped", "basil"],
+    ["salt to taste", "salt"],
+    ["berries", "berry"]
+  ],
+  "aisles": [
+    ["black pepper", "SPICES"],
+    ["chicken broth", "CANNED_JARRED"],
+    ["peanut butter", "CONDIMENTS"],
+    ["frozen peas", "FROZEN"],
+    ["whole milk", "DAIRY_EGGS"],
+    ["Roma tomatoes", "PRODUCE"],
+    ["sourdough bread", "BAKERY"],
+    ["kosher salt", "SPICES"],
+    ["lemon juice", "PRODUCE"],
+    ["ground beef", "MEAT_SEAFOOD"],
+    ["mystery thing", "OTHER"]
+  ],
+  "typed": [
+    "2 lb chicken thighs",
+    "2 lemons",
+    "milk",
+    "1/2 cup sugar",
+    "3 cans black beans",
+    "Paper towels",
+    "1 1/2 tsp vanilla extract"
+  ],
+  "recipes": {
+    "soup": {
+      "id": "soup", "title": "Chicken soup", "servings": 4,
+      "ingredients": [
+        { "raw": "1 tsp salt", "name": "salt", "amount": { "min": 1 }, "unit": "TSP" },
+        { "raw": "2 tbsp extra-virgin olive oil", "name": "extra-virgin olive oil", "amount": { "min": 2 }, "unit": "TBSP" },
+        { "raw": "6 cups water", "name": "water", "amount": { "min": 6 }, "unit": "CUP" },
+        { "raw": "4 cups chicken broth", "name": "chicken broth", "amount": { "min": 4 }, "unit": "CUP" },
+        { "raw": "1/2 tsp black pepper", "name": "black pepper", "amount": { "min": 0.5 }, "unit": "TSP" },
+        { "raw": "2 bay leaves", "name": "bay leaves", "amount": { "min": 2 } },
+        { "raw": "1 lb chicken thighs", "name": "boneless skinless chicken thighs", "amount": { "min": 1 }, "unit": "LB" },
+        { "raw": "ice", "name": "ice" }
+      ]
+    },
+    "tacos": {
+      "id": "tacos", "title": "Beef tacos", "servings": 2,
+      "ingredients": [
+        { "raw": "1 tbsp olive oil", "name": "olive oil", "amount": { "min": 1 }, "unit": "TBSP" },
+        { "raw": "3 tsp salt", "name": "salt", "amount": { "min": 3 }, "unit": "TSP" },
+        { "raw": "1 lb ground beef", "name": "ground beef", "amount": { "min": 1 }, "unit": "LB" },
+        { "raw": "8 oz ground beef", "name": "ground beef", "amount": { "min": 8 }, "unit": "OZ" },
+        { "raw": "8 small tortillas", "name": "small tortillas", "amount": { "min": 8 } },
+        { "raw": "2-3 limes", "name": "limes", "amount": { "min": 2, "max": 3 } },
+        { "raw": "2 tbsp peanut butter", "name": "peanut butter", "amount": { "min": 2 }, "unit": "TBSP" }
+      ]
+    }
+  },
+  "lists": [
+    {
+      "name": "a week of meals onto a list that already has things on it",
+      "list": [
+        { "id": "g1", "key": "olive oil", "name": "Olive oil", "amount": { "min": 1, "max": null }, "unit": "TBSP", "unitText": null, "category": "CONDIMENTS", "fromRecipes": [], "checked": false, "manual": true, "pantryNote": null, "sources": [], "sortOrder": 1 },
+        { "id": "g2", "key": "bay leaf", "name": "Bay leaf", "amount": null, "unit": null, "unitText": null, "category": "SPICES", "fromRecipes": [], "checked": false, "manual": true, "pantryNote": null, "sources": [], "sortOrder": 2, "store": "Kroger" },
+        { "id": "g3", "key": "salt", "name": "Salt", "amount": { "min": 1, "max": null }, "unit": "TSP", "unitText": null, "category": "SPICES", "fromRecipes": [], "checked": true, "manual": true, "pantryNote": null, "sources": [], "sortOrder": 3 },
+        { "id": "g4", "key": "lime", "name": "Limes", "amount": { "min": 1, "max": null }, "unit": null, "unitText": null, "category": "PRODUCE", "fromRecipes": ["Beef tacos"], "checked": false, "manual": false, "pantryNote": null, "sources": ["plan:old"], "sortOrder": 4 }
+      ],
+      "plan": [
+        { "id": "p1", "recipeId": "soup", "servings": 8 },
+        { "id": "p2", "recipeId": "tacos", "servings": null },
+        { "id": "p3", "recipeId": "soup", "servings": null },
+        { "id": "old", "recipeId": "tacos", "servings": 2 },
+        { "id": "p4", "recipeId": null, "servings": null }
+      ]
+    },
+    {
+      "name": "the same meal twice: the second time its source is on the list",
+      "list": [],
+      "plan": [
+        { "id": "p1", "recipeId": "tacos", "servings": 4 },
+        { "id": "p1", "recipeId": "tacos", "servings": 4 }
+      ]
+    },
+    {
+      "name": "typed onto the list merges as the phone's Add does",
+      "list": [
+        { "id": "g1", "key": "lemon", "name": "Lemons", "amount": { "min": 1, "max": null }, "unit": null, "unitText": null, "category": "PRODUCE", "fromRecipes": [], "checked": false, "manual": true, "pantryNote": null, "sources": [], "sortOrder": 1 },
+        { "id": "g2", "key": "sugar", "name": "Sugar", "amount": { "min": 2, "max": null }, "unit": "TBSP", "unitText": null, "category": "BAKING", "fromRecipes": [], "checked": false, "manual": true, "pantryNote": null, "sources": [], "sortOrder": 2 }
+      ],
+      "typed": ["2 lemons", "1/2 cup sugar", "2 lb chicken thighs", "1 lb chicken thighs", "milk", "Milk"]
+    }
+  ],
+  "restock": [
+    {
+      "name": "bought: a pantry item at Low is Full again, a counted one gets what was bought, a new one is added",
+      "pantry": [
+        { "id": "p1", "name": "Ground Cumin", "category": "SPICES", "level": "LOW", "fraction": 0.2, "usesSinceRestock": 3, "updatedAt": 1 },
+        { "id": "p2", "name": "Black beans", "category": "PANTRY", "level": "LOW", "fraction": 0.33, "count": 1, "usesSinceRestock": 0, "updatedAt": 1 },
+        { "id": "p3", "name": "Olive oil", "category": "BASICS", "level": "HALF", "fraction": 0.6, "containers": [0.6], "usesSinceRestock": 0, "updatedAt": 1, "brand": "Kirkland" }
+      ],
+      "bought": [
+        { "id": "g1", "key": "cumin", "name": "Cumin", "amount": null, "unit": null, "unitText": null, "category": "SPICES", "fromRecipes": [], "checked": false, "manual": true, "pantryNote": null, "sources": [], "sortOrder": 1 },
+        { "id": "g2", "key": "black bean", "name": "Black beans", "amount": { "min": 3, "max": null }, "unit": null, "unitText": "cans", "category": "CANNED_JARRED", "fromRecipes": [], "checked": false, "manual": true, "pantryNote": null, "sources": [], "sortOrder": 2 },
+        { "id": "g3", "key": "olive oil", "name": "Olive oil", "amount": null, "unit": null, "unitText": null, "category": "CONDIMENTS", "fromRecipes": [], "checked": false, "manual": true, "pantryNote": null, "sources": [], "sortOrder": 3, "brand": "Bertolli" },
+        { "id": "g4", "key": "maple syrup", "name": "Maple syrup", "amount": null, "unit": null, "unitText": null, "category": "CONDIMENTS", "fromRecipes": [], "checked": false, "manual": true, "pantryNote": null, "sources": [], "sortOrder": 4 }
+      ]
+    }
+  ]
+}

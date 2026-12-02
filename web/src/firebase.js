@@ -9,7 +9,7 @@ import {
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
   collection, doc, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
-  deleteField, arrayRemove, CACHE_SIZE_UNLIMITED, documentId,
+  deleteField, arrayRemove, CACHE_SIZE_UNLIMITED, documentId, getDocs,
 } from 'firebase/firestore';
 import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, writeCursor } from './delta.js';
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
@@ -553,6 +553,25 @@ export function saveSharedMark(uid, key, m) {
 
 /** The app's Rate answers from sinceId on, live (users/{uid}/foodCourt/{yyyy-mm-dd}, the person's own; the website only
  *  reads them, for Plan my meals' "Include Sounds good recipes"). [onDays] gets [[dayId, data]] ([] on failure). */
+/** The person's cook log (users/{uid}/cooks, written by the app's Cook mode): recipe id -> when it was last cooked
+ * (epoch ms). Read once; empty when saved in this browser or unreadable. Plan my meals counts a recipe cooked lately
+ * as a favorite, as the app's WeekFill does. */
+export async function readLastCooked(uid) {
+  const out = new Map();
+  if (!uid || localModeUid() === uid) return out;
+  try {
+    const snap = await getDocs(collection(db, `users/${uid}/cooks`));
+    for (const d of snap.docs) {
+      const id = String(d.get('recipeId') ?? '');
+      const at = Number(d.get('cookedAt') ?? 0);
+      if (id !== '' && at > 0) out.set(id, Math.max(out.get(id) ?? 0, at));
+    }
+  } catch {
+    // no cook log: nothing counts as cooked lately
+  }
+  return out;
+}
+
 export function watchFoodCourt(uid, sinceId, onDays) {
   return onSnapshot(query(collection(db, `users/${uid}/foodCourt`), where(documentId(), '>=', sinceId)),
     (snap) => onDays(snap.docs.map((d) => [d.id, d.data()])), () => onDays([]));

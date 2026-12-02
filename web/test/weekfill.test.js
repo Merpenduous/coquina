@@ -80,3 +80,13 @@ test('Plan my meals: a range longer than a week, still no recipe twice, only fro
   assert.equal(new Set(d.picks.map((p) => p.recipe.id)).size, 11);
   assert.ok(!d.picks.some((p) => p.recipe.id === 'r3'));
 });
+
+test('a recipe cooked in the last 60 days counts as a favorite (the cook log, as the app\'s WeekFill)', () => {
+  const DAY = 86400000;
+  const now = 1000 * DAY;
+  const recipes = [R('cooked', { courses: ['DINNER'] }), R('n1', { courses: ['DINNER'] }), R('n2', { courses: ['DINNER'] })];
+  const fav = (lastCooked) => draftMix(100, [100], recipes, [], lastCooked, now, { random }).picks.map((p) => p.recipe.id);
+  assert.deepEqual(fav(new Map([['cooked', now - 10 * DAY]])), ['cooked']);
+  // Long ago is not "lately": it is still not new, but no favorite either, so All favorites finds none and new fills in.
+  assert.notDeepEqual(fav(new Map([['cooked', now - 90 * DAY]])), ['cooked']);
+});

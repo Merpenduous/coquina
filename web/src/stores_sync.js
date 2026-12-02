@@ -1,79 +1,44 @@
 // Todd (2026-12-01): "is there a reason stores aren't setup-able in web?" The person's stores follow the account at
-// users/{uid}/settings/stores, the doc the phone app reads and writes (coquina-app packages/core/src/grocery/
-// storeSync.ts has the rules and the merge; apps/mobile/src/services/storeSync.ts does the phone's side). This is the
-// website's copy of the doc format and of how an edit is stamped, kept here rather than taken from the app through
-// coquina-core.ref so the website does not wait on the app's pull request. Pure, so it is unit-tested
-// (test/stores_sync.test.js).
+// users/{uid}/settings/stores, the doc the phone app reads and writes. The rules are the app's own (coquina-app
+// packages/core/src/grocery/storeBook.ts and storeSync.ts, through coquina-core.ref): every change here is the phone's
+// StoreBook change (add, rename, move, remove, sort, a learned path) stamped by the phone's StoreSync.stamp. What this
+// file adds is the website's write: only the fields whose stamp moved (setDoc merge: true), so a change made here
+// never overwrites a field another device changed. Unit-tested with the core (test/stores_sync.test.js).
 //
 // The doc: { v: 1, stores: { <key>: { name, order, sort, path, deleted, _ts: { name, order, sort, path, deleted } } } }.
 // <key> is the name lower-cased with spaces squeezed ("azure standard"). Each field is last-writer-wins on its own
-// epoch-millis stamp, so the website writes only the fields it changes, each with its stamp (setDoc merge: true), and
-// the phones merge. Taking a store away writes deleted: true (never removes the entry), so the removal reaches every
-// phone. `path` is the phone's learned walking order (AislePath JSON); the website reads it and never edits it.
+// epoch-millis stamp. Taking a store away writes deleted: true (never removes the entry), so the removal reaches every
+// phone. `path` is the store's learned walking order (AislePath JSON): the phone and, since the website learns from
+// check-offs in a store's list and from Move up / Move down too, this site.
+import { StoreBook, STORE_SORTS as CORE_SORTS } from '@coquina/core-src/grocery/storeBook';
+import { StoreSync, STORE_SYNC_FIELDS } from '@coquina/core-src/grocery/storeSync';
 
-export const MAX_STORE_NAME = 40; // StoreBook.MAX_NAME
-export const MAX_STORES = 20; // StoreBook.MAX_STORES
-export const STORE_SORTS = Object.freeze([['path', 'Your usual path'], ['az', 'A-Z'], ['aisle', 'By aisle']]);
-const FIELDS = ['name', 'order', 'sort', 'path', 'deleted'];
-const SORTS = new Set(['path', 'az', 'aisle']);
-const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const MAX_STORE_NAME = StoreBook.MAX_NAME;
+export const MAX_STORES = StoreBook.MAX_STORES;
+/** [wire, label] in the app's order. */
+export const STORE_SORTS = Object.freeze(CORE_SORTS.map((s) => [s.wire, s.label]));
 
 /** StoreBook.norm: the key a store is known by. */
-export const storeKey = (name) => String(name ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+export const storeKey = (name) => StoreBook.norm(String(name ?? ''));
 
 /** StoreBook.clean: a tidy name, or null when empty or too long. */
-export function cleanStoreName(name) {
-  const t = String(name ?? '').trim().replace(/\s+/g, ' ');
-  return t.length === 0 || t.length > MAX_STORE_NAME ? null : t;
-}
-
-/** Firestore refuses a map key like `__x__`. */
-const syncable = (key) => key !== '' && !/^__.*__$/.test(key);
+export const cleanStoreName = (name) => StoreBook.clean(String(name ?? ''));
 
 /** The doc's stores by key (StoreSync.fromDoc); a missing doc is an empty map. */
-export function storesFromDoc(d) {
-  const out = new Map();
-  if (!isMap(d) || !isMap(d.stores)) return out;
-  for (const [k, v] of Object.entries(d.stores)) {
-    if (!isMap(v) || typeof v.name !== 'string') continue;
-    const name = cleanStoreName(v.name);
-    if (name === null || storeKey(name) !== k) continue;
-    const t = isMap(v._ts) ? v._ts : {};
-    const ts = Object.fromEntries(FIELDS.map((f) => [f, typeof t[f] === 'number' && Number.isFinite(t[f]) ? t[f] : 0]));
-    out.set(k, {
-      name,
-      order: typeof v.order === 'number' && Number.isFinite(v.order) ? v.order : 0,
-      sort: SORTS.has(v.sort) ? v.sort : 'path',
-      path: typeof v.path === 'string' && v.path !== '' ? v.path : null,
-      deleted: v.deleted === true,
-      ts,
-    });
-  }
-  return out;
-}
-
-const byOrder = ([ka, a], [kb, b]) => a.order - b.order || (ka < kb ? -1 : ka > kb ? 1 : 0);
+export const storesFromDoc = (d) => StoreSync.fromDoc(d);
 
 /** The stores still set up, in the person's order: [key, entry] pairs (StoreSync.live). */
-export function liveStores(entries) {
-  return [...entries].filter(([, e]) => !e.deleted).sort(byOrder).slice(0, MAX_STORES);
-}
+export const liveStores = (entries) => StoreSync.live(entries);
+
+/** The account's stores as the phone's book (names, order, sorts, paths), with this browser's own memory (`local`: what
+ * went to which store last time, a trip not yet learned) for the stores still there. */
+export const bookOf = (entries, local = StoreBook.EMPTY) => StoreSync.toBook(entries, local);
 
 /**
  * The store names to show: the account's, in order, then any store an item on the list names that the account
- * doesn't have (as the phone's StoreBook.withNames; shown, not written).
+ * doesn't have (the phone's StoreBook.withNames; shown, not written).
  */
-export function storeNames(entries, itemStores = []) {
-  const names = liveStores(entries).map(([, e]) => e.name);
-  const have = new Set(names.map(storeKey));
-  for (const s of itemStores) {
-    const c = cleanStoreName(s);
-    if (c === null || have.has(storeKey(c))) continue;
-    have.add(storeKey(c));
-    names.push(c);
-  }
-  return names;
-}
+export const storeNames = (entries, itemStores = []) => bookOf(entries).withNames(itemStores).stores;
 
 /** The account's entry for name, or null. */
 export const storeEntry = (entries, name) => {
@@ -81,75 +46,69 @@ export const storeEntry = (entries, name) => {
   return e && !e.deleted ? e : null;
 };
 
-/** One store's fields with their stamps, as setDoc(merge) writes them: { key: { f: v, _ts: { f: now } } }. */
-function write(key, fields, now) {
-  return { [key]: { ...fields, _ts: Object.fromEntries(Object.keys(fields).map((f) => [f, now])) } };
+/**
+ * What to write for `book` (the account's stores after a change on this device), stamped at `now` by the phone's
+ * StoreSync.stamp: per store, only the fields whose stamp moved, with those stamps; a store new to the doc whole. Null
+ * when nothing changed.
+ */
+export function storeWrites(entries, book, now) {
+  const merged = StoreSync.stamp(entries, book, now);
+  const out = {};
+  for (const k of StoreSync.changed(entries, merged)) {
+    const b = entries.get(k);
+    const m = merged.get(k);
+    if (b === undefined) {
+      out[k] = StoreSync.entryDoc(m);
+      continue;
+    }
+    const fields = {};
+    const ts = {};
+    for (const f of STORE_SYNC_FIELDS) {
+      if (m.ts[f] === b.ts[f] && JSON.stringify(m[f]) === JSON.stringify(b[f])) continue;
+      fields[f] = m[f];
+      ts[f] = m.ts[f];
+    }
+    if (Object.keys(fields).length) out[k] = { ...fields, _ts: ts };
+  }
+  return Object.keys(out).length ? out : null;
 }
 
-const nextOrder = (entries) => Math.max(-1, ...liveStores(entries).map(([, e]) => e.order)) + 1;
+const change = (entries, op, now, local) => {
+  const before = bookOf(entries, local);
+  const after = op(before);
+  return after === before ? null : storeWrites(entries, after, now);
+};
 
-/**
- * Adds a store at the end, as the phone's StoreBook.add: null when the name is empty, too long, already set up, or
- * there are MAX_STORES. A new store's place, sort and path go in unstamped (the phone's rule for a new store); one
- * that was taken away before comes back at the end.
- */
+/** Adds a store at the end (StoreBook.add): null when the name is empty, too long, already set up, or there are
+ * MAX_STORES. */
 export function addStore(entries, name, now) {
   const c = cleanStoreName(name);
-  if (c === null || !syncable(storeKey(c)) || storeEntry(entries, c) || liveStores(entries).length >= MAX_STORES) return null;
-  const key = storeKey(c);
-  const order = nextOrder(entries);
-  if (entries.has(key)) return write(key, { name: c, deleted: false, order }, now);
-  return { [key]: { name: c, order, sort: 'path', path: null, deleted: false, _ts: { name: now, order: 0, sort: 0, path: 0, deleted: now } } };
+  if (c === null || !StoreSync.syncable(storeKey(c))) return null;
+  return change(entries, (b) => b.add(c), now);
 }
 
-/**
- * Renames a store, as StoreBook.rename: null when the new name is empty, too long, or another store's. Only the case
- * or spacing changed: just the name. Otherwise the old store is taken away and the new one keeps its place, sort and
- * learned path.
- */
+/** Renames a store (StoreBook.rename): null when the new name is empty, too long, or another store's. The new name
+ * keeps the store's sort and learned path; the old entry is taken away. */
 export function renameStore(entries, from, to, now) {
-  const old = storeEntry(entries, from);
   const c = cleanStoreName(to);
-  if (!old || c === null || !syncable(storeKey(c))) return null;
-  const was = storeKey(old.name);
-  const key = storeKey(c);
-  if (key === was) return c === old.name ? null : write(key, { name: c }, now);
-  if (storeEntry(entries, c)) return null;
-  return {
-    ...write(was, { deleted: true, path: null }, now),
-    ...write(key, { name: c, order: old.order, sort: old.sort, path: old.path, deleted: false }, now),
-  };
+  if (c === null || !StoreSync.syncable(storeKey(c))) return null;
+  return change(entries, (b) => b.rename(from, c), now);
 }
 
-/** Takes a store away (its items go back to All: the caller clears their store), as StoreBook.remove. */
-export function removeStore(entries, name, now) {
-  const e = storeEntry(entries, name);
-  return e ? write(storeKey(e.name), { deleted: true, path: null }, now) : null;
-}
+/** Takes a store away (StoreBook.remove; its items go back to All: the caller clears their store). */
+export const removeStore = (entries, name, now) => change(entries, (b) => b.remove(name), now);
 
-/** Undo for removeStore: [before] is the entry as it was. */
+/** Undo for removeStore: [before] is the entry as it was (the website's Undo; the phone has none). */
 export function restoreStore(before, now) {
-  return write(storeKey(before.name), { name: before.name, order: before.order, sort: before.sort, path: before.path, deleted: false }, now);
+  const fields = { name: before.name, order: before.order, sort: before.sort, path: before.path, deleted: false };
+  return { [storeKey(before.name)]: { ...fields, _ts: Object.fromEntries(Object.keys(fields).map((f) => [f, now])) } };
 }
 
-/** Moves a store by `by` places (negative = earlier), as StoreBook.move: every place that changes is written. */
-export function moveStore(entries, name, by, now) {
-  const live = liveStores(entries);
-  const i = live.findIndex(([k]) => k === storeKey(name));
-  if (i < 0) return null;
-  const j = Math.min(Math.max(i + by, 0), live.length - 1);
-  if (i === j) return null;
-  const l = [...live];
-  const [moved] = l.splice(i, 1);
-  l.splice(j, 0, moved);
-  let out = {};
-  l.forEach(([k, e], n) => { if (e.order !== n) out = { ...out, ...write(k, { order: n }, now) }; });
-  return out;
-}
+/** Moves a store by `by` places (negative = earlier), as StoreBook.move. */
+export const moveStore = (entries, name, by, now) => change(entries, (b) => b.move(name, by), now);
 
 /** A store's list sort ('path' | 'az' | 'aisle'), as StoreBook.sortBy. */
 export function sortStore(entries, name, sort, now) {
-  const e = storeEntry(entries, name);
-  if (!e || !SORTS.has(sort) || e.sort === sort) return null;
-  return write(storeKey(e.name), { sort }, now);
+  if (!STORE_SORTS.some(([w]) => w === sort)) return null;
+  return change(entries, (b) => (b.find(name) === null || b.sortOf(name) === sort ? b : b.sortBy(name, sort)), now);
 }
