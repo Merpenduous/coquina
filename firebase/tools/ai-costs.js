@@ -115,6 +115,8 @@ function render({ month, monthDoc, people, ceiling, emails = new Map(), top = 25
   const adapt = adaptVerdicts(d.byKind && d.byKind.adapt);
   if (adapt) lines.push('## Adapt verdicts', '', adapt, '');
   table('By who pays (family = on the allowlist, paid = pack actions)', d.bySource, false);
+  const cache = cacheSection(d.cache);
+  if (cache) lines.push('## Cache', '', cache, '');
   if (d.byDay) {
     lines.push('## By day (UTC)', '', '| Day | Cost | Calls |', '|---|---:|---:|');
     for (const [day, v] of Object.entries(d.byDay).sort(([a], [b]) => a.localeCompare(b))) {
@@ -163,6 +165,24 @@ function adaptVerdicts(adapt) {
     + (share > ADAPT_NOT_WARN
       ? `**Above ${ADAPT_NOT_WARN * 100}%:** each "not" is a paid model call; screen recipes before asking, or improve the pre-check.`
       : `Under the ${ADAPT_NOT_WARN * 100}% line.`);
+}
+
+/**
+ * Pure: the Cache section from aiCosts cache (functions/lib/costLog.js recordCacheHit / recordCost cache 'miss'), or
+ * null when the caches answered nothing this month. Hits are answers given with no model call; misses are cacheable
+ * requests that were asked fresh; saved = what the calls behind the hits cost (Todd 2026-12-02, "build caches").
+ */
+function cacheSection(cache) {
+  const c = cache || {};
+  const n = (x) => Math.max(0, Number(x) || 0);
+  if (!n(c.hits) && !n(c.misses)) return null;
+  const rate = (h, m) => (h + m ? `${Math.round((h / (h + m)) * 1000) / 10}%` : '');
+  const out = [`- **${num(n(c.hits))} answers from the cache, ${num(n(c.misses))} asked fresh** (hit rate ${rate(n(c.hits), n(c.misses))}); `
+    + `about ${dollars(c.savedMicros)} of model calls not made.`, '', '| Feature | Hits | Fresh | Hit rate | Saved |', '|---|---:|---:|---:|---:|'];
+  const rows = Object.entries(c.byKind || {}).map(([k, v]) => ({ k, h: n(v.hits), m: n(v.misses), s: n(v.savedMicros) }))
+    .sort((a, b) => b.s - a.s || b.h - a.h);
+  for (const r of rows) out.push(`| ${clean(r.k)} | ${num(r.h)} | ${num(r.m)} | ${rate(r.h, r.m)} | ${dollars(r.s)} |`);
+  return out.join('\n');
 }
 
 async function main() {
@@ -216,4 +236,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { decideTarget, render, daysOf, adaptVerdicts, ADAPT_NOT_WARN };
+module.exports = { decideTarget, render, daysOf, adaptVerdicts, ADAPT_NOT_WARN, cacheSection };

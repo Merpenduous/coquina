@@ -6,8 +6,8 @@ const assert = require('node:assert/strict');
 const aiConfig = require('../lib/aiConfig');
 
 test('settingsFrom: defaults, the off switch, and only priced models for known kinds', () => {
-  assert.deepEqual(aiConfig.settingsFrom(null), { off: false, models: {} });
-  assert.deepEqual(aiConfig.settingsFrom({ off: 'yes' }), { off: false, models: {} }, 'only true pauses');
+  assert.deepEqual(aiConfig.settingsFrom(null), { off: false, models: {}, cache: { off: false, kinds: {}, products: true } });
+  assert.deepEqual(aiConfig.settingsFrom({ off: 'yes' }), { off: false, models: {}, cache: { off: false, kinds: {}, products: true } }, 'only true pauses');
   assert.equal(aiConfig.settingsFrom({ off: true }).off, true);
   assert.deepEqual(aiConfig.settingsFrom({ models: {
     simplify: 'claude-opus-5-5', // priced: kept
@@ -27,6 +27,6 @@ test('aiSettings reads config/ai once per minute and falls back to defaults when
   assert.equal(reads, 1, 'cached inside the minute');
   aiConfig.resetCache();
   const broken = { doc: () => ({ get: async () => { throw Object.assign(new Error('x'), { code: 'unavailable' }); } }) };
-  assert.deepEqual(await aiConfig.aiSettings(broken, 5000), { off: false, models: {} });
+  assert.deepEqual(await aiConfig.aiSettings(broken, 5000), { off: false, models: {}, cache: { off: false, kinds: {}, products: true } });
   aiConfig.resetCache();
 });

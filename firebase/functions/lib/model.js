@@ -464,38 +464,70 @@ function createModel(opts = {}) {
     } catch (e) {
       throw new ModelAnswerError('model answer was not JSON', response.stop_reason);
     }
-    if (!matchesSchema(KINDS[kind].schema, parsed)) {
-      throw new ModelAnswerError('model answer did not match the schema', response.stop_reason);
-    }
-    if (kind === 'simplify' && !sensibleStepCount(payload, parsed)) {
-      // Todd wants fewer steps, but still separate ones: more steps than the original, or everything crammed into
-      // one step when the original had 4+, is refused (the use is given back).
-      throw new ModelAnswerError(STEP_COUNT_REFUSED, response.stop_reason);
-    }
-    if (kind === 'simplify') parsed = keepSections(payload, parsed);
-    // Todd 2026-12-01: a label product is trimmed to 50 characters (brand 30, "" when there is no product); digits only or under 2 letters becomes "".
-    if (kind === 'label') parsed = labelLib.cleanLabel(parsed.brand, parsed.product, parsed.category);
-    if (kind === 'simplify') {
-      // Todd 2026-12-01 (item 3): every amount, temperature and time survives, or it is asked once more, naming them.
-      const lost = lostNumbers(payload, parsed);
-      if (lost.length > 0) {
-        const err = new ModelAnswerError(NUMBERS_LOST, response.stop_reason);
-        err.retryNote = `Your last answer left out these numbers from the recipe: ${lost.slice(0, 12).join(', ')}. `
-          + 'Keep every amount, temperature and time exactly as written.';
-        throw err;
-      }
-    }
-    // Todd's change (1.0.25): repair what can be repaired (a bad line keeps its original text, junk or diet tags are
-    // dropped) before the checks, so one line no longer refuses the whole answer.
-    parsed = repairAnswer(kind, payload, parsed);
-    const badAnswer = answerProblem(kind, payload, parsed);
-    if (badAnswer) throw new ModelAnswerError(badAnswer, response.stop_reason);
-    delete parsed.stub; // never let a real answer look like the stub
-    if (kind === 'simplify' && unchangedFurtherPass(payload, parsed)) parsed.unchanged = true; // Todd's change (1.0.26)
-    return JSON.stringify({ kind, ...parsed });
+    return checkAnswer(kind, payload, parsed, response.stop_reason);
   }
 
   return { callModel };
+}
+
+/**
+ * Every server-side check of a parsed answer (schema, Simplify's step count, sections and numbers, label cleaning,
+ * repairs, the kind's guards), as askOnce applies them to the model's answer. Answers the JSON text the app gets, or
+ * throws ModelAnswerError. Also run on a cached answer (recheckCached), so a cache hit passes the same checks.
+ */
+function checkAnswer(kind, payload, parsed, stopReason) {
+  if (!matchesSchema(KINDS[kind].schema, parsed)) {
+    throw new ModelAnswerError('model answer did not match the schema', stopReason);
+  }
+  if (kind === 'simplify' && !sensibleStepCount(payload, parsed)) {
+    // Todd wants fewer steps, but still separate ones: more steps than the original, or everything crammed into
+    // one step when the original had 4+, is refused (the use is given back).
+    throw new ModelAnswerError(STEP_COUNT_REFUSED, stopReason);
+  }
+  if (kind === 'simplify') parsed = keepSections(payload, parsed);
+  // Todd 2026-12-01: a label product is trimmed to 50 characters (brand 30, "" when there is no product); digits only or under 2 letters becomes "".
+  if (kind === 'label') parsed = labelLib.cleanLabel(parsed.brand, parsed.product, parsed.category);
+  if (kind === 'simplify') {
+    // Todd 2026-12-01 (item 3): every amount, temperature and time survives, or it is asked once more, naming them.
+    const lost = lostNumbers(payload, parsed);
+    if (lost.length > 0) {
+      const err = new ModelAnswerError(NUMBERS_LOST, stopReason);
+      err.retryNote = `Your last answer left out these numbers from the recipe: ${lost.slice(0, 12).join(', ')}. `
+        + 'Keep every amount, temperature and time exactly as written.';
+      throw err;
+    }
+  }
+  // Todd's change (1.0.25): repair what can be repaired (a bad line keeps its original text, junk or diet tags are
+  // dropped) before the checks, so one line no longer refuses the whole answer.
+  parsed = repairAnswer(kind, payload, parsed);
+  const badAnswer = answerProblem(kind, payload, parsed);
+  if (badAnswer) throw new ModelAnswerError(badAnswer, stopReason);
+  delete parsed.stub; // never let a real answer look like the stub
+  if (kind === 'simplify' && unchangedFurtherPass(payload, parsed)) parsed.unchanged = true; // Todd's change (1.0.26)
+  return JSON.stringify({ kind, ...parsed });
+}
+
+/**
+ * Todd 2026-12-02 ("build caches"): a cached answer (lib/answerCache.js) runs through checkAnswer again, exactly as a
+ * fresh one would, so a guard added or tightened since it was stored still applies. Answers the text to send, or
+ * throws ModelAnswerError (index.js then asks the model instead). The flags checkAnswer adds itself are recomputed.
+ */
+function recheckCached(kind, payload, text) {
+  if (!KINDS[kind]) throw new Error(`No model route for kind ${kind}`);
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (e) {
+    throw new ModelAnswerError('cached answer was not JSON', 'cache');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.stub || parsed.kind !== kind) {
+    throw new ModelAnswerError('cached answer is not an answer of this kind', 'cache');
+  }
+  // The payload check callModel makes before a real call (a guard tightened since the answer was stored).
+  const badPayload = kind === 'label' ? null : payloadProblem(kind, payload);
+  if (badPayload) throw new ModelAnswerError(badPayload, 'payload');
+  const { kind: _kind, unchanged: _unchanged, ...rest } = parsed;
+  return checkAnswer(kind, payload, rest, 'cache');
 }
 
 const defaultModel = createModel();
@@ -513,5 +545,5 @@ module.exports = {
   modelFor, numbersIn, lostNumbers,
   callModel, createModel, buildRequest, makeIdentityTokenProvider, realModelAllowed, matchesSchema,
   ModelAnswerError, CANNED, METADATA_IDENTITY_URL, withTimeout, errorInfo, defaultClientFactory, userContent, scanPayloadProblem,
-  unchangedFurtherPass, stepRange, sectionNames, keepSections,
+  unchangedFurtherPass, stepRange, sectionNames, keepSections, checkAnswer, recheckCached,
 };

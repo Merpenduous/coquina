@@ -14,6 +14,11 @@
 // AI economics review (Todd 2026-12-02): an Adapt answer also adds to byKind.adapt.verdicts.{adaptable, partly, not,
 // none} (calls) and byKind.adapt.verdictMicros.{...} (what those calls cost). "not" answers are free to the person but
 // still a paid model call, so their share is the number to watch (tools/ai-costs.js prints it; above 15% is a warning).
+//
+// Caches (Todd 2026-12-02, "build caches"; lib/answerCache.js): the month doc also keeps cache.{hits, misses,
+// savedMicros, byKind.{kind}.{hits, misses, savedMicros}, byDay.{dd}.{hits, savedMicros}}. A miss is counted in the
+// same write as the call's cost (recordCost's [cache]); a hit, which has no cost, is one write (recordCacheHit).
+// savedMicros = what the call that made the cached answer cost: what the hit did not spend.
 'use strict';
 
 const { AI_LIMITS } = require('../config');
@@ -96,18 +101,20 @@ function crosses(before, add, limit) {
  * Logs a warning the first time one account's month passes AI_LIMITS.costWarnPersonDollars, or the app's day passes
  * AI_LIMITS.costWarnDayDollars, so a runaway account shows up in the Cloud Functions log the same day.
  */
-async function recordCost(db, FieldValue, { uid, kind, source, micros, usages, units, now = new Date(), verdict = null }) {
+async function recordCost(db, FieldValue, { uid, kind, source, micros, usages, units, now = new Date(), verdict = null,
+  cache = null }) {
   const e = entryOf({ kind, source, micros, usages, units, now, verdict });
   if (e.micros <= 0) return;
   const inc = (x) => FieldValue.increment(x);
   const { month, day } = keys(now);
+  const cacheBody = cache === 'miss' ? { cache: cacheIncrements(inc, { kind: e.kind, day, hits: 0, misses: 1, savedMicros: 0 }) } : {};
   const monthRef = db.collection(COLLECTION).doc(month);
   const personRef = uid ? monthRef.collection('people').doc(String(uid)) : null;
   try {
     // Read the totals before this call's increments, for the once-only warnings (not a transaction: a warning that
     // two parallel calls both miss or both log is acceptable; the counts themselves are exact increments).
     const [monthData, personSnap] = await Promise.all([counters.total(db, monthRef), personRef ? personRef.get() : null]);
-    const writes = [counters.add(monthRef, bodyOf(e, inc, { month, updatedAt: FieldValue.serverTimestamp() }))];
+    const writes = [counters.add(monthRef, bodyOf(e, inc, { month, updatedAt: FieldValue.serverTimestamp(), ...cacheBody }))];
     if (personRef) {
       writes.push(personRef.set(bodyOf(e, inc, { uid: String(uid), month, lastAt: FieldValue.serverTimestamp() }),
         { merge: true }));
@@ -150,4 +157,27 @@ async function recordTts(db, FieldValue, { uid, chars, now = new Date() }) {
   }
 }
 
-module.exports = { COLLECTION, VERDICTS, keys, tokensOf, safeKey, entryOf, bodyOf, crosses, recordCost, recordTts };
+/** Pure: the cache.{...} increments of one hit or miss (see the header). */
+function cacheIncrements(inc, { kind, day, hits, misses, savedMicros }) {
+  const saved = Math.max(0, Math.round(Number(savedMicros) || 0));
+  return {
+    hits: inc(hits), misses: inc(misses), savedMicros: inc(saved),
+    byKind: { [safeKey(kind)]: { hits: inc(hits), misses: inc(misses), savedMicros: inc(saved) } },
+    byDay: { [day]: { hits: inc(hits), savedMicros: inc(saved) } },
+  };
+}
+
+/** One cache hit (no model call): the month doc's cache counts and what it saved. Never throws. */
+async function recordCacheHit(db, FieldValue, { kind, savedMicros, now = new Date() }) {
+  const inc = (x) => FieldValue.increment(x);
+  const { month, day } = keys(now);
+  try {
+    await counters.add(db.collection(COLLECTION).doc(month),
+      { cache: cacheIncrements(inc, { kind, day, hits: 1, misses: 0, savedMicros }), month });
+  } catch (err) {
+    console.error('aiCosts cache hit not recorded', err && err.code);
+  }
+}
+
+module.exports = { COLLECTION, VERDICTS, keys, tokensOf, safeKey, entryOf, bodyOf, crosses, recordCost, recordTts,
+  cacheIncrements, recordCacheHit };

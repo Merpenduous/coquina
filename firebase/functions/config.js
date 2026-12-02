@@ -230,6 +230,36 @@ const AI_MODELS = Object.freeze({
   learnformat: 'claude-opus-5-5',
 });
 
+/**
+ * AI economics review, "Cache and precompute" (Todd 2026-12-02, "build caches"): answers kept so the same work is not
+ * paid for twice (lib/answerCache.js). Server-only Firestore collections; no rule matches them, so no client can read
+ * or write them. config/ai {cache: {off, kinds: {kind: false}, products}} switches any of it off without a deploy
+ * (lib/aiConfig.js).
+ *
+ *   answers   aiAnswerCache/{sha256(kind, model, prompt version, payload)}: the checked answer to that exact input.
+ *             Only kinds whose answer depends on nothing but the payload, the model and the prompt (KINDS below; why
+ *             each other kind is left out: lib/answerCache.js). Stored only once STORE_AFTER_SEEN identical requests
+ *             were seen, so a recipe one person sends once is never kept (only a one-way hash marker of it).
+ *   products  products/{GTIN-14}: brand, product and category from label reads, so the next scan of that barcode
+ *             with a photo answers without a model call. Served once CONFIRM_READS reads of it agreed.
+ *
+ * chargeOnHit: a cached answer costs the person what a fresh one would (Todd: the saving is ours). false = free hit.
+ * version: bump to drop every cached answer at once (for a change to the server's answer checks; a prompt, schema or
+ * model change already gives new keys by itself). expiresAt + a Firestore TTL policy delete old docs (one-time setup:
+ * docs/AI_CACHE.md).
+ */
+const CACHE = Object.freeze({
+  enabled: true,
+  chargeOnHit: true,
+  version: 1,
+  collection: 'aiAnswerCache',
+  kinds: Object.freeze(['simplify', 'tidy', 'standardize', 'compare']),
+  ttlDays: 90,
+  storeAfterSeen: 2,
+  maxAnswerChars: 200000,
+  products: Object.freeze({ enabled: true, collection: 'products', ttlDays: 365, confirmReads: 2 }),
+});
+
 /** Models the server-side refusal fallback (ANTHROPIC.fallbackBeta) is not offered on: requests to them go without it. */
 const MODELS_WITHOUT_FALLBACK = Object.freeze(['claude-haiku-5-5']);
 
@@ -381,4 +411,5 @@ module.exports = { TS_CLAMP, AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PA
 module.exports.APP_CHECK = APP_CHECK; // App Check switch (lib/appCheck.js), on its own line
 module.exports.STARTER = STARTER; // one-time starter actions (lib/starter.js), on its own line
 module.exports.FAMILY_SYNC = FAMILY_SYNC; // family sync window (lib/familySync.js), on its own line
+module.exports.CACHE = CACHE; // answer + barcode caches (lib/answerCache.js), on its own line
 module.exports.VERSION_GATE = VERSION_GATE; // minimum-version switch (lib/appVersion.js), on its own line too

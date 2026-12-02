@@ -26,7 +26,8 @@ const { randomUUID } = require('node:crypto');
 const adaptLib = require('./lib/adapt');
 const quota = require('./lib/quota');
 const { resolvePlus } = require('./lib/plus');
-const { callModel, ModelAnswerError } = require('./lib/model');
+const { callModel, recheckCached, ModelAnswerError } = require('./lib/model');
+const answerCache = require('./lib/answerCache');
 const { modelFailure } = require('./lib/aiErrors');
 const { getAuth } = require('firebase-admin/auth');
 const { getStorage } = require('firebase-admin/storage');
@@ -491,13 +492,13 @@ async function handleAiRequest(request) {
   // Todd's change (1.0.25 server): a paid request's cost goes on the paid counters (month + this person's day), not on
   // the $50 free/family counter; a warning is logged when a counter passes 80% of its cap.
   // [verdict] (Adapt only): the answer's verdict, so the cost ledger counts "not" answers (given back, still paid for).
-  const addSpend = (verdict = null) => {
+  const addSpend = (verdict = null, cache = null) => {
     if (spend <= 0) return Promise.resolve();
     const fail = (e) => console.error('aiRequest spend not recorded', spend, e && e.code);
     // The detailed ledger: who, which feature, how many recipes, which tokens (never the payload or the answer).
     const logged = costLog.recordCost(db, FieldValue, { uid: auth.uid, kind,
       source: taken.paidRefs ? 'paid' : taken.starterSpendRef ? 'starter' : String(source),
-      micros: spend, usages, units: kind === 'tidybatch' ? ledger.batchSize(payload) : 1, now, verdict });
+      micros: spend, usages, units: kind === 'tidybatch' ? ledger.batchSize(payload) : 1, now, verdict, cache });
     if (taken.starterSpendRef) {
       return Promise.all([counters.add(taken.starterSpendRef, { spentMicros: FieldValue.increment(spend), month: quota.monthKey(now),
         updatedAt: FieldValue.serverTimestamp() }).catch(fail), logged]);
@@ -509,11 +510,18 @@ async function handleAiRequest(request) {
   };
 
   let text;
+  let cacheHit = false;
   try {
-    text = await callModel(kind, payload, onUsage, { model });
+    // Todd 2026-12-02 ("build caches"): the same request answered before comes from the answer cache, a label read of a
+    // known barcode from the barcode cache, after the same checks as a fresh answer (lib/answerCache.js). Else the model.
+    const got = await answerCache.answerVia(db, FieldValue, { kind, model, payload, settings, now, costOf: () => spend,
+      ask: () => callModel(kind, payload, onUsage, { model }), recheck: (t) => recheckCached(kind, payload, t) });
+    text = got.text;
+    cacheHit = got.hit;
+    if (cacheHit) await costLog.recordCacheHit(db, FieldValue, { kind, savedMicros: got.savedMicros, now });
     // AI economics review (2026-12-02): every Adapt answer's verdict is counted (aiCosts byKind.adapt.verdicts), so the
     // share of "not" answers (free to the person, a paid model call for Coquina) can be watched (tools/ai-costs.js).
-    await addSpend(kind === 'adapt' ? adaptLib.verdictLabel(text) : null);
+    await addSpend(kind === 'adapt' ? adaptLib.verdictLabel(text) : null, got.cached && !cacheHit ? 'miss' : null);
   } catch (e) {
     await addSpend();
     // Status / stop reason only: never the payload or the answer. A ModelAnswerError's message is always one of our own
@@ -554,6 +562,14 @@ async function handleAiRequest(request) {
       return { ok: true, text: JSON.stringify({ ...JSON.parse(text), saveToken }), counted: false, ...taken.refunded };
     }
   }
+  // Todd 2026-12-02: a cache hit costs what a fresh answer would (CACHE.chargeOnHit); if that is ever switched off,
+  // the use is given back here, once. `cached` tells the app (and the tests) where the answer came from.
+  const fromCache = cacheHit ? { cached: true } : {};
+  if (cacheHit && answerCache.hitIsFree()) {
+    await charge().catch(() => {});
+    return { ok: true, text, ...(kind === 'label' ? { brand: labelBrand, category: labelCategory } : {}), counted: false,
+      ...taken.refunded, ...fromCache };
+  }
   // Todd's change (1.0.25): a Clean up answer that changes nothing worth having (every edit was trivial or undone by
   // the checks) is free: the use is given back and the app shows the recipe as already tidy.
   // Todd's change (1.0.26): a "Go further" Simplify pass that changed nothing is free too.
@@ -578,7 +594,8 @@ async function handleAiRequest(request) {
   }
   // AI economics review (2026-12-02): a free request (learnformat) says nothing was counted.
   const free = kind === 'learnformat' && taken.cost === 0 ? { counted: false } : {};
-  return { ok: true, text, ...(kind === 'label' ? { brand: labelBrand, category: labelCategory } : {}), ...answerExtra, ...free };
+  return { ok: true, text, ...(kind === 'label' ? { brand: labelBrand, category: labelCategory } : {}), ...answerExtra, ...free,
+    ...fromCache };
 }
 
 /**

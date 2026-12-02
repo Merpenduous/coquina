@@ -153,6 +153,27 @@ describe('cost ledger (pure + fake Firestore)', () => {
     assert.deepEqual(f.total('aiCosts/2026-12').tts, { chars: 200, calls: 2, byDay: { '03': { chars: 200 } } });
     assert.equal(f.docs.get('aiCosts/2026-12/people/u1').tts.chars, 200);
   });
+
+  // Todd 2026-12-02 ("build caches"): hits (no cost, one write) and misses (in the cost write) on the month doc only.
+  it('cache hits and misses are counted on the month, with what the hits saved; the report prints them', async () => {
+    const f = fakeDb();
+    await costLog.recordCost(f.db, f.FieldValue, { uid: 'u1', kind: 'simplify', source: 'paid', micros: 11500,
+      usages: [{ input_tokens: 1 }], now: NOW, cache: 'miss' });
+    await costLog.recordCacheHit(f.db, f.FieldValue, { kind: 'simplify', savedMicros: 11500, now: NOW });
+    await costLog.recordCacheHit(f.db, f.FieldValue, { kind: 'label', savedMicros: 300, now: NOW });
+    const c = f.total('aiCosts/2026-12').cache;
+    assert.deepEqual({ hits: c.hits, misses: c.misses, saved: c.savedMicros }, { hits: 2, misses: 1, saved: 11800 });
+    assert.deepEqual(c.byKind.simplify, { hits: 1, misses: 1, savedMicros: 11500 });
+    assert.deepEqual(c.byDay['03'], { hits: 2, savedMicros: 11800 });
+    assert.equal(f.total('aiCosts/2026-12').calls, 1, 'a hit is not a model call');
+    assert.equal(f.docs.get('aiCosts/2026-12/people/u1').cache, undefined, 'never on the person');
+    const { cacheSection } = require('../tools/ai-costs');
+    assert.equal(cacheSection(null), null);
+    const text = cacheSection(c);
+    assert.match(text, /2 answers from the cache, 1 asked fresh\*\* \(hit rate 66\.7%\); about \$0\.01/);
+    assert.match(text, /\| simplify \| 1 \| 1 \| 50% \| \$0\.01 \|/);
+    assert.match(render({ month: '2026-12', monthDoc: { cache: c }, people: [], ceiling: {}, now: NOW }), /## Cache/);
+  });
 });
 
 describe('ai-costs report (pure)', () => {

@@ -5,6 +5,9 @@
 //   off     true  = every aiRequest answers "paused" before anything is counted or sent (the kill switch)
 //   models  {kind: model id}  = use this model for that kind instead of config.js AI_MODELS. Only ids with a
 //           MODEL_PRICES row count (so the spend ceiling can price them); anything else is ignored.
+//   cache   {off: true} = no answer or barcode cache at all; {kinds: {simplify: false}} = not for that kind;
+//           {products: false} = no barcode cache (Todd 2026-12-02, "build caches"; lib/answerCache.js). Only `false`
+//           (or off: true) changes anything: a kind config.js CACHE.kinds leaves out is never cached.
 //
 // No doc, a bad doc or a failed read = the defaults in config.js: AI stays on. Read at most once a minute per
 // instance, so a change takes effect within about a minute.
@@ -27,7 +30,17 @@ function settingsFrom(data) {
       }
     }
   }
-  return { off: d.off === true, models };
+  return { off: d.off === true, models, cache: cacheSettingsFrom(d.cache) };
+}
+
+/** Pure: the cache switches in config/ai's `cache` map: {off, kinds: {kind: false}, products}. */
+function cacheSettingsFrom(raw) {
+  const c = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const kinds = {};
+  if (c.kinds && typeof c.kinds === 'object' && !Array.isArray(c.kinds)) {
+    for (const [kind, on] of Object.entries(c.kinds)) if (AI_KINDS.includes(kind) && on === false) kinds[kind] = false;
+  }
+  return { off: c.off === true, kinds, products: c.products !== false };
 }
 
 let cache = null; // { at, settings }
@@ -62,4 +75,4 @@ function resetCache() {
   cache = null;
 }
 
-module.exports = { PATH, TTL_MS, PAUSED_MESSAGE, settingsFrom, aiSettings, resetCache, modelFor };
+module.exports = { PATH, TTL_MS, PAUSED_MESSAGE, settingsFrom, cacheSettingsFrom, aiSettings, resetCache, modelFor };
