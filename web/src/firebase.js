@@ -326,8 +326,9 @@ export async function pushFields(owner, segment, id, fields) {
   }
 }
 
-/** Collections the phones read by `_m` (delta sync): users/{uid}/recipes|pantry|plan|grocery, families/{fid}/plan|grocery. */
-const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery))$/;
+/** Collections the phones read by `_m` (delta sync): users/{uid}/recipes|pantry|plan|grocery, families/{fid}/plan|grocery,
+ * and the family pantry (2026-12-01), which the phones listen to by `_m` too. */
+const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery|pantry))$/;
 
 /** The collections the server's sync gate covers (keep in step with firestore.rules mayCloudSync). */
 export const SYNC_GATED = ['recipes', 'plan', 'pantry', 'grocery'];

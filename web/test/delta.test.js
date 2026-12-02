@@ -33,7 +33,7 @@ test('the newest stamp wins, by seconds then nanoseconds; documents without _m a
 });
 
 test('only the stamped collections take delta reads', () => {
-  for (const p of ['users/u/recipes', 'users/u/plan', 'users/u/grocery', 'users/u/pantry', 'families/f/plan', 'families/f/grocery']) assert.ok(DELTA_SYNCED.test(p), p);
+  for (const p of ['users/u/recipes', 'users/u/plan', 'users/u/grocery', 'users/u/pantry', 'families/f/plan', 'families/f/grocery', 'families/f/pantry']) assert.ok(DELTA_SYNCED.test(p), p);
   for (const p of ['families/f/recipes', 'families/f/mealWishes', 'groups/g/recipes', 'users/u/cooks', 'users/u/recipes/x']) assert.ok(!DELTA_SYNCED.test(p), p);
 });
 

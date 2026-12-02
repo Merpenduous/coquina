@@ -45,8 +45,8 @@ const INVITE_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Todd (18:36Z): invite links point at the web app; the old recipe-14bb2.web.app/family/ links still open the app.
 const LINK_BASE = 'https://coquina.classical.coffee/family/';
-// 'boxes' (2026-12-01): each member's family recipe box list (familyBox.js).
-const DATA_COLLECTIONS = ['plan', 'grocery', 'mealWishes', 'recipes', 'boxes', 'familyBox', 'familyBoxIndex', 'familyBoxPending'];
+// 'boxes' (2026-12-01): each member's family recipe box list (familyBox.js). 'pantry' (2026-12-01): the family pantry.
+const DATA_COLLECTIONS = ['plan', 'grocery', 'pantry', 'mealWishes', 'recipes', 'boxes', 'familyBox', 'familyBoxIndex', 'familyBoxPending'];
 
 /** 'anyMemberEntitled' (Todd's choice) or 'always' (every family syncs). One switch, mirrored in the app. */
 const FAMILY_SYNC_POLICY = 'anyMemberEntitled';
