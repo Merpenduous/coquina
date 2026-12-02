@@ -11,6 +11,7 @@
 'use strict';
 
 const { AI_LIMITS } = require('../config');
+const { opsLog, OPS_EVENTS } = require('./opsLog');
 
 const COLLECTION = 'aiCosts';
 
@@ -105,11 +106,12 @@ async function recordCost(db, FieldValue, { uid, kind, source, micros, usages, u
     const dayLimit = Math.round(AI_LIMITS.costWarnDayDollars * 1e6);
     const personLimit = Math.round(AI_LIMITS.costWarnPersonDollars * 1e6);
     if (crosses(dayBefore, e.micros, dayLimit)) {
-      console.warn('aiCosts: the app passed its daily cost warning', { day: `${month}-${day}`, dollars: AI_LIMITS.costWarnDayDollars });
+      opsLog('WARNING', OPS_EVENTS.COST_DAY, 'aiCosts: the app passed its daily cost warning',
+        { day: `${month}-${day}`, dollars: AI_LIMITS.costWarnDayDollars });
     }
     if (uid && crosses(personBefore, e.micros, personLimit)) {
-      console.warn('aiCosts: one account passed its monthly cost warning', { uid: String(uid), month,
-        dollars: AI_LIMITS.costWarnPersonDollars });
+      opsLog('WARNING', OPS_EVENTS.COST_ACCOUNT, 'aiCosts: one account passed its monthly cost warning',
+        { uid: String(uid), month, dollars: AI_LIMITS.costWarnPersonDollars });
     }
   } catch (err) {
     console.error('aiCosts not recorded', e.micros, err && err.code);

@@ -92,6 +92,9 @@ Google side (Workload Identity Federation, no JSON keys):
 - Functions or rules: revert the commit on `main` (the deploy runs again by itself), or restore the rules from the
   run's `live-backup-<sha>` artifact (`firestore-ruleset.json`).
 - Web: `npx wrangler rollback` in `web/`, or revert and redeploy.
+- Data (Firestore documents): point-in-time recovery (7 days) and daily backups (kept 30 days), once Todd has run
+  `firebase/tools/ops-setup.js backups --apply`. Always restore into a NEW database, never over `(default)`: see
+  [BACKUPS-AND-ALERTS.md](BACKUPS-AND-ALERTS.md).
 
 ## Local fallback (no GitHub at all)
 The PC commands still work: `firebase\tools\with-deployer.ps1 firebase deploy ...`, and `npm run deploy` in `web\`.
