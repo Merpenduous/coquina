@@ -16,6 +16,7 @@ import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, 
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { stampedWrite, newId, isLive } from './model.js';
 import { votesFrom } from './family_box.js';
+import { foodCourtWrite } from './rate_writes.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
 
 /* global __COQUINA_CONFIG__ */
@@ -549,13 +550,19 @@ export function saveSharedMark(uid, key, m) {
   return setDoc(ref, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, at: Date.now() });
 }
 
-// ------------------------------------------------------------------ Rate's answers (2026-12-02, read only)
+// ------------------------------------------------------------------ Rate's answers (2026-12-02)
 
-/** The app's Rate answers from sinceId on, live (users/{uid}/foodCourt/{yyyy-mm-dd}, the person's own; the website only
- *  reads them, for Plan my meals' "Include Sounds good recipes"). [onDays] gets [[dayId, data]] ([] on failure). */
+/** Rate's answers from sinceId on, live (users/{uid}/foodCourt/{yyyy-mm-dd}, the person's own), for Rate and Plan my
+ *  meals' "Include Sounds good recipes". [onDays] gets [[dayId, data]] ([] on failure). */
 export function watchFoodCourt(uid, sinceId, onDays) {
   return onSnapshot(query(collection(db, `users/${uid}/foodCourt`), where(documentId(), '>=', sinceId)),
     (snap) => onDays(snap.docs.map((d) => [d.id, d.data()])), () => onDays([]));
+}
+
+/** One Rate vote (null = taken back), merged into that day's doc exactly as the app writes it (rate_writes.js). */
+export function putFoodCourtVote(uid, dayId, key, verdict) {
+  const w = foodCourtWrite(uid, dayId, key, verdict, Date.now(), deleteField());
+  return setDoc(doc(db, w.path), w.data, { merge: w.merge });
 }
 
 // ------------------------------------------------------------------ Cooking Class votes (2026-12-01)

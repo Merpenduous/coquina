@@ -686,3 +686,57 @@ a.group-card:hover { border-color: var(--accent); }
 .store-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .stores-panel .chips { margin: 6px 0 0; }
 .finder-row .have-everything { white-space: nowrap; padding: 4px 12px; font-size: 13px; }
+
+/* Rate (views/rate.js, the app's FoodCourtScreen): one screen, no scrolling. The page fills the window under the top bar
+   (no footer), and the card's photo takes whatever the words, the progress and the buttons leave. */
+#app:has(> main.rate-page) { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+#app:has(> main.rate-page) > .foot { display: none; }
+main.rate-page { flex: 1 1 auto; min-height: 0; width: 100%; padding-top: 12px; padding-bottom: 14px; display: flex; }
+.rate-body { flex: 1; min-height: 0; width: 100%; max-width: 460px; margin: 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.rate-bar { display: flex; align-items: center; gap: 6px; }
+.rate-bar h1 { font-size: 28px; }
+.rate-back { display: grid; place-items: center; width: 40px; height: 40px; margin-left: -8px; border-radius: 999px; color: var(--ink); }
+.rate-back:hover { background: var(--paper-3); }
+.rate-why { align-self: center; display: inline-flex; align-items: center; gap: 2px; max-width: 100%; background: none; border: 0; padding: 2px 6px; border-radius: 999px; color: var(--muted); font-size: 14px; cursor: pointer; }
+.rate-why span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rate-why:hover { color: var(--ink); }
+.rate-why svg { flex: none; }
+.rate-more { margin: 0; color: var(--muted); font-size: 13px; text-align: center; max-height: 20vh; overflow-y: auto; }
+.rate-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; background: var(--paper-2); color: var(--ink); text-decoration: none; }
+.rate-card:hover .rate-see { filter: brightness(1.04); text-decoration: underline; }
+.rate-photo { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--paper-3); }
+.rate-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.rate-none { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: var(--accent-soft); color: var(--on-accent-soft); font-size: 13px; font-weight: 600; }
+.rate-see { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 2px; padding: 4px 6px 4px 12px; border-radius: 999px; background: var(--paper); color: var(--accent); font-size: 13px; font-weight: 700; opacity: .94; }
+.rate-text { flex: none; display: grid; gap: 4px; padding: 12px 16px; }
+.rate-title { font-size: 22px; font-weight: 800; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rate-from, .rate-ings { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rate-ings { font-size: 14px; }
+.rate-facts { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rate-progress { flex: none; display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.rate-track { flex: 1; height: 6px; border-radius: 999px; background: var(--paper-3); overflow: hidden; }
+.rate-fill { display: block; height: 6px; border-radius: 999px; background: var(--accent); }
+.rate-buttons { flex: none; display: flex; gap: 16px; }
+.thumb { flex: 1; height: 72px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 2px solid var(--accent); border-radius: var(--radius); background: transparent; color: var(--accent); font-weight: 700; font-size: 16px; cursor: pointer; padding: 0 12px; }
+.thumb.up { background: var(--accent); color: var(--on-accent); }
+.thumb:hover { filter: brightness(1.05); background-color: color-mix(in srgb, var(--accent) 8%, transparent); }
+.thumb.up:hover { background: var(--accent); }
+.thumb:active { opacity: .8; }
+.thumb span { white-space: nowrap; }
+.rate-note { flex: none; margin: 0; color: var(--danger); text-align: center; font-size: 14px; }
+.rate-end { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px 8px; }
+.rate-end h2 { color: var(--ink); text-transform: none; font-family: inherit; font-weight: 800; font-size: 20px; margin: 0; }
+.rate-end p { margin: 0; max-width: 420px; }
+.rate-wait { flex: 1; display: grid; place-items: center; }
+.rate-wait .spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--accent-soft); border-top-color: var(--accent); animation: rate-spin .8s linear infinite; }
+@keyframes rate-spin { to { transform: rotate(360deg); } }
+.finder-count .rate-open { padding: 4px 8px; font-size: 14px; }
+@media (max-width: 700px) {
+  main.rate-page { padding-top: 8px; padding-bottom: 10px; }
+  .rate-body { gap: 8px; }
+  .rate-bar h1 { font-size: 24px; }
+  .rate-title { font-size: 20px; }
+  .rate-text { padding: 10px 14px; }
+  .thumb { height: 60px; }
+}
+@media (prefers-reduced-motion: reduce) { .rate-wait .spin { animation: none; } }

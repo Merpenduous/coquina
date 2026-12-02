@@ -22,7 +22,8 @@ export function finderState(key) {
 }
 
 /** The search, the filter row, the count line and the panel; onChange runs after every change. */
-/** [opts.extra]: more nodes in the filter row (Have everything); [opts.narrow]: a further cut of the results, for the count. */
+/** [opts.extra]: more nodes in the filter row (Have everything); [opts.narrow]: a further cut of the results, for the count;
+ *  [opts.afterSort]: nodes beside the sort (Rate). */
 export function finderControls(fs, recipes, onChange, opts = {}) {
   const wrap = h('div.finder');
   const draw = () => {
@@ -87,7 +88,8 @@ function controls(fs, recipes, changed, opts = {}) {
     h('select.small', {
       'aria-label': 'Sort',
       onchange: (e) => { fs.sort = e.target.value; localStorage.setItem(fs.sortKey, fs.sort); changed(); },
-    }, SORTS.map(([v, l]) => h('option', { value: v, selected: fs.sort === v ? true : null }, l))));
+    }, SORTS.map(([v, l]) => h('option', { value: v, selected: fs.sort === v ? true : null }, l))),
+    ...(opts.afterSort || []));
 
   return [search, row, fs.open ? panel(fs, recipes, set, toggleIn, changed) : null, countLine];
 }

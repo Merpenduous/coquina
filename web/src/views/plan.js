@@ -284,7 +284,7 @@ async function planMeals(weekEnd) {
           onchange: (e) => { prefs.soundsGood = e.target.checked; localStorage.setItem('coquina.fillSoundsGood', prefs.soundsGood ? '1' : '0'); fresh(); draw(); },
         }), 'Include Sounds good recipes'),
         h('p.muted.small', soundsGood.length === 0
-          ? 'Nothing on your Sounds good list to try yet. Give recipes a thumbs up in Rate in the app.'
+          ? 'Nothing on your Sounds good list to try yet. Give recipes a thumbs up in Rate (Recipes tab).'
           : prefs.soundsGood ? `${soundsGood.length} to try. They go in first.` : `${soundsGood.length} to try. Off: they're picked like any other recipe.`),
         draft.picks.length
           ? h('div.fill-picks', draft.picks.map((p) => h('div.fill-pick',
