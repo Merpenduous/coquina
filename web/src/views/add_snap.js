@@ -9,11 +9,11 @@
 import { h, toast, dialog } from '../dom.js';
 import { state } from '../store.js';
 import { webAi, advancedNow } from './recipe_ai.js';
-import { advancedOffSet, getActionsLink, AiWords } from '../ai_core.js';
+import { advancedOffSet, getActionsLink, AiWords, ActionCosts, SnapWords } from '../ai_core.js';
 import { FULL_CROP, readBitmap, turnedSize, drawPrepared, preparedBase64 } from '../snap_photo.js';
 
 /** Kept across redraws of the page (the family and groups arriving redraw it). */
-const snap = { mode: 'cookbook', photos: [], busy: false, message: null };
+const snap = { mode: 'cookbook', photos: [], busy: false, message: null, quota: null };
 
 /** Snap is on: signed in, Advanced features on and Snap not switched off (the app's snapOn). */
 export function snapOn() {
@@ -30,7 +30,8 @@ export function setSnapMode(mode) {
  */
 export function snapPanel(onDraft) {
   const panel = h('section.panel.wide.snap-panel', { id: 'add-snap' });
-  const draw = () => panel.replaceChildren(...(snapOn() ? body() : [h('h2', 'Snap a recipe'), h('p.muted', 'Snap a cookbook page or scan a handwritten card. On the website, Claude reads the photo, so Snap needs Advanced features. Turn them on in Settings > Advanced features (Account).')]));
+  // (null parts are left out: replaceChildren would show them as the text "null")
+  const draw = () => panel.replaceChildren(...(snapOn() ? body().filter((x) => x != null) : [h('h2', 'Snap a recipe'), h('p.muted', 'Snap a cookbook page or scan a handwritten card. On the website, Claude reads the photo, so Snap needs Advanced features. Turn them on in Settings > Advanced features (Account).')]));
 
   const body = () => {
     const modes = h('div.chips.snap-modes', { role: 'radiogroup', 'aria-label': 'What are you snapping?' },
@@ -42,7 +43,14 @@ export function snapPanel(onDraft) {
     const camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => pick(e.target) });
     const files = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: (e) => pick(e.target) });
     const getMore = h('span.snap-get-more');
+    // Packs-only economics (Todd 2026-12-02): the price before the click, from the server (getQuota `costs`).
+    const priceLine = () => (snap.mode === 'handwritten' ? SnapWords.handwritten : SnapWords.cookbook)(ActionCosts.snapWords(snap.quota));
+    const price = h('p.muted.small.snap-price', priceLine());
     webAi().gate.remaining().then((q) => {
+      if (q) {
+        snap.quota = q;
+        price.textContent = priceLine();
+      }
       const g = getActionsLink(q);
       getMore.replaceChildren(g === 'button' ? h('a.btn.small', { href: '#/account' }, AiWords.getActions)
         : g === 'link' ? h('a.get-actions', { href: '#/account' }, AiWords.getActions) : '');
@@ -52,9 +60,7 @@ export function snapPanel(onDraft) {
     return [
       h('h2', 'Snap a recipe'),
       modes,
-      h('p.muted.small', snap.mode === 'handwritten'
-        ? 'Claude reads the handwriting (counts as 2 uses). Up to 3 photos: front and back.'
-        : 'Claude reads the page and lays out the recipe (counts as 2 uses). Up to 3 photos: two pages is fine.'),
+      price,
       snap.photos.length ? tiles : null,
       snap.photos.length < 3 ? h('div.row.wrap.snap-add',
         h('button.btn.ghost', { type: 'button', disabled: snap.busy ? true : null, onclick: () => camera.click() }, 'Take a photo'),

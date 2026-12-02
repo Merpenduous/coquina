@@ -18,13 +18,13 @@ import { SIMPLIFY_STRENGTHS, strengthLabel, strengthOf, passFor, isStaleSimplifi
 import { recipeFromJson, recipeToJson, stepToJson, ingredientToJson, ingredientFromJson } from '@coquina/core-src/model/models';
 import { AdvancedFeatures } from '@coquina/core-src/cloud/advancedFeature';
 import { FamilyOwners } from '@coquina/core-src/cloud/advancedAccount';
-import { AiQuotas } from '@coquina/core-src/cloud/cloudContracts';
+import { AiQuotas, ActionCosts } from '@coquina/core-src/cloud/cloudContracts';
 import { usesLeft } from '@coquina/core-src/ai/tidyAi';
 import { kotlinJsonEncode } from '@coquina/core-src/kotlin/json';
 
 export {
   FunctionsAiGateway, StandardizeIngredients, SimplifiedBy, strengthShort, AdaptLogic, AdaptPreCheck, paysOnSave,
-  SIMPLIFY_STRENGTHS, strengthLabel, strengthOf, AdaptConsentStore,
+  SIMPLIFY_STRENGTHS, strengthLabel, strengthOf, AdaptConsentStore, ActionCosts,
 };
 
 /**
@@ -58,13 +58,22 @@ export const AiWords = {
   getActions: 'Get more advanced feature actions',
 };
 
+/** The app's SnapWords (SnapScreen.tsx), word for word: the price before the click is the server's (getQuota `costs`,
+ *  ActionCosts.snapWords): "2 actions (3 for three photos)" while Snap runs on Opus. */
+export const SnapWords = {
+  handwritten: (price) => `Claude reads the handwriting: ${price}. Up to 3 photos: front and back.`,
+  cookbook: (price) => `Claude reads the page and lays out the recipe: ${price}. Up to 3 photos: two pages is fine.`,
+};
+
 /** The app's AdaptWords (AdaptScreen.tsx), word for word. */
 export const AdaptWords = {
   button: 'Adapt to my preferences',
   title: 'Adapt to my preferences',
-  intro:
+  // AI economics review (Todd 2026-12-02): the price before the click, from getQuota `costs` (ActionCosts.of(quota,
+  // 'adapt')): 2 actions while Adapt runs on Opus, 1 on Sonnet.
+  intro: (cost) =>
     'Pick what to change, or type your own. Coquina rewrites the ingredients and steps and saves a new copy. ' +
-    "The original stays as it is. 1 advanced feature use, none if it can't be adapted.",
+    `The original stays as it is. Adapt: ${ActionCosts.words(cost)}, none if it can't be adapted.`,
   typeHint: 'Something else, e.g. no onions',
   ask: 'Adapt this recipe',
   pickOne: 'Pick or type at least one preference.',
@@ -89,7 +98,7 @@ export const AdaptWords = {
   noUse: 'No advanced feature use was counted.',
   partlyHead: 'Not everything could be changed.',
   notChanged: (unmet) => `Not changed: ${unmet.join(', ')}`,
-  paysOnSave: 'Saving uses 1 advanced feature use. Cancel costs nothing.',
+  paysOnSave: (cost) => `Saving uses ${ActionCosts.words(cost)}. Cancel costs nothing.`,
   consentAgain: 'Please read the note about adapted recipes again, then tap Adapt this recipe.',
 };
 

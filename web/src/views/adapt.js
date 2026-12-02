@@ -1,6 +1,6 @@
 // "Adapt to my preferences" (#/adapt/<recipe id>), the app's AdaptScreen (Todd's changes 1.0.21 and 1.0.22) on the
 // website (Todd, 2026-12-02: "AI features should come to the website"). Pick suggestion chips or type preferences,
-// one advanced feature use, review before / after per line, then Save as a NEW copy "<title> (adapted)"; the original
+// the Adapt price (getQuota `costs`, shown before the click: 2 actions on Opus, 1 on Sonnet), review before / after per line, then Save as a NEW copy "<title> (adapted)"; the original
 // is never written. In the order a click goes through them, as in the app:
 //   1. the app's own pre-check (AdaptPreCheck): "Probably not adaptable. Try anyway?", nothing sent;
 //   2. the one-time disclaimer: "I understand" writes the server record first (users/{uid}/consents/adapt_v1);
@@ -14,7 +14,7 @@ import { reportDialog, SafetyText } from '../safety.js';
 import { ContentReports } from '@coquina/core-src/safety/safety';
 import {
   AdaptWords, AdaptLogic, FunctionsAiGateway, paysOnSave, adaptAsk, adaptPay, adaptCopyFields, adaptDiff, adaptPreFlag,
-  adaptHasText, adaptTooLong, AiWords, getActionsLink,
+  adaptHasText, adaptTooLong, AiWords, getActionsLink, ActionCosts,
 } from '../ai_core.js';
 import { webAi, advancedNow } from './recipe_ai.js';
 
@@ -79,7 +79,7 @@ function pick(r) {
   };
   const none = AdaptLogic.preferences(ui.picked).length === 0;
   return h('div.form.adapt-pick',
-    h('p', AdaptWords.intro),
+    h('p.adapt-intro', AdaptWords.intro(ActionCosts.of(ui.quota, 'adapt'))),
     h('div.chips', chips.map((c) => h('button.chip', { type: 'button', class: ui.picked.includes(c) ? 'on' : '',
       'aria-pressed': ui.picked.includes(c) ? 'true' : 'false', onclick: () => toggle(c) }, c))),
     h('div.row.adapt-type', input, h('button.btn.ghost.small', { type: 'button', 'aria-label': 'Add', onclick: addTyped }, '+')),
@@ -159,7 +159,7 @@ function review(r) {
       h('strong', AdaptWords.partlyHead),
       a.unmet.length > 0 ? h('p', AdaptWords.notChanged(a.unmet)) : null,
       a.reason !== '' ? h('p.muted', a.reason) : null,
-      paysOnSave(a) ? h('p.muted', AdaptWords.paysOnSave) : null) : null,
+      paysOnSave(a) ? h('p.muted', AdaptWords.paysOnSave(ActionCosts.of(ui.quota, 'adapt'))) : null) : null,
     h('div.adapt-card',
       h('h2.adapt-copy-title', AdaptLogic.copyTitle(a.text.title)),
       h('p.muted', `You asked for: ${ui.sent.join(', ')}`),
