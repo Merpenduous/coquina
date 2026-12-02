@@ -75,7 +75,7 @@ export function recipeBody(r, factor = 1, servingsControl = null, page = null) {
   }
   // The app's STEPS header: "Show simplified" / "Show original" (a switch) whenever the recipe has simplified steps and
   // Advanced features are off; with them on, the Simplify and standardize card (views/recipe_ai.js) takes its place.
-  const simplifyLink = page && !page.advanced && hasSimplified(r) ? h('button.link.small', {
+  const simplifyLink = page && !page.simplifyOn && hasSimplified(r) ? h('button.link.small', {
     type: 'button', role: 'switch', 'aria-checked': page.simplified ? 'true' : 'false', onclick: page.toggleSimplified,
   }, page.simplified ? 'Show original' : 'Show simplified') : null;
   return h('div.recipe-body',
@@ -200,7 +200,7 @@ export function recipePage(main, r, host) {
   // Advanced features (Todd, 2026-12-02: "AI features should come to the website"): Simplify, Standardize, Adapt.
   const ai = aiParts(r, host, v);
   const page = {
-    ticked: v.ticked, simplified: v.simplified, advanced: ai.advanced, ingsExtra: ai.ings, stepsExtra: ai.steps,
+    ticked: v.ticked, simplified: v.simplified, advanced: ai.advanced, simplifyOn: ai.simplifyOn, ingsExtra: ai.ings, stepsExtra: ai.steps,
     toggleSimplified: () => { v.simplified = !v.simplified; dispatchEvent(new HashChangeEvent('hashchange')); },
   };
   // Todd (2026-11-30, app): "Your Avg 30 min" under the recipe's own times, nothing before the first timed cook.
