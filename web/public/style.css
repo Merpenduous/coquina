@@ -811,3 +811,53 @@ main.rate-page { flex: 1 1 auto; min-height: 0; width: 100%; padding-top: 12px; 
 .decide-bar .btn { min-width: 140px; min-height: 46px; font-size: 17px; }
 .decide-bar .btn.danger-text { border-color: var(--danger); }
 @media (max-width: 700px) { .decide-bar { margin: 16px -12px 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); } .decide-bar .btn { flex: 1 1 0; min-width: 0; } }
+/* Advanced features on the recipe page (2026-12-02, Todd: "AI features should come to the website"): the Simplify and
+   standardize card, Keep / Undo, Standardize, the strength menu, Compare steps, the review, and Adapt to my preferences. */
+.simplify-tools { display: grid; gap: 8px; margin: 10px 0 6px; }
+.simplify-card { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 12px; background: var(--paper-3); }
+.simplify-card.on { background: var(--accent-soft); }
+.simplify-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.simplify-text .muted.small { font-size: 13px; }
+.link.inline { padding: 0; justify-self: start; text-align: left; }
+input.switch { appearance: none; flex: none; width: 46px; height: 26px; min-height: 0; padding: 0; border-radius: 999px; border: 0; background: var(--rule); position: relative; cursor: pointer; transition: background .15s; }
+input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--paper); box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .15s; }
+input.switch:checked { background: var(--accent); }
+input.switch:checked::after { transform: translateX(20px); }
+.spinner { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--accent-soft); border-top-color: var(--accent); animation: spin .9s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+.undo-bar { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; padding: 6px 6px 6px 14px; border-radius: 12px; background: var(--paper-3); }
+.undo-bar span { flex: 1 1 200px; }
+.get-actions { font-weight: 700; font-size: 14px; justify-self: start; }
+.report-answer { justify-self: start; padding-left: 0; }
+.ing-tools { margin: 4px 0 0; gap: 8px; align-items: center; }
+.ing-tools .link { padding-right: 0; }
+.simplify-menu .menu-row { display: grid; gap: 2px; width: 100%; padding: 10px 12px; }
+.simplify-menu .menu-foot { margin-top: 8px; flex-wrap: wrap; gap: 8px; }
+.compare-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+.compare-col + .compare-col { border-left: 1px solid var(--rule); padding-left: 18px; }
+.compare-col h3 { color: var(--accent); font-size: 13px; }
+.compare-col ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; line-height: 1.4; }
+.compare-col li strong { color: var(--accent); }
+.compare-col li.section { color: var(--accent); font-weight: 700; font-size: 13px; }
+.std-lines, .std-changes { list-style: none; padding: 0; }
+.std-lines { display: grid; gap: 6px; margin: 8px 0; }
+.std-lines li { display: grid; }
+.std-changes { margin: 0 0 10px; }
+.ai-consent p { margin: 0; }
+.adapt-page { max-width: 760px; display: grid; gap: 14px; }
+.adapt-page h1 { margin: 0; }
+.adapt-pick, .adapt-review { gap: 14px; }
+.adapt-pick p, .adapt-review p { margin: 0; }
+.adapt-type input { flex: 1; min-width: 0; }
+.adapt-card { border: 1px solid var(--rule); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; background: var(--paper-2); }
+.adapt-note { border-radius: 12px; padding: 12px 14px; background: var(--accent-soft); color: var(--on-accent-soft); }
+.adapt-copy-title { text-transform: none; color: var(--ink); font-size: 19px; margin: 0; }
+.adapt-line { display: grid; gap: 1px; padding-top: 6px; border-top: 1px solid var(--rule); }
+.adapt-line .accent { color: var(--accent); }
+.adapt-asking { display: grid; gap: 8px; justify-items: start; }
+@media (max-width: 640px) {
+  .compare-cols { grid-template-columns: 1fr; }
+  .compare-col + .compare-col { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 10px; }
+}
+@media print { .simplify-tools, .ing-tools { display: none !important; } }

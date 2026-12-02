@@ -45,7 +45,7 @@ function advancedPanel(u) {
       h('span.muted.small', 'Your actions'),
       h('strong.actions-count', actionsLine(quota.value, quota.failed))),
     h('p.muted.small', 'Actions never expire and follow your account to every phone. Feature packs are bought in the '
-      + 'Coquina app on your phone (Settings > Your actions), where advanced features run.'),
+      + 'Coquina app on your phone (Settings > Your actions). The website uses the same actions.'),
     blocked ? h('div.banner.soft', { role: 'note' }, "Your family's owner has turned advanced features off for you.") : null,
     switchRow('Advanced features', 'Off: no AI help is offered and nothing is sent for it. This follows your account to every phone.',
       on, (v) => save({ ...s, enabled: v }), blocked),

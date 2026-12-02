@@ -195,7 +195,8 @@ const ADAPT_PENDING_HOURS = 24;
 /** Callable region; must match FirebaseConfig.FUNCTIONS_REGION in the app. */
 const REGION = 'us-central1';
 
-/** Todd, 2026-11-27 17:40Z: the web app's origins, allowed ONLY on the family callables and deleteAccount (never aiRequest). */
+/** Todd, 2026-11-27 17:40Z: the web app's origins, allowed on the family callables and deleteAccount. Todd, 2026-12-02 ("AI
+ * features should come to the website"): aiRequest too, so the website's recipe page runs the same advanced features. */
 const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.web.app'];
 
 /**

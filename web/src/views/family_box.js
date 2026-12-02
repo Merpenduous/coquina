@@ -10,6 +10,7 @@ import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, wa
 import { minutesText, familyOwner } from '../model.js';
 import {
   familyBoxItems, tileRecipe, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+  simplifiedToBoxRequest, simplifiedToBoxMessage, simplifiedToBoxFailed,
 } from '../family_box.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
@@ -447,6 +448,8 @@ function renderOne(main, id) {
     others: others.get(id) ?? null,
     canChange,
     edit: () => editFamily(id, base),
+    // Simplify on this page (the app's saveSimplified): to the box, the owner's straight in, a member's for approval.
+    saveSimplified: (steps) => saveSimplified(id, base, steps),
     remove: () => remove(id),
     removeLabel: cur.friends ? 'Remove from the group box' : 'Remove from family recipes',
     actions: [btn],
@@ -469,6 +472,24 @@ async function editFamily(id, base) {
     }
   } catch (e) {
     toast(errText(e));
+  }
+}
+
+/** The new simplified steps to the box (updateFamilyBoxRecipe, as an edit); answers what to tell the person. */
+async function saveSimplified(id, base, steps) {
+  const fid = cur.fid;
+  const boxName = cur.friends ? (cur.doc?.name || 'the group box') : 'the family box';
+  try {
+    const d = await call('updateFamilyBoxRecipe', simplifiedToBoxRequest(fid, id, base, steps));
+    if (d?.outcome === 'updated') {
+      const got = opened.get(id);
+      if (got?.fields && cur.fid === fid) got.fields = { ...got.fields, simplifiedSteps: steps };
+    } else if (cur.fid === fid) {
+      refreshPending();
+    }
+    return simplifiedToBoxMessage(d?.outcome, boxName);
+  } catch {
+    return simplifiedToBoxFailed(boxName);
   }
 }
 
