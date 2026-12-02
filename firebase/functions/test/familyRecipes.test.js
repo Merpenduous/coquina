@@ -34,6 +34,9 @@ test('entryOf and chunk', () => {
   // v 2: ingredient names (deduplicated, at most 20) and when it was added
   assert.deepEqual(R.entryOf('b', { title: 'Stew', ingredients: [{ raw: '2 Onions', name: 'Onion' }, '1 cup rice', { name: 'onion' }] }, 'u', false, 1234.5),
     { i: 'b', t: 'Stew', by: 'u', g: ['onion', 'cup rice'], a: 1234 });
+  // v 3: courses and ease, for the Course and Ease filter chips
+  assert.deepEqual(R.entryOf('d', { title: 'Wrap', courses: ['LUNCH', 'LUNCH', 'BRUNCH'], easeRating: 4 }, 'u', false),
+    { i: 'd', t: 'Wrap', by: 'u', c: ['LUNCH'], e: 4 });
   const lots = Array.from({ length: 30 }, (_, k) => ({ name: `thing ${String.fromCharCode(97 + (k % 26))}${k}` }));
   assert.equal(R.entryOf('c', { title: 'Lots', ingredients: lots }, 'u', false).g.length, 20);
   const many = Array.from({ length: R.INDEX_PART + 1 }, (_, k) => ({ i: String(k).padStart(5, '0') }));

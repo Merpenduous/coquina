@@ -4,7 +4,7 @@
 //
 //   families/{fid}/familyBox/{id}        one family recipe: {fields, fp, addedBy, addedByName, addedAt, updatedAt,
 //                                        photoPath?}. Server only: no client reads or writes it.
-//   families/{fid}/familyBoxIndex/{n}    the titles, ≤ INDEX_PART entries a doc: {part, entries: [{i, t, tg?, m?, s?,
+//   families/{fid}/familyBoxIndex/{n}    the titles, ≤ INDEX_PART entries a doc: {part, entries: [{i, t, tg?, c?, e?, m?, s?,
 //                                        ph?, by}], at}. Members read it (firestore.rules); only the server writes it.
 //   families/{fid}/familyBox/{id}/{hash}.jpg in Storage: the recipe's photo, copied here from the adder's own backed-up
 //                                        photo (server side, nothing uploads from the phone). Nobody reads it directly.
@@ -53,7 +53,7 @@ const DECIDE_MAX = 150;
 const MAX_ADD = 40;
 const MAX_FIELDS_BYTES = 80 * 1024;
 const INDEX_PART = 800;
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3; // 3: entries also carry courses (c) and ease (e)
 const MAX_NAMES = 20;
 const PHOTO_REF = /^users\/([A-Za-z0-9_-]{1,128})\/recipes\/([A-Za-z0-9_-]{1,128})\/([0-9a-f]{32})\.jpg$/;
 const MAX_PHOTO_BYTES = 512 * 1024;
@@ -131,6 +131,10 @@ function entryOf(id, fields, by, hasPhoto, addedAt) {
   const g = [...new Set((Array.isArray(fields.ingredients) ? fields.ingredients : []).map(ingredientName).filter(Boolean))]
     .slice(0, MAX_NAMES).map((x) => x.slice(0, 40));
   if (g.length) e.g = g;
+  // Todd (2026-12-01): the Course and Ease filter chips found nothing in the family box: the index had no courses/ease.
+  const c = (Array.isArray(fields.courses) ? fields.courses : []).filter((x) => ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'].includes(x));
+  if (c.length) e.c = [...new Set(c)];
+  if (Number.isFinite(fields.easeRating) && fields.easeRating >= 1 && fields.easeRating <= 5) e.e = Math.trunc(fields.easeRating);
   if (Number.isFinite(addedAt) && addedAt > 0) e.a = Math.trunc(addedAt);
   return e;
 }
