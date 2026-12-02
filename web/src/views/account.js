@@ -9,6 +9,8 @@ import { advancedSettings, encodeAdvancedOff, ownerTurnedOff, actionsLine, ADVAN
 import { browserSavingPanel } from './browser_saving.js';
 import { exportPanel } from './export_panel.js';
 import { LOCAL_SEGMENTS, clearLocal } from '../localstore.js';
+import { blockedPanel } from './safety.js';
+import { yourFeedbackPanel } from './your_feedback.js';
 
 // getQuota's answer for the signed-in person (Todd, 2026-11-30: the same count as the app's Settings > Your actions).
 const quota = { uid: null, value: null, failed: false, at: 0, busy: false };
@@ -112,6 +114,9 @@ export function renderAccount(main) {
     exportPanel(),
     experiencePanel(u),
     advancedPanel(u),
+    // The app's Settings > Blocked people and Your feedback (P85).
+    blockedPanel(u.uid),
+    yourFeedbackPanel(u.uid),
     h('section.panel',
       h('h2', 'Privacy'),
       h('p', h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy policy'), ' · ',

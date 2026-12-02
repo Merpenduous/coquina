@@ -7,6 +7,7 @@ import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 import { makeSelection, selectable, inChunks, MOD_KEY } from '../multiselect.js';
 import { addToFamily } from './family_box.js';
 import { renderBoxFinder } from './box_finder.js';
+import { emptyBoxStart } from './first_run.js';
 
 const ui = { sel: new Set() };
 
@@ -128,7 +129,8 @@ export function renderBox(main) {
   // to pick, Add to family, mass delete), + Add a recipe and My collection.
   const view = renderBoxFinder(main, {
     boxKey: 'me', recipes: all, loaded: state.loaded.recipes, loading: 'Loading your recipes…',
-    empty: 'Your recipe box is empty. Use + Add a recipe, or add them in the Coquina app.',
+    // First run (P88): an empty box also offers the app's three sample recipes.
+    empty: emptyBoxStart('Your recipe box is empty. Use + Add a recipe, or add them in the Coquina app.'),
     card: (r) => selectable(recipeCard(r), sel, r.id, { drag: false, native: CARD_NATIVE }),
     tools: [
       h('a.btn', { href: '#/add' }, '+ Add a recipe'),

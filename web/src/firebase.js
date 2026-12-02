@@ -385,11 +385,6 @@ export function deleteDoc(owner, segment, id) {
   return pushFields(owner, segment, id, { isDeleted: true });
 }
 
-/** One feedback/{autoId} doc ([payload] from feedback.js feedbackPayload), stamped with the server's time. */
-export function sendFeedback(payload) {
-  return addDoc(collection(db, 'feedback'), { ...payload, createdAt: serverTimestamp() });
-}
-
 /** Calls one of the app's callable functions (us-central1) and returns its data. */
 export async function call(name, data = {}) {
   const res = await httpsCallable(functions, name, { timeout: 60000 })(data);
