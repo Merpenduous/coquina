@@ -416,10 +416,12 @@ async function handleAiRequest(request) {
   // line, "" when nothing usable was read (the stub too). Still counted: the read was made.
   // Todd 2026-12-01 ("product as the item name, brand in the note"): `text` is the product, `brand` the maker ("" if none).
   let labelBrand;
+  let labelCategory;
   if (kind === 'label') {
     const parts = labelLib.answerParts(text);
     text = parts.text;
     labelBrand = parts.brand;
+    labelCategory = parts.category;
   }
   // Todd's change (1.0.22): the adapt verdict. "not" = a refusal, "partly" = free until Save; both give the use back.
   if (kind === 'adapt') {
@@ -459,7 +461,7 @@ async function handleAiRequest(request) {
       return { ok: true, text, ...bump(answerExtra), givenBack: back };
     }
   }
-  return { ok: true, text, ...(kind === 'label' ? { brand: labelBrand } : {}), ...answerExtra };
+  return { ok: true, text, ...(kind === 'label' ? { brand: labelBrand, category: labelCategory } : {}), ...answerExtra };
 }
 
 /**

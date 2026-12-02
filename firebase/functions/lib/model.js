@@ -49,7 +49,7 @@ const CANNED = Object.freeze({
   filecollections: { recipes: [] },
   compare: { summary: '', differences: [] },
   // Todd 2026-12-01: the barcode scanner's label read. "" = no name (the app asks the person to type or say it).
-  label: { brand: '', product: '' },
+  label: { brand: '', product: '', category: '' },
 });
 
 const METADATA_IDENTITY_URL = 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity';
@@ -474,7 +474,7 @@ function createModel(opts = {}) {
     }
     if (kind === 'simplify') parsed = keepSections(payload, parsed);
     // Todd 2026-12-01: a label product is trimmed to 50 characters (brand 30, "" when there is no product); digits only or under 2 letters becomes "".
-    if (kind === 'label') parsed = labelLib.cleanLabel(parsed.brand, parsed.product);
+    if (kind === 'label') parsed = labelLib.cleanLabel(parsed.brand, parsed.product, parsed.category);
     if (kind === 'simplify') {
       // Todd 2026-12-01 (item 3): every amount, temperature and time survives, or it is asked once more, naming them.
       const lost = lostNumbers(payload, parsed);

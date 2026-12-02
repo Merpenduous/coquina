@@ -7,7 +7,8 @@
 //             requestId}) : exactly ONE photo, payload at most AI_LIMITS.labelMaxPayloadChars characters.
 //   answer    {ok: true, text: "Seasoned Salt", brand: "Lawry's", remaining, balance, labelReadsLeftInBlock}: `text` is
 //             the product on one line (what the app's LabelRead.name reads), "" when the photo shows no readable
-//             product; `brand` is the maker as printed (at most 30 characters), "" when none or when text is "".
+//             product; `brand` is the maker as printed (at most 30 characters), "" when none or when text is ""; `category` is
+//             the pantry shelf (HERBS, SPICES, BASICS, BAKING, PANTRY, FRIDGE, FREEZER, PRODUCE or OTHER), "" if unsure.
 //
 // Charging (Todd: "anything I have to pay for becomes an advanced feature", then "do something like 50 scans per
 // action"; "stay on haiku", 2026-12-02): only pack buyers (actions doc bought > 0) and the family allowlist. A pack
@@ -20,6 +21,8 @@
 const { AI_LIMITS } = require('../config');
 
 const MAX_NAME = 50; // Todd 2026-12-01: "50 characters" (was 40): the product
+/** The app's PantryCategory values (coquina-app packages/core/src/model/models.ts); anything else becomes "". */
+const CATEGORIES = Object.freeze(['HERBS', 'SPICES', 'BASICS', 'BAKING', 'PANTRY', 'FRIDGE', 'FREEZER', 'PRODUCE', 'OTHER']);
 const MAX_BRAND = 30; // the brand as printed ("Lawry's", "Simple Truth")
 const DAILY_MESSAGE = "That's a lot of labels today. Type or say the name, or try again tomorrow.";
 
@@ -74,16 +77,26 @@ function cleanBrand(raw) {
   return cleanName(raw, MAX_BRAND);
 }
 
-/** Todd 2026-12-01 ("product as the item name, brand in the note"): {brand, product} cleaned; no product = no brand. */
-function cleanLabel(brand, product) {
+/** One of CATEGORIES (case and spaces forgiven), else "". */
+function cleanCategory(raw) {
+  const s = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  return CATEGORIES.includes(s) ? s : '';
+}
+
+/**
+ * Todd 2026-12-01 ("product as the item name, brand in the note"; "put in Fridge but should be a spice"):
+ * {brand, product, category} cleaned; no product = no brand and no category.
+ */
+function cleanLabel(brand, product, category) {
   const p = cleanName(product);
-  return p ? { brand: cleanBrand(brand), product: p } : { brand: '', product: '' };
+  return p ? { brand: cleanBrand(brand), product: p, category: cleanCategory(category) }
+    : { brand: '', product: '', category: '' };
 }
 
 /**
  * Emulator only (model.js checks FUNCTIONS_EMULATOR): a payload with "emulator": "fail" makes the stand-in fail like a
- * refused answer; "emulator": "<name>" answers that name as the product (cleaned), with "emulatorBrand": "<brand>" as
- * its brand. Anything else = null (the plain stub).
+ * refused answer; "emulator": "<name>" answers that name as the product (cleaned), with "emulatorBrand" and "emulatorCategory" as
+ * its brand and category. Anything else = null (the plain stub).
  */
 function emulatorAnswer(payload) {
   let p;
@@ -91,21 +104,22 @@ function emulatorAnswer(payload) {
   const t = p && typeof p.emulator === 'string' ? p.emulator : '';
   if (!t) return null;
   if (t === 'fail') return 'fail';
-  return JSON.stringify({ kind: 'label', ...cleanLabel(p.emulatorBrand, t) });
+  return JSON.stringify({ kind: 'label', ...cleanLabel(p.emulatorBrand, t, p.emulatorCategory) });
 }
 
 /**
- * What aiRequest answers for a label read: {text, brand}. `text` = the product, one plain line (backward compatible:
- * the app's LabelRead.name), `brand` = the maker as printed, "" if none; both "" when no usable product (the stub too).
+ * What aiRequest answers for a label read: {text, brand, category}. `text` = the product, one plain line (backward compatible:
+ * the app's LabelRead.name), `brand` = the maker as printed, "" if none; `category` is a PantryCategory name or "";
+ * all "" when no usable product (the stub too).
  */
 function answerParts(json) {
   try {
     const p = JSON.parse(json);
-    if (!p || p.stub) return { text: '', brand: '' };
-    const r = cleanLabel(p.brand, p.product);
-    return { text: r.product, brand: r.brand };
+    if (!p || p.stub) return { text: '', brand: '', category: '' };
+    const r = cleanLabel(p.brand, p.product, p.category);
+    return { text: r.product, brand: r.brand, category: r.category };
   } catch (e) {
-    return { text: '', brand: '' };
+    return { text: '', brand: '', category: '' };
   }
 }
 
@@ -119,4 +133,4 @@ function neverPaid(actionsData) {
   return !((Number(actionsData && actionsData.bought) || 0) > 0);
 }
 
-module.exports = { MAX_NAME, MAX_BRAND, DAILY_MESSAGE, dayUsageId, labelPayloadProblem, readCost, readsLeftInBlock, cleanName, cleanBrand, cleanLabel, neverPaid, emulatorAnswer, answerText, answerParts };
+module.exports = { MAX_NAME, MAX_BRAND, CATEGORIES, DAILY_MESSAGE, dayUsageId, labelPayloadProblem, readCost, readsLeftInBlock, cleanName, cleanBrand, cleanCategory, cleanLabel, neverPaid, emulatorAnswer, answerText, answerParts };

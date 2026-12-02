@@ -26,12 +26,13 @@ function fakeClient(answer) {
   };
 }
 
-test('label is a kind, on Haiku 5.5, with a closed {brand, product} schema and a cached system prompt', () => {
+test('label is a kind, on Haiku 5.5, with a closed {brand, product, category} schema and a cached system prompt', () => {
   assert.ok(AI_KINDS.includes('label'));
   assert.equal(AI_MODELS.label, 'claude-haiku-5-5');
   assert.equal(model.modelFor('label'), 'claude-haiku-5-5');
-  assert.deepEqual(KINDS.label.schema, { type: 'object', properties: { brand: { type: 'string' }, product: { type: 'string' } },
-    required: ['brand', 'product'],
+  assert.deepEqual(KINDS.label.schema, { type: 'object', properties: { brand: { type: 'string' }, product: { type: 'string' },
+      category: { type: 'string', enum: [...label.CATEGORIES, ''] } },
+    required: ['brand', 'product', 'category'],
     additionalProperties: false });
   const req = model.buildRequest('label', payloadWith([photo()]));
   assert.equal(req.model, 'claude-haiku-5-5');
@@ -60,7 +61,10 @@ test('the prompt asks for brand and product apart, no slogans or sizes, 30 / 50 
   assert.match(p, /sizes, weights/);
   assert.match(p, /at most 50 characters/);
   assert.match(p, /drop the variety first, never the core product/);
-  assert.match(p, /"product" is "" and "brand" is ""/);
+  assert.match(p, /"product" is "" and "brand" is "" and "category" is ""/);
+  for (const c of label.CATEGORIES) assert.match(p, new RegExp(`${c} \\(`), `the prompt describes ${c}`);
+  assert.match(p, /Seasoning blends are SPICES/);
+  assert.match(p, /If unsure, "category" is ""/);
 });
 
 test('payload: exactly one usable photo', () => {
@@ -93,17 +97,23 @@ test('cleanName: trims, strips quotes and a trailing period, caps 50 at a word, 
 });
 
 test('real path (fake client): the answer is post-processed; digits become ""; no product means no brand', async () => {
-  const run = async (brand, product) => {
-    const { callModel } = model.createModel({ clientFactory: () => fakeClient({ brand, product }), forceReal: true });
+  const run = async (brand, product, category = '') => {
+    const { callModel } = model.createModel({ clientFactory: () => fakeClient({ brand, product, category }), forceReal: true });
     return JSON.parse(await callModel('label', payloadWith([photo()])));
   };
-  assert.deepEqual(await run("Lawry's", '"Seasoned Salt."'), { kind: 'label', brand: "Lawry's", product: 'Seasoned Salt' });
-  assert.deepEqual(await run('', 'Nutella'), { kind: 'label', brand: '', product: 'Nutella' }, 'product known by its brand');
-  assert.deepEqual(await run('Ferrero', 'Nutella'), { kind: 'label', brand: 'Ferrero', product: 'Nutella' });
-  assert.deepEqual(await run("Hunt's", '041196010725'), { kind: 'label', brand: '', product: '' });
-  assert.deepEqual(await run("Lawry's", ''), { kind: 'label', brand: '', product: '' });
-  assert.deepEqual(await run('', ''), { kind: 'label', brand: '', product: '' });
-  assert.deepEqual(await run('0123', 'Diced Tomatoes'), { kind: 'label', brand: '', product: 'Diced Tomatoes' }, 'a digits-only brand is dropped');
+  assert.deepEqual(await run("Lawry's", '"Seasoned Salt."'), { kind: 'label', brand: "Lawry's", product: 'Seasoned Salt', category: '' });
+  assert.deepEqual(await run('', 'Nutella'), { kind: 'label', brand: '', product: 'Nutella', category: '' }, 'product known by its brand');
+  assert.deepEqual(await run('Ferrero', 'Nutella'), { kind: 'label', brand: 'Ferrero', product: 'Nutella', category: '' });
+  assert.deepEqual(await run("Hunt's", '041196010725'), { kind: 'label', brand: '', product: '', category: '' });
+  assert.deepEqual(await run("Lawry's", ''), { kind: 'label', brand: '', product: '', category: '' });
+  assert.deepEqual(await run('', ''), { kind: 'label', brand: '', product: '', category: '' });
+  assert.deepEqual(await run('0123', 'Diced Tomatoes'), { kind: 'label', brand: '', product: 'Diced Tomatoes', category: '' }, 'a digits-only brand is dropped');
+  assert.deepEqual(await run('McCormick', 'Montreal Chicken Seasoning', 'SPICES'),
+    { kind: 'label', brand: 'McCormick', product: 'Montreal Chicken Seasoning', category: 'SPICES' });
+  assert.deepEqual(await run("Hunt's", 'Diced Tomatoes', 'pantry'), { kind: 'label', brand: "Hunt's", product: 'Diced Tomatoes', category: 'PANTRY' }, 'case forgiven');
+  assert.equal((await run("Hunt's", 'Diced Tomatoes', 'CANNED')).category, '', 'not in the list -> ""');
+  assert.equal((await run('', 'Diced Tomatoes', 'SPICES ')).category, 'SPICES');
+  assert.equal((await run('McCormick', '', 'SPICES')).category, '', 'no product, no category');
   const longBrand = 'The Very Long Brand Name Company Of America Incorporated';
   assert.ok(label.cleanBrand(longBrand).length <= 30);
 });
@@ -115,26 +125,34 @@ test('real path: two photos are never sent (refused before the API)', async () =
   assert.equal(client.calls.length, 0);
 });
 
-test('answerParts: `text` is the product on one line (coquina-app LabelRead.name), `brand` the maker', () => {
+test('answerParts: `text` is the product on one line (coquina-app LabelRead.name), `brand` the maker, `category` the shelf', () => {
   const j = (o) => JSON.stringify({ kind: 'label', ...o });
-  assert.deepEqual(label.answerParts(j({ brand: "Lawry's", product: 'Seasoned Salt' })), { text: 'Seasoned Salt', brand: "Lawry's" });
-  assert.deepEqual(label.answerParts(j({ brand: '', product: 'Nutella' })), { text: 'Nutella', brand: '' });
-  assert.deepEqual(label.answerParts(j({ brand: "Hunt's", product: '041196010725' })), { text: '', brand: '' });
-  assert.deepEqual(label.answerParts(j({ brand: "Lawry's", product: '' })), { text: '', brand: '' });
-  assert.deepEqual(label.answerParts(JSON.stringify({ stub: true, kind: 'label', brand: 'Not', product: 'real' })), { text: '', brand: '' }, 'never a stub name');
-  assert.deepEqual(label.answerParts('not json'), { text: '', brand: '' });
+  const none = { text: '', brand: '', category: '' };
+  assert.deepEqual(label.answerParts(j({ brand: "Lawry's", product: 'Seasoned Salt', category: 'SPICES' })),
+    { text: 'Seasoned Salt', brand: "Lawry's", category: 'SPICES' });
+  assert.deepEqual(label.answerParts(j({ brand: 'McCormick', product: 'Montreal Chicken Seasoning', category: 'SPICES' })),
+    { text: 'Montreal Chicken Seasoning', brand: 'McCormick', category: 'SPICES' });
+  assert.deepEqual(label.answerParts(j({ brand: "Hunt's", product: 'Diced Tomatoes', category: 'PANTRY' })),
+    { text: 'Diced Tomatoes', brand: "Hunt's", category: 'PANTRY' });
+  assert.deepEqual(label.answerParts(j({ brand: '', product: 'Nutella', category: 'nonsense' })), { text: 'Nutella', brand: '', category: '' }, 'invalid -> ""');
+  assert.deepEqual(label.answerParts(j({ brand: '', product: 'Nutella' })), { text: 'Nutella', brand: '', category: '' }, 'an old-shape answer');
+  assert.deepEqual(label.answerParts(j({ brand: "Hunt's", product: '041196010725', category: 'PANTRY' })), none);
+  assert.deepEqual(label.answerParts(j({ brand: "Lawry's", product: '', category: 'SPICES' })), none);
+  assert.deepEqual(label.answerParts(JSON.stringify({ stub: true, kind: 'label', brand: 'Not', product: 'real', category: 'SPICES' })), none, 'never a stub name');
+  assert.deepEqual(label.answerParts('not json'), none);
   assert.equal(label.answerText(j({ product: 'A\nB' })).includes('\n'), false, 'one line');
   assert.equal(label.answerText(j({ brand: "Lawry's", product: 'Seasoned Salt' })), 'Seasoned Salt');
+  assert.deepEqual(label.CATEGORIES, ['HERBS', 'SPICES', 'BASICS', 'BAKING', 'PANTRY', 'FRIDGE', 'FREEZER', 'PRODUCE', 'OTHER']);
 });
 
 test('stub and emulator stand-in', async () => {
   const { callModel } = model.createModel({ env: {}, enabled: false });
-  assert.deepEqual(JSON.parse(await callModel('label', '{}')), { stub: true, kind: 'label', brand: '', product: '' });
+  assert.deepEqual(JSON.parse(await callModel('label', '{}')), { stub: true, kind: 'label', brand: '', product: '', category: '' });
   const emu = model.createModel({ env: { FUNCTIONS_EMULATOR: 'true' } });
   assert.deepEqual(JSON.parse(await emu.callModel('label', JSON.stringify({ emulator: 'Jif Peanut Butter.' }))),
-    { kind: 'label', brand: '', product: 'Jif Peanut Butter' });
-  assert.deepEqual(JSON.parse(await emu.callModel('label', JSON.stringify({ emulator: 'Seasoned Salt', emulatorBrand: "Lawry's" }))),
-    { kind: 'label', brand: "Lawry's", product: 'Seasoned Salt' });
+    { kind: 'label', brand: '', product: 'Jif Peanut Butter', category: '' });
+  assert.deepEqual(JSON.parse(await emu.callModel('label', JSON.stringify({ emulator: 'Seasoned Salt', emulatorBrand: "Lawry's", emulatorCategory: 'SPICES' }))),
+    { kind: 'label', brand: "Lawry's", product: 'Seasoned Salt', category: 'SPICES' });
   await assert.rejects(emu.callModel('label', JSON.stringify({ emulator: 'fail' })), (e) => e instanceof model.ModelAnswerError);
   assert.equal(label.emulatorAnswer('{}'), null);
 });
