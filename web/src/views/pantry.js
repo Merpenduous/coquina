@@ -5,7 +5,7 @@
 // Documents: users/{uid}/pantry, always the person's own (as on the phone), in the app's sync format through
 // pushFields, so a person without a pack saves them in this browser.
 import { h, add, toast, dialog } from '../dom.js';
-import { state, uid, space } from '../store.js';
+import { state, uid, space, hiddenFeatures } from '../store.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId, newGroceryFields } from '../model.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
@@ -27,6 +27,8 @@ export function renderPantry(main) {
   const az = order === 'az';
   const byBrand = order === 'brand';
   // Search matches the brand too (2026-12-01): filtered here, since the pinned core's pantryView matches names only.
+  // Todd (2026-12-01): "give a toggle for herb and spice starter to be hidden." Experience hides it; nothing is deleted.
+  const starterOn = !hiddenFeatures().has('starter');
   const shown = items.filter((p) => core.pantryMatches(p, ui.q));
   const view = core.pantryView(shown, '');
   const azList = az ? core.pantryAZ(shown, '') : null;
@@ -45,8 +47,9 @@ export function renderPantry(main) {
         items.length ? sortSwitch(order) : null,
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
         items.length ? h('button.btn.ghost', { onclick: () => fixCategories(items) }, core.FixCategoriesWords.menu) : null,
-        items.length ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
-    !items.length || ui.starterOpen ? starterPanel(items) : null,
+        items.length && starterOn ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
+    starterOn && (!items.length || ui.starterOpen) ? starterPanel(items) : null,
+    !items.length && !starterOn ? h('div.empty', 'Your pantry is empty. Add what is in your kitchen with + Add.') : null,
     items.length && !nothing ? selectionBar(items) : null,
     // Todd (2026-12-01): "category, then boxes that fill in a grid left to right, top to bottom, then next category";
     // A-Z is one grid with no headings. Every card is the same size (style.css .pantry-grid).
