@@ -53,7 +53,9 @@ const AI_LIMITS = Object.freeze({
   labelMaxPayloadChars: 600000,
   labelMaxImages: 1,
   /** Todd 2026-12-01 ("do something like 50 scans per action or something that keeps it reasonable"): a pack buyer
-   *  pays 1 action on the read that starts each block of this many label reads (#1, #51, #101, ...); the rest are 0. */
+   *  pays 1 action on the read that starts each block of this many label reads (#1, #51, #101, ...); the rest are 0.
+   *  Block starts come from the lifetime `labelReads` counter and this constant only; no block size is stored.
+   *  (Sonnet at 10 per action was tried and dropped the same day: "stay on haiku".) */
   labelReadsPerAction: 50,
   /** At most this many label reads per account per UTC day, whoever pays (pack, family). */
   labelPerDay: 100,
@@ -129,7 +131,8 @@ const AI_MODELS = Object.freeze({
   // Todd 2026-12-01 (collector build plan): filing is organize-like (Haiku); comparing needs Sonnet's reading.
   filecollections: 'claude-haiku-5-5',
   compare: 'claude-sonnet-5-5',
-  // Todd 2026-12-01: the barcode scanner's label read (~0.014c a read): a short name from one photo.
+  // Todd 2026-12-01: the barcode scanner's label read (~0.014c a read): brand and product from one photo. Todd
+  // 2026-12-02 ("stay on haiku"): it stays on Haiku (1 action per 50 reads).
   label: 'claude-haiku-5-5',
 });
 

@@ -414,7 +414,13 @@ async function handleAiRequest(request) {
   }
   // Todd 2026-12-01: the app's "Read the label" (coquina-app LabelRead.name) uses `text` as the name itself: one plain
   // line, "" when nothing usable was read (the stub too). Still counted: the read was made.
-  if (kind === 'label') text = labelLib.answerText(text);
+  // Todd 2026-12-01 ("product as the item name, brand in the note"): `text` is the product, `brand` the maker ("" if none).
+  let labelBrand;
+  if (kind === 'label') {
+    const parts = labelLib.answerParts(text);
+    text = parts.text;
+    labelBrand = parts.brand;
+  }
   // Todd's change (1.0.22): the adapt verdict. "not" = a refusal, "partly" = free until Save; both give the use back.
   if (kind === 'adapt') {
     const v = adaptLib.verdictOf(text);
@@ -453,7 +459,7 @@ async function handleAiRequest(request) {
       return { ok: true, text, ...bump(answerExtra), givenBack: back };
     }
   }
-  return { ok: true, text, ...answerExtra };
+  return { ok: true, text, ...(kind === 'label' ? { brand: labelBrand } : {}), ...answerExtra };
 }
 
 /**
@@ -516,7 +522,7 @@ const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_
   // Phase 8 (app 1.0.13): `ledger: true` + `balance` tell a new app the person's actions; used/limit stay for apps up
   // to 1.0.12, which show "N of M left this month" (for a pack buyer that reads "balance of balance").
   if (!plus) {
-    // Todd 2026-12-01: label reads still paid for in the current block of 50 (0 = the next read costs an action).
+    // Todd 2026-12-01: label reads still paid for in the current block of AI_LIMITS.labelReadsPerAction (0 = the next read costs an action).
     const labelLeft = labelLib.readsLeftInBlock(actionsSnap.exists ? actionsSnap.get('labelReads') : 0);
     // Todd 2026-12-01 ("add a $5 limit to testers"): an account with only test packs also gets testerLeft, the uses its
     // $5 month still allows (spend room / useEstimateDollars). balance stays the actions held (the app shows it).

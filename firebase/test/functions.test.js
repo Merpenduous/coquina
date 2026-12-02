@@ -430,6 +430,11 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       const ok = (await ask(u, { emulator: "Hunt's Diced Tomatoes" })).body.result;
       assert.equal(ok.ok, true);
       assert.equal(ok.text, "Hunt's Diced Tomatoes", 'text is the plain name (coquina-app LabelRead.name)');
+      assert.equal(ok.brand, '', 'no emulatorBrand: no brand');
+      const lawrys = (await ask(u, { emulator: 'Seasoned Salt', emulatorBrand: "Lawry's" })).body.result;
+      assert.deepEqual({ text: lawrys.text, brand: lawrys.brand }, { text: 'Seasoned Salt', brand: "Lawry's" });
+      const noProduct = (await ask(u, { emulator: '0123456789', emulatorBrand: "Lawry's" })).body.result;
+      assert.deepEqual({ text: noProduct.text, brand: noProduct.brand }, { text: '', brand: '' });
       const two = await callCallable('aiRequest', { kind: 'label', payload: labelPayload({}, 2) }, u);
       assert.equal(two.body.error?.status, 'INVALID_ARGUMENT');
       const none = await callCallable('aiRequest', { kind: 'label', payload: labelPayload({}, 0) }, u);
@@ -437,8 +442,8 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       const big = JSON.stringify({ images: [{ mediaType: 'image/jpeg', data: 'A'.repeat(AI_LIMITS.labelMaxPayloadChars) }] });
       assert.equal((await callCallable('aiRequest', { kind: 'label', payload: big }, u)).body.error?.status, 'INVALID_ARGUMENT');
       const l = await ledgerOf(u);
-      assert.deepEqual({ balance: l.balance, labelReads: l.labelReads }, { balance: 4, labelReads: 1 });
-      assert.equal(await dayCount(u), 1);
+      assert.deepEqual({ balance: l.balance, labelReads: l.labelReads }, { balance: 4, labelReads: 3 });
+      assert.equal(await dayCount(u), 3);
     });
 
     it('the stub answers "" (the app asks the person to type or say it); digits become ""', async () => {
@@ -487,6 +492,16 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       const l = await ledgerOf(u);
       assert.deepEqual({ balance: l.balance, used: l.used, labelReads: l.labelReads }, { balance: 1, used: 2, labelReads: 51 });
       assert.equal((await callCallable('getQuota', null, u)).body.result.labelReadsLeftInBlock, 49);
+    });
+
+    it('a buyer mid-block (counter 37) pays again only at read #51', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 2, bought: 75, used: 1, labelReads: 37 });
+      assert.equal((await callCallable('getQuota', null, u)).body.result.labelReadsLeftInBlock, 13);
+      assert.equal((await ask(u)).body.result.balance, 2, 'read #38 is free');
+      await setLedger(u, { balance: 2, bought: 75, used: 1, labelReads: 50 });
+      assert.equal((await ask(u)).body.result.balance, 1, 'read #51 starts a block');
+      assert.equal((await ledgerOf(u)).labelReads, 51);
     });
 
     it('a block-starting read with no actions left is refused (buy a pack); a mid-block one still goes', async () => {

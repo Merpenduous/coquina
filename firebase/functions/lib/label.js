@@ -1,22 +1,26 @@
 // Todd 2026-12-01 ("add that in place of the OCR we had"): kind 'label', the barcode scanner's AI read of a photo of a
-// package label. It answers the pantry item's name (brand + product, Todd: "let it include the brand, but not slogan").
+// package label. It answers the maker's brand and the product apart (Todd: "could the scanner figure out Lawry's as the
+// brand, and Seasoned Salt as the thing?" - "product as the item name, brand in the note").
 // Pure helpers (no Firebase) for index.js, model.js and the tests.
 //
 //   request   aiRequest({kind: 'label', payload: JSON {"images": [{"mediaType": "image/jpeg", "data": <base64>}]},
 //             requestId}) : exactly ONE photo, payload at most AI_LIMITS.labelMaxPayloadChars characters.
-//   answer    {ok: true, text: "Hunt's Diced Tomatoes", remaining, balance, labelReadsLeftInBlock}: `text` is the plain
-//             name on one line (what the app's LabelRead.name reads), "" when the photo shows no readable product.
+//   answer    {ok: true, text: "Seasoned Salt", brand: "Lawry's", remaining, balance, labelReadsLeftInBlock}: `text` is
+//             the product on one line (what the app's LabelRead.name reads), "" when the photo shows no readable
+//             product; `brand` is the maker as printed (at most 30 characters), "" when none or when text is "".
 //
 // Charging (Todd: "anything I have to pay for becomes an advanced feature", then "do something like 50 scans per
-// action"): only pack buyers (actions doc bought > 0) and the family allowlist. A pack buyer pays 1 action on the read
-// that starts each block of AI_LIMITS.labelReadsPerAction (read #1, #51, #101, ...) and 0 on the others; the lifetime
+// action"; "stay on haiku", 2026-12-02): only pack buyers (actions doc bought > 0) and the family allowlist. A pack
+// buyer pays 1 action on the read that starts each block of AI_LIMITS.labelReadsPerAction (read #1, #51, #101, ...)
+// and 0 on the others; the lifetime
 // count is `labelReads` on users/{uid}/entitlements/actions (server-written only, like the rest of that doc).
 // Everyone: at most AI_LIMITS.labelPerDay reads a UTC day (usage/label_<uid>_<YYYY-MM-DD> {count}).
 'use strict';
 
 const { AI_LIMITS } = require('../config');
 
-const MAX_NAME = 50; // Todd 2026-12-01: "50 characters" (was 40)
+const MAX_NAME = 50; // Todd 2026-12-01: "50 characters" (was 40): the product
+const MAX_BRAND = 30; // the brand as printed ("Lawry's", "Simple Truth")
 const DAILY_MESSAGE = "That's a lot of labels today. Type or say the name, or try again tomorrow.";
 
 /** usage/label_<uid>_<YYYY-MM-DD>: this account's label reads on one UTC day. */
@@ -50,24 +54,36 @@ function readsLeftInBlock(reads) {
  * The name the app gets: trimmed, one line, outer quotes and a trailing period gone, at most MAX_NAME (50) characters
  * (cut at a word). "" for anything that is not a name: digits only (a barcode or a weight) or fewer than 2 letters.
  */
-function cleanName(raw) {
+function cleanName(raw, max = MAX_NAME) {
   let s = typeof raw === 'string' ? raw : '';
   s = s.replace(/\s+/g, ' ').trim();
   s = s.replace(/^["'“”‘’`]+|["'“”‘’`]+$/g, '').trim();
   s = s.replace(/\.+$/, '').trim();
-  if (s.length > MAX_NAME) {
-    const cut = s.slice(0, MAX_NAME + 1);
+  if (s.length > max) {
+    const cut = s.slice(0, max + 1);
     const space = cut.lastIndexOf(' ');
-    s = (space >= 10 ? cut.slice(0, space) : s.slice(0, MAX_NAME)).replace(/[\s,;:&-]+$/, '').trim();
+    s = (space >= 10 ? cut.slice(0, space) : s.slice(0, max)).replace(/[\s,;:&-]+$/, '').trim();
   }
   if (/^[\d\s.,/%-]*$/.test(s)) return '';
   if ((s.match(/\p{L}/gu) || []).length < 2) return '';
   return s;
 }
 
+/** The brand as printed: same cleaning as the name, at most MAX_BRAND (30) characters, "" when not usable. */
+function cleanBrand(raw) {
+  return cleanName(raw, MAX_BRAND);
+}
+
+/** Todd 2026-12-01 ("product as the item name, brand in the note"): {brand, product} cleaned; no product = no brand. */
+function cleanLabel(brand, product) {
+  const p = cleanName(product);
+  return p ? { brand: cleanBrand(brand), product: p } : { brand: '', product: '' };
+}
+
 /**
  * Emulator only (model.js checks FUNCTIONS_EMULATOR): a payload with "emulator": "fail" makes the stand-in fail like a
- * refused answer; "emulator": "<name>" answers that name (cleaned). Anything else = null (the plain stub).
+ * refused answer; "emulator": "<name>" answers that name as the product (cleaned), with "emulatorBrand": "<brand>" as
+ * its brand. Anything else = null (the plain stub).
  */
 function emulatorAnswer(payload) {
   let p;
@@ -75,17 +91,27 @@ function emulatorAnswer(payload) {
   const t = p && typeof p.emulator === 'string' ? p.emulator : '';
   if (!t) return null;
   if (t === 'fail') return 'fail';
-  return JSON.stringify({ kind: 'label', name: cleanName(t) });
+  return JSON.stringify({ kind: 'label', ...cleanLabel(p.emulatorBrand, t) });
 }
 
-/** The `text` aiRequest answers: the plain name from the model's JSON answer ({kind, name}, or the stub's), else "". */
-function answerText(json) {
+/**
+ * What aiRequest answers for a label read: {text, brand}. `text` = the product, one plain line (backward compatible:
+ * the app's LabelRead.name), `brand` = the maker as printed, "" if none; both "" when no usable product (the stub too).
+ */
+function answerParts(json) {
   try {
     const p = JSON.parse(json);
-    return p && !p.stub ? cleanName(p.name) : '';
+    if (!p || p.stub) return { text: '', brand: '' };
+    const r = cleanLabel(p.brand, p.product);
+    return { text: r.product, brand: r.brand };
   } catch (e) {
-    return '';
+    return { text: '', brand: '' };
   }
+}
+
+/** The `text` aiRequest answers: the product from the model's JSON answer ({kind, brand, product}), else "". */
+function answerText(json) {
+  return answerParts(json).text;
 }
 
 /** True for a never-paid ledger: the label read is an advanced feature (needs a bought pack or the family allowlist). */
@@ -93,4 +119,4 @@ function neverPaid(actionsData) {
   return !((Number(actionsData && actionsData.bought) || 0) > 0);
 }
 
-module.exports = { MAX_NAME, DAILY_MESSAGE, dayUsageId, labelPayloadProblem, readCost, readsLeftInBlock, cleanName, neverPaid, emulatorAnswer, answerText };
+module.exports = { MAX_NAME, MAX_BRAND, DAILY_MESSAGE, dayUsageId, labelPayloadProblem, readCost, readsLeftInBlock, cleanName, cleanBrand, cleanLabel, neverPaid, emulatorAnswer, answerText, answerParts };
