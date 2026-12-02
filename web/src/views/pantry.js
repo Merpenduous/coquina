@@ -78,7 +78,9 @@ export function renderPantry(main) {
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
         // Clean up pantry (it replaced Fix categories, as in the app).
         items.length ? h('button.btn.ghost', { onclick: () => cleanUp(items) }, core.PantryCleanUpWords.menu) : null,
-        items.length && starterOn ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
+        items.length && starterOn ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null,
+        // Todd (2026-12-02): "Move my pantry to the family pantry" (the app's Pantry menu), while yours shows.
+        items.length && canMoveToFamily() ? h('button.btn.ghost', { onclick: () => moveToFamily(items, true) }, core.PANTRY_MOVE_WORDS.moveAllMenu) : null)),
     placeNote('pantry'),
     h('div.finder.pantry-finder',
       h('input.search', {
@@ -187,6 +189,50 @@ async function moveToOther(item) {
     });
   } catch { toast("Couldn't move it. Check your connection."); }
 }
+/** Your own pantry shows and the family shares one: it can move there. */
+const canMoveToFamily = () => inFamilyShare() && pantrySide() === 'me';
+
+/**
+ * "Move my pantry to the family pantry" (Todd, 2026-12-02): the whole pantry ([whole]) or the picked items, after a
+ * confirm that says how many. What the family pantry already has is combined with it as Tidy pantry combines duplicates
+ * and keeps the family's id; the rest are added; then they leave yours (pantry_move.js, the app's PantryMoves.moveAll).
+ * Saves in the app's sync format; Undo puts everything back.
+ */
+async function moveToFamily(list, whole) {
+  const W = core.PANTRY_MOVE_WORDS;
+  const famItems = [...pantryDocs('family').values()].filter((d) => d.name).map(core.asPantryItem);
+  const plan = core.planMoveAll(list, famItems, newId);
+  const ok = await dialog(whole ? W.moveAllTitle : W.moveSomeTitle(list.length), (close) => h('div',
+    h('p', whole ? W.moveAllConfirm(list.length, plan.combined.length) : W.moveSomeConfirm(list.length, plan.combined.length)),
+    h('div.row.end', h('button.btn.ghost', { onclick: () => close(false) }, 'Cancel'), h('button.btn', { onclick: () => close(true) }, W.moveButton))));
+  if (!ok) return;
+  const to = pantryOwner('family');
+  const from = uid();
+  const now = Date.now();
+  // Raw documents of yours, so an item added there carries every field it had (as Move to Family pantry does).
+  const mineDocs = pantryDocs('me');
+  try {
+    for (const p of plan.placed) {
+      const raw = mineDocs.get(plan.placedFrom[p.id]);
+      await pushFields(to, 'pantry', p.id, { ...(raw ? ownFields(raw) : {}), ...core.pantryDocFields(p), isDeleted: false, updatedAt: now });
+    }
+    for (const c of plan.combined) await pushFields(to, 'pantry', c.after.id, { ...core.pantryDocFields(c.after), updatedAt: now });
+    for (const it of plan.moved) await deleteDoc(from, 'pantry', it.id);
+    sel.clear();
+    toast(W.movedAll(plan.moved.length), {
+      action: 'Undo',
+      ms: 10000,
+      onAction: () => Promise.all([
+        ...plan.placed.map((p) => deleteDoc(to, 'pantry', p.id)),
+        ...plan.combined.map((c) => pushFields(to, 'pantry', c.before.id, { ...core.pantryDocFields(c.before), updatedAt: Date.now() })),
+        ...plan.moved.map((it) => pushFields(from, 'pantry', it.id, { isDeleted: false })),
+      ]).catch(failed),
+    });
+  } catch {
+    toast("Couldn't move them all. Check your connection; anything not moved is still in your pantry.");
+  }
+}
+
 const label = (pairs, k) => pairs.find(([x]) => x === k)?.[1] ?? k;
 /** Where the shown pantry's documents live (the person's uid or families/{fid}). */
 const owner = () => pantryOwner();
@@ -279,6 +325,7 @@ function selectionBar(items) {
     h('strong', `${picked.length} selected`),
     h('span.selbar-actions',
       moveMenu(core.PANTRY_CATEGORY_LABELS, (cat) => moveTo(picked, cat)),
+      canMoveToFamily() ? h('button.btn.small', { onclick: () => moveToFamily(picked, false) }, core.PANTRY_MOVE_WORDS.moveSelected(picked.length)) : null,
       h('button.btn.ghost.small', { onclick: () => sel.clear() }, 'Clear')));
 }
 

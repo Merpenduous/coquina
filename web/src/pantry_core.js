@@ -15,6 +15,7 @@ import { reconcileContainers, textField } from './pantry_containers.js';
 
 export * from './pantry_containers.js';
 export * from './pantry_cleanup.js';
+export * from './pantry_move.js';
 export { PantryPackage, pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
 export { planPantryCleanUp, pantryCleanUpWrites, pantryCleanUpCount, pantryCleanUpEditKey, pantryCleanUpMergeKey, PantryCleanUpWords };
 

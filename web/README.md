@@ -102,6 +102,13 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
   box's page for a family-box recipe, or `#/planned/<id>` for another member's recipe on the family plan (its snapshot,
   with Save a copy to My box, as the app's family recipe page).
 
+## Added 2026-12-02: Move my pantry to the family pantry
+- Pantry (your own showing, while the family shares a pantry): **Move my pantry to the family pantry**, and with items
+  Ctrl-clicked, **Move N to the family pantry** on the selection bar. A confirm says how many and how many the family
+  pantry already has; those are combined the way Tidy pantry combines duplicates (counts add up, containers keep their
+  amounts, notes, brand and size kept) under the family's id, the rest are added, then they leave yours; Undo puts it all
+  back (`pantry_move.js`, the app's core `PantryMoves.planMoveAll` written out until coquina-core.ref passes it).
+
 ## The data contract (do not drift from the app)
 Writes follow the phone's sync exactly (`coquina_flutter/lib/services/sync/firestore_field_sync.dart`): one
 transaction per document, each changed field stamped in `_ts`, `set(..., {merge: true})`, deletes as `isDeleted:
