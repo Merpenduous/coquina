@@ -29,10 +29,13 @@ function fakeDb(seed = {}) {
     docs.set(p, cur);
   };
   const db = {
-    collection: (c) => ({ doc: (id) => ref(`${c}/${id}`) }),
+    collection: (c) => ({ doc: (id) => ref(`${c}/${id}`), where: (f, op, v) => ({ query: { c, f, v } }) }),
     doc: (p) => ref(p),
     runTransaction: async (fn) => fn({
-      get: async (r) => ({ exists: docs.has(r.path), data: () => docs.get(r.path) }),
+      get: async (r) => (r.query
+        ? { docs: [...docs.entries()].filter(([p, d]) => p.startsWith(`${r.query.c}/`) && d[r.query.f] === r.query.v)
+          .map(([p, d]) => ({ id: p.slice(r.query.c.length + 1), data: () => d })) }
+        : { exists: docs.has(r.path), data: () => docs.get(r.path) }),
       set: (r, data) => { writes.push(r.path); apply(r.path, data); },
     }),
   };
@@ -45,6 +48,7 @@ const event = (environment, extra = {}) => ({
   transaction_id: `T${tx++}`, store: 'APP_STORE', environment, ...extra,
 });
 const resolveUid = async () => 'u1';
+const refreshFamilies = async () => 0; // the family sync refresh (families.js) is the emulator tests' business
 const globalPath = `usage/${quota.globalUsageId(new Date())}`;
 const actionsPath = 'users/u1/entitlements/actions';
 
@@ -65,7 +69,7 @@ describe('test purchases (RevenueCat SANDBOX)', () => {
 
   it('a sandbox credit gives the actions, marks testBought, and leaves the app-wide caps alone', async () => {
     const { db, docs } = fakeDb();
-    const r = await applyRevenueCatEvent(db, event('SANDBOX'), { resolveUid });
+    const r = await applyRevenueCatEvent(db, event('SANDBOX'), { resolveUid, refreshFamilies });
     assert.deepEqual({ status: r.status, delta: r.delta, test: r.test }, { status: 'credit', delta: 75, test: true });
     const a = docs.get(actionsPath);
     assert.deepEqual({ balance: a.balance, bought: a.bought, testBought: a.testBought }, { balance: 75, bought: 75, testBought: 75 });
@@ -75,7 +79,7 @@ describe('test purchases (RevenueCat SANDBOX)', () => {
 
   it('a production credit is unchanged: no test marker, the caps go up', async () => {
     const { db, docs } = fakeDb();
-    const r = await applyRevenueCatEvent(db, event('PRODUCTION'), { resolveUid });
+    const r = await applyRevenueCatEvent(db, event('PRODUCTION'), { resolveUid, refreshFamilies });
     assert.equal(r.test, false);
     const a = docs.get(actionsPath);
     assert.deepEqual({ balance: a.balance, bought: a.bought, testBought: a.testBought }, { balance: 75, bought: 75, testBought: undefined });
@@ -87,11 +91,11 @@ describe('test purchases (RevenueCat SANDBOX)', () => {
   it('a sandbox refund (and its reversal) is symmetric: testRefunded / testBought, caps never touched', async () => {
     const { db, docs } = fakeDb();
     const e = event('SANDBOX', { product_id: 'coquina_pack_400' });
-    await applyRevenueCatEvent(db, e, { resolveUid });
-    assert.equal((await applyRevenueCatEvent(db, { ...e, type: 'CANCELLATION', id: 'r1' }, { resolveUid })).status, 'refund');
+    await applyRevenueCatEvent(db, e, { resolveUid, refreshFamilies });
+    assert.equal((await applyRevenueCatEvent(db, { ...e, type: 'CANCELLATION', id: 'r1' }, { resolveUid, refreshFamilies })).status, 'refund');
     let a = docs.get(actionsPath);
     assert.deepEqual({ balance: a.balance, refunded: a.refunded, testRefunded: a.testRefunded }, { balance: 0, refunded: 400, testRefunded: 400 });
-    assert.equal((await applyRevenueCatEvent(db, { ...e, type: 'REFUND_REVERSED', id: 'u1' }, { resolveUid })).status, 'unrefund');
+    assert.equal((await applyRevenueCatEvent(db, { ...e, type: 'REFUND_REVERSED', id: 'u1' }, { resolveUid, refreshFamilies })).status, 'unrefund');
     a = docs.get(actionsPath);
     assert.deepEqual({ balance: a.balance, bought: a.bought, testBought: a.testBought }, { balance: 400, bought: 800, testBought: 800 });
     assert.equal(docs.has(globalPath), false);
@@ -100,8 +104,8 @@ describe('test purchases (RevenueCat SANDBOX)', () => {
   it('a production refund still lowers the caps', async () => {
     const { db, docs } = fakeDb();
     const e = event('PRODUCTION');
-    await applyRevenueCatEvent(db, e, { resolveUid });
-    await applyRevenueCatEvent(db, { ...e, type: 'CANCELLATION', id: 'r2' }, { resolveUid });
+    await applyRevenueCatEvent(db, e, { resolveUid, refreshFamilies });
+    await applyRevenueCatEvent(db, { ...e, type: 'CANCELLATION', id: 'r2' }, { resolveUid, refreshFamilies });
     assert.equal(docs.get(globalPath).packActions, 0);
     assert.equal(docs.get(actionsPath).testRefunded, undefined);
   });

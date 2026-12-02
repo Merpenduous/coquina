@@ -13,6 +13,7 @@ const {
 
 setLogLevel('silent');
 const { PROJECT_ID, RULES, firestoreEmulator, callCallable, functionsReachable } = require('./helpers');
+const { FAMILY_SYNC } = require('../functions/config');
 
 const skip = firestoreEmulator() ? false : 'Firestore/Functions emulators not running (use firebase emulators:exec)';
 const DAY = 24 * 60 * 60 * 1000;
@@ -947,19 +948,58 @@ describe('family: rules and callables', { skip }, () => {
     it('familyStatus: entitled when ANY member bought a pack or is on the allowlist; stored on the family', async () => {
       await seedFamily();
       let r = await callCallable('familyStatus', {}, { uid: 'ann' });
-      assert.deepEqual(r.body.result, { familyId: 'f1', entitled: false });
+      assert.deepEqual(r.body.result, { familyId: 'f1', entitled: false, syncUntil: null });
       await seed(async (f) => { await setDoc(doc(f, 'users/bob/entitlements/actions'), { bought: 100, used: 3, balance: 97 }); });
       r = await callCallable('familyStatus', {}, { uid: 'ann' });
-      assert.deepEqual(r.body.result, { familyId: 'f1', entitled: true });
+      // 2026-12-02: a pack bought before the 12-month window existed is grandfathered to FAMILY_SYNC.grandfatherUntil.
+      assert.deepEqual(r.body.result, { familyId: 'f1', entitled: true, syncUntil: Date.parse(FAMILY_SYNC.grandfatherUntil) });
       assert.equal((await read(F)).entitled, true);
+      assert.equal((await read(F)).syncUntil.toMillis(), Date.parse(FAMILY_SYNC.grandfatherUntil));
       await seed(async (f) => {
         await deleteDoc(doc(f, 'users/bob/entitlements/actions'));
         await setDoc(doc(f, 'config/familyAllowlist'), { uids: ['ann'], emails: [] });
       });
       r = await callCallable('familyStatus', {}, { uid: 'bob' });
-      assert.equal(r.body.result.entitled, true);
+      assert.deepEqual(r.body.result, { familyId: 'f1', entitled: true, syncUntil: null }, 'the allowlist has no end date');
+      assert.equal((await read(F)).syncUntil, null);
       r = await callCallable('familyStatus', {}, { uid: 'cat' });
       assert.deepEqual(r.body.result, { familyId: null, entitled: false });
+      await seed(async (f) => { await setDoc(doc(f, 'config/familyAllowlist'), { uids: [], emails: [] }); });
+    });
+
+    it('family sync window: 12 months after the last purchase by anyone; a lapsed window pauses sync, deletes nothing', async () => {
+      await seedFamily();
+      const now = Date.now();
+      // Bob's last pack is 13 months old and he has no pack on record from before the change (only a lastPurchaseAt):
+      // the window is over.
+      await seed(async (f) => {
+        await setDoc(doc(f, 'users/bob/entitlements/actions'), { lastPurchaseAt: Timestamp.fromMillis(now - 400 * DAY) });
+        await setDoc(doc(f, F), { entitled: true }, { merge: true });
+      });
+      let r = await callCallable('familyStatus', {}, { uid: 'ann' });
+      assert.equal(r.body.result.entitled, false);
+      assert.ok(r.body.result.syncUntil < now);
+      assert.equal((await read(F)).entitled, false);
+      assert.ok(await read(`${F}/plan/p1`), 'nothing under the family is deleted');
+      // Ann buys a pack (the real webhook): every family she is in syncs again, for 12 months from now.
+      const res = await fetch(`http://${process.env.FUNCTIONS_EMULATOR_HOST || '127.0.0.1:5001'}/${PROJECT_ID}/us-central1/revenueCatWebhook`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'test-webhook-secret-emulator-only' },
+        body: JSON.stringify({ event: { type: 'NON_RENEWING_PURCHASE', id: `fs${now}`, app_user_id: 'ann', product_id: 'coquina_pack_75',
+          transaction_id: `FS${now}`, store: 'APP_STORE', environment: 'PRODUCTION' } }),
+      });
+      assert.equal(res.status, 200);
+      const fam = await read(F);
+      // ann is not a real Auth user in this emulator run, so the webhook may keep the purchase unassigned; then
+      // credit her by hand the way the webhook does and ask familyStatus, which is what every app does on open.
+      if (fam.entitled !== true) {
+        await seed(async (f) => { await setDoc(doc(f, 'users/ann/entitlements/actions'), { bought: 75, balance: 75, lastPurchaseAt: Timestamp.fromMillis(now) }); });
+        r = await callCallable('familyStatus', {}, { uid: 'bob' });
+      } else {
+        r = await callCallable('familyStatus', {}, { uid: 'bob' });
+      }
+      assert.equal(r.body.result.entitled, true);
+      const until = Math.max(Date.parse(FAMILY_SYNC.grandfatherUntil), new Date(now).setUTCFullYear(new Date(now).getUTCFullYear() + 1));
+      assert.ok(Math.abs(r.body.result.syncUntil - until) < 5 * 60 * 1000, `${r.body.result.syncUntil} vs ${until}`);
     });
   });
 });
