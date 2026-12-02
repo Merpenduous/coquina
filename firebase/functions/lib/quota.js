@@ -112,12 +112,14 @@ function freeGlobalUsageId(now = new Date()) {
 }
 
 /**
- * The person's monthly cap, or null for none. [source] is resolvePlus's 'FAMILY' | 'PLAY' | 'NONE': a family allowlist
- * account takes AI_LIMITS.familyPerMonth (null = no monthly cap, since 2026-11-30); Play Plus takes plusPerMonth.
+ * The person's monthly cap, or null for none. [source] is resolvePlus's 'FAMILY' | 'NONE'. Plus is only ever the family
+ * allowlist (the dormant Play-subscription path went on 2026-12-02), which takes AI_LIMITS.familyPerMonth (null = no
+ * monthly cap, since 2026-11-30); everyone else freePerMonth (only read by decide(), which only Plus requests reach).
  */
 function limitFor(plus, source) {
-  if (plus && source === 'FAMILY') return AI_LIMITS.familyPerMonth == null ? null : AI_LIMITS.familyPerMonth;
-  return plus ? AI_LIMITS.plusPerMonth : AI_LIMITS.freePerMonth;
+  void source;
+  if (plus) return AI_LIMITS.familyPerMonth == null ? null : AI_LIMITS.familyPerMonth;
+  return AI_LIMITS.freePerMonth;
 }
 
 /** "You've used all 30 advanced feature uses for November. They reset on December 1." */

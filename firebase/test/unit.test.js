@@ -17,7 +17,7 @@ const DEC31 = new Date(Date.UTC(2026, 11, 31, 23, 59, 0));
 test('limits are the agreed numbers', () => {
   assert.equal(AI_LIMITS.freePerMonth, 15);
   assert.equal(AI_LIMITS.freeGlobalPerMonth, 300);
-  assert.equal(AI_LIMITS.plusPerMonth, 300);
+  assert.equal(AI_LIMITS.plusPerMonth, undefined, 'no Play Plus cap: the subscription path is gone');
   assert.equal(AI_LIMITS.globalPerMonth, null, 'no app-wide count since 2026-12-01');
   assert.equal(AI_LIMITS.freePerDay, 15);
   assert.equal(AI_LIMITS.plusPerDay, null, 'no Plus/family daily cap since 2026-12-01');
@@ -77,7 +77,8 @@ test('decide: free, plus and global cap', () => {
   assert.deepEqual(quota.decide({ userCount: 14, globalCount: 0, plus: false }), { allowed: true, limit: 15, dailyLimit: 15 });
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false }).reason, 'limit');
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: true }).allowed, true);
-  assert.equal(quota.decide({ userCount: 300, globalCount: 0, plus: true }).reason, 'limit');
+  // Plus is only the family allowlist (no Play subscription since 2026-12-02): no monthly cap.
+  assert.equal(quota.decide({ userCount: 300, globalCount: 0, plus: true }).allowed, true);
   assert.equal(quota.decide({ userCount: 0, globalCount: 100000, plus: true, source: 'FAMILY' }).allowed, true, 'no count cap');
   // a person already at their own limit hears about their limit, not the global one
   assert.equal(quota.decide({ userCount: 15, globalCount: 2325, plus: false }).reason, 'limit');
@@ -109,12 +110,10 @@ test('spend: real dollars per call, and $175 a month stops everyone (Plus too)',
 test('decide: family has no monthly cap; its daily cap and the app-wide caps still stop it', () => {
   assert.equal(AI_LIMITS.familyPerMonth, null);
   assert.equal(quota.limitFor(true, 'FAMILY'), null);
-  assert.equal(quota.limitFor(true, 'PLAY'), 300, 'Play Plus keeps its 300');
-  assert.equal(quota.limitFor(true), 300);
+  assert.equal(quota.limitFor(true), null, 'Plus is only the family allowlist now');
   assert.equal(quota.limitFor(false, 'NONE'), 15);
   assert.deepEqual(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY' }),
     { allowed: true, limit: null, dailyLimit: null });
-  assert.equal(quota.decide({ userCount: 300, globalCount: 0, plus: true, source: 'PLAY' }).reason, 'limit');
   assert.equal(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY', dayCount: 60 }).allowed, true);
   assert.equal(quota.decide({ userCount: 5000, globalCount: 0, plus: true, source: 'FAMILY', spentMicros: 175000000 }).reason, 'global');
   // a FAMILY source without Plus means nothing
@@ -129,16 +128,15 @@ test('decide: the app-wide free pool stops free helps only, and only after their
   assert.equal(quota.decide({ userCount: 15, globalCount: 0, plus: false, freeGlobalCount: 300 }).reason, 'limit');
 });
 
-test('plus: allowlist by uid or verified email, Play record when active and unexpired', () => {
+test('plus: allowlist by uid or verified email only (no Play subscription path)', () => {
   const allowlist = { emails: ['Fam@Example.com'], uids: ['u-kid'] };
   assert.equal(plusFrom({ uid: 'u-kid', allowlist }).plus, true);
   assert.equal(plusFrom({ uid: 'x', email: 'fam@example.com', emailVerified: true, allowlist }).source, 'FAMILY');
   assert.equal(plusFrom({ uid: 'x', email: 'fam@example.com', emailVerified: false, allowlist }).plus, false);
   assert.equal(plusFrom({ uid: 'x', email: 'other@example.com', emailVerified: true, allowlist }).plus, false);
   const now = 1_000_000;
-  assert.equal(plusFrom({ uid: 'x', play: { active: true, expiresAt: now + 1 }, nowMs: now }).source, 'PLAY');
-  assert.equal(plusFrom({ uid: 'x', play: { active: true, expiresAt: now - 1 }, nowMs: now }).plus, false);
-  assert.equal(plusFrom({ uid: 'x', play: { active: false }, nowMs: now }).plus, false);
+  // A leftover Play record is ignored: nothing grants Plus but the allowlist.
+  assert.deepEqual(plusFrom({ uid: 'x', play: { active: true, expiresAt: now + 1 }, nowMs: now }), { plus: false, source: 'NONE' });
   assert.equal(plusFrom({ uid: 'x' }).plus, false);
 });
 
@@ -247,7 +245,7 @@ test('isBulk: only a family account, only marked everything, only a Tidy kind', 
   for (const k of ['tidy', 'tidybatch', 'organize', 'simplify']) assert.equal(quota.isBulk(e, k, true, 'FAMILY'), true, k);
   assert.equal(quota.isBulk(e, 'learnformat', true, 'FAMILY'), false);
   assert.equal(quota.isBulk(e, 'scan', true, 'FAMILY'), false);
-  assert.equal(quota.isBulk(e, 'tidy', true, 'PLAY'), false);
+  assert.equal(quota.isBulk(e, 'tidy', true, 'NONE'), false);
   assert.equal(quota.isBulk(e, 'tidy', false, 'NONE'), false);
   assert.equal(quota.isBulk({ bulk: true }, 'tidy', true, 'FAMILY'), false);
   assert.equal(quota.isBulk({}, 'tidy', true, 'FAMILY'), false);
