@@ -11,7 +11,7 @@ import { renderPlan } from './views/plan.js';
 import { renderGrocery } from './views/grocery.js';
 import { renderCookbook, refreshCookbook } from './views/cookbook.js';
 import { renderAccount, LEGAL } from './views/account.js';
-import { renderAdd } from './views/add.js';
+import { renderAdd, refreshAdd } from './views/add.js';
 import { renderPantry } from './views/pantry.js';
 import { renderFamily } from './views/family.js';
 import { renderGroups, renderGroupRecipes } from './views/groups.js';
@@ -157,6 +157,7 @@ function render(fromData = false) {
   const r = route();
   if (fromData === true && location.hash === lastRoute && (r.name === 'add' || r.name === 'cookbook') && root.querySelector('#main')) {
     if (r.name === 'cookbook') refreshCookbook(); // redraw the cover and pages (family name, plan) and leave the form be
+    if (r.name === 'add') refreshAdd(); // the family and groups arrived: "Adding to" can name them now
     return;
   }
   const main = h('main.page', { id: 'main' });
@@ -169,7 +170,7 @@ function render(fromData = false) {
     pantry: () => renderPantry(main),
     cookbook: () => renderCookbook(main, r.params),
     account: () => renderAccount(main),
-    add: () => renderAdd(main),
+    add: () => renderAdd(main, r.params),
     family: () => (familyEnabled ? renderFamily(main, r.arg) : renderGroups(main)),
     groups: () => renderGroups(main, r.arg, r.rest),
     familybox: () => renderFamilyBox(main, r.arg),
