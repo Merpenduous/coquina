@@ -48,6 +48,9 @@ export { COURSE_LABELS, recipeEquals } from '@coquina/core-src/model/models';
 export { batchProgressLabel, runSizeLabel, timeLeftLabel, MANY_BATCHES_MESSAGE, AiTidyController } from '@coquina/core-src/tidy/aiTidyRun';
 export { EverythingPlans, EverythingStates, SIMPLIFY_LEVELS } from '@coquina/core-src/tidy/tidyEverything';
 export { TIDY_CONFIRM_OVER, tidyConfirmText, TidyRecords } from '@coquina/core-src/tidy/tidyMarks';
+// Tidy up's words and Tidy everything's pantry step (coquina-app#177), for tidy_home.js.
+export { TidyUpWords } from '@coquina/core-src/tidy/tidyUpWords';
+export { everythingPantryStep, everythingPantryStepDue, EverythingPantryWords } from '@coquina/core-src/tidy/tidyPantry';
 export { FunctionsAiGateway, AdvancedFeatures, FamilyOwners, MutableStateFlow };
 
 // ------------------------------------------------------------------------------------------------ SQLite (sql.js)

@@ -24,9 +24,10 @@ export function tidyBundle() {
         contents: [
           "export * from './src/tidy_core.js';",
           "export { makeWebAi } from './src/ai_core.js';",
-          "export { recipe } from '@coquina/core-src/model/models';",
+          "export { recipe, pantryItem } from '@coquina/core-src/model/models';",
           "export { ingredient, step } from '@coquina/core-src/model/units';",
           "export { planEntry } from '@coquina/core-src/model/plan';",
+          "export { planPantryCleanUp } from '@coquina/core-src/pantry/pantryCleanUp';",
           "export { SyncMappers } from '@coquina/core-src/data/syncOutboxWriter';",
           "export { jsonToFirestoreValue } from '@coquina/core-src/sync/firestoreValues';",
         ].join('\n'),

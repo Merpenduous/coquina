@@ -8,7 +8,7 @@
 // (the krogerToken function).
 import { storeChainOf, SUGGESTED_STORES as CORE_SUGGESTED } from '@coquina/core-src/grocery/storeBook';
 import { MeijerSearch } from '@coquina/core-src/grocery/meijerSearch';
-import { stepShopUrl, StepShop as CoreStepShop } from '@coquina/core-src/grocery/stepShop';
+import { stepShopUrl, StepShop as CoreStepShop, AzureSignIn as CoreAzureSignIn } from '@coquina/core-src/grocery/stepShop';
 import { KrogerMatch as CoreKrogerMatch, KrogerProducts } from '@coquina/core-src/grocery/krogerMatch';
 import { brandedQuery as coreBrandedQuery } from '@coquina/core-src/grocery/brandQuery';
 import { KrogerSearch } from '@coquina/core-src/grocery/groceryList';
@@ -63,6 +63,14 @@ export function searchUrl(chain, item) {
 /** Step-through shopping: a trip through the stops ([{item}]) on Meijer, Walmart or Azure Standard (the phone's
  * StepShop). `added` holds the ids of what the person said they added. */
 export const StepShop = CoreStepShop;
+
+// Todd 2026-12-02: "make sure user is logged in" at Azure Standard. The phone checks in its own panel; the website opens
+// Azure in the person's own tab, so it can't tell. It says so before the first item, with a link to Azure's sign-in
+// page that goes on to item 1's search: the phone's AzureSignIn (coquina-app#178), the same address and words.
+export const AzureSignIn = CoreAzureSignIn;
+
+/** Azure's sign-in page, going on to the first item's search once signed in. */
+export const azureSignInUrl = (firstItem) => AzureSignIn.signInUrl(firstItem ? searchUrl('azure', firstItem) : undefined);
 
 // ---- Kroger: products and best guesses (the phone's krogerMatch.ts) ----
 

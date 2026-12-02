@@ -7,7 +7,7 @@
 // between 'Me' and 'Family' in pantry)"): while plan and list are the family's, Me | Family at the top picks
 // families/{fid}/pantry instead (same documents; remembered in this browser), and everything here works on that one.
 import { h, add, toast, dialog } from '../dom.js';
-import { state, uid, space, hiddenFeatures, pantrySide, setPantrySide, pantryOwner, pantryDocs, inFamilySpace } from '../store.js';
+import { state, changed, uid, space, hiddenFeatures, pantrySide, setPantrySide, pantryOwner, pantryDocs, inFamilySpace } from '../store.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId } from '../model.js';
 import { addItems, itemFields, itemFromPantry } from '../grocery_core.js';
@@ -17,6 +17,30 @@ let core = null; // pantry_core.js once loaded
 const ui = { q: '', starterOpen: false, more: false, sel: new Set() };
 // Ctrl/Shift-click to pick several items, then move them to another category (Todd, 2026-12-01; multiselect.js).
 const sel = makeSelection('pantry', ui.sel, () => rerender());
+
+let coreLoading = null;
+/** pantry_core.js for another page (Tidy up): null until it is loaded; loading it redraws the page. */
+export function pantryCore() {
+  if (core || coreLoading) return core;
+  coreLoading = import('../pantry_core.js').then((m) => { core = m; })
+    .catch(() => { /* the Pantry page says so when it opens */ })
+    .finally(() => { coreLoading = null; changed(); });
+  return null;
+}
+
+/** The pantry this page shows (yours, or the family's with Me | Family) as the app's PantryItems; null until
+ *  pantry_core.js is loaded (pantryCore). */
+export function shownPantryItems() {
+  return core ? [...pantryDocs().values()].filter((d) => d.name).map(core.asPantryItem) : null;
+}
+
+/** Clean up pantry on the pantry shown, from another page (Tidy up's Tidy pantry and Tidy everything's pantry step):
+ *  the same preview as the Pantry page's button. [onApplied] gets { n, undo } once saved (undo() returns a promise);
+ *  without it, the Pantry page's toast with Undo. Needs pantryCore() loaded. */
+export function openPantryCleanUp({ onApplied = null } = {}) {
+  const items = shownPantryItems();
+  if (items !== null) cleanUp(items, null, onApplied);
+}
 
 export function renderPantry(main) {
   if (!core) {
@@ -314,7 +338,7 @@ function remove(item) {
  *  listed twice merged into one item with containers. Every change listed and ticked; untick any (an unticked rename
  *  can drop a merge it made, so the list is worked out again); nothing is saved until the button. Saves go through
  *  pushFields / deleteDoc (the app's sync format) into the pantry shown (yours or the family's), with Undo. Free, offline. */
-async function cleanUp(items, note = null) {
+async function cleanUp(items, note = null, onApplied = null) {
   const W = core.PantryCleanUpWords;
   const off = new Set();
   let stale = false;
@@ -361,7 +385,9 @@ async function cleanUp(items, note = null) {
           await saveAll(to, core.cleanUpSaves(writes, Date.now()));
           close(true);
           const n = core.pantryCleanUpCount(plan, off);
-          toast(W.applied(n), { action: W.undo, onAction: () => saveAll(to, core.undoSaves(writes, Date.now())).catch(failed) });
+          const undo = () => saveAll(to, core.undoSaves(writes, Date.now()));
+          if (onApplied) onApplied({ n, undo });
+          else toast(W.applied(n), { action: W.undo, onAction: () => undo().catch(failed) });
         } catch {
           go.disabled = false;
           toast("Couldn't save them all. Check your connection.");
@@ -373,7 +399,7 @@ async function cleanUp(items, note = null) {
     body,
     h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, W.cancel), go));
   }, { wide: true });
-  if (stale) cleanUp([...pantryDocs().values()].filter((d) => d.name).map(core.asPantryItem), core.PantryCleanUpWords.stale);
+  if (stale) cleanUp([...pantryDocs().values()].filter((d) => d.name).map(core.asPantryItem), core.PantryCleanUpWords.stale, onApplied);
 }
 
 /** Clean up's saves, in order: edits and kept rows first, then the rows merged away. */

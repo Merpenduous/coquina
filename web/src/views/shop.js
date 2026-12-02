@@ -3,13 +3,14 @@
 //  - Kroger: "Send to Kroger cart" opens a review: connect the person's own Kroger account, pick their store by ZIP,
 //    best-guess products with prices and aisles, take out or swap any, send. Kroger's API refuses browsers, so every
 //    Kroger call goes through the krogerToken function, for the signed-in person's own account only.
-//  - Meijer / Walmart: step-through shopping. Each item opens the retailer's ordinary public search page in a new tab;
-//    the person adds it to their cart there and comes back for "Added, next" or "Skip". Plain links only: nothing reads
-//    or drives the retailer's page, and their sign-in happens on the retailer's site.
+//  - Meijer / Walmart / Azure Standard: step-through shopping. Each item opens the retailer's ordinary public search page
+//    in a new tab; the person adds it to their cart there and comes back for "Added, next" or "Skip". Plain links only:
+//    nothing reads or drives the retailer's page, and their sign-in happens on the retailer's site. Azure Standard's
+//    first step says to sign in first, with a link to Azure's sign-in page (the phone checks; a browser tab can't).
 import { h, clear, toast, dialog } from '../dom.js';
 import { call } from '../firebase.js';
 import { uid } from '../store.js';
-import { KrogerMatch, SITES, StepShop, krogerAuthorizeUrl, krogerTerm, newWebState, productFromJson, productLine, searchQuery, searchUrl } from '../shopping.js';
+import { AzureSignIn, KrogerMatch, SITES, StepShop, azureSignInUrl, krogerAuthorizeUrl, krogerTerm, newWebState, productFromJson, productLine, searchQuery, searchUrl } from '../shopping.js';
 
 // ---------- Kroger ----------
 
@@ -244,6 +245,11 @@ export function stepShop(chain, items) {
         return;
       }
       clear(body,
+        // Azure Standard: sign in first, so the items go into their cart (Todd 2026-12-02). Before the first item only.
+        chain === 'azure' && !started && trip.index === 0
+          ? h('p.note.warn.stepshop-signin', AzureSignIn.text.webReminder, ' ',
+            h('a', { href: azureSignInUrl(stops[0]), target: '_blank', rel: 'noopener noreferrer' }, AzureSignIn.text.webLink))
+          : null,
         h('p.muted.small', `Item ${trip.index + 1} of ${stops.length}`),
         h('h3.stepshop-item', stop.name),
         h('p.muted.small', started
