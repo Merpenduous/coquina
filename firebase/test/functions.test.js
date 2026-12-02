@@ -431,10 +431,14 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       assert.equal(ok.ok, true);
       assert.equal(ok.text, "Hunt's Diced Tomatoes", 'text is the plain name (coquina-app LabelRead.name)');
       assert.equal(ok.brand, '', 'no emulatorBrand: no brand');
-      const lawrys = (await ask(u, { emulator: 'Seasoned Salt', emulatorBrand: "Lawry's" })).body.result;
-      assert.deepEqual({ text: lawrys.text, brand: lawrys.brand }, { text: 'Seasoned Salt', brand: "Lawry's" });
+      assert.equal(ok.category, '', 'no emulatorCategory: no category');
+      const lawrys = (await ask(u, { emulator: 'Seasoned Salt', emulatorBrand: "Lawry's", emulatorCategory: 'SPICES' })).body.result;
+      assert.deepEqual({ text: lawrys.text, brand: lawrys.brand, category: lawrys.category },
+        { text: 'Seasoned Salt', brand: "Lawry's", category: 'SPICES' });
+      const bad = (await ask(u, { emulator: 'Diced Tomatoes', emulatorCategory: 'CANNED' })).body.result;
+      assert.deepEqual({ text: bad.text, category: bad.category }, { text: 'Diced Tomatoes', category: '' }, 'invalid category -> ""');
       const noProduct = (await ask(u, { emulator: '0123456789', emulatorBrand: "Lawry's" })).body.result;
-      assert.deepEqual({ text: noProduct.text, brand: noProduct.brand }, { text: '', brand: '' });
+      assert.deepEqual({ text: noProduct.text, brand: noProduct.brand, category: noProduct.category }, { text: '', brand: '', category: '' });
       const two = await callCallable('aiRequest', { kind: 'label', payload: labelPayload({}, 2) }, u);
       assert.equal(two.body.error?.status, 'INVALID_ARGUMENT');
       const none = await callCallable('aiRequest', { kind: 'label', payload: labelPayload({}, 0) }, u);
@@ -442,8 +446,8 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       const big = JSON.stringify({ images: [{ mediaType: 'image/jpeg', data: 'A'.repeat(AI_LIMITS.labelMaxPayloadChars) }] });
       assert.equal((await callCallable('aiRequest', { kind: 'label', payload: big }, u)).body.error?.status, 'INVALID_ARGUMENT');
       const l = await ledgerOf(u);
-      assert.deepEqual({ balance: l.balance, labelReads: l.labelReads }, { balance: 4, labelReads: 3 });
-      assert.equal(await dayCount(u), 3);
+      assert.deepEqual({ balance: l.balance, labelReads: l.labelReads }, { balance: 4, labelReads: 4 });
+      assert.equal(await dayCount(u), 4);
     });
 
     it('the stub answers "" (the app asks the person to type or say it); digits become ""', async () => {

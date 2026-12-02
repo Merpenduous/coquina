@@ -44,7 +44,7 @@ const SAMPLES = {
   filecollections: { recipes: [{ id: 'a', path: 'Soups/Winter' }] },
   compare: { summary: 'Version 2 bakes longer.', differences: [{ point: 'Time', detail: 'Version 2 bakes 5 minutes longer.' }] },
   // Todd 2026-12-01: the barcode scanner's label read.
-  label: { brand: "Hunt's", product: 'Diced Tomatoes' },
+  label: { brand: "Hunt's", product: 'Diced Tomatoes', category: 'PANTRY' },
 };
 
 /** organize and tidy answers are checked against their payload, so they need a real one. */
