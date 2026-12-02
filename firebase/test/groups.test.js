@@ -281,9 +281,13 @@ describe('groups: rules and joinGroup', { skip }, () => {
   });
 
   // ---------------------------------------------------------------- shared recipes + ratings
-  it('shared recipes: members share their own; only the sharer edits; group owner may take one down', async () => {
+  it('shared recipes: only the teacher (owner) adds; only the sharer edits; group owner may take one down', async () => {
     await seedGroup();
-    await assertSucceeds(setDoc(doc(db('mem2'), `${G}/recipes/r2`), { title: 'Soup', ownerUid: 'mem2', sharedAt: 2, _ts: { title: 2 } }));
+    // Teacher only (Todd, 2026-12-02): a member's new one is refused; the owner's goes in. classTeacherAdds.rules.test.js
+    // replays the app's and the website's own writes.
+    await assertFails(setDoc(doc(db('mem2'), `${G}/recipes/r2`), { title: 'Soup', ownerUid: 'mem2', sharedAt: 2, _ts: { title: 2 } }));
+    await assertSucceeds(setDoc(doc(db('own'), `${G}/recipes/r2`), { title: 'Soup', ownerUid: 'own', sharedAt: 2, _ts: { title: 2 } }));
+    await assertFails(setDoc(doc(db('own'), `${G}/recipes/r5`), { title: 'Forged', ownerUid: 'mem' }));
     await assertFails(setDoc(doc(db('mem2'), `${G}/recipes/r3`), { title: 'Forged', ownerUid: 'mem' }));
     await assertFails(setDoc(doc(db('outsider'), `${G}/recipes/r4`), { title: 'Spam', ownerUid: 'outsider' }));
     await assertFails(updateDoc(doc(db('mem2'), `${G}/recipes/r1`), { title: 'Not yours' }));

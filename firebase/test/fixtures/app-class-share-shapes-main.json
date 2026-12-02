@@ -1,0 +1,907 @@
+{
+ "label": "main",
+ "note": "Made by test/fixtures/appClassShareShapes.gen.ts from coquina-app packages/core; {uid} = the writer.",
+ "shapes": [
+  {
+   "name": "share: a new recipe (Share recipes, + on the class box, an import to it, Copy to)",
+   "path": "groups/{gid}/recipes/{rid}",
+   "op": "setMerge",
+   "data": {
+    "title": "Grandma's bread",
+    "description": "Soft.",
+    "photo": "https://example.com/bread.jpg",
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": false,
+    "rating": null,
+    "notes": "",
+    "boxId": "my-box",
+    "cookedCount": 0,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600000,
+    "ownerUid": "{uid}",
+    "ownerName": "Ann",
+    "sharedAt": 1764633600000,
+    "isDeleted": false,
+    "_ts": {
+     "title": 1764633600000,
+     "description": 1764633600000,
+     "photo": 1764633600000,
+     "prepMinutes": 1764633600000,
+     "cookMinutes": 1764633600000,
+     "totalMinutes": 1764633600000,
+     "servings": 1764633600000,
+     "yieldText": 1764633600000,
+     "sourceUrl": 1764633600000,
+     "sourceName": 1764633600000,
+     "ingredients": 1764633600000,
+     "steps": 1764633600000,
+     "simplifiedSteps": 1764633600000,
+     "tags": 1764633600000,
+     "courses": 1764633600000,
+     "favorite": 1764633600000,
+     "rating": 1764633600000,
+     "notes": 1764633600000,
+     "boxId": 1764633600000,
+     "cookedCount": 1764633600000,
+     "createdAt": 1764633600000,
+     "updatedAt": 1764633600000,
+     "ownerUid": 1764633600000,
+     "ownerName": 1764633600000,
+     "sharedAt": 1764633600000,
+     "isDeleted": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "share again: an edit of their own recipe (Edit, Simplify steps, Tidy up save)",
+   "path": "groups/{gid}/recipes/{rid}",
+   "op": "setMerge",
+   "data": {
+    "title": "Bread",
+    "description": "Softer.",
+    "photo": "https://example.com/bread.jpg",
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": false,
+    "rating": null,
+    "notes": "",
+    "boxId": "my-box",
+    "cookedCount": 0,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600001,
+    "ownerUid": "{uid}",
+    "ownerName": "Ann",
+    "sharedAt": 1764633600000,
+    "isDeleted": false,
+    "_ts": {
+     "title": 1764633601000,
+     "description": 1764633601000,
+     "photo": 1764633601000,
+     "prepMinutes": 1764633601000,
+     "cookMinutes": 1764633601000,
+     "totalMinutes": 1764633601000,
+     "servings": 1764633601000,
+     "yieldText": 1764633601000,
+     "sourceUrl": 1764633601000,
+     "sourceName": 1764633601000,
+     "ingredients": 1764633601000,
+     "steps": 1764633601000,
+     "simplifiedSteps": 1764633601000,
+     "tags": 1764633601000,
+     "courses": 1764633601000,
+     "favorite": 1764633601000,
+     "rating": 1764633601000,
+     "notes": 1764633601000,
+     "boxId": 1764633601000,
+     "cookedCount": 1764633601000,
+     "createdAt": 1764633601000,
+     "updatedAt": 1764633601000,
+     "ownerUid": 1764633601000,
+     "ownerName": 1764633601000,
+     "sharedAt": 1764633601000,
+     "isDeleted": 1764633601000
+    }
+   },
+   "seed": {
+    "title": "Grandma's bread",
+    "description": "Soft.",
+    "photo": "https://example.com/bread.jpg",
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": false,
+    "rating": null,
+    "notes": "",
+    "boxId": "my-box",
+    "cookedCount": 0,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600000,
+    "ownerUid": "{uid}",
+    "ownerName": "Ann",
+    "sharedAt": 1764633600000,
+    "isDeleted": false,
+    "_ts": {
+     "title": 1764633600000,
+     "description": 1764633600000,
+     "photo": 1764633600000,
+     "prepMinutes": 1764633600000,
+     "cookMinutes": 1764633600000,
+     "totalMinutes": 1764633600000,
+     "servings": 1764633600000,
+     "yieldText": 1764633600000,
+     "sourceUrl": 1764633600000,
+     "sourceName": 1764633600000,
+     "ingredients": 1764633600000,
+     "steps": 1764633600000,
+     "simplifiedSteps": 1764633600000,
+     "tags": 1764633600000,
+     "courses": 1764633600000,
+     "favorite": 1764633600000,
+     "rating": 1764633600000,
+     "notes": 1764633600000,
+     "boxId": 1764633600000,
+     "cookedCount": 1764633600000,
+     "createdAt": 1764633600000,
+     "updatedAt": 1764633600000,
+     "ownerUid": 1764633600000,
+     "ownerName": 1764633600000,
+     "sharedAt": 1764633600000,
+     "isDeleted": 1764633600000
+    }
+   }
+  },
+  {
+   "name": "tidy flags (markTidy)",
+   "path": "groups/{gid}/recipes/{rid}",
+   "op": "setMerge",
+   "data": {
+    "tidy": {
+     "cleanup": 1764633600000
+    },
+    "_ts": {
+     "tidy": 1764633602000
+    }
+   },
+   "seed": {
+    "title": "Bread",
+    "description": "Softer.",
+    "photo": "https://example.com/bread.jpg",
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": false,
+    "rating": null,
+    "notes": "",
+    "boxId": "my-box",
+    "cookedCount": 0,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600001,
+    "ownerUid": "{uid}",
+    "ownerName": "Ann",
+    "sharedAt": 1764633600000,
+    "isDeleted": false,
+    "_ts": {
+     "title": 1764633601000,
+     "description": 1764633601000,
+     "photo": 1764633601000,
+     "prepMinutes": 1764633601000,
+     "cookMinutes": 1764633601000,
+     "totalMinutes": 1764633601000,
+     "servings": 1764633601000,
+     "yieldText": 1764633601000,
+     "sourceUrl": 1764633601000,
+     "sourceName": 1764633601000,
+     "ingredients": 1764633601000,
+     "steps": 1764633601000,
+     "simplifiedSteps": 1764633601000,
+     "tags": 1764633601000,
+     "courses": 1764633601000,
+     "favorite": 1764633601000,
+     "rating": 1764633601000,
+     "notes": 1764633601000,
+     "boxId": 1764633601000,
+     "cookedCount": 1764633601000,
+     "createdAt": 1764633601000,
+     "updatedAt": 1764633601000,
+     "ownerUid": 1764633601000,
+     "ownerName": 1764633601000,
+     "sharedAt": 1764633601000,
+     "isDeleted": 1764633601000
+    }
+   }
+  },
+  {
+   "name": "unshare (take it out)",
+   "path": "groups/{gid}/recipes/{rid}",
+   "op": "setMerge",
+   "data": {
+    "isDeleted": true,
+    "_ts": {
+     "isDeleted": 1764633603000
+    }
+   },
+   "seed": {
+    "title": "Bread",
+    "description": "Softer.",
+    "photo": "https://example.com/bread.jpg",
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": false,
+    "rating": null,
+    "notes": "",
+    "boxId": "my-box",
+    "cookedCount": 0,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600001,
+    "ownerUid": "{uid}",
+    "ownerName": "Ann",
+    "sharedAt": 1764633600000,
+    "isDeleted": false,
+    "tidy": {
+     "cleanup": 1764633600000
+    },
+    "_ts": {
+     "title": 1764633601000,
+     "description": 1764633601000,
+     "photo": 1764633601000,
+     "prepMinutes": 1764633601000,
+     "cookMinutes": 1764633601000,
+     "totalMinutes": 1764633601000,
+     "servings": 1764633601000,
+     "yieldText": 1764633601000,
+     "sourceUrl": 1764633601000,
+     "sourceName": 1764633601000,
+     "ingredients": 1764633601000,
+     "steps": 1764633601000,
+     "simplifiedSteps": 1764633601000,
+     "tags": 1764633601000,
+     "courses": 1764633601000,
+     "favorite": 1764633601000,
+     "rating": 1764633601000,
+     "notes": 1764633601000,
+     "boxId": 1764633601000,
+     "cookedCount": 1764633601000,
+     "createdAt": 1764633601000,
+     "updatedAt": 1764633601000,
+     "ownerUid": 1764633601000,
+     "ownerName": 1764633601000,
+     "sharedAt": 1764633601000,
+     "isDeleted": 1764633601000,
+     "tidy": 1764633602000
+    }
+   }
+  },
+  {
+   "name": "share again after taking it out (puts it back)",
+   "path": "groups/{gid}/recipes/{rid}",
+   "op": "setMerge",
+   "data": {
+    "title": "Grandma's bread",
+    "description": "Soft.",
+    "photo": "https://example.com/bread.jpg",
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": false,
+    "rating": null,
+    "notes": "",
+    "boxId": "my-box",
+    "cookedCount": 0,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600000,
+    "ownerUid": "{uid}",
+    "ownerName": "Ann",
+    "sharedAt": 1764633600000,
+    "isDeleted": false,
+    "_ts": {
+     "title": 1764633604000,
+     "description": 1764633604000,
+     "photo": 1764633604000,
+     "prepMinutes": 1764633604000,
+     "cookMinutes": 1764633604000,
+     "totalMinutes": 1764633604000,
+     "servings": 1764633604000,
+     "yieldText": 1764633604000,
+     "sourceUrl": 1764633604000,
+     "sourceName": 1764633604000,
+     "ingredients": 1764633604000,
+     "steps": 1764633604000,
+     "simplifiedSteps": 1764633604000,
+     "tags": 1764633604000,
+     "courses": 1764633604000,
+     "favorite": 1764633604000,
+     "rating": 1764633604000,
+     "notes": 1764633604000,
+     "boxId": 1764633604000,
+     "cookedCount": 1764633604000,
+     "createdAt": 1764633604000,
+     "updatedAt": 1764633604000,
+     "ownerUid": 1764633604000,
+     "ownerName": 1764633604000,
+     "sharedAt": 1764633604000,
+     "isDeleted": 1764633604000
+    }
+   },
+   "seed": {
+    "title": "Bread",
+    "description": "Softer.",
+    "photo": "https://example.com/bread.jpg",
+    "prepMinutes": 20,
+    "cookMinutes": 40,
+    "totalMinutes": 60,
+    "servings": 8,
+    "yieldText": "1 loaf",
+    "sourceUrl": "https://example.com/r",
+    "sourceName": "Example",
+    "ingredients": [
+     {
+      "raw": "1 1/2 cups flour",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     },
+     {
+      "raw": "1 cup milk",
+      "amount": {
+       "min": 1.5,
+       "max": 2
+      },
+      "unit": "CUP",
+      "unitText": "cups",
+      "name": "flour",
+      "note": "sifted",
+      "section": "Dough"
+     }
+    ],
+    "steps": [
+     {
+      "text": "Mix.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     },
+     {
+      "text": "Bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "simplifiedSteps": [
+     {
+      "text": "Mix and bake.",
+      "section": "Dough",
+      "ingredientRefs": [
+       0
+      ],
+      "detail": "until smooth",
+      "highlights": [
+       "smooth"
+      ]
+     }
+    ],
+    "tags": [
+     "bread",
+     "baking"
+    ],
+    "courses": [
+     "BREAKFAST",
+     "DINNER"
+    ],
+    "favorite": false,
+    "rating": null,
+    "notes": "",
+    "boxId": "my-box",
+    "cookedCount": 0,
+    "createdAt": 1764633600000,
+    "updatedAt": 1764633600001,
+    "ownerUid": "{uid}",
+    "ownerName": "Ann",
+    "sharedAt": 1764633600000,
+    "isDeleted": true,
+    "tidy": {
+     "cleanup": 1764633600000
+    },
+    "_ts": {
+     "title": 1764633601000,
+     "description": 1764633601000,
+     "photo": 1764633601000,
+     "prepMinutes": 1764633601000,
+     "cookMinutes": 1764633601000,
+     "totalMinutes": 1764633601000,
+     "servings": 1764633601000,
+     "yieldText": 1764633601000,
+     "sourceUrl": 1764633601000,
+     "sourceName": 1764633601000,
+     "ingredients": 1764633601000,
+     "steps": 1764633601000,
+     "simplifiedSteps": 1764633601000,
+     "tags": 1764633601000,
+     "courses": 1764633601000,
+     "favorite": 1764633601000,
+     "rating": 1764633601000,
+     "notes": 1764633601000,
+     "boxId": 1764633601000,
+     "cookedCount": 1764633601000,
+     "createdAt": 1764633601000,
+     "updatedAt": 1764633601000,
+     "ownerUid": 1764633601000,
+     "ownerName": 1764633601000,
+     "sharedAt": 1764633601000,
+     "isDeleted": 1764633603000,
+     "tidy": 1764633602000
+    }
+   }
+  }
+ ]
+}

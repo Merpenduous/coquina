@@ -8,8 +8,8 @@
 //   families/{fid}.advancedOff, which firestore.rules let only the owner change).
 import { doc, onSnapshot, updateDoc, writeBatch, arrayRemove, arrayUnion, deleteField, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db, newInviteCode, pushFields } from './firebase.js';
-import { changed } from './store.js';
-import { classShareFields } from './class_share.js';
+import { changed, state } from './store.js';
+import { canAddToClass, classShareFields, TEACHER_ONLY } from './class_share.js';
 
 const INVITE_MS = 30 * 24 * 60 * 60 * 1000; // core InviteCodes.EXPIRY_MILLIS
 
@@ -68,10 +68,18 @@ export async function removeClassMember(group, memberUid, me) {
 /** Shares recipes [list] of your own box into class [gid] (each under its own id, so sharing again updates the copy);
  *  [existing] the class's recipe docs by id (for their Tidy up flags). Returns how many were shared. */
 export async function shareToClass(gid, list, { ownerUid, ownerName, existing = new Map(), onProgress } = {}) {
+  // Only the class's teacher adds (Todd, 2026-12-02); firestore.rules refuse anyone else's new one too.
+  if (!canAddToClass(state.groups?.get(gid), ownerUid)) throw new Error(TEACHER_ONLY);
   let done = 0;
   for (const r of list) {
     const f = classShareFields(r, { ownerUid, ownerName, now: Date.now(), existingTidy: existing.get(r.id)?.tidy ?? null });
-    await pushFields(`groups/${gid}`, 'recipes', r.id, f);
+    try {
+      await pushFields(`groups/${gid}`, 'recipes', r.id, f);
+    } catch (e) {
+      // The teacher changed meanwhile (Designate owner): the server said no.
+      if (e?.code === 'permission-denied') throw new Error(TEACHER_ONLY);
+      throw e;
+    }
     done++;
     onProgress?.(done, list.length);
   }

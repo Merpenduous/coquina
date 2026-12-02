@@ -33,11 +33,13 @@ export const addHref = (key, way) => `#/add?to=${encodeURIComponent(key)}&from=$
  * @param o.waiting the family owner's "Waiting for approval (N)" (0 = not offered); [o.onWaiting] shows the list
  */
 export function addFab(key, o = {}) {
-  const { target } = resolveBox(key, boxesNow());
+  // A class the person doesn't teach resolves to My recipes, with why (Todd, 2026-12-02: only the teacher adds).
+  const { target, fallback } = resolveBox(key, boxesNow());
   const name = target ? target.label : 'My recipes';
   const open = async () => {
     const shared = target && target.kind !== 'me';
     const picked = await dialog(`Add to ${name}`, (close) => h('div.copy-to',
+      fallback ? h('p.note.warn', fallback) : null,
       h('div.pick-list.add-ways',
         [ADD_WAYS[0], ...snapWays(snapOn()), ...ADD_WAYS.slice(1)].map(([way, label, note]) => h('button.pick', { type: 'button', onclick: () => close(way) },
           h('strong', label), h('span.muted.small', note))),

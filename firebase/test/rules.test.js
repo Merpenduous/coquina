@@ -156,7 +156,9 @@ describe('firestore.rules', { skip }, () => {
     await seedTrain();
     await assertSucceeds(getDoc(doc(db('member'), G)));
     await assertFails(getDoc(doc(db('outsider'), G)));
-    await assertSucceeds(setDoc(doc(db('member'), `${G}/recipes/r1`), { title: 'Pie', ownerUid: 'member' }));
+    // Only the class's teacher (its owner) adds a recipe (Todd, 2026-12-02).
+    await assertFails(setDoc(doc(db('member'), `${G}/recipes/r1`), { title: 'Pie', ownerUid: 'member' }));
+    await assertSucceeds(setDoc(doc(db('org'), `${G}/recipes/r1`), { title: 'Pie', ownerUid: 'org' }));
     await assertFails(getDoc(doc(db('outsider'), `${G}/recipes/r1`)));
   });
 
