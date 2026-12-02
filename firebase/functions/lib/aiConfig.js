@@ -10,7 +10,7 @@
 // instance, so a change takes effect within about a minute.
 'use strict';
 
-const { MODEL_PRICES, AI_KINDS } = require('../config');
+const { MODEL_PRICES, AI_KINDS, AI_MODELS, ANTHROPIC } = require('../config');
 
 const PATH = 'config/ai';
 const TTL_MS = 60 * 1000;
@@ -47,9 +47,19 @@ async function aiSettings(db, now = Date.now()) {
   return settings;
 }
 
+/**
+ * The model a kind ACTUALLY runs on: config/ai's override ([settings] from aiSettings), else config.js AI_MODELS, else
+ * ANTHROPIC.model (Sonnet 5.5 since the AI economics review, 2026-12-02). Pure. What a kind costs in actions follows
+ * from it (lib/ledger.js actionCost), so flipping config/ai changes the model and the price together, with no deploy.
+ */
+function modelFor(kind, settings = null) {
+  const override = settings && settings.models ? settings.models[kind] : null;
+  return override || AI_MODELS[kind] || ANTHROPIC.model;
+}
+
 /** Tests only. */
 function resetCache() {
   cache = null;
 }
 
-module.exports = { PATH, TTL_MS, PAUSED_MESSAGE, settingsFrom, aiSettings, resetCache };
+module.exports = { PATH, TTL_MS, PAUSED_MESSAGE, settingsFrom, aiSettings, resetCache, modelFor };

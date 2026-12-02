@@ -117,6 +117,35 @@ describe('cost ledger (pure + fake Firestore)', () => {
     assert.equal(costLog.crosses(0, 5, 0), false);
   });
 
+  // AI economics review (Todd 2026-12-02): Adapt "not" answers are given back to the person but still paid for.
+  it('Adapt verdicts are counted by kind (calls and cost), and the report prints the "not" share with its 15% line', async () => {
+    const f = fakeDb();
+    const ask = (verdict, micros) => costLog.recordCost(f.db, f.FieldValue, { uid: 'u1', kind: 'adapt', source: 'paid', micros,
+      usages: [{ input_tokens: 1000, output_tokens: 1000 }], now: NOW, verdict });
+    for (let i = 0; i < 6; i++) await ask('adaptable', 30000);
+    await ask('partly', 30000);
+    await ask('not', 25000);
+    await ask('not', 25000);
+    await ask('surprise', 1000); // anything else is filed under 'none'
+    await costLog.recordCost(f.db, f.FieldValue, { uid: 'u1', kind: 'simplify', source: 'paid', micros: 9000, usages: [{}], now: NOW });
+    const m = f.total('aiCosts/2026-12');
+    assert.deepEqual(m.byKind.adapt.verdicts, { adaptable: 6, partly: 1, not: 2, none: 1 });
+    assert.deepEqual(m.byKind.adapt.verdictMicros, { adaptable: 180000, partly: 30000, not: 50000, none: 1000 });
+    assert.equal(m.byKind.adapt.calls, 10);
+    assert.equal(m.byKind.simplify.verdicts, undefined, 'only Adapt has verdicts');
+    assert.deepEqual(f.docs.get('aiCosts/2026-12/people/u1').byKind.adapt.verdicts, { adaptable: 6, partly: 1, not: 2, none: 1 });
+    const { adaptVerdicts, ADAPT_NOT_WARN } = require('../tools/ai-costs');
+    assert.equal(ADAPT_NOT_WARN, 0.15);
+    const line = adaptVerdicts(m.byKind.adapt);
+    assert.match(line, /10 answers: 6 adaptable, 1 partly, 2 not, 1 without a verdict/);
+    assert.match(line, /"Not" share: 20%\*\* \(\$0\.05 of model calls given back free\)/);
+    assert.match(line, /Above 15%/);
+    assert.match(adaptVerdicts({ verdicts: { adaptable: 9, not: 1 } }), /Under the 15% line/);
+    assert.equal(adaptVerdicts(undefined), null);
+    const md = render({ month: '2026-12', now: NOW, monthDoc: m, people: [], ceiling: {} });
+    assert.match(md, /## Adapt verdicts/);
+  });
+
   it('recordTts keeps the characters, for the month and the person', async () => {
     const f = fakeDb();
     await costLog.recordTts(f.db, f.FieldValue, { uid: 'u1', chars: 120, now: NOW });

@@ -148,7 +148,7 @@ describe('the $5 tester month (aiCosts people micros)', () => {
     assert.match(src, /tester: ledger\.isTesterOnly\(/);
     assert.match(src, /reason: 'limit', message: quota\.testerMessage\(now\)/);
     // The tester cap lives only in the paid (non-Plus) branch: the family branches never call it.
-    const plusBranches = src.slice(src.indexOf('if (plus && bulk)'), src.indexOf('let cost = isLabel ? 1 : ledger.actionCost(kind, payload)'));
+    const plusBranches = src.slice(src.indexOf('if (plus && bulk)'), src.indexOf("const isLabel = kind === 'label';"));
     assert.doesNotMatch(plusBranches, /tester/i);
   });
 });
