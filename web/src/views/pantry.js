@@ -33,6 +33,7 @@ export function renderPantry(main) {
           oninput: (e) => { ui.q = e.target.value; rerender(); },
         }),
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
+        items.length ? h('button.btn.ghost', { onclick: () => fixCategories(items) }, core.FixCategoriesWords.menu) : null,
         items.length ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
     !items.length || ui.starterOpen ? starterPanel(items) : null,
     items.length ? canMakePanel(items) : null,
@@ -142,6 +143,31 @@ function remove(item) {
   deleteDoc(uid(), 'pantry', item.id).then(() => toast(`Removed ${item.name}`, {
     action: 'Undo', onAction: () => pushFields(uid(), 'pantry', item.id, { isDeleted: false }),
   })).catch(() => toast("Couldn't remove it."));
+}
+
+/** "Fix categories" (Todd, 2026-12-01: "do that"): the app's proposal (auto-placed items the guesser now puts elsewhere,
+ *  never a hand-placed one), all ticked; Move saves each as the Edit dialog saves a category. Free, offline. */
+async function fixCategories(items) {
+  const W = core.FixCategoriesWords;
+  const moves = core.proposedCategoryMoves(items);
+  await dialog(moves.length ? W.title(moves.length) : W.menu, (close) => {
+    if (!moves.length) return h('div', h('p', W.none), h('div.row.end', h('button.btn', { onclick: () => close(false) }, 'Done')));
+    const boxes = moves.map((m) => [m, h('input', { type: 'checkbox', checked: true })]);
+    return h('form.form', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const picked = boxes.filter(([, cb]) => cb.checked).map(([m]) => m);
+        if (!picked.length) { close(false); return; }
+        try {
+          for (const m of picked) await pushFields(uid(), 'pantry', m.item.id, { category: m.to, updatedAt: Date.now() });
+          close(true);
+          toast(W.done(picked.length));
+        } catch { toast("Couldn't move them all. Check your connection."); }
+      },
+    },
+    boxes.map(([m, cb]) => h('label.check', cb, W.line(m))),
+    h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, W.cancel), h('button.btn', { type: 'submit' }, W.move)));
+  });
 }
 
 function categorySelect(value) {
