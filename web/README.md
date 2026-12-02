@@ -77,10 +77,7 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
   goes to Size, items go on the right shelf, and the same thing listed twice becomes one item with containers. A preview
   lists every change, ticked; untick any; Make N changes saves them through pushFields / deleteDoc (`src/pantry_cleanup.js`),
   with Undo. The brand list is the app's `KNOWN_BRANDS` (firebase/tools/lib/pantry-note-split.js keeps a checked copy).
-  While `coquina-core.ref` predates pantryCleanUp.ts (coquina-app#162), build.mjs puts an empty stand-in there
-  (`src/core_pending.js`, PENDING_CORE) and the page keeps the older Fix categories button; bump the ref to get Clean
-  up pantry, then drop the stand-in and fixCategories. `test/pantry_cleanup.test.js` runs the app's shared name cases
-  against the bundled core (skipped while the ref predates it).
+  `test/pantry_cleanup.test.js` runs the app's shared name cases against the bundled core.
 
 ## The data contract (do not drift from the app)
 Writes follow the phone's sync exactly (`coquina_flutter/lib/services/sync/firestore_field_sync.dart`): one

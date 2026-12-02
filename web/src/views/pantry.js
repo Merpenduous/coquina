@@ -51,10 +51,8 @@ export function renderPantry(main) {
         }),
         items.length ? sortSwitch(order) : null,
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
-        // Clean up pantry; Fix categories while the pinned core predates it (pantry_core.js hasCleanUp).
-        items.length ? (core.hasCleanUp
-          ? h('button.btn.ghost', { onclick: () => cleanUp(items) }, core.PantryCleanUpWords.menu)
-          : h('button.btn.ghost', { onclick: () => fixCategories(items) }, core.FixCategoriesWords.menu)) : null,
+        // Clean up pantry (it replaced Fix categories, as in the app).
+        items.length ? h('button.btn.ghost', { onclick: () => cleanUp(items) }, core.PantryCleanUpWords.menu) : null,
         items.length && starterOn ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
     !items.length && family ? familyEmpty() : null,
     starterOn && ((!items.length && !family) || ui.starterOpen) ? starterPanel(items) : null,
@@ -309,32 +307,6 @@ function remove(item) {
   deleteDoc(owner(), 'pantry', item.id).then(() => toast(`Removed ${item.name}`, {
     action: 'Undo', onAction: () => pushFields(owner(), 'pantry', item.id, { isDeleted: false }),
   })).catch(() => toast("Couldn't remove it."));
-}
-
-/** "Fix categories" (Todd, 2026-12-01: "do that"), kept only while coquina-core.ref predates Clean up pantry; remove
- *  it once the ref includes coquina-app#162. The app's proposal (auto-placed items the guesser now puts elsewhere,
- *  never a hand-placed one), all ticked; Move saves each as the Edit dialog saves a category. Free, offline. */
-async function fixCategories(items) {
-  const W = core.FixCategoriesWords;
-  const moves = core.proposedCategoryMoves(items);
-  await dialog(moves.length ? W.title(moves.length) : W.menu, (close) => {
-    if (!moves.length) return h('div', h('p', W.none), h('div.row.end', h('button.btn', { onclick: () => close(false) }, 'Done')));
-    const boxes = moves.map((m) => [m, h('input', { type: 'checkbox', checked: true })]);
-    return h('form.form', {
-      onsubmit: async (e) => {
-        e.preventDefault();
-        const picked = boxes.filter(([, cb]) => cb.checked).map(([m]) => m);
-        if (!picked.length) { close(false); return; }
-        try {
-          for (const m of picked) await pushFields(owner(), 'pantry', m.item.id, { category: m.to, updatedAt: Date.now() });
-          close(true);
-          toast(W.done(picked.length));
-        } catch { toast("Couldn't move them all. Check your connection."); }
-      },
-    },
-    boxes.map(([m, cb]) => h('label.check', cb, W.line(m))),
-    h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, W.cancel), h('button.btn', { type: 'submit' }, W.move)));
-  });
 }
 
 /** Clean up pantry (Todd 2026-12-02: "can you clean up my pantry and split out brand into the field"; it grew out of
