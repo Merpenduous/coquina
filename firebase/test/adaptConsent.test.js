@@ -93,7 +93,7 @@ describe('consents rules (the Adapt disclaimer record)', { skip }, () => {
       await setDoc(doc(ctx.firestore(), 'users/c-gus/entitlements/actions'), { bought: 75, used: 0, balance: 75 });
       await setDoc(doc(ctx.firestore(), 'config/familyAllowlist'), { uids: [], emails: [] });
     });
-    await assertSucceeds(setDoc(doc(f, 'users/c-gus/recipes/r1'), { title: 'Soup' }));
+    await assertSucceeds(setDoc(doc(f, 'users/c-gus/recipes/r1'), { title: 'Soup', _m: serverTimestamp() }));
     await assertFails(setDoc(doc(f, 'users/c-gus/entitlements/adaptPending'), { token: 'x', state: 'paid' }));
     await assertSucceeds(getDoc(doc(f, 'users/c-gus/entitlements/adaptPending')));
   });

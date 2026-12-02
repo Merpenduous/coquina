@@ -6,7 +6,7 @@ const { describe, it, before, after, beforeEach } = require('node:test');
 const {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, collection, getDocs, setLogLevel } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, collection, getDocs, setLogLevel, serverTimestamp } = require('firebase/firestore');
 
 // assertFails makes the SDK log every expected PERMISSION_DENIED; keep the output readable.
 setLogLevel('silent');
@@ -15,6 +15,10 @@ const { PROJECT_ID, RULES, firestoreEmulator } = require('./helpers');
 const skip = firestoreEmulator() ? false : 'Firestore emulator not running (use firebase emulators:exec)';
 
 const TODD = { email: 'todd@bluegrass.digital', email_verified: true };
+
+// SY-2 (2026-12-02): every write to a delta-synced collection stamps `_m` with the server's time, as the app and the
+// website do.
+const M = () => ({ _m: serverTimestamp() });
 
 describe('firestore.rules', { skip }, () => {
   let env;
@@ -40,15 +44,15 @@ describe('firestore.rules', { skip }, () => {
 
   it('sync gate: without a pack, sync writes are refused and reads stay open; a pack opens them', async () => {
     const f = env.authenticatedContext('freeuser').firestore();
-    await assertFails(setDoc(doc(f, 'users/freeuser/recipes/r1'), { title: 'Soup' }));
-    await assertFails(setDoc(doc(f, 'users/freeuser/plan/p1'), { title: 'Soup' }));
-    await assertFails(setDoc(doc(f, 'users/freeuser/grocery/g1'), { name: 'milk' }));
-    await assertFails(setDoc(doc(f, 'users/freeuser/pantry/x1'), { name: 'salt' }));
+    await assertFails(setDoc(doc(f, 'users/freeuser/recipes/r1'), { title: 'Soup', ...M() }));
+    await assertFails(setDoc(doc(f, 'users/freeuser/plan/p1'), { title: 'Soup', ...M() }));
+    await assertFails(setDoc(doc(f, 'users/freeuser/grocery/g1'), { name: 'milk', ...M() }));
+    await assertFails(setDoc(doc(f, 'users/freeuser/pantry/x1'), { name: 'salt', ...M() }));
     await assertSucceeds(getDoc(doc(f, 'users/freeuser/recipes/r1')));
-    await assertSucceeds(setDoc(doc(f, 'users/freeuser/cooks/c1'), { at: 1 }), 'other own data stays writable');
+    await assertSucceeds(setDoc(doc(f, 'users/freeuser/cooks/c1'), { recipeId: 'r1', cookedAt: 1 }), 'other own data stays writable');
     await env.withSecurityRulesDisabled((ctx) =>
       setDoc(doc(ctx.firestore(), 'users/freeuser/entitlements/actions'), { bought: 75, used: 0, balance: 75 }));
-    await assertSucceeds(setDoc(doc(f, 'users/freeuser/recipes/r1'), { title: 'Soup' }));
+    await assertSucceeds(setDoc(doc(f, 'users/freeuser/recipes/r1'), { title: 'Soup', ...M() }));
   });
 
   const db = (uid, token = {}) => env.authenticatedContext(uid, token).firestore();
@@ -57,37 +61,37 @@ describe('firestore.rules', { skip }, () => {
 
   // ---------------------------------------------------------------- own data
   it('a user reads and writes only their own data', async () => {
-    await assertSucceeds(setDoc(doc(db('alice'), 'users/alice/recipes/r1'), { title: 'Soup' }));
+    await assertSucceeds(setDoc(doc(db('alice'), 'users/alice/recipes/r1'), { title: 'Soup', ...M() }));
     await assertSucceeds(getDoc(doc(db('alice'), 'users/alice/recipes/r1')));
-    await assertSucceeds(setDoc(doc(db('alice'), 'users/alice'), { name: 'Alice' }));
+    await assertSucceeds(setDoc(doc(db('alice'), 'users/alice'), { termsVersion: 1, termsAcceptedAt: serverTimestamp() }, { merge: true }));
     await assertFails(getDoc(doc(db('bob'), 'users/alice/recipes/r1')));
-    await assertFails(setDoc(doc(db('bob'), 'users/alice/recipes/r2'), { title: 'Mine now' }));
+    await assertFails(setDoc(doc(db('bob'), 'users/alice/recipes/r2'), { title: 'Mine now', ...M() }));
     await assertFails(getDoc(doc(anon(), 'users/alice/recipes/r1')));
     await assertFails(getDocs(collection(db('bob'), 'users/alice/recipes')));
   });
 
-  // 0.2.4: pantry docs gain a numeric `fraction` beside the old `level` name. users/{uid}/** does not validate keys,
-  // so a new field is accepted and an old phone's level-only write still lands.
+  // 0.2.4: pantry docs gain a numeric `fraction` beside the old `level` name. new fields are
+  // accepted and an old phone's level-only write still lands. (SR-1, 2026-12-02: keys are now on an allowlist.)
   it('pantry: the 0.2.4 fraction field and old level-only writes are both accepted', async () => {
     const p = doc(db('alice'), 'users/alice/pantry/starter-paprika');
-    await assertSucceeds(setDoc(p, { name: 'Paprika', category: 'SPICES', level: 'HALF', fraction: 0.58, usesSinceRestock: 2, updatedAt: 1 }));
-    await assertSucceeds(updateDoc(p, { fraction: 0.5, level: 'HALF', updatedAt: 2 }));
-    await assertSucceeds(updateDoc(p, { level: 'LOW', updatedAt: 3 })); // 0.2.2/0.2.3 phone: level only
-    await assertSucceeds(setDoc(doc(db('alice'), 'users/alice/pantry/old'), { name: 'Salt', level: 'FULL' }));
-    await assertFails(updateDoc(doc(db('bob'), 'users/alice/pantry/starter-paprika'), { fraction: 0 }));
+    await assertSucceeds(setDoc(p, { name: 'Paprika', category: 'SPICES', level: 'HALF', fraction: 0.58, usesSinceRestock: 2, updatedAt: 1, ...M() }));
+    await assertSucceeds(updateDoc(p, { fraction: 0.5, level: 'HALF', updatedAt: 2, ...M() }));
+    await assertSucceeds(updateDoc(p, { level: 'LOW', updatedAt: 3, ...M() })); // 0.2.2/0.2.3 phone: level only
+    await assertSucceeds(setDoc(doc(db('alice'), 'users/alice/pantry/old'), { name: 'Salt', level: 'FULL', ...M() }));
+    await assertFails(updateDoc(doc(db('bob'), 'users/alice/pantry/starter-paprika'), { fraction: 0, ...M() }));
   });
 
-  // 0.2.5: plan entries gain a `course` (BREAKFAST/LUNCH/DINNER/SNACK). No key validation on users/{uid}/**, so no
-  // rules change: new writes with it and 0.2.4 writes without it both land.
+  // 0.2.5: plan entries gain a `course` (BREAKFAST/LUNCH/DINNER/SNACK). New writes with
+  // it and 0.2.4 writes without it both land.
   it('plan: the 0.2.5 course field and old course-less writes are both accepted', async () => {
     const p = doc(db('alice'), 'users/alice/plan/pl1');
-    const old = { epochDay: 20000, kind: 'RECIPE', title: 'Soup', recipeId: 'r1', servings: null, note: null, makesExtra: false };
+    const old = { epochDay: 20000, kind: 'RECIPE', title: 'Soup', recipeId: 'r1', servings: null, note: null, makesExtra: false, ...M() };
     await assertSucceeds(setDoc(p, { ...old, course: 'LUNCH' }));
-    await assertSucceeds(updateDoc(p, { course: 'SNACK' }));
-    await assertSucceeds(updateDoc(p, { title: 'Tomato soup' })); // 0.2.4 phone: never sends course
+    await assertSucceeds(updateDoc(p, { course: 'SNACK', ...M() }));
+    await assertSucceeds(updateDoc(p, { title: 'Tomato soup', ...M() })); // 0.2.4 phone: never sends course
     await assertSucceeds(setDoc(doc(db('alice'), 'users/alice/plan/old'), old));
     await assertSucceeds(setDoc(doc(db('alice'), 'users/alice/plan/n'), { ...old, course: null }));
-    await assertFails(updateDoc(doc(db('bob'), 'users/alice/plan/pl1'), { course: 'DINNER' }));
+    await assertFails(updateDoc(doc(db('bob'), 'users/alice/plan/pl1'), { course: 'DINNER', ...M() }));
   });
 
   it('entitlements are readable by the owner and writable by nobody', async () => {
