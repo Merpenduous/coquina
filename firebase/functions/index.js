@@ -1160,6 +1160,9 @@ const onFamilyRecipeWritten = onDocumentWritten({ document: 'families/{fid}/reci
   (event) => familyStamps.stampIfNeeded(event, FieldValue));
 const onFamilyWishWritten = onDocumentWritten({ document: 'families/{fid}/mealWishes/{id}', region: REGION },
   (event) => familyStamps.stampIfNeeded(event, FieldValue));
+// Sounds good on a Cooking Class recipe (Todd, 2026-12-02: "sounds good filter by people in family or group"): a
+// member's own thumbs up, kept in the group's vote copy so the others see who said it (groupVotes.js).
+const { groupSoundsGood } = groupVotes;
 
 // ------------------------------------------------------------- Photo thumbnails (Todd, 2026-12-02: ready for scale)
 // Every recipe, cook and family/friend box photo gets a 384 px and a 768 px WebP next to it (lib/photoThumbs.js), so
@@ -1219,7 +1222,7 @@ const tombstoneCleanup = onSchedule({ schedule: '45 3 * * *', timeZone: 'America
 
 module.exports = { setBoxMarks, boxMarks, krogerToken, aiRequest, getQuota, deleteAccount, joinGroup, inviteToGroup, familyRecipe, addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, createFamily, familyInvite, joinFamily, leaveFamily,
   familyStatus, switchFamily, setMemberAdvanced, familyInviteTo, inviteByEmail, transferGroupOwner, saveImportFormat, onIdeaCreated, moderateIdeas, cleanFeedbackImages,
-  stopBilling, onFamilyGroceryAdded, speak, onGroupVoteWritten, onFamilyRecipeWritten, onFamilyWishWritten, photoThumbnails, photoThumbnailsCleanup, clampFutureStamps, tombstoneCleanup };
+  stopBilling, onFamilyGroceryAdded, speak, onGroupVoteWritten, groupSoundsGood, onFamilyRecipeWritten, onFamilyWishWritten, photoThumbnails, photoThumbnailsCleanup, clampFutureStamps, tombstoneCleanup };
 if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;
 // Daily scale reminders (docs/SCALE.md): its own file, so the busy lines above stay untouched.
 module.exports.scaleWatch = require('./scaleWatch').scaleWatch;

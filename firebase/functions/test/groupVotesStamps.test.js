@@ -40,3 +40,26 @@ test('needsStamp: an unstamped or unchanged `_m` gets one; a writer\'s own stamp
   assert.equal(S.needsStamp({ title: 'x' }, { _m: ts(2), title: 'x' }), false, "the trigger's first stamp");
   assert.equal(S.needsStamp({ _m: ts(1) }, null), false, 'deleted');
 });
+
+// Sounds good on group recipes (Todd, 2026-12-02: "sounds good filter by people in family or group").
+test('soundsGoodRequest: a group, a recipe and on/off', () => {
+  assert.deepEqual(V.soundsGoodRequest({ groupId: 'g1', recipeId: 'r-1', on: true }), { groupId: 'g1', recipeId: 'r-1', on: true });
+  assert.ok(V.soundsGoodRequest({ groupId: 'g/1', recipeId: 'r', on: true }).error);
+  assert.ok(V.soundsGoodRequest({ groupId: 'g1', recipeId: '', on: true }).error);
+  assert.ok(V.soundsGoodRequest({ groupId: 'g1', recipeId: 'r', on: 'yes' }).error);
+  assert.ok(V.soundsGoodRequest(null).error);
+});
+
+test('staleSoundsGood: marks of people no longer in the group', () => {
+  const bucket = { votes: {}, soundsGood: { r1: { a: 1, gone: 2 }, r2: { gone: 3 }, r3: null } };
+  assert.deepEqual(V.staleSoundsGood(bucket, ['a', 'b']), [['r1', 'gone'], ['r2', 'gone']]);
+  assert.deepEqual(V.staleSoundsGood(null, ['a']), []);
+  assert.deepEqual(V.staleSoundsGood({ votes: {} }, ['a']), []);
+});
+
+test('soundsGoodPatch: sets or clears one mark (no cap), clears stale ones, leaves votes alone', () => {
+  const FV = { delete: () => 'DEL', serverTimestamp: () => 'NOW' };
+  assert.deepEqual(V.soundsGoodPatch('r1', 'a', 5, [['r2', 'gone']], FV), { soundsGood: { r1: { a: 5 }, r2: { gone: 'DEL' } }, at: 'NOW' });
+  assert.deepEqual(V.soundsGoodPatch('r1', 'a', null, [], FV), { soundsGood: { r1: { a: 'DEL' } }, at: 'NOW' });
+  assert.ok(!('votes' in V.soundsGoodPatch('r1', 'a', 5, [], FV)));
+});
