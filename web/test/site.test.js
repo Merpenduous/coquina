@@ -77,6 +77,18 @@ test('the home page is also the app shell: the app loads from a template only bo
   assert.throws(() => appShell('<html><head></head><body></body></html>'), /app script/);
 });
 
+test('Impact.com site verification: its meta tag is first in the home page <head> (raw HTML, no JavaScript), and on every page', () => {
+  const tag = '<meta name="impact-site-verification" value="e4f7bf3f-2882-4676-9ec5-56aff5219215">';
+  assert.equal(SITE.impactSiteVerification, 'e4f7bf3f-2882-4676-9ec5-56aff5219215');
+  const home = read('index.html');
+  // Impact asks for it at the top of <head>, before any other <meta> tag; outside the app's <template>.
+  assert.ok(home.startsWith(`<!DOCTYPE html>\n<html lang="en">\n<head>\n${tag}\n<meta charset="utf-8">`), 'home: first in <head>');
+  assert.equal(home.split(tag).length - 1, 1, 'home: once');
+  assert.ok(home.indexOf(tag) < home.indexOf('<template id="app-head">'), 'home: not inside the app template');
+  assert.ok(Buffer.byteLength(home.slice(0, home.indexOf('<meta charset="utf-8">'))) < 1024, 'charset still in the first 1024 bytes');
+  for (const f of htmlFiles) assert.ok(readFileSync(f, 'utf8').includes(`<head>\n${tag}\n`), `${servedAt(f)}: tag`);
+});
+
 test('at least ten original articles and recipes; recipes carry schema.org Recipe data', () => {
   assert.ok(RECIPES.length + NOTES.length >= 10);
   assert.equal(new Set([...RECIPES, ...NOTES].map((x) => x.slug)).size, RECIPES.length + NOTES.length);

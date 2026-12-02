@@ -16,6 +16,11 @@ export const SITE = Object.freeze({
   appsListed: false,
   // Open the web app at its home (its own router picks the box; the boot script starts it for any "#/" address).
   appHref: '/#/',
+  // Impact.com (affiliate network) site verification, 2026-12-02: a public token, not a secret. Impact asks for its meta
+  // tag in the home page's <head>, at the top, before any other <meta> tag, in exactly the form its dashboard gives
+  // (attribute "value", not "content"). layout.js puts it first in every page's <head>, so it is in the raw HTML a
+  // crawler gets without JavaScript. Empty = no tag.
+  impactSiteVerification: 'e4f7bf3f-2882-4676-9ec5-56aff5219215',
 });
 
 // Affiliate programs (none live yet). A program's links appear only once Todd has been approved AND turned it on here;
