@@ -153,10 +153,9 @@ export function pantrySortKey(name) {
   return folded.replace(/^the\s+/, '');
 }
 
-/** Every item (that matches the search, as pantryView's) in one A-Z list by product name. */
+/** Every item (that matches the search: name or brand, 2026-12-01) in one A-Z list by product name. */
 export function pantryAZ(pantry, query) {
-  const needle = String(query || '').trim().toLowerCase();
-  const visible = needle === '' ? pantry : pantry.filter((p) => p.name.toLowerCase().includes(needle));
+  const visible = pantry.filter((p) => pantryMatches(p, query));
   return visible
     .map((p) => [pantrySortKey(p.name), p])
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1].name < b[1].name ? -1 : a[1].name > b[1].name ? 1 : 0))
@@ -176,4 +175,58 @@ export function brandLine(note) {
   const m = packRx.exec(parts[0]);
   if (!m) return parts.join(' · ');
   return [...parts.slice(1), `${m[1]} ${m[2].trim()}`].join(' · ');
+}
+
+// Brand, size and note as their own fields (Todd 2026-12-01: "Store it properly", "have a field for quantity and another
+// for note"). The phone's coquina-app packages/core/src/pantry/brand.ts (coquina-app#150); written out here so node
+// --test can check them. Optional synced fields `brand` and `quantity` (the size of one package, "8 oz"); `note` is the
+// person's own words. Older docs have neither until the one-time move (the phone's, or firebase/tools/
+// migrate-brand-field.js) splits their notes.
+
+/** Search: the name or the brand holds the words typed (case ignored). */
+export function pantryMatches(p, query) {
+  const needle = String(query || '').trim().toLowerCase();
+  if (!needle) return true;
+  return String(p.name || '').toLowerCase().includes(needle) || (p.brand != null && String(p.brand).toLowerCase().includes(needle));
+}
+
+export const NO_BRAND = 'No brand';
+
+/** The Brand sort: one group per brand, A-Z by brand (case and a leading "the" ignored), items A-Z inside; items
+ * without a brand last, under "No brand". Only items matching query (name or brand). [[brand, items], ...]. */
+export function pantryByBrand(pantry, query) {
+  const groups = new Map();
+  const none = [];
+  for (const p of pantry) {
+    if (!pantryMatches(p, query)) continue;
+    const b = typeof p.brand === 'string' ? p.brand.trim() : '';
+    if (!b) { none.push(p); continue; }
+    const k = pantrySortKey(b);
+    if (!groups.has(k)) groups.set(k, [b, []]);
+    groups.get(k)[1].push(p);
+  }
+  const byName = (list) => pantryAZ(list, '');
+  const out = [...groups.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([, [label, list]]) => [label, byName(list)]);
+  if (none.length) out.push([NO_BRAND, byName(none)]);
+  return out;
+}
+
+/** The card's second line: "Brand · Size" from the fields; an item the move hasn't reached shows its note as before
+ * (brandLine). The note itself is in the pencil dialog. */
+export function detailLine(p) {
+  const fromFields = [p.brand, p.quantity].map((s) => String(s ?? '').trim()).filter(Boolean);
+  if (fromFields.length) return fromFields.join(' · ');
+  return brandLine(p.note);
+}
+
+/** A grocery line's small line under the name: "Brand · note". */
+export function groceryDetailLine(g) {
+  return [g.brand, g.note].map((s) => String(s ?? '').trim()).filter(Boolean).join(' · ');
+}
+
+/** A synced brand / quantity / note, read leniently: a non-blank string, trimmed, or null. */
+export function textField(v) {
+  if (typeof v !== 'string') return null;
+  const t = v.replace(/\s+/g, ' ').trim();
+  return t || null;
 }

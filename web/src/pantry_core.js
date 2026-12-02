@@ -6,10 +6,11 @@ import { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, proposedCatego
 import { SpiceStarter, rackExtras } from '@coquina/core-src/pantry/logic';
 import { WhatCanIMake } from '@coquina/core-src/pantry/whatCanIMake';
 import { pantryItem, topFraction, levelOfFraction } from '@coquina/core-src/model/models';
-import { reconcileContainers } from './pantry_containers.js';
+import { PantryPackage } from '@coquina/core-src/pantry/package';
+import { reconcileContainers, textField } from './pantry_containers.js';
 
 export * from './pantry_containers.js';
-export { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, proposedCategoryMoves, FixCategoriesWords, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
+export { PantryPackage, pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, proposedCategoryMoves, FixCategoriesWords, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
 
 // The five-bar gauge, the same as the app's (coquina-app models.ts pantryBars / barsFraction and pantryScreen.ts
 // PANTRY_AMOUNTS). Written out here because coquina-core.ref predates them; use the core's once the ref moves past.
@@ -56,12 +57,15 @@ function reconcileCount(count, level) {
 
 /** A synced pantry doc as the app's PantryItem (missing fields take the app's defaults), with its count (null = bars). */
 export function asPantryItem(d) {
-  const p = pantryItem(d.id, String(d.name || ''), {
+  // brand and quantity (2026-12-01) are read here: the pinned core's pantryItem doesn't know them yet.
+  const extra = { brand: textField(d.brand), quantity: textField(d.quantity) };
+  const p0 = pantryItem(d.id, String(d.name || ''), {
     category: d.category || 'OTHER', level: d.level || 'FULL', note: d.note ?? null,
     usesSinceRestock: Number.isInteger(d.usesSinceRestock) ? d.usesSinceRestock : 0,
     updatedAt: Number(d.updatedAt) || 0,
     fraction: typeof d.fraction === 'number' ? d.fraction : undefined,
   });
+  const p = { ...p0, ...extra };
   if (typeof d.count !== 'number') {
     // As the app's reconciled(): a fraction outside its level's bucket loses to the level (as pantryBars reads it), then
     // any containers follow (an older phone's change goes into them).
@@ -84,10 +88,14 @@ function containersOf(v) {
  *  isDeleted. Written out here rather than through pantryItemToJson, whose fraction is a KDouble wrapper for exact
  *  kotlinx text, not a plain number Firestore can store. */
 export function newPantryFields(p) {
-  return {
+  const f = {
     name: p.name, category: p.category, level: p.level, note: p.note, usesSinceRestock: p.usesSinceRestock,
     updatedAt: p.updatedAt, fraction: p.fraction, isDeleted: false,
   };
+  // Written only when set, as the phone's pantryItemToJson (2026-12-01).
+  if (p.brand) f.brand = p.brand;
+  if (p.quantity) f.quantity = p.quantity;
+  return f;
 }
 
 /** A new pantry item from the Add form (category guessed the app's way when none is picked), with that many bars. */

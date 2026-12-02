@@ -23,11 +23,16 @@ export function renderPantry(main) {
     return;
   }
   const items = [...state.pantry.values()].filter((d) => d.name).map(core.asPantryItem);
-  const az = sortOrder() === 'az';
-  const view = core.pantryView(items, ui.q);
-  const azList = az ? core.pantryAZ(items, ui.q) : null;
-  sel.setOrder(az ? azList.map((i) => i.id) : view.groups.flatMap(([, list]) => list.map((i) => i.id)));
-  const nothing = az ? !azList.length : !view.groups.length;
+  const order = sortOrder();
+  const az = order === 'az';
+  const byBrand = order === 'brand';
+  // Search matches the brand too (2026-12-01): filtered here, since the pinned core's pantryView matches names only.
+  const shown = items.filter((p) => core.pantryMatches(p, ui.q));
+  const view = core.pantryView(shown, '');
+  const azList = az ? core.pantryAZ(shown, '') : null;
+  const brandGroups = byBrand ? core.pantryByBrand(shown, '') : null;
+  sel.setOrder(az ? azList.map((i) => i.id) : byBrand ? brandGroups.flatMap(([, list]) => list.map((i) => i.id)) : view.groups.flatMap(([, list]) => list.map((i) => i.id)));
+  const nothing = az ? !azList.length : byBrand ? !brandGroups.length : !view.groups.length;
 
   add(main, h('div.pantry-page',
     // Todd (2026-12-01): no page title and no explainer line; the highlighted nav says where you are.
@@ -37,7 +42,7 @@ export function renderPantry(main) {
           type: 'search', placeholder: 'Search your pantry', value: ui.q, 'aria-label': 'Search your pantry', 'data-keep': 'pantry-q',
           oninput: (e) => { ui.q = e.target.value; rerender(); },
         }),
-        items.length ? sortSwitch(az) : null,
+        items.length ? sortSwitch(order) : null,
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
         items.length ? h('button.btn.ghost', { onclick: () => fixCategories(items) }, core.FixCategoriesWords.menu) : null,
         items.length ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
@@ -49,7 +54,10 @@ export function renderPantry(main) {
       ? h('div.empty', 'Nothing in your pantry matches that.')
       : az
         ? h('ul.pantry-grid', { 'aria-label': 'Your pantry, A to Z' }, azList.map(card))
-        : view.groups.map(([cat, list]) => dropTarget(h('section.pantry-group',
+        // Todd (2026-12-01, "filter/sort by brand"): a heading per brand, "No brand" last.
+        : byBrand
+          ? brandGroups.map(([brand, list]) => h('section.pantry-group', h('h2', brand), h('ul.pantry-grid', list.map(card))))
+          : view.groups.map(([cat, list]) => dropTarget(h('section.pantry-group',
           h('h2', label(core.PANTRY_CATEGORY_LABELS, cat)),
           h('ul.pantry-grid', list.map(card))), sel, (ids) => moveTo(items.filter((i) => ids.includes(i.id)), cat)))) : null));
 }
@@ -60,7 +68,7 @@ const SORT_KEY = 'coquina.pantrySort';
 function sortOrder() {
   try {
     const v = localStorage.getItem(SORT_KEY);
-    if (v) return v === 'az' ? 'az' : 'category';
+    if (v) return v === 'az' || v === 'brand' ? v : 'category';
   } catch { /* blocked storage: this visit's choice */ }
   return ui.sort ?? 'category';
 }
@@ -69,9 +77,12 @@ function setSortOrder(v) {
   ui.sort = v;
   rerender();
 }
-function sortSwitch(az) {
-  const chip = (v, text, on) => h('button.chip', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', onclick: () => { if (!on) setSortOrder(v); } }, text);
-  return h('span.chips.small.pantry-sort', { role: 'group', 'aria-label': 'Sort the pantry' }, chip('category', 'By category', !az), chip('az', 'A–Z', az));
+function sortSwitch(order) {
+  const chip = (v, text) => {
+    const on = order === v;
+    return h('button.chip', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', onclick: () => { if (!on) setSortOrder(v); } }, text);
+  };
+  return h('span.chips.small.pantry-sort', { role: 'group', 'aria-label': 'Sort the pantry' }, chip('category', 'By category'), chip('az', 'A–Z'), chip('brand', 'Brand'));
 }
 
 const rerender = () => dispatchEvent(new HashChangeEvent('hashchange'));
@@ -177,7 +188,8 @@ function moveTo(list, cat) {
 /** Todd (2026-12-01): "make the product go all the way across the card, and then do brand smaller below it", and
  * "Changing the method should be by hitting the pencil". */
 function card(item) {
-  const brand = core.brandLine(item.note);
+  // "Brand · Size" from their own fields (2026-12-01); an item not moved yet shows its note's line as before.
+  const brand = core.detailLine(item);
   const low = item.level === 'LOW' || item.level === 'OUT';
   return selectable(h('li.pantry-card', { class: item.level === 'OUT' ? 'out' : '' },
     h('div.pc-head',
@@ -191,7 +203,7 @@ function card(item) {
 function toGrocery(item) {
   let max = 0;
   for (const g of state.grocery.values()) if (Number.isInteger(g.sortOrder) && g.sortOrder > max) max = g.sortOrder;
-  createDoc(space(), 'grocery', newGroceryFields({ name: item.name, sortOrder: max + 1 }))
+  createDoc(space(), 'grocery', newGroceryFields({ name: item.name, sortOrder: max + 1, brand: item.brand }))
     .then(() => toast(`Added ${item.name} to the grocery list`))
     .catch(() => toast("Couldn't add it. Check your connection."));
 }
@@ -257,13 +269,20 @@ async function addDialog() {
   });
 }
 
-/** The pencil: how it's tracked (Bars / Cans-boxes), rename, category, size, the containers (add another, used up) and
- * delete. Container buttons act at once and close the dialog; Save keeps the rest. */
+/** The pencil: how it's tracked (Bars / Cans-boxes), rename, category, brand, size, note, the containers (add another,
+ * used up) and delete. Container buttons act at once and close the dialog; Save keeps the rest. Todd (2026-12-01): "have
+ * a field for quantity and another for note": Brand, Size and Note are separate boxes. An item whose size is still at
+ * the start of its note shows it in Size (and the note without it); Save then moves it. */
 async function editDialog(item) {
+  const P = core.PantryPackage;
+  const oldSize = item.quantity ?? P.inNote(item.note)?.amountText ?? '';
+  const oldNote = item.quantity ? (item.note || '') : (P.noteWithout(item.note) || '');
   await dialog(`Edit ${item.name}`, (close) => {
     const name = h('input', { value: item.name, maxlength: 100, 'aria-label': 'Name' });
     const cat = categorySelect(item.category);
-    const note = h('input', { value: item.note || '', maxlength: 200, 'aria-label': 'Size or note', placeholder: 'e.g. 16 oz jar' });
+    const brand = h('input', { value: item.brand || '', maxlength: 60, 'aria-label': 'Brand', placeholder: "e.g. Lawry's" });
+    const size = h('input', { value: oldSize, maxlength: 30, 'aria-label': 'Size', placeholder: 'e.g. 16 oz' });
+    const note = h('input', { value: oldNote, maxlength: 200, 'aria-label': 'Note', placeholder: 'Anything else' });
     const counted = item.count !== null;
     const method = (value, text, on) => h('label.chip.method', { class: on ? 'on' : '' },
       h('input', { type: 'radio', name: 'pantry-method', value, checked: on ? true : null,
@@ -287,16 +306,23 @@ async function editDialog(item) {
         e.preventDefault();
         const n = name.value.trim();
         if (!n) { name.focus(); return; }
+        // The size is what cooking takes from ("500 g", "16 oz"); anything else can't be read, so it goes in the note.
+        const s = size.value.trim();
+        const pack = s ? P.typed(s) : null;
+        if (s && !pack) { toast('Size: like 500 g, 1 l or 16 oz.'); size.focus(); return; }
+        const quantity = !s ? null : s === oldSize ? s : pack.amountText;
         const wantCans = methods.querySelector('input:checked')?.value === 'cans';
         try {
-          await pushFields(uid(), 'pantry', item.id, { name: n, category: cat.value, note: note.value.trim() || null, updatedAt: Date.now() });
+          await pushFields(uid(), 'pantry', item.id, {
+            name: n, category: cat.value, brand: brand.value.replace(/\s+/g, ' ').trim() || null, quantity, note: note.value.trim() || null, updatedAt: Date.now(),
+          });
           if (wantCans !== counted) setCounted(item, wantCans);
           close(true);
         } catch { toast("Couldn't save it. Check your connection."); }
       },
     },
     h('div', h('span.muted.small', "How it's tracked"), methods),
-    h('label', 'Name', name), h('label', 'Category', cat), h('label', 'Size or note', note),
+    h('label', 'Name', name), h('label', 'Category', cat), h('div.row.wrap', h('label', 'Brand', brand), h('label', 'Size', size)), h('label', 'Note', note),
     containers,
     h('div.row.between',
       h('button.btn.ghost.danger', { type: 'button', onclick: () => { close(false); remove(item); } }, 'Delete'),

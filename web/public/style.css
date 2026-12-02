@@ -263,6 +263,8 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .gname { font-weight: 700; }
 .gamt { font-weight: 400; color: var(--muted); }
 .gfrom { color: var(--muted); font-size: 13px; text-align: right; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Todd 2026-12-01: the brand (and note) small under the item name. */
+.gbrand { display: block; color: var(--muted); font-size: 12px; font-weight: normal; }
 .gitem.done .gname { text-decoration: line-through; color: var(--muted); }
 select.small { min-height: 32px; padding: 3px 8px; font-size: 13px; }
 

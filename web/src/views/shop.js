@@ -9,7 +9,7 @@
 import { h, clear, toast, dialog } from '../dom.js';
 import { call } from '../firebase.js';
 import { uid } from '../store.js';
-import { KrogerMatch, SITES, StepShop, krogerAuthorizeUrl, newWebState, productFromJson, productLine, searchQuery, searchUrl } from '../shopping.js';
+import { KrogerMatch, SITES, StepShop, krogerAuthorizeUrl, krogerTerm, newWebState, productFromJson, productLine, searchQuery, searchUrl } from '../shopping.js';
 
 // ---------- Kroger ----------
 
@@ -71,7 +71,7 @@ export async function krogerCart(items) {
     const body = h('div.kroger');
 
     const guess = async (l) => {
-      const term = KrogerMatch.searchTerm(l.item.name) || searchQuery(l.item);
+      const term = krogerTerm(l.item);
       l.failed = null;
       try {
         const r = await kroger('search', { term, locationId: status.store?.locationId || '' });
@@ -135,7 +135,7 @@ export async function krogerCart(items) {
     };
 
     const swap = async (l) => {
-      const p = await searchDialog(KrogerMatch.searchTerm(l.item.name) || searchQuery(l.item));
+      const p = await searchDialog(krogerTerm(l.item));
       if (p) { l.product = p; l.removed = false; draw(); }
     };
 
