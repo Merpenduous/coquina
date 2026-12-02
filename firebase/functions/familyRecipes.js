@@ -62,7 +62,8 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { HttpsError } = require('firebase-functions/v2/https');
+const { onCall } = require('./lib/appCheck'); // App Check monitor in front of every callable
 const { getFirestore } = require('firebase-admin/firestore');
 const { REGION, AI_ENFORCE_APP_CHECK, WEB_ORIGINS } = require('./config');
 const boxIndex = require('./lib/boxIndex');

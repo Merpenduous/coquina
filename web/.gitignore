@@ -3,6 +3,7 @@ dist/
 .wrangler/
 config/*
 !config/firebase-web.json
+!config/firebase-web.staging.json
 *.log
 emulator/*.rules
 emulator/*.log

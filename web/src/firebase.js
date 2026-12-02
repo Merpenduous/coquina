@@ -14,6 +14,7 @@ import {
 import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, writeCursor } from './delta.js';
 import { getStorage, connectStorageEmulator, ref as storageRef, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } from 'firebase/app-check';
 import { stampedWrite, newId, isLive, withCopyAt } from './model.js';
 import { SyncClock, feedClock, modifiedMillis } from './sync_clock.js';
 import { votesFrom } from './family_box.js';
@@ -29,6 +30,29 @@ export const appleEnabled = !!CONFIG.appleEnabled;
 export const familyEnabled = !!CONFIG.familyEnabled;
 
 const app = initializeApp(CONFIG.firebase);
+
+/**
+ * App Check (2026-12-02): only when the build has a reCAPTCHA site key (build.mjs, "appCheckSiteKey"); never in the
+ * emulator build. Started before Auth, Firestore, Storage and Functions so their first requests can carry a token.
+ * The server only LOGS requests without one for now (firebase/functions/lib/appCheck.js), so a browser where reCAPTCHA
+ * fails (blocked script, quota) keeps working. A failure here never stops the site.
+ */
+export const appCheckOn = startAppCheck(CONFIG.appCheck);
+function startAppCheck(ac) {
+  if (isEmulator || !ac || !ac.siteKey) return false;
+  try {
+    // A local build against a real project (COQUINA_APPCHECK_DEBUG=1): the SDK prints a debug token to register in the
+    // Firebase console (App Check > Apps > web app > Manage debug tokens). Never in a deployed build.
+    if (ac.debug) globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    const provider = ac.provider === 'v3' ? new ReCaptchaV3Provider(ac.siteKey) : new ReCaptchaEnterpriseProvider(ac.siteKey);
+    initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+    return true;
+  } catch (e) {
+    console.warn('App Check did not start', e);
+    return false;
+  }
+}
+
 export const auth = getAuth(app);
 let cache;
 // Delta reads (delta.js) draw the page from this cache, so it must keep every document: no size limit, no clean-up.
@@ -56,8 +80,8 @@ if (isEmulator) {
 }
 
 /**
- * The app's own deleteAccount callable (functions/index.js): deletes the caller's cloud data and sign-in. It needs a
- * server without App Check enforcement on that function, because the web has no App Check.
+ * The app's own deleteAccount callable (functions/index.js): deletes the caller's cloud data and sign-in. Before App
+ * Check is enforced on it (config.js APP_CHECK), the website must be sending tokens (a site key in its build).
  */
 export async function deleteAccountNow() {
   const res = await httpsCallable(functions, 'deleteAccount', { timeout: 300000 })({});

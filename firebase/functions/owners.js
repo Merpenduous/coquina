@@ -23,7 +23,8 @@
 //   permission-denied (you're not the owner), failed-precondition (they're already the owner, or it's yourself)
 'use strict';
 
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { HttpsError } = require('firebase-functions/v2/https');
+const { onCall } = require('./lib/appCheck');
 const { getFirestore, FieldValue, FieldPath } = require('firebase-admin/firestore');
 const { REGION, AI_ENFORCE_APP_CHECK, WEB_ORIGINS } = require('./config');
 const { familyOwner, isFriends, advancedOffUids } = require('./families');

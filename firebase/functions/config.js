@@ -227,8 +227,11 @@ const ADAPT_PENDING_HOURS = 24;
 const REGION = 'us-central1';
 
 /** Todd, 2026-11-27 17:40Z: the web app's origins, allowed on the family callables and deleteAccount. Todd, 2026-12-02 ("AI
- * features should come to the website"): aiRequest too, so the website's recipe page runs the same advanced features. */
-const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.web.app'];
+ * features should come to the website"): aiRequest too, so the website's recipe page runs the same advanced features.
+ * A staging deploy adds its own site from functions/.env.staging (COQUINA_EXTRA_WEB_ORIGINS, comma-separated; the
+ * Firebase CLI loads that file only for `--project staging`, docs/STAGING.md). Production never sets it. */
+const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.web.app',
+  ...String(process.env.COQUINA_EXTRA_WEB_ORIGINS || '').split(',').map((o) => o.trim()).filter((o) => /^https:\/\/[^/\s]+$/.test(o))];
 
 /**
  * Kill switch for the real model. false = every aiRequest gets the canned stub answer ("stub": true) and the app
@@ -240,7 +243,20 @@ const AI_ENABLED = true;
 // App Check on every callable (all of them read this flag). Monitor mode during rollout; see docs/SCALE.md.
 // Enforce after App Check metrics are clean. Until then, sign-in and AI_LIMITS are the protection:
 // raising those limits or opening the app to the public is the time to revisit this.
+// Keep this false: refusing is now done by APP_CHECK below (lib/appCheck.js), which logs every request it would refuse
+// first. Turning this on would make firebase-functions refuse before anything is logged.
 const AI_ENFORCE_APP_CHECK = false;
+
+/**
+ * App Check on every callable (2026-12-02, "prepare for 500,000 users"; lib/appCheck.js). THE switch for callables.
+ *   mode: 'monitor'  log requests with a missing or invalid App Check token (marker `coquina.appcheck`), refuse nothing
+ *   mode: 'enforce'  refuse them on every callable ('unauthenticated')
+ *   enforce: [...]   callable names to refuse on while mode is still 'monitor', e.g. ['aiRequest'] first
+ * Flip only after the metric shows the current app and website send valid tokens (docs/SCALE.md, App Check). Todd's
+ * GrapheneOS phone can pass Play Integrity only while the console's device-integrity requirement stays off (and only
+ * with sandboxed Google Play and a Play-installed app): confirm his own calls stop showing in the metric first.
+ */
+const APP_CHECK = Object.freeze({ mode: 'monitor', enforce: Object.freeze([]) });
 
 /**
  * Claude via Anthropic Workload Identity Federation: NO API key anywhere. The deployed function asks the Google
@@ -280,3 +296,4 @@ const AI_FUNCTION_TIMEOUT_SECONDS = 180;
 const REVENUECAT_WEBHOOK_ENABLED = true; // 2026-11-27 02:35Z: secret set (Secret Manager v1), webhook deployed
 
 module.exports = { AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, PACK_REVENUE, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
+module.exports.APP_CHECK = APP_CHECK; // App Check switch (lib/appCheck.js), on its own line

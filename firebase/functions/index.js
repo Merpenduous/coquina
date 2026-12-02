@@ -10,9 +10,12 @@
 // All need a signed-in user. App Check is NOT enforced on any callable (AI_ENFORCE_APP_CHECK = false in config.js,
 // reused by every callable): Todd's GrapheneOS phone never passes Play Integrity and the website has no App Check.
 // Sign-in, the per-account and app-wide spend caps, and the rules are the protection.
+// Since 2026-12-02 every callable is made with lib/appCheck.js's onCall, which logs requests without a valid App Check
+// token (MONITOR mode, marker `coquina.appcheck`) and can refuse them later by one switch (config.js APP_CHECK).
 'use strict';
 
-const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onCall } = require('./lib/appCheck'); // App Check monitor in front of every callable (lib/appCheck.js)
 const { defineSecret } = require('firebase-functions/params');
 const { initializeApp, getApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');

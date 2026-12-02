@@ -16,7 +16,8 @@
 //   resource-exhausted   the group or family is full, or MAX_SENDS_PER_DAY reached (counted for every email asked about)
 'use strict';
 
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { HttpsError } = require('firebase-functions/v2/https');
+const { onCall } = require('./lib/appCheck'); // App Check monitor in front of every callable
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { REGION, AI_ENFORCE_APP_CHECK, WEB_ORIGINS } = require('./config');
 const groups = require('./groups');

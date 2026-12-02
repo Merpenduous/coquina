@@ -176,3 +176,10 @@ Google side (Workload Identity Federation, no JSON keys):
 
 ## Local fallback (no GitHub at all)
 The PC commands still work: `firebase\tools\with-deployer.ps1 firebase deploy ...`, and `npm run deploy` in `web\`.
+
+## Staging (2026-12-02)
+`deploy-staging.yml` runs on a push to the `staging` branch (`git push origin main:staging`) or Run workflow: CI, then
+everything (functions, Firestore rules + indexes, Storage rules, hosting, the `coquina-web-staging` Worker) to the
+**staging** project named by the alias `staging` in `.firebaserc`, never production. Its jobs run in Environment
+**staging** with their own WIF provider and deployer; it refuses to run until the one-time setup in
+[STAGING.md](STAGING.md) is done.
