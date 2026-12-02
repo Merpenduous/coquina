@@ -12,7 +12,8 @@
 // single-recipe tools set none (only Tidy up's runs do).
 import { h, toast, dialog } from '../dom.js';
 import { state, uid } from '../store.js';
-import { pushFields, callWithin, agreementsRemote, consentRemote } from '../firebase.js';
+import { pushFields, callWithin, agreementsRemote, consentRemote, webBuild } from '../firebase.js';
+import { webVersionText } from '../feedback.js';
 import { reportDialog, SafetyText } from '../safety.js';
 import { ContentReports } from '@coquina/core-src/safety/safety';
 import {
@@ -36,6 +37,7 @@ export function webAi() {
     consentRemote,
     askConsent: askAiConsent,
     onOutOfActions,
+    version: webVersionText(webBuild),
   });
   return web;
 }
@@ -53,6 +55,7 @@ export function webAiEverything() {
     consentRemote,
     askConsent: askAiConsent,
     onOutOfActions,
+    version: webVersionText(webBuild),
     bulk: 'everything',
   });
   return everything;
