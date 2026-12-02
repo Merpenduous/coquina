@@ -3,8 +3,9 @@
 //
 // Several containers.
 // Todd (2026-12-01): "add something that allows for multiple copies of something, with bars for each item. (say I have
-// two containers of pepper, etc)". The same rules as the app's (coquina-app packages/core/src/pantry/containers.ts),
-// written out here because coquina-core.ref predates them; use the core's once the ref moves past.
+// two containers of pepper, etc)". The same rules as the app's (coquina-app packages/core/src/pantry/containers.ts,
+// in the core since coquina-app#147, which coquina-core.ref now includes). Written out here in plain JS so node --test
+// can check them; keep them in step with containers.ts (or import the core's and test through the build).
 //
 // A bars item keeps the amount left in each container in an optional synced `containers` list (0..1 each) once it has
 // two or more; one container is stored exactly as before (no `containers`). `level` and `fraction` always hold the
