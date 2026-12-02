@@ -664,12 +664,21 @@ service cloud.firestore {
 
       // Shared copies of recipes: {recipe fields..., ownerUid, ownerName, sharedAt, _ts}. Pushed by the sync
       // outbox (a transaction that reads first, so members need read even for a doc that doesn't exist yet).
+      // Todd (2026-12-02, "cooking class - add recipe is teacher only"): only the class's teacher (the group's owner,
+      // ownerUid; Make owner / Designate owner hands it on) adds a recipe. A member's copies shared before stay: they
+      // still update them (an edit, Tidy up flags) and take them out, but one taken out (isDeleted) is not put back,
+      // since that is adding it again. Older app builds that still offer a member Share recipes get PERMISSION_DENIED
+      // on that one write; the outbox parks it, drops it after a few tries, and the recipe stays in their own box.
       match /recipes/{recipeId} {
         allow read: if isMember(groupId);
-        allow create: if isMember(groupId) && request.resource.data.ownerUid == request.auth.uid;
-        // The sharer updates their copy; the group owner may only take it down (isDeleted).
+        allow create: if isGroupOwner(groupId) && request.resource.data.ownerUid == request.auth.uid;
+        // The sharer updates their copy (a member: never bringing a taken-out one back); the group owner may only take
+        // it down (isDeleted).
         allow update: if isMember(groupId) && (
-          (resource.data.ownerUid == request.auth.uid && request.resource.data.ownerUid == request.auth.uid)
+          (resource.data.ownerUid == request.auth.uid && request.resource.data.ownerUid == request.auth.uid
+              && (isGroupOwner(groupId)
+                  || resource.data.get('isDeleted', false) != true
+                  || request.resource.data.get('isDeleted', false) == true))
           || (isGroupOwner(groupId)
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isDeleted', '_ts'])));
         allow delete: if isMember(groupId) && (resource.data.ownerUid == request.auth.uid || isGroupOwner(groupId));
