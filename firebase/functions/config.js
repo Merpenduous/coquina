@@ -4,13 +4,12 @@
 
 const AI_LIMITS = Object.freeze({
   /** AI helps per person per calendar month (UTC) without Coquina Plus. 30 until 2026-11-25 (Todd: "protect me from
-   *  free people costing me money now"); Phase 8 replaces it with a one-time 15-action starter + bought packs. */
+   *  free people costing me money now"). A leftover: since Phase 8 only the family allowlist uses the monthly counters;
+   *  everyone else spends actions (bought packs, and since 2026-12-02 the one-time STARTER below). */
   freePerMonth: 15,
   /** All free (not Plus) helps together per calendar month (UTC), app-wide: what free people can cost in total
    *  (~1.4-3.5c each on Opus 5.5, so about $5-10 a month at most). Plus / family never count against it. */
   freeGlobalPerMonth: 300,
-  /** AI helps per person per calendar month (UTC) with a Play Plus subscription. */
-  plusPerMonth: 300,
   /** Todd's change (2026-11-30, "remove the monthly limit for family"): family allowlist accounts have NO per-person
    *  monthly cap (null = none). Their daily cap (plusPerDay), the app-wide count (globalPerMonth) and the
    *  monthlySpendDollars ceiling still apply, so the bill stays bounded. */
@@ -78,6 +77,11 @@ const AI_LIMITS = Object.freeze({
    *  (Todd 2026-12-02): 0.021 -> 0. Paid use has its own backstop (PAID_LIMITS), so pack sales no longer grow the
    *  free/family ceiling; monthlySpendDollars stays 175. A month doc that already holds bonusMicros keeps it. */
   packSpendPerActionDollars: 0,
+  /** Packs-only economics review (Todd 2026-12-02): what ALL one-time starter actions together (lib/starter.js) may cost
+   *  per calendar month (UTC): min(ceilingDollars, baseDollars + revenueShare x this month's net REAL pack revenue
+   *  (usage/_global_YYYY-MM packNetMicros)), counted in usage/_starter_YYYY-MM spentMicros (ledger.starterCapMicros).
+   *  When it is reached, starter actions rest until the next month (nothing is lost; packs work as usual). */
+  starterPool: Object.freeze({ baseDollars: 50, revenueShare: 0.05, ceilingDollars: 5000 }),
   /** Todd's change (2026-12-01, "start tracking all the costs in detail"): the cost ledger (lib/costLog.js) logs a
    *  warning once when one account's month passes this many dollars... */
   costWarnPersonDollars: 10,
@@ -138,6 +142,31 @@ const ACTION_PACKS = Object.freeze({
   coquina_pack_175: 175, // $9.99
   coquina_pack_400: 400, // $19.99, "best value"
 });
+
+/**
+ * AI economics review (Todd 2026-12-02, "your recommendations"): a one-time starter of [actions] free actions per
+ * PERSON (the identity hash, quota.identityKey), granted on the server after a verified sign-in (lib/starter.js). It
+ * covers only requests that run on a model of one of [tiers] (worked out from the model each request actually uses, so
+ * moving a kind to Opus takes it out, and moving one to Sonnet puts it in). Never expires. Never "unlimited". It does
+ * not turn on cloud sync, backup, family sync, starting a family, learn-format or label reads: those need a bought pack.
+ * Its AI cost goes on its own month pool (AI_LIMITS.starterPool), not on the paid backstops.
+ */
+const STARTER = Object.freeze({ actions: 10, tiers: Object.freeze(['haiku', 'sonnet']) });
+
+/**
+ * AI economics review (Todd 2026-12-02, "your recommendations"): family sync stays on for [months] after the family's
+ * LAST pack purchase (any member's purchase renews it), instead of for ever from one pack. Each knob is one value here
+ * so a later review can retune it (the app's core family.ts FAMILY_SYNC mirrors months / remindDays / maxMembers):
+ *   months            the window after the last purchase
+ *   remindDays        new app builds and the website show a gentle reminder this many days before it pauses
+ *   maxMembers        people in one family (MAX_FAMILY in families.js)
+ *   grandfatherUntil  families that already synced before this change keep sync at least until this date (UTC), at
+ *                     least 12 months from any December 2026 deploy, whatever their last purchase date (lib/familySync.js)
+ * When the window passes, nothing is deleted: the family's plan and list stay saved under families/{fid}, everyone's
+ * own plan and list come back on their phones, and the next pack anyone in the family buys turns sharing back on.
+ * The family allowlist has no end date. Advanced-feature actions stay per person, as before.
+ */
+const FAMILY_SYNC = Object.freeze({ months: 12, remindDays: 30, maxMembers: 20, grandfatherUntil: '2028-01-01T00:00:00Z' });
 
 /**
  * Actions per request: 1 = one tidied recipe or one small help; organize = 3 for every 20 recipes; scan = 2.
@@ -226,7 +255,6 @@ const AI_KINDS = Object.freeze(['simplify',
 const PATHS = Object.freeze({
   usageCollection: 'usage',
   familyAllowlist: 'config/familyAllowlist',
-  playEntitlement: (uid) => `users/${uid}/entitlements/play`,
   /** Phase 8: the person's action ledger (server writes only; the owner reads it). */
   actions: (uid) => `users/${uid}/entitlements/actions`,
   /** Phase 8: one doc per store transaction (webhook idempotency). No client access. */
@@ -351,4 +379,6 @@ const REVENUECAT_WEBHOOK_ENABLED = true; // 2026-11-27 02:35Z: secret set (Secre
 
 module.exports = { TS_CLAMP, AI_MODELS, MODELS_WITHOUT_FALLBACK, WEB_ORIGINS, PAID_LIMITS, PAID_MONTHLY_CAP_USD, PACK_REVENUE, ADAPT_DISCLAIMER, ADAPT_PENDING_HOURS, REVENUECAT_WEBHOOK_ENABLED, AI_LIMITS, ACTION_PACKS, ACTION_COSTS, MODEL_PRICES, AI_KINDS, PATHS, REGION, AI_ENABLED, AI_ENFORCE_APP_CHECK, ANTHROPIC, AI_FUNCTION_TIMEOUT_SECONDS };
 module.exports.APP_CHECK = APP_CHECK; // App Check switch (lib/appCheck.js), on its own line
+module.exports.STARTER = STARTER; // one-time starter actions (lib/starter.js), on its own line
+module.exports.FAMILY_SYNC = FAMILY_SYNC; // family sync window (lib/familySync.js), on its own line
 module.exports.VERSION_GATE = VERSION_GATE; // minimum-version switch (lib/appVersion.js), on its own line too

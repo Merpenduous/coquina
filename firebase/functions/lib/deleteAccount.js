@@ -24,6 +24,8 @@
 //      (or Google account id). It holds no personal data (no email, no uid, no name: only a one-way hash in its id
 //      and the month's counts), and keeping it is what stops "delete the account, sign in again" from resetting the
 //      AI allowance. It is only ever looked up by re-hashing the same email; old months are inert.
+//      Likewise usage/starter_<sha256> (2026-12-02, lib/starter.js): the one-time starter claim, only the hash in its
+//      id plus {at, actions}, so a deleted and re-made account never gets a second starter.
 //   5b. app 1.0.13 (store readiness): ideas they posted (with every vote on them), their votes on other people's
 //      ideas (each idea's `votes` count goes down by one with it), ideaPosts/{uid}, feedback they sent (by uid, and by
 //      their verified email for entries sent before sign-in mattered), reports they filed (and their uid taken off

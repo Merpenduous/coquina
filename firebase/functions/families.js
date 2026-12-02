@@ -24,6 +24,10 @@
 // Entitlement (Todd on the card, 15:47Z): "one pack covers the family" = the family's shared data syncs when ANY member
 // has ever bought a pack or is on the family allowlist. Advanced-feature actions stay per person (aiRequest, untouched).
 // The switch is FAMILY_SYNC_POLICY below (and FamilySync.policy in the app).
+// AI economics review (Todd 2026-12-02, "your recommendations"): no longer for ever. The family syncs for
+// FAMILY_SYNC.months after its LAST pack purchase (any member's), with families that already synced grandfathered
+// (lib/familySync.js); familyStatus writes families/{fid}.syncUntil next to entitled. Starting a family still needs a
+// pack ever bought (memberEntitled, unchanged).
 //
 // Friend Group (Todd, 2026-12-01: "functionally a family group, but no one can limit or use each other's advanced
 // features"; then "Friend Group doesn't share meal plan or grocery list (only recipe box)"): a families/{fid} doc with
@@ -37,10 +41,12 @@
 const { HttpsError } = require('firebase-functions/v2/https');
 const { onCall } = require('./lib/appCheck'); // App Check monitor in front of every callable
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { REGION, AI_ENFORCE_APP_CHECK, PATHS, WEB_ORIGINS } = require('./config');
+const { REGION, AI_ENFORCE_APP_CHECK, PATHS, WEB_ORIGINS, FAMILY_SYNC } = require('./config');
+const familySync = require('./lib/familySync');
 const { normalizeCode, INVITE_ALPHABET, INVITE_LENGTH } = require('./groups');
 
-const MAX_FAMILY = 20;
+/** People in one family: config.js FAMILY_SYNC.maxMembers (20), one value a later review can retune. */
+const MAX_FAMILY = FAMILY_SYNC.maxMembers;
 const MAX_FAMILIES_PER_PERSON = 5;
 const INVITE_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -546,20 +552,22 @@ const leaveFamily = onCall(callOpts, async (request) => {
   return { left: true, familyDeleted: result.lastOne };
 });
 
-const familyStatus = onCall(callOpts, async (request) => {
-  const uid = requireUid(request);
-  const mine = await memberRef(uid).get();
-  const fid = pickFamily(mine.exists ? mine.data() : null, (request.data || {}).familyId);
-  if (!fid) return { familyId: null, entitled: false };
-  const famSnap = await familyRef(fid).get();
-  if (!famSnap.exists) return { familyId: null, entitled: false };
+/**
+ * Recomputes whether family [fid] syncs and until when, from every member's ledger (lastPurchaseAt, or the grandfathered
+ * pack on record) and the allowlist, and writes families/{fid} {entitled, syncUntil, entitledCheckedAt} when it moved.
+ * {familyId, entitled, syncUntil: epoch ms | null, kind?}. Also called by the RevenueCat webhook after a purchase or a
+ * refund, so every member sees the new date at once.
+ */
+async function refreshFamilySync(fid, famSnap = null, nowMs = Date.now()) {
+  const snap = famSnap || await familyRef(fid).get();
+  if (!snap.exists) return { familyId: null, entitled: false, syncUntil: null };
   // A friend group shares no plan and no pack, so there is nothing to recompute.
-  if (isFriends(famSnap.data())) return { familyId: fid, entitled: false, kind: FRIENDS };
-  const uids = Array.isArray(famSnap.data().memberUids) ? famSnap.data().memberUids : [];
+  if (isFriends(snap.data())) return { familyId: fid, entitled: false, syncUntil: null, kind: FRIENDS };
+  const uids = Array.isArray(snap.data().memberUids) ? snap.data().memberUids : [];
   const allowSnap = await db().doc(PATHS.familyAllowlist).get();
   const allowlist = allowSnap.exists ? allowSnap.data() : null;
   const { getAuth } = require('firebase-admin/auth');
-  const flags = await Promise.all(uids.map(async (m) => {
+  const untils = await Promise.all(uids.map(async (m) => {
     const actions = await db().doc(`users/${m}/entitlements/actions`).get();
     let email = null;
     let emailVerified = false;
@@ -570,13 +578,44 @@ const familyStatus = onCall(callOpts, async (request) => {
         emailVerified = u.emailVerified === true;
       } catch (e) { /* deleted account: not entitled by email */ }
     }
-    return memberEntitled({ uid: m, email, emailVerified, actions: actions.exists ? actions.data() : null, allowlist });
+    const allowlisted = memberEntitled({ uid: m, email, emailVerified, actions: null, allowlist });
+    return familySync.memberUntil({ actions: actions.exists ? actions.data() : null, allowlisted });
   }));
-  const entitled = familyEntitled(flags);
-  if (famSnap.data().entitled !== entitled || !famSnap.data().entitledCheckedAt) {
-    await familyRef(fid).update({ entitled, entitledCheckedAt: FieldValue.serverTimestamp() });
+  const until = FAMILY_SYNC_POLICY === 'always' ? Infinity : familySync.familyUntil(untils);
+  const { entitled, syncUntilMs } = familySync.familyFields(until, nowMs);
+  const d = snap.data();
+  const was = familySync.toMillis(d.syncUntil);
+  if (d.entitled !== entitled || was !== syncUntilMs || !d.entitledCheckedAt) {
+    const { Timestamp } = require('firebase-admin/firestore');
+    await familyRef(fid).update({ entitled, syncUntil: syncUntilMs == null ? null : Timestamp.fromMillis(syncUntilMs),
+      entitledCheckedAt: FieldValue.serverTimestamp() });
   }
-  return { familyId: fid, entitled };
+  return { familyId: fid, entitled, syncUntil: syncUntilMs };
+}
+
+/** Every FAMILY [uid] is in gets its sync window recomputed (after their purchase or refund). Never throws. */
+async function refreshFamiliesOf(uid) {
+  try {
+    const mine = await memberRef(uid).get();
+    const ids = familiesOf(mine.exists ? mine.data() : null);
+    await Promise.all(ids.map((fid) => refreshFamilySync(fid).catch((e) => console.error('family sync refresh failed', e && e.code))));
+    return ids.length;
+  } catch (e) {
+    console.error('family sync refresh failed', (e && e.code) || 'error');
+    return 0;
+  }
+}
+
+const familyStatus = onCall(callOpts, async (request) => {
+  const uid = requireUid(request);
+  const mine = await memberRef(uid).get();
+  const fid = pickFamily(mine.exists ? mine.data() : null, (request.data || {}).familyId);
+  if (!fid) return { familyId: null, entitled: false };
+  const famSnap = await familyRef(fid).get();
+  if (!famSnap.exists) return { familyId: null, entitled: false };
+  // syncUntil (2026-12-02): epoch ms the family's sync ends, null = no end date (allowlist) or never had a pack. Older
+  // apps read only `entitled`.
+  return refreshFamilySync(fid, famSnap);
 });
 
 // Todd (2026-11-30): the owner switches advanced features off (on = false) or back on for one other member.
@@ -642,6 +681,7 @@ const switchFamily = onCall(callOpts, async (request) => {
 });
 
 module.exports = {
+  refreshFamilySync, refreshFamiliesOf,
   createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced, advancedOffByOwner,
   familyInviteTo, decideFamilyInviteTo, deliverFamilyInvite, MAX_INVITES_PER_FAMILY,
   familyOwner, ownerAfterLeaving, advancedOffUids, decideMemberAdvanced, ownerSwitchedOff,

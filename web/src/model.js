@@ -668,10 +668,102 @@ export function advancedSettings(doc) {
 export function actionsLine(quota, failed = false) {
   if (failed) return "Couldn't check just now";
   if (!quota) return 'Checking…';
-  if (quota.plus === true && String(quota.source || '').toLowerCase() === 'family') return 'Unlimited through your family';
+  // Never "unlimited" (AI economics review, 2026-12-02): the app's PackWords.family.
+  if (quota.plus === true && String(quota.source || '').toLowerCase() === 'family') return 'Covered by your family';
   if (quota.balance == null) return 'Not on sale yet';
   const n = Math.max(0, Number(quota.balance) || 0);
   return n === 1 ? '1 action left' : `${n} actions left`;
+}
+
+// ---------------------------------------------------------------- one-time starter actions (2026-12-02)
+// AI economics review (Todd: "your recommendations"): every person gets STARTER_ACTIONS free actions once, after a
+// verified sign-in (server functions/lib/starter.js). Mirrors the app's core billing/packs.ts STARTER_ACTIONS and
+// StarterWords word for word; switch to the core's once web/coquina-core.ref includes them.
+
+/** Only for words shown before the server has answered; getQuota's starterBalance is what counts. */
+export const STARTER_ACTIONS = 10;
+export const STARTER_OFFER = `Every person gets ${STARTER_ACTIONS} free actions to try, once, after signing in.`;
+const STARTER_FEATURES = [
+  [['tidy', 'tidybatch'], 'Clean up'], [['organize'], 'Organize'], [['filecollections'], 'File for me'],
+  [['simplify'], 'Simplify'], [['standardize'], 'Standardize'], [['compare'], 'Compare'], [['adapt'], 'Adapt'],
+  [['scan'], 'Snap'],
+];
+const andList = (xs) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+/** The feature names getQuota's starterKinds cover, in the app's order. */
+export function starterFeatures(kinds) {
+  const ks = Array.isArray(kinds) ? kinds : [];
+  return STARTER_FEATURES.filter(([k]) => k.some((x) => ks.includes(x))).map(([, label]) => label);
+}
+
+/** Under "Your actions": which are free starter actions and what they cover (the app's StarterWords.line); null if none. */
+export function starterLine(quota) {
+  const n = Math.max(0, Math.floor(Number(quota && quota.starterBalance) || 0));
+  if (!quota || n <= 0) return null;
+  // This month's free allowance for everyone is used up: they rest until getQuota's date, nothing is lost.
+  if (typeof quota.starterPausedUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(quota.starterPausedUntil)) {
+    const [, m, d] = quota.starterPausedUntil.split('-').map(Number);
+    const when = `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+      'November', 'December'][m - 1]} ${d}`;
+    return `${n === 1 ? 'Your free action is' : `Your ${n} free actions are`} resting until ${when}: this month's free allowance is used up. They don't expire.`;
+  }
+  const what = starterFeatures(quota.starterKinds);
+  const all = (Number(quota.balance) || 0) <= n;
+  const head = all ? (n === 1 ? 'This is a free action to try' : 'These are free actions to try')
+    : `Of these, ${n === 1 ? '1 is a free action to try' : `${n} are free actions to try`}`;
+  return what.length ? `${head}, for ${andList(what)}. Other features need a pack.` : `${head}.`;
+}
+
+// ---------------------------------------------------------------- family sync window (2026-12-02)
+// AI economics review (Todd: "your recommendations"): a family syncs for FAMILY_SYNC_MONTHS after the family's last pack
+// purchase, by anyone in it (server functions/lib/familySync.js writes families/{fid}.syncUntil next to entitled). The
+// app's core family.ts FAMILY_SYNC / FamilySyncStatus says the same words; switch to it once web/coquina-core.ref has it.
+export const FAMILY_SYNC_MONTHS = 12;
+export const FAMILY_SYNC_REMIND_DAYS = 30;
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+  'November', 'December'];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** families/{fid}.syncUntil as epoch ms (a Firestore Timestamp, {seconds}, or a number), or null. */
+export function syncUntilMs(family) {
+  const v = family && family.syncUntil;
+  if (v == null) return null;
+  if (typeof v === 'number') return v;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v.seconds === 'number') return v.seconds * 1000;
+  return null;
+}
+
+/** "March 3, 2028" (UTC, the day the server's date falls on). */
+export function syncDate(ms) {
+  const d = new Date(ms);
+  return `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}
+
+/** Does the family share its plan and list now: entitled, and its window (if it has one) not over. */
+export function familySyncsNow(family, nowMs = Date.now()) {
+  if (!family || family.entitled !== true) return false;
+  const until = syncUntilMs(family);
+  return until == null || until > nowMs;
+}
+
+/**
+ * The family screen's sync line: {kind, text}. kind: 'none' (no end date: say nothing new), 'on', 'remind' (within
+ * FAMILY_SYNC_REMIND_DAYS), 'paused' (the window is over) or 'never' (nobody has bought a pack yet).
+ */
+export function familySyncNote(family, nowMs = Date.now()) {
+  const until = syncUntilMs(family);
+  if (familySyncsNow(family, nowMs)) {
+    if (until == null) return { kind: 'none', text: null };
+    if (until - nowMs <= FAMILY_SYNC_REMIND_DAYS * DAY_MS) {
+      return { kind: 'remind', text: `Family sync pauses on ${syncDate(until)}. Nothing will be deleted. Any pack purchase by anyone in the family keeps it on for another ${FAMILY_SYNC_MONTHS} months.` };
+    }
+    return { kind: 'on', text: `Sync on until ${syncDate(until)}. Any pack purchase by anyone in the family extends it.` };
+  }
+  if (until != null) {
+    return { kind: 'paused', text: `Family sync paused on ${syncDate(until)}. Nothing was deleted: the family's plan and list are kept, and everyone has their own meanwhile. Any pack purchase by anyone in the family turns it back on.` };
+  }
+  return { kind: 'never', text: `Your family shares one plan and one grocery list for ${FAMILY_SYNC_MONTHS} months after anyone in it buys a feature pack. Until then, everyone keeps their own.` };
 }
 
 const joinedMs = (m) => {

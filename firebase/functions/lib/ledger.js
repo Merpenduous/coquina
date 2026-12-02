@@ -157,6 +157,19 @@ function paidCapMicros(globalSnapData) {
 }
 
 /**
+ * Packs-only economics review (2026-12-02): the starter pool's month cap in micro-dollars (AI_LIMITS.starterPool), from
+ * usage/_global_YYYY-MM: min(ceilingDollars, baseDollars + revenueShare x max(0, packNetMicros)). No sales = the base.
+ */
+function starterCapMicros(globalSnapData) {
+  const p = AI_LIMITS.starterPool;
+  const net = Math.max(0, Number((globalSnapData || {}).packNetMicros) || 0);
+  return Math.min(Math.round(p.ceilingDollars * 1e6), Math.round(p.baseDollars * 1e6) + Math.round(Math.max(0, p.revenueShare) * net));
+}
+
+/** usage/_starter_YYYY-MM: what starter actions cost this month (spentMicros). */
+const starterUsageId = (month) => `_starter_${month}`;
+
+/**
  * A non-family request: {allowed:true} or {allowed:false, reason:'balance'|'global'}. The balance is checked first
  * (that is the person's own answer: buy a pack); then the month's caps for the whole app.
  */
@@ -288,7 +301,7 @@ function planPurchase(action, existing, actions) {
 }
 
 module.exports = { packActions, actionCost, isOpus, kindCosts, PRICED_KINDS, photosIn, scanCostOnOpus, batchSize, caps, bonusMicrosFor, decideLedger, decidePaid, PAUSED_MESSAGE, paidUsageId,
-  netRevenueMicros, paidCapMicros,
+  netRevenueMicros, paidCapMicros, starterCapMicros, starterUsageId,
   isTestEnvironment, isTesterOnly,
   paidUserUsageId, crossesWarning, balanceMessage, candidateUids,
   purchaseId, eventAction, planPurchase };

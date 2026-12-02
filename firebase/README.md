@@ -43,7 +43,7 @@ Use the global `firebase` command, never `npx firebase-tools`. Only one emulator
   - over a limit: `{ok:false, reason:'limit'|'daily'|'global', message, remaining, resetsOn:'YYYY-MM-DD'}`, e.g.
     "You've used all 30 AI helps for November. They reset on December 1." Refusals are not counted.
   - success: `{ok:true, text, remaining, resetsOn}`. If the model call throws, the help is given back.
-- `getQuota()`: `{used, limit, remaining, plus, source, resetsOn, usedToday, dailyLimit}`; `source` is `"family"`, `"play"` or `null`
+- `getQuota()`: `{used, limit, remaining, plus, source, resetsOn, usedToday, dailyLimit}`; `source` is `"family"` (the family allowlist) or `null`; there is no subscription
   (the app maps it to `AiQuota.plusSource`).
 - `deleteAccount()` (Play requirement): sign-in required. Deletes `users/{uid}/**`, `usage/{uid}_*`, the
   person's claim index docs, releases the meal-train days they hold (the day stays open for others), deletes trains
@@ -84,14 +84,11 @@ Use the global `firebase` command, never `npx firebase-tools`. Only one emulator
     `powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 firebase deploy --only functions:aiRequest --project recipe-14bb2`
 
 ## Plus on the server
-Plus = the family allowlist **or** a verified Play subscription record.
+Plus = the family allowlist, and nothing else. There is no subscription: Coquina sells consumable action packs only
+(RevenueCat webhook -> `users/{uid}/entitlements/actions`). The dormant Play-subscription path
+(`users/{uid}/entitlements/play`, which nothing ever wrote) was removed on 2026-12-02.
 - `config/familyAllowlist {emails: [...], uids: [...]}`: only `todd@bluegrass.digital` with a verified email can read
   or write it from a client. An email on the list only counts when the person's token says `email_verified`.
-- `users/{uid}/entitlements/play {active, expiresAt}`: clients can read their own, nobody can write it.
-  **Play purchase verification is NOT built yet.** It must be a server function that checks the purchase token with
-  the Google Play Developer API (`purchases.subscriptionsv2.get`) and then writes this doc. That needs a Google Cloud
-  service account linked in Play Console (Setup > API access), which does not exist yet. Until then a Play purchase
-  shows as Plus on the device (Play Billing) but the server still counts that person as free (30 a month).
 
 ## Seeding the family allowlist
 `tools/seed-allowlist.js` writes `config/familyAllowlist` from `tools/family-allowlist.local.json` (a JSON array

@@ -4,7 +4,7 @@
 // Tests run against the emulators as project demo-coquina.
 //
 //   aiRequest({kind, payload, requestId?})  -> {ok:true, text, remaining}  |  {ok:false, reason, message, remaining, resetsOn}
-//   getQuota()                  -> {used, limit, remaining, plus, source: 'family'|'play'|null, resetsOn}
+//   getQuota()                  -> {used, limit, remaining, plus, source: 'family'|null, resetsOn}
 //   deleteAccount()             -> {ok:true, deleted:{...counts}}  (all the caller's cloud data, then the Auth user)
 //
 // All need a signed-in user. App Check is NOT enforced on any callable (AI_ENFORCE_APP_CHECK = false in config.js,
@@ -40,6 +40,7 @@ const aiConfig = require('./lib/aiConfig');
 const aiReplies = require('./lib/aiReplies');
 const { applyRevenueCatEvent } = require('./lib/revenueCat');
 const labelLib = require('./lib/label');
+const starterLib = require('./lib/starter'); // one-time starter actions (AI economics review, 2026-12-02)
 
 initializeApp();
 const db = getFirestore();
@@ -112,6 +113,7 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false, op
   let refunded;
   let paidRefs = null; // Todd's change (1.0.25 server): where a paid request's real cost is counted
   let costTaken = 0; // what was taken: actions (pack buyers) or uses (family)
+  let starterSpendRef = null; // 2026-12-02: a request the starter alone paid counts its cost here (the starter pool)
   if (plus && bulk) {
     // Todd's change (2026-12-01): a family Tidy everything request (quota.isBulk) skips the daily cap and the app-wide
     // monthly count, and is counted in bulkCount instead of count/dayCount, so it uses up nobody's day or month. Only
@@ -235,6 +237,9 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false, op
     // learnformat is free (0) but, like label reads, only for someone who has bought a pack.
     const needsPack = isLabel || kind === 'learnformat';
     let cost = isLabel ? 1 : (opts.cost ?? ledger.actionCost(kind, payload, opts.model));
+    // AI economics review (2026-12-02): the one-time starter (lib/starter.js) pays first when it covers the model this
+    // request runs on; pack actions pay the rest. [opts.starterCovered] comes from the caller.
+    const wantsStarter = !needsPack && opts.starterCovered === true;
     const actionsRef = db.doc(PATHS.actions(auth.uid));
     // Todd's change (1.0.25 server): paid requests skip the $50 free/family cap and meet the paid backstops instead.
     paidRefs = {
@@ -248,65 +253,108 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false, op
     // DB review CP-1: the paid month cap grows with this month's net pack revenue (usage/_global packNetMicros). Read
     // outside the transaction as the shard total (DM-4): packNetMicros / packActions / bonusMicros stay on the base doc
     // (the RevenueCat webhook's rare writes), which the total includes, and the count's shards add to it.
-    const monthCapMicros = ledger.paidCapMicros(await counters.total(db, globalRef));
+    const globalNow = await counters.total(db, globalRef);
+    const monthCapMicros = ledger.paidCapMicros(globalNow);
+    // Packs-only economics review (2026-12-02): every starter action together meets its own month pool
+    // (AI_LIMITS.starterPool, ledger.starterCapMicros); once it is used up, starter actions rest until next month and
+    // only pack actions pay. Spend is added after the model answers, so a fresh read is the same check.
+    const starterRef = db.collection(PATHS.usageCollection).doc(ledger.starterUsageId(quota.monthKey(now)));
+    const poolOpen = !wantsStarter ? false
+      : (Number((await counters.total(db, starterRef)).spentMicros) || 0) < ledger.starterCapMicros(globalNow);
+    const covered = wantsStarter && poolOpen;
     const outcome = await db.runTransaction(async (tx) => {
       const [actionsSnap, userSnap, personSnap] = await Promise.all([
         tx.get(actionsRef), tx.get(paidRefs.user), tx.get(personRef)]);
       const balance = (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0;
       const actionsData = actionsSnap.exists ? actionsSnap.data() : null;
+      const starterBalance = starterLib.starterBalanceOf(actionsData);
       // Todd 2026-12-01 ("anything I have to pay for becomes an advanced feature"): a label read needs a bought pack,
       // checked here on its own because a 0-action read would pass decidePaid's balance check.
-      if (isLabel && labelLib.neverPaid(actionsData)) return { allowed: false, reason: 'balance', balance: 0, cost: 1 };
-      if (needsPack && labelLib.neverPaid(actionsData)) return { allowed: false, reason: 'balance', balance, cost };
+      if (isLabel && labelLib.neverPaid(actionsData)) return { allowed: false, reason: 'balance', balance: 0, cost: 1, starterBalance };
+      if (needsPack && labelLib.neverPaid(actionsData)) return { allowed: false, reason: 'balance', balance, cost, starterBalance };
       const reads = isLabel ? Math.max(0, Number(actionsData && actionsData.labelReads) || 0) : 0;
       const thisCost = isLabel ? labelLib.readCost(reads) : cost;
-      // Todd 2026-12-01 ("add a $5 limit to testers"): only test packs = this month's AI_LIMITS.testerMonthlyDollars.
-      // A 0-action label read still meets every check below except the balance one (tester cap, paid backstops).
-      const decision = ledger.decidePaid({ balance, cost: thisCost,
-        paidSpentMicros: Number(paidMonth.spentMicros) || 0,
-        userDaySpentMicros: userSnap.exists ? Number(userSnap.get('spentMicros')) || 0 : 0,
-        tester: ledger.isTesterOnly(actionsSnap.exists ? actionsSnap.data() : null),
-        accountSpentMicros: personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0, monthCapMicros });
-      if (!decision.allowed) return { ...decision, balance, cost: thisCost, monthCapMicros };
-      tx.set(actionsRef, { balance: balance - thisCost, used: FieldValue.increment(thisCost),
-        ...(isLabel ? { labelReads: reads + 1 } : {}), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      const paid = starterLib.split({ cost: thisCost, starterBalance, covered });
+      if (!(thisCost > 0 && paid.fromPack === 0)) {
+        // (All from the starter = free use, already checked against the starter pool above, never the paid backstops.)
+        // Todd 2026-12-01 ("add a $5 limit to testers"): only test packs = this month's AI_LIMITS.testerMonthlyDollars.
+        // A 0-action label read still meets every check below except the balance one (tester cap, paid backstops).
+        const decision = ledger.decidePaid({ balance, cost: paid.fromPack,
+          paidSpentMicros: Number(paidMonth.spentMicros) || 0,
+          userDaySpentMicros: userSnap.exists ? Number(userSnap.get('spentMicros')) || 0 : 0,
+          tester: ledger.isTesterOnly(actionsSnap.exists ? actionsSnap.data() : null),
+          accountSpentMicros: personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0, monthCapMicros });
+        if (!decision.allowed) return { ...decision, balance, cost: thisCost, starterBalance, monthCapMicros };
+      }
+      const change = { updatedAt: FieldValue.serverTimestamp() };
+      // Never balance / used for starter actions: bought / used / balance are what cloud sync, families and label reads
+      // read as "has a pack" (firestore.rules mayCloudSync, families.memberEntitled; lib/starter.js).
+      if (paid.fromPack > 0 || !paid.fromStarter) {
+        change.balance = balance - paid.fromPack;
+        change.used = FieldValue.increment(paid.fromPack);
+      }
+      if (paid.fromStarter > 0) {
+        change.starterBalance = starterBalance - paid.fromStarter;
+        change.starterUsed = FieldValue.increment(paid.fromStarter);
+      }
+      if (isLabel) change.labelReads = reads + 1;
+      tx.set(actionsRef, change, { merge: true });
       counters.add(globalRef, { count: FieldValue.increment(thisCost), month: quota.monthKey(now),
         updatedAt: FieldValue.serverTimestamp() }, tx);
-      return { allowed: true, balance: balance - thisCost, cost: thisCost, labelReads: reads + 1, monthCapMicros };
+      return { allowed: true, balance: balance - paid.fromPack, starterBalance: starterBalance - paid.fromStarter, paid,
+        cost: thisCost, labelReads: reads + 1, monthCapMicros };
     });
     cost = outcome.cost;
     paidRefs.monthCapMicros = outcome.monthCapMicros; // for recordPaidSpend's 80% warning
+    // What every app build reads as the person's actions (`balance` / `remaining`, which AiGate gates on): pack actions
+    // plus starter actions, so build 1012 and the latest OTA can use the starter too. New builds also get the split.
+    const starterOut = (left) => ({ starterBalance: Math.max(0, left || 0) });
+    const total = (b, left) => Math.max(0, b) + Math.max(0, left || 0);
+    const both = (o) => ({ remaining: total(o.balance, o.starterBalance), balance: total(o.balance, o.starterBalance),
+      ...starterOut(o.starterBalance) });
     if (!outcome.allowed && outcome.reason === 'paused') {
       opsLog('WARNING', OPS_EVENTS.PAID_PAUSED, `aiRequest paid backstop reached ${outcome.which}`, { which: outcome.which });
-      return { refused: { ok: false, reason: 'paused', message: ledger.PAUSED_MESSAGE, counted: false,
-        remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), cost, resetsOn } };
+      return { refused: { ok: false, reason: 'paused', message: ledger.PAUSED_MESSAGE, counted: false, ...both(outcome), cost, resetsOn } };
     }
     if (!outcome.allowed && outcome.reason === 'tester') {
       // 'limit' is a reason every app version already shows as a limit with its reset date (no app change needed).
-      return { refused: { ok: false, reason: 'limit', message: quota.testerMessage(now), counted: false,
-        remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), cost, resetsOn } };
+      return { refused: { ok: false, reason: 'limit', message: quota.testerMessage(now), counted: false, ...both(outcome), cost, resetsOn } };
     }
     if (!outcome.allowed) {
-      const message = outcome.reason === 'global' ? quota.globalMessage(now) : ledger.balanceMessage(outcome.balance, outcome.cost);
-      return { refused: { ok: false, reason: outcome.reason, message, remaining: Math.max(0, outcome.balance),
-        balance: Math.max(0, outcome.balance), cost, resetsOn } };
+      // Starter actions that don't cover this request (or are resting: the month's starter pool is used up) say so.
+      const unpaidStarter = outcome.reason === 'balance' && !covered && outcome.starterBalance > 0 && !needsPack;
+      const message = outcome.reason === 'global' ? quota.globalMessage(now)
+        : unpaidStarter && wantsStarter ? starterLib.poolMessage(now)
+          : unpaidStarter ? starterLib.NOT_COVERED_MESSAGE
+            : ledger.balanceMessage(outcome.balance + (covered ? outcome.starterBalance : 0), outcome.cost);
+      return { refused: { ok: false, reason: outcome.reason, message, ...both(outcome), cost, resetsOn } };
+    }
+    const paid = outcome.paid;
+    // Only the starter paid: its AI cost goes on the starter pool (usage/_starter_YYYY-MM), not on paid use.
+    if (paid.fromPack === 0 && paid.fromStarter > 0) {
+      paidRefs = null;
+      starterSpendRef = starterRef;
     }
     charge = (n = cost) => {
-      const k = Math.max(0, Math.min(cost, n));
+      const back = starterLib.giveBackSplit(n, paid);
+      const k = back.toPack + back.toStarter;
+      const change = {};
+      if (back.toPack > 0) Object.assign(change, { balance: FieldValue.increment(back.toPack), used: FieldValue.increment(-back.toPack) });
+      if (back.toStarter > 0) Object.assign(change, { starterBalance: FieldValue.increment(back.toStarter), starterUsed: FieldValue.increment(-back.toStarter) });
+      // A label read given back is not a read: the next one is charged (or not) as this one was.
+      if (isLabel) change.labelReads = FieldValue.increment(-1);
       return Promise.all([
-        // A label read given back is not a read: the next one is charged (or not) as this one was.
-        actionsRef.update({ balance: FieldValue.increment(k), used: FieldValue.increment(-k),
-          ...(isLabel ? { labelReads: FieldValue.increment(-1) } : {}) }),
-        counters.add(globalRef, { count: FieldValue.increment(-k) }),
+        Object.keys(change).length ? actionsRef.update(change) : Promise.resolve(),
+        k > 0 ? counters.add(globalRef, { count: FieldValue.increment(-k) }) : Promise.resolve(),
       ]);
     };
     const block = (reads) => (isLabel ? { labelReadsLeftInBlock: labelLib.readsLeftInBlock(reads) } : {});
-    answerExtra = { remaining: Math.max(0, outcome.balance), balance: Math.max(0, outcome.balance), ...block(outcome.labelReads) };
-    refunded = { remaining: Math.max(0, outcome.balance + cost), balance: Math.max(0, outcome.balance + cost),
+    answerExtra = { ...both(outcome), ...block(outcome.labelReads) };
+    refunded = { ...both({ balance: outcome.balance + paid.fromPack, starterBalance: outcome.starterBalance + paid.fromStarter }),
       ...block(outcome.labelReads - 1) };
     costTaken = cost;
   }
-  return { giveBack: charge, extra: answerExtra, refunded, paidRefs, cost: costTaken };
+  return { giveBack: charge, extra: answerExtra, refunded, paidRefs, cost: costTaken, starterSpendRef };
 }
 
 /**
@@ -341,7 +389,11 @@ async function adaptSave(auth, payload) {
   let taken;
   try {
     const { plus, source } = await resolvePlus(db, auth);
-    const opts = pricedAt != null ? { cost: pricedAt } : { model: aiConfig.modelFor('adapt', await aiConfig.aiSettings(db)) };
+    const settings = await aiConfig.aiSettings(db);
+    const opts = pricedAt != null ? { cost: pricedAt } : { model: aiConfig.modelFor('adapt', settings) };
+    // The starter pays a Save only when Adapt runs on a model it covers (lib/starter.js).
+    if (!plus) await starterLib.ensureStarter(db, FieldValue, auth);
+    opts.starterCovered = !plus && starterLib.covers('adapt', settings);
     taken = await takeUses(auth, 'adapt', '', now, plus, source, false, opts);
   } catch (e) {
     await reopen();
@@ -408,9 +460,13 @@ async function handleAiRequest(request) {
   const learnDay = kind === 'learnformat' ? await takeLearnDay(auth.uid, now) : null;
   if (learnDay && learnDay.refused) return learnDay.refused;
   const dayBack = () => Promise.all([labelDay && labelDay.giveBack(), learnDay && learnDay.giveBack()]).catch(() => {});
+  // AI economics review (2026-12-02): a verified account gets its one-time starter here if it never had one
+  // (lib/starter.js); it pays only when [model] is one the starter covers.
+  if (!plus) await starterLib.ensureStarter(db, FieldValue, auth);
+  const starterCovered = !plus && starterLib.coversModel(kind, model);
   let taken;
   try {
-    taken = await takeUses(auth, kind, payload, now, plus, source, quota.isBulk(data, kind, plus, source), { model });
+    taken = await takeUses(auth, kind, payload, now, plus, source, quota.isBulk(data, kind, plus, source), { model, starterCovered });
   } catch (e) {
     await dayBack();
     throw e;
@@ -439,8 +495,13 @@ async function handleAiRequest(request) {
     if (spend <= 0) return Promise.resolve();
     const fail = (e) => console.error('aiRequest spend not recorded', spend, e && e.code);
     // The detailed ledger: who, which feature, how many recipes, which tokens (never the payload or the answer).
-    const logged = costLog.recordCost(db, FieldValue, { uid: auth.uid, kind, source: taken.paidRefs ? 'paid' : String(source),
+    const logged = costLog.recordCost(db, FieldValue, { uid: auth.uid, kind,
+      source: taken.paidRefs ? 'paid' : taken.starterSpendRef ? 'starter' : String(source),
       micros: spend, usages, units: kind === 'tidybatch' ? ledger.batchSize(payload) : 1, now, verdict });
+    if (taken.starterSpendRef) {
+      return Promise.all([counters.add(taken.starterSpendRef, { spentMicros: FieldValue.increment(spend), month: quota.monthKey(now),
+        updatedAt: FieldValue.serverTimestamp() }).catch(fail), logged]);
+    }
     if (!taken.paidRefs) {
       return Promise.all([counters.add(globalRef, { spentMicros: FieldValue.increment(spend) }).catch(fail), logged]);
     }
@@ -620,12 +681,30 @@ async function quotaFor(request) {
   const auth = requireUser(request);
   const now = new Date();
   const { plus, source } = await resolvePlus(db, auth);
+  // AI economics review (2026-12-02): a verified account gets its one-time starter here if it never had one.
+  if (!plus) await starterLib.ensureStarter(db, FieldValue, auth);
   const actionsSnap = await db.doc(PATHS.actions(auth.uid)).get();
-  const balance = Math.max(0, (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0);
+  const packBalance = Math.max(0, (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0);
+  const starterBalance = starterLib.starterBalanceOf(actionsSnap.exists ? actionsSnap.data() : null);
+  // `balance` is every action the person can spend (pack + starter), what every app build gates on and shows; new
+  // builds and the website also read packBalance / starterBalance / starterKinds to say which are the free ones and what
+  // they cover (worked out from today's models, lib/starter.js).
+  const balance = packBalance + starterBalance;
   const resetsOn = quota.isoDate(quota.resetDate(now));
   // Phase 8 (app 1.0.13): `ledger: true` + `balance` tell a new app the person's actions; used/limit stay for apps up
   // to 1.0.12, which show "N of M left this month" (for a pack buyer that reads "balance of balance").
   if (!plus) {
+    // The starter pool (AI_LIMITS.starterPool): used up this month = starter actions rest (no kinds covered) until resetsOn.
+    let poolOpen = true;
+    if (starterBalance > 0) {
+      const g = await counters.total(db, db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now)));
+      const st = await counters.total(db, db.collection(PATHS.usageCollection).doc(ledger.starterUsageId(quota.monthKey(now))));
+      poolOpen = (Number(st.spentMicros) || 0) < ledger.starterCapMicros(g);
+    }
+    const starterFields = { packBalance, starterBalance,
+      starterGranted: Math.max(0, Number(actionsSnap.exists && actionsSnap.get('starterGranted')) || 0),
+      starterKinds: poolOpen ? starterLib.coveredKinds(AI_KINDS, await aiConfig.aiSettings(db)) : [],
+      ...(poolOpen ? {} : { starterPausedUntil: resetsOn }) };
     // Todd 2026-12-01: label reads still paid for in the current block of AI_LIMITS.labelReadsPerAction (0 = the next read costs an action).
     const labelLeft = labelLib.readsLeftInBlock(actionsSnap.exists ? actionsSnap.get('labelReads') : 0);
     // Todd 2026-12-01 ("add a $5 limit to testers"): an account with only test packs also gets testerLeft, the uses its
@@ -633,11 +712,11 @@ async function quotaFor(request) {
     if (quota.testerCapMicros() != null && ledger.isTesterOnly(actionsSnap.exists ? actionsSnap.data() : null)) {
       const personSnap = await accountCostRef(auth.uid, now).get();
       const testerLeft = quota.testerUsesLeft(personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0);
-      return { used: 0, limit: balance, remaining: Math.min(balance, testerLeft), plus: false, source: null, resetsOn,
-        ledger: true, balance, tester: true, testerLeft, labelReadsLeftInBlock: labelLeft };
+      return { used: 0, limit: balance, remaining: Math.min(packBalance, testerLeft) + starterBalance, plus: false, source: null,
+        resetsOn, ledger: true, balance, tester: true, testerLeft, labelReadsLeftInBlock: labelLeft, ...starterFields };
     }
     return { used: 0, limit: balance, remaining: balance, plus: false, source: null, resetsOn, ledger: true, balance,
-      labelReadsLeftInBlock: labelLeft };
+      labelReadsLeftInBlock: labelLeft, ...starterFields };
   }
   const { userRef, identityRef, globalRef } = usageRefs(auth, now);
   const [userSnap, identitySnap, g, personSnap] = await Promise.all([userRef.get(),
@@ -667,7 +746,7 @@ async function quotaFor(request) {
   }
   // No daily cap (null since 2026-12-01): usedToday/dailyLimit go as null, which the app reads as "no daily numbers".
   return { used, limit, remaining: Math.max(0, limit - used), plus,
-    // "family" | "play" | null: the app's PlusEntitlementService maps this to AiQuota.plusSource.
+    // "family" | "none": the app maps this to AiQuota.plusSource (no Play subscription since 2026-12-02).
     source: String(source).toLowerCase(),
     resetsOn, usedToday: dailyLimit == null ? null : Math.max(u.day, id.day), dailyLimit, ledger: true, balance };
 }

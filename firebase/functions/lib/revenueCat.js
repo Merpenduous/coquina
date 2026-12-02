@@ -2,11 +2,12 @@
 // by the emulator tests. See index.js for the webhook itself and lib/ledger.js for the rules.
 'use strict';
 
-const { FieldValue } = require('firebase-admin/firestore');
+const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
 const { PATHS } = require('../config');
 const quota = require('./quota');
 const ledger = require('./ledger');
+const familySync = require('./familySync');
 
 async function existingUid(ids) {
   for (const id of ids) {
@@ -21,7 +22,8 @@ async function existingUid(ids) {
 }
 
 /** Applies one RevenueCat event to the ledger. Exported for the emulator tests. */
-async function applyRevenueCatEvent(db, event, { resolveUid = existingUid } = {}) {
+async function applyRevenueCatEvent(db, event, { resolveUid = existingUid,
+  refreshFamilies = (uid) => require('../families').refreshFamiliesOf(uid) } = {}) {
   const action = ledger.eventAction(event);
   if (action === 'ignore') return { status: 'ignored', type: event && event.type };
   const actions = ledger.packActions(event.product_id);
@@ -32,12 +34,19 @@ async function applyRevenueCatEvent(db, event, { resolveUid = existingUid } = {}
   const now = new Date();
   const purchaseRef = db.collection(PATHS.purchases).doc(id);
   const globalRef = db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now));
-  return db.runTransaction(async (tx) => {
+  const out = await db.runTransaction(async (tx) => {
     const snap = await tx.get(purchaseRef);
     const existing = snap.exists ? snap.data() : null;
     const owner = (existing && existing.uid) || uid;
     const plan = ledger.planPurchase(action, existing, actions);
     if (!plan) return { status: 'repeat', id };
+    // Family sync window (2026-12-02, lib/familySync.js): a refund, or a reversed one, moves the person's
+    // lastPurchaseAt to their newest pack that still counts. Read here, before any write in the transaction.
+    let recount = null;
+    if (plan.delta !== 0 && owner && action !== 'credit') {
+      const mine = await tx.get(db.collection(PATHS.purchases).where('uid', '==', owner));
+      recount = familySync.lastCountingPurchase(mine.docs.map((d) => ({ id: d.id, data: d.data() })), id, action === 'unrefund');
+    }
     const record = {
       ...plan.record, productId: String(event.product_id), actions, store: String(event.store || ''),
       environment: String(event.environment || ''), uid: owner || null,
@@ -66,6 +75,13 @@ async function applyRevenueCatEvent(db, event, { resolveUid = existingUid } = {}
         updatedAt: FieldValue.serverTimestamp(),
       };
       if (test) change[plan.delta > 0 ? 'testBought' : 'testRefunded'] = FieldValue.increment(Math.abs(plan.delta));
+      // Family sync window: a credited REAL pack starts the person's 12 months now (any member's purchase renews it).
+      // Test packs (SANDBOX, e.g. TestFlight) never do (packs-only economics review, 2026-12-02).
+      if (action === 'credit') {
+        if (!test) change.lastPurchaseAt = FieldValue.serverTimestamp();
+      } else if (!test) {
+        change.lastPurchaseAt = recount == null ? FieldValue.delete() : Timestamp.fromMillis(recount);
+      }
       tx.set(db.doc(PATHS.actions(owner)), change, { merge: true });
       // Real packs sold this month raise this month's caps (and a refund lowers them again). Test packs do neither.
       if (!test) {
@@ -75,8 +91,14 @@ async function applyRevenueCatEvent(db, event, { resolveUid = existingUid } = {}
           month: quota.monthKey(now) }, { merge: true });
       }
     }
-    return { status: action, id, delta: plan.delta, test };
+    return { status: action, id, delta: plan.delta, test, owner };
   });
+  // Every family the buyer is in sees its new end date at once (best effort: familyStatus recomputes it anyway).
+  if (out.owner && out.delta) {
+    await refreshFamilies(out.owner);
+  }
+  const { owner, ...rest } = out; // eslint-disable-line no-unused-vars
+  return rest;
 }
 
 
