@@ -1,46 +1,67 @@
 // Todd (2026-12-01): "make pills on the webpage for groups". Whose recipes you are looking at, as pills: Me (your own
 // box), the family's box, and each group's shared recipes. Shown only to someone in a family or a group. Each pill is
 // a plain link, so pointing one at a new page later (the standalone family box) is a one-line change here.
-import { h } from '../dom.js';
-import { state, friendGroupList, hiddenFeatures } from '../store.js';
-import { readStartBox, startHref } from '../start_box.js';
+// Todd (2026-12-02): "recipes, plan, and pantry should all behave identically (just different locations) when toggling
+// between me and groups". The same pills sit at the top of Plan and Pantry (placePills), listing only the places that
+// have that thing (only the family shares a plan and a pantry), and the place picked is one choice for the three pages
+// (places.js). A page without the choice shows Me and says so (placeNote).
+import { h, toast } from '../dom.js';
+import { hiddenFeatures, switchFamily, toggleFamilyId } from '../store.js';
+import { placeHref } from '../start_box.js';
+import { currentPlace, pickPlace, placeList, placeShown, placeSources, rememberPick } from '../places.js';
 
-// Todd (2026-12-01): the site opens on the family's box when the person is in a family; someone in no family starts
-// on Me. Account > Recipe box on startup (2026-12-02, the app's setting, start_box.js) can name any box instead. A pill
-// clicked during a visit is remembered for this tab (sessionStorage), so the Recipes link and a reload keep the
-// choice during the visit; a new visit starts on the chosen box again. Links that name #/box (a My-box recipe's
-// "Recipe box" link) still go to Me.
-const PICK = 'coquina.boxPick';
-function rememberPick(key) {
-  try { sessionStorage.setItem(PICK, key); } catch { /* storage off: default each time */ }
-}
-
-/** Where "Recipes" goes: the box picked this visit, else the box on startup. Experience hiding Groups (family,
- *  friends, Cooking Class) means My box. */
+/** Where "Recipes" goes: the place picked this visit, else Recipe box on startup, else where you left off. Experience
+ *  hiding Groups (family, friends, Cooking Class) means My box. */
 export function boxHome() {
   if (hiddenFeatures().has('groups')) return '#/box';
-  let pick = null;
-  try { pick = sessionStorage.getItem(PICK); } catch { /* storage off */ }
-  return startHref({
-    pick, stored: readStartBox(), family: !!(state.familyId && state.family),
-    friends: friendGroupList(), classes: [...(state.groups?.values() || [])],
-    loaded: !!(state.loaded.groups && state.loaded.friendGroups),
-  });
+  return placeHref(currentPlace());
 }
 
 /** [current]: 'me', 'family', 'friends:<fid>' or a group id. Null when the person is in no family and no group, or
  *  Experience hides Groups. */
 export function boxPills(current) {
+  return placePills('recipes', current);
+}
+
+const ARIA = { recipes: 'Whose recipes', plan: 'Whose plan', pantry: 'Whose pantry' };
+
+/** A family that isn't current any more: picking Family makes it current again (as the Family page does). */
+function bringBackFamily(p, s) {
+  if (p.key !== 'family' || s.family || !s.familyAway) return;
+  switchFamily(toggleFamilyId()).catch(() => toast("Couldn't switch. Check your connection and try again."));
+}
+
+/**
+ * The one place switcher (Recipes, Plan, Pantry): Me, Family, then the groups, as pills. On Recipes each pill is a link
+ * to that box's page; on Plan and Pantry a pill picks the place for all three. [current]: the place on screen (Recipes:
+ * the box of the page); else the place picked. Null when the page lists only Me.
+ */
+export function placePills(tab, current = null) {
   if (hiddenFeatures().has('groups')) return null;
-  const family = state.familyId && state.family ? (state.family.name || 'Family') : null;
-  const groups = [...(state.groups?.values() || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  const friends = friendGroupList(); // Friend Groups (2026-12-01): each one's shared recipe box
-  if (!family && !groups.length && !friends.length) return null;
-  const pill = (key, href, label) => h(`a.chip${current === key ? '.on' : ''}`,
-    { href, 'aria-current': current === key ? 'page' : null, onclick: () => rememberPick(key) }, label);
-  return h('nav.chips.box-pills', { 'aria-label': 'Whose recipes' },
-    pill('me', '#/box', 'Me'),
-    family ? pill('family', '#/familybox', family) : null,
-    friends.map((g) => pill(`friends:${g.id}`, `#/friends/${encodeURIComponent(g.id)}`, g.name || 'Friends')),
-    groups.map((g) => pill(g.id, `#/grouprecipes/${encodeURIComponent(g.id)}`, g.name || 'Group')));
+  const s = placeSources();
+  const list = placeList(tab, s);
+  if (list.length < 2) return null;
+  const shown = placeShown(tab, current ?? currentPlace(s), s).place.key;
+  const pill = (p) => {
+    const on = p.key === shown;
+    if (tab === 'recipes') {
+      return h(`a.chip${on ? '.on' : ''}`, {
+        href: placeHref(p.key), 'aria-current': on ? 'page' : null,
+        onclick: () => { rememberPick(p.key); bringBackFamily(p, s); },
+      }, p.label);
+    }
+    return h(`button.chip${on ? '.on' : ''}`, {
+      type: 'button', 'aria-pressed': on ? 'true' : 'false',
+      onclick: () => { if (on) return; bringBackFamily(p, s); pickPlace(p.key); },
+    }, p.label);
+  };
+  return h('nav.chips.box-pills.place-pills', { 'aria-label': ARIA[tab] }, list.map(pill));
+}
+
+/** The quiet line under the pills when the page shows Me for a place it doesn't have; null otherwise. */
+export function placeNote(tab) {
+  if (hiddenFeatures().has('groups')) return null;
+  const s = placeSources();
+  const { note } = placeShown(tab, currentPlace(s), s);
+  return note ? h('p.muted.small.place-note', { role: 'status' }, note) : null;
 }

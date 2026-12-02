@@ -4,7 +4,7 @@
 // The logic (the app's core) is in ../rate.js; the writes are in ../rate_writes.js. Keyboard: ← Not for me,
 // → Sounds good.
 import { h, add } from '../dom.js';
-import { state, uid, inFamilySpace, hiddenFeatures, recipeList } from '../store.js';
+import { state, uid, inFamilyShare, hiddenFeatures, recipeList } from '../store.js';
 import { watchFoodCourt, putFoodCourtVote, photoUrlOf, call, pushFields } from '../firebase.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { sendSoundsGood } from './recipe_menu.js';
@@ -76,7 +76,7 @@ function startVisit(boxKey, list, back) {
   const v = { box, origin, back, photos: new Map(), boxKey, s: null };
   v.s = new RateSession({
     court: courtNow(), cards, boxName: box.name,
-    inFamily: () => inFamilySpace(),
+    inFamily: () => inFamilyShare(),
     wish: async (card) => { await sendSoundsGood(await fullRecipe(card, origin, box)); },
     kind: rateBoxKind(box),
     share: (card) => shareSoundsGood(card, box),
@@ -167,7 +167,7 @@ function body(v) {
     'aria-label': "Just for you. It won't change the recipe.", title: s.why ? 'Hide the details' : 'What your answers do',
     onclick: () => { s.why = !s.why; redraw(); },
   }, h('span', RATE_LINE), svg(s.why ? ICON.less : ICON.more, 20));
-  const more = s.why ? h('p.rate-more', rateMore(inFamilySpace(), rateBoxKind(visit.box), visit.box.name)) : null;
+  const more = s.why ? h('p.rate-more', rateMore(inFamilyShare(), rateBoxKind(visit.box), visit.box.name)) : null;
   if (v.kind === 'empty') return [why, more, h('div.rate-end', h('h2', v.title), h('p.muted', v.body))];
   if (v.kind === 'round') {
     return [why, more, h('div.rate-end',

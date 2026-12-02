@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classShareFields, classTile, notYetShared, mergeTidy } from '../src/class_share.js';
 import { sendTargets, sendSummary, photoOnlyHere, moveQuestion } from '../src/box_send.js';
-import { startHref, startBoxOptions, startBoxShown } from '../src/start_box.js';
+import { startHref, startKey, placeHref, startBoxOptions, startBoxShown } from '../src/start_box.js';
 import { sortBy } from '../src/filters.js';
 
 // ------------------------------------------------------------------------------------------------ class box
@@ -120,12 +120,25 @@ test('Recipe box on startup: unset keeps the family default; a choice wins; a bo
   assert.equal(startHref({ ...b, stored: '', pick: 'friends:f1' }), '#/friends/f1');
 });
 
-test('Recipe box on startup offers My box, the family box and each Cooking Class', () => {
+test('Recipe box on startup offers Last used (the default), My box, the family box and each Cooking Class', () => {
   const b = { family: true, classes: [{ id: 'g1', name: 'Tuesday' }] };
-  assert.deepEqual(startBoxOptions(b).map((o) => o.label), ['My box', 'Family box', 'Tuesday']);
-  assert.deepEqual(startBoxOptions({ family: false, classes: [] }).map((o) => o.value), ['']);
-  assert.equal(startBoxShown(null, b), 'family');
-  assert.equal(startBoxShown(null, { family: false, classes: [] }), '');
+  assert.deepEqual(startBoxOptions(b).map((o) => o.label), ['Last used', 'My box', 'Family box', 'Tuesday']);
+  assert.deepEqual(startBoxOptions({ family: false, classes: [] }).map((o) => o.value), ['last', '']);
+  assert.equal(startBoxShown(null, b), 'last');
+  assert.equal(startBoxShown('last', b), 'last');
+  assert.equal(startBoxShown('', { family: false, classes: [] }), '');
   assert.equal(startBoxShown('g1', b), 'g1');
-  assert.equal(startBoxShown('gone', b), '');
+  assert.equal(startBoxShown('gone', b), 'last');
+});
+
+test('Last used (2026-12-02): a new visit opens where you left off; a chosen box still wins', () => {
+  const b = { family: true, friends: [{ id: 'f1' }], classes: [{ id: 'g1' }], loaded: true };
+  assert.equal(startKey({ ...b, last: 'friends:f1' }), 'friends:f1');
+  assert.equal(startKey({ ...b, stored: 'last', last: 'me' }), 'me');
+  assert.equal(startKey({ ...b, stored: '', last: 'family' }), 'me');
+  assert.equal(startKey({ ...b, stored: 'g1', last: 'family' }), 'g1');
+  assert.equal(startKey({ ...b, last: 'gone' }), 'me');
+  assert.equal(startKey({ ...b, last: null }), 'family');
+  assert.equal(startKey({ ...b, pick: 'g1', last: 'family' }), 'g1');
+  assert.equal(placeHref('friends:f1'), '#/friends/f1');
 });

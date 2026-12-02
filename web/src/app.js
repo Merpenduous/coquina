@@ -1,5 +1,6 @@
 // Coquina on the web: shell, sign-in and routing.
 import { h, clear, toast } from './dom.js';
+import './places.js'; // the place picked for Recipes, Plan and Pantry, read by the store (before anything renders)
 import { state, setUser, onStateChange, hiddenFeatures } from './store.js';
 import { dialog } from './dom.js';
 import { browserBanner, maybeFirstNotice } from './views/browser_saving.js';

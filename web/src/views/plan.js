@@ -1,7 +1,7 @@
 // Meal plan: a month calendar. Drag a meal to another day to move it, drag a recipe from the side list onto a day
 // to plan it, or use a day's + and a meal's menu (which also work by touch and keyboard).
 import { h, add, clear, toast, dialog, confirmDialog } from '../dom.js';
-import { state, uid, recipeList, space, inFamilySpace, familySpaceId } from '../store.js';
+import { state, uid, recipeList, space, inFamilySpace, familySpaceId, familyShare } from '../store.js';
 import { pushFields, createDoc, deleteDoc, photoUrlOf, shareRecipe, watchFoodCourt, readLastCooked } from '../firebase.js';
 import {
   SLOTS, epochDayOf, dateOfEpochDay, todayEpochDay, weekdayOf, isoOfEpochDay, epochDayOfIso, newPlanFields, slotOf,
@@ -10,7 +10,7 @@ import {
 import { matches } from './box.js';
 import { sortBy } from '../filters.js';
 import { addPlanToGrocery } from './grocery.js';
-import { familyToggle } from './family_toggle.js';
+import { placePills, placeNote } from './box_pills.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 import {
@@ -123,7 +123,7 @@ function wishPanel() {
     }, h('span.grip', '⋮⋮'), h('span', w.title, h('span.wish-by', `  ${w.wishedByName || 'Someone'}`)),
     h('button.icon.small', {
       'aria-label': `Remove the wish for ${w.title}`,
-      onclick: () => deleteDoc(space(), 'mealWishes', w.id).catch(() => toast("Couldn't remove it.")),
+      onclick: () => deleteDoc(familyShare() || space(), 'mealWishes', w.id).catch(() => toast("Couldn't remove it.")),
     }, '×')))));
 }
 
@@ -668,9 +668,10 @@ export function renderPlan(main) {
   side.append(h('h2', 'Recipes'), h('p.muted.small', 'Drag one onto a day. Hold Ctrl (Option on a Mac) while dragging a meal to copy it.'), controls, list);
 
   add(main,
-    // Todd (2026-12-01): no page title; the Me | family toggle takes its place on the left.
+    // Todd (2026-12-01): no page title; the Me | family toggle takes its place on the left. Since 2026-12-02 it is the
+    // place switcher Recipes and Pantry have (box_pills.js placePills): one choice for the three pages.
     h('div.page-head',
-      familyToggle(),
+      placePills('plan'),
       h('div.tools',
         h('div.seg', { role: 'group', 'aria-label': 'View' },
           h('button', { class: ui.view === 'week' ? 'on' : '', 'aria-pressed': ui.view === 'week' ? 'true' : 'false', onclick: () => setView('week') }, 'Week'),
@@ -679,6 +680,7 @@ export function renderPlan(main) {
         h('strong.month-name', title),
         h('button.btn.ghost', { 'aria-label': ui.view === 'week' ? 'Next week' : 'Next month', onclick: () => go(1) }, '›'),
         h('button.btn.ghost', { onclick: toToday }, 'Today'))),
+    placeNote('plan'),
     h('div.row.wrap.plan-actions',
       h('div.legend', SLOTS.map((s) => h('span', { class: `meal slot-${s.wire.toLowerCase()}` }, h('span.slot', s.short), s.label))),
       h('span.spacer'),
