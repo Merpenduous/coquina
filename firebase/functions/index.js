@@ -219,8 +219,10 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
     };
     const personRef = accountCostRef(auth.uid, now);
     const outcome = await db.runTransaction(async (tx) => {
-      const [actionsSnap, paidSnap, userSnap, personSnap] = await Promise.all([
-        tx.get(actionsRef), tx.get(paidRefs.month), tx.get(paidRefs.user), tx.get(personRef)]);
+      const [actionsSnap, paidSnap, userSnap, personSnap, globalSnap] = await Promise.all([
+        tx.get(actionsRef), tx.get(paidRefs.month), tx.get(paidRefs.user), tx.get(personRef), tx.get(globalRef)]);
+      // DB review CP-1: the paid month cap grows with this month's net pack revenue (usage/_global packNetMicros).
+      const monthCapMicros = ledger.paidCapMicros(globalSnap.exists ? globalSnap.data() : null);
       const balance = (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0;
       const actionsData = actionsSnap.exists ? actionsSnap.data() : null;
       // Todd 2026-12-01 ("anything I have to pay for becomes an advanced feature"): a label read needs a bought pack,
@@ -234,15 +236,16 @@ async function takeUses(auth, kind, payload, now, plus, source, bulk = false) {
         paidSpentMicros: paidSnap.exists ? Number(paidSnap.get('spentMicros')) || 0 : 0,
         userDaySpentMicros: userSnap.exists ? Number(userSnap.get('spentMicros')) || 0 : 0,
         tester: ledger.isTesterOnly(actionsSnap.exists ? actionsSnap.data() : null),
-        accountSpentMicros: personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0 });
-      if (!decision.allowed) return { ...decision, balance, cost: thisCost };
+        accountSpentMicros: personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0, monthCapMicros });
+      if (!decision.allowed) return { ...decision, balance, cost: thisCost, monthCapMicros };
       tx.set(actionsRef, { balance: balance - thisCost, used: FieldValue.increment(thisCost),
         ...(isLabel ? { labelReads: reads + 1 } : {}), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       tx.set(globalRef, { count: FieldValue.increment(thisCost), month: quota.monthKey(now),
         updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      return { allowed: true, balance: balance - thisCost, cost: thisCost, labelReads: reads + 1 };
+      return { allowed: true, balance: balance - thisCost, cost: thisCost, labelReads: reads + 1, monthCapMicros };
     });
     cost = outcome.cost;
+    paidRefs.monthCapMicros = outcome.monthCapMicros; // for recordPaidSpend's 80% warning
     if (!outcome.allowed && outcome.reason === 'paused') {
       console.warn('aiRequest paid backstop reached', outcome.which);
       return { refused: { ok: false, reason: 'paused', message: ledger.PAUSED_MESSAGE, counted: false,
@@ -485,7 +488,8 @@ async function takeLabelDay(uid, now) {
 }
 
 async function recordPaidSpend(refs, spend) {
-  const month = Math.round(PAID_LIMITS.monthlyCapDollars * 1e6);
+  // DB review CP-1: this month's cap as the request saw it (ledger.paidCapMicros); the base cap if it is missing.
+  const month = Number(refs.monthCapMicros) > 0 ? Number(refs.monthCapMicros) : ledger.paidCapMicros(null);
   const day = Math.round(PAID_LIMITS.perUserDailyDollars * 1e6);
   const [m, u] = await Promise.all([refs.month.get(), refs.user.get()]);
   const before = (s) => (s.exists ? Number(s.get('spentMicros')) || 0 : 0);

@@ -372,6 +372,16 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       assert.deepEqual({ ok: r.ok, reason: r.reason }, { ok: false, reason: 'paused' });
       assert.match(r.message, /actions are safe/);
       assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 8, 'a pause costs no action');
+      // DB review CP-1: $400 of net pack revenue this month lifts the cap to $200 + 0.75 x $400 = $500, so $200 spent
+      // no longer pauses it; $500 does.
+      await seed((f) => setDoc(doc(f, globalPath), { packNetMicros: 400e6 }, { merge: true }));
+      r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, buyer)).body.result;
+      assert.equal(r.ok, true, 'past the old fixed $200 once packs sold');
+      await seed((f) => setDoc(doc(f, paidPath), { spentMicros: ledger.paidCapMicros({ packNetMicros: 400e6 }) }));
+      assert.equal(ledger.paidCapMicros({ packNetMicros: 400e6 }), 500e6);
+      r = (await callCallable('aiRequest', { kind: 'learnformat', payload: '{}' }, buyer)).body.result;
+      assert.deepEqual({ ok: r.ok, reason: r.reason }, { ok: false, reason: 'paused' });
+      await seed((f) => setDoc(doc(f, globalPath), { packNetMicros: 0 }, { merge: true }));
       await seed((f) => deleteDoc(doc(f, paidPath)));
       // one account's day backstop pauses only that account
       const dayPath = `usage/${ledger.paidUserUsageId(buyer.uid, quota.dayKey(new Date()))}`;
@@ -601,6 +611,7 @@ describe('RevenueCat webhook (packs credit the ledger)', { skip: skip || (authEm
     const e = event(u.uid);
     const globalPath = `usage/${quota.globalUsageId()}`;
     const packsBefore = (await read(globalPath))?.packActions ?? 0;
+    const netBefore = (await read(globalPath))?.packNetMicros ?? 0;
     const first = await postWebhook(e);
     assert.equal(first.status, 200);
     assert.equal(first.body.status, 'credit');
@@ -609,6 +620,7 @@ describe('RevenueCat webhook (packs credit the ledger)', { skip: skip || (authEm
     assert.deepEqual({ balance: acts.balance, bought: acts.bought, testBought: acts.testBought },
       { balance: 75, bought: 75, testBought: 75 }, 'a SANDBOX pack credits and is marked as a test pack');
     assert.equal((await read(globalPath))?.packActions ?? 0, packsBefore, 'a test pack never raises the app-wide caps');
+    assert.equal((await read(globalPath))?.packNetMicros ?? 0, netBefore, 'nor the paid cap (no revenue from a test pack)');
     const p = await read(`purchases/PLAY_STORE_${e.transaction_id}`);
     assert.deepEqual({ uid: p.uid, actions: p.actions, refunded: p.refunded }, { uid: u.uid, actions: 75, refunded: false });
     // and the buyer can now use it
@@ -628,6 +640,29 @@ describe('RevenueCat webhook (packs credit the ledger)', { skip: skip || (authEm
     assert.equal((await read(`users/${u.uid}/entitlements/actions`)).balance, 0);
     assert.equal((await postWebhook({ ...e, type: 'REFUND_REVERSED', id: `${e.id}u` })).body.status, 'unrefund');
     assert.equal((await read(`users/${u.uid}/entitlements/actions`)).balance, 400);
+  });
+
+  // DB review CP-1: a real (PRODUCTION) pack's net revenue raises this month's paid cap; its refund takes exactly that
+  // back off (whatever the refund event's own price says), and a reversed refund adds it again.
+  it('a real pack adds its net revenue to the month; a refund and a reversed refund move it by the same amount', async () => {
+    const u = await createAuthUser(`real${Date.now()}@example.com`);
+    const e = event(u.uid, { product_id: 'coquina_pack_175', store: 'APP_STORE', environment: 'PRODUCTION', price: 9.99,
+      tax_percentage: 0, commission_percentage: 0.15 });
+    const globalPath = `usage/${quota.globalUsageId()}`;
+    const net = async () => (await read(globalPath))?.packNetMicros ?? 0;
+    const start = await net();
+    const expected = ledger.netRevenueMicros(e);
+    assert.equal(expected, Math.round(9.99 * 0.85 * 1e6));
+    assert.equal((await postWebhook(e)).body.status, 'credit');
+    assert.equal(await net(), start + expected);
+    assert.equal((await read(`purchases/APP_STORE_${e.transaction_id}`)).netMicros, expected);
+    assert.equal((await postWebhook({ ...e, id: `${e.id}b` })).body.status, 'repeat');
+    assert.equal(await net(), start + expected, 'a repeated event adds nothing');
+    const refund = { ...e, type: 'CANCELLATION', id: `${e.id}r`, price: -123 };
+    assert.equal((await postWebhook(refund)).body.status, 'refund');
+    assert.equal(await net(), start);
+    assert.equal((await postWebhook({ ...e, type: 'REFUND_REVERSED', id: `${e.id}u` })).body.status, 'unrefund');
+    assert.equal(await net(), start + expected);
   });
 
   it('a refund that arrives before the purchase means the purchase never credits', async () => {
