@@ -447,3 +447,103 @@ test("Tidy everything's pantry step: only with changes, once the recipe steps ar
   assert.match(everythingIntro(true).text, /Last, it offers the same clean-up for your pantry, free\.$/);
   assert.doesNotMatch(everythingIntro(false).text, /pantry/);
 });
+
+// ------------------------------------------------------------------------------------------------ in the background
+// Tidy in the background (Todd 2026-12-02): 50 or more recipes go to the `tidyBatch` callable as one job, through the
+// app's core (tidy/tidyBatch.ts), the website's callable and its consent sheet; fewer, or a server without tidyBatch,
+// the instant aiRequest way.
+
+/** The tidyBatch callable, mocked: a job per box; ready on the second status; Organize answers Dinner. */
+function batchServer() {
+  const jobs = new Map();
+  let n = 0;
+  return (data) => {
+    const j = jobs.get(data.box);
+    const summary = (x) => ({ state: x.state, jobId: x.jobId, tool: x.tool, meta: x.meta, recipes: new Set(x.items.flatMap((it) => it.recipes.map((r) => r.id))).size,
+      requests: x.items.length, charged: x.items.length * 3, givenBack: 0, unit: 'actions', startedAt: '2026-12-02T12:00:00.000Z', canceled: false });
+    switch (data.step) {
+      case 'begin': {
+        const x = { jobId: `job${++n}`, tool: data.tool, meta: data.meta, state: 'building', items: [], checks: 0 };
+        jobs.set(data.box, x);
+        return { ok: true, jobId: x.jobId, maxPerAdd: 40 };
+      }
+      case 'add':
+        j.items.push(...data.items.map((it, i) => ({ id: `o${j.items.length + i}`, ...it })));
+        return { ok: true, requests: j.items.length };
+      case 'start':
+        j.state = 'submitted';
+        return { ok: true, ...summary(j) };
+      case 'status':
+        if (!j) return { ok: true, state: 'none' };
+        if (j.state === 'submitted' && ++j.checks >= 2) j.state = 'ready';
+        return { ok: true, ...summary(j) };
+      case 'results':
+        return { ok: true, next: null, items: j.items.map((it) => ({ id: it.id, kind: it.kind, recipes: it.recipes, status: 'ok',
+          answer: JSON.stringify({ kind: 'organize', recipes: JSON.parse(it.payload).recipes.map((x) => ({ id: x.id, courses: ['Dinner'], tags: [], cuisine: '' })) }) })) };
+      case 'done':
+        jobs.delete(data.box);
+        return { ok: true };
+      default:
+        return { ok: false, reason: 'gone' };
+    }
+  };
+}
+
+function backgroundRunsOn(data, server, box = { kind: 'me' }) {
+  const ai = aiOn(server);
+  const auth = { signedInUser: new T.MutableStateFlow({ uid: 'me' }) };
+  const background = T.backgroundOn({ raw: server.call, uid: () => 'me', box: T.boxKeyOf(box), gate: ai.gate, pollMs: 0 });
+  return T.makeRuns(data, { auth, tidyAi: ai.tidyAi, everythingAi: ai.everythingAi, background });
+}
+
+test('50 or more recipes go to tidyBatch as one job; the waiting screen, then the same review; done clears it', { skip }, async () => {
+  const list = Array.from({ length: 60 }, (_, i) => [soup(`r${i}`, `Soup ${String(i).padStart(2, '0')}`)]);
+  const server = fakeServer({ extra: { tidyBatch: batchServer() } });
+  const { organize } = backgroundRunsOn(myBox(list), server);
+  await until(() => organize.state.value.readiness?.kind === 'Ready');
+  assert.equal(organize.wayFor(organize.allNew()), 'background');
+  assert.equal(organize.confirmText(organize.allNew()), T.TidyBatchWords.confirm(60, 9, false));
+  assert.equal(organize.runAllNew(true), true);
+  await until(() => organize.state.value.stage === 'WAITING' && organize.state.value.background?.phase === 'waiting');
+  assert.equal(server.calls.filter((c) => c.name === 'aiRequest').length, 0);
+  const steps = server.calls.filter((c) => c.name === 'tidyBatch').map((c) => c.data.step);
+  assert.deepEqual(steps.filter((x) => x !== 'status'), ['begin', 'add', 'start']);
+  const add = server.calls.find((c) => c.name === 'tidyBatch' && c.data.step === 'add').data;
+  assert.equal(add.box, 'mine');
+  assert.deepEqual(add.items.map((it) => [it.kind, it.recipes.length]), [['organize', 20], ['organize', 20], ['organize', 20]]);
+  assert.ok(add.items[0].recipes.every((r) => typeof r.fp === 'string' && r.fp.length > 0));
+  await organize.checkBackground();
+  assert.equal(organize.state.value.stage, 'WAITING');
+  await organize.checkBackground();
+  assert.equal(organize.state.value.stage, 'REVIEW');
+  assert.equal(organize.state.value.rows.length, 60);
+  assert.deepEqual(organize.state.value.ready, { jobId: 'job1', givenBack: 0, unit: 'actions', canceled: false });
+  organize.applyAccepted();
+  assert.equal(organize.state.value.stage, 'DONE');
+  await until(() => server.calls.some((c) => c.name === 'tidyBatch' && c.data.step === 'done'));
+});
+
+test('a server without tidyBatch, or fewer than 50 recipes: the instant way', { skip }, async () => {
+  const list = Array.from({ length: 55 }, (_, i) => [soup(`r${i}`, `Soup ${String(i).padStart(2, '0')}`)]);
+  const server = fakeServer(); // tidyBatch answers not-found
+  const { organize } = backgroundRunsOn(myBox(list), server);
+  await until(() => organize.state.value.readiness?.kind === 'Ready');
+  assert.equal(organize.runAllNew(true), true);
+  await until(() => organize.state.value.stage === 'REVIEW');
+  assert.equal(server.calls.filter((c) => c.name === 'aiRequest').length, 3);
+
+  const few = fakeServer({ extra: { tidyBatch: batchServer() } });
+  const small = backgroundRunsOn(myBox(list.slice(0, 49)), few).organize;
+  await until(() => small.state.value.readiness?.kind === 'Ready');
+  assert.equal(small.wayFor(small.allNew()), 'instant');
+  small.runAllNew(true);
+  await until(() => small.state.value.stage === 'REVIEW');
+  assert.deepEqual(few.calls.filter((c) => c.name === 'tidyBatch').map((c) => c.data.step).filter((x) => x !== 'status'), []);
+});
+
+test('the server names boxes as the app does', { skip }, () => {
+  assert.equal(T.boxKeyOf({ kind: 'me' }), 'mine');
+  assert.equal(T.boxKeyOf({ kind: 'family', id: 'fam1' }), 'family_fam1');
+  assert.equal(T.boxKeyOf({ kind: 'group', id: 'g/2' }), 'group_g2');
+  assert.equal(T.TIDY_BATCH_MIN_RECIPES, 50);
+});

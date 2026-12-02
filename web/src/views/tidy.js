@@ -67,11 +67,73 @@ function option(title, body, cost, href, onclick = null) {
 }
 
 /** "Tidy them?" over TIDY_CONFIRM_OVER recipes (the app's confirmThen): the count and the actions it uses, Cancel first. */
-function confirmThen(text, go) {
+function confirmThen(text, go, yes = 'Tidy them') {
   if (text === null) { go(); return; }
   dialog(text, (close) => h('div.row.end',
     h('button.btn.ghost', { type: 'button', autofocus: true, onclick: () => close(false) }, 'Cancel'),
-    h('button.btn', { type: 'button', onclick: () => close(true) }, 'Tidy them'))).then((yes) => { if (yes) go(); });
+    h('button.btn', { type: 'button', onclick: () => close(true) }, yes))).then((ok) => { if (ok) go(); });
+}
+
+// ------------------------------------------------------------------------------------------------ in the background
+// Todd (2026-12-02): 50 or more recipes run in the background (the app's core tidy/tidyBatch.ts). The words are the
+// core's TidyBatchWords, the app's own; the screens are the app's AiTidyScreens Waiting / WayNote / ReadyNote.
+
+/** The confirm's yes for a run going [way]. */
+const yesFor = (c, way) => (way === 'background' ? c.TidyBatchWords.confirmButton : 'Tidy them');
+
+/** Before starting: which way this run will go. */
+function wayNote(c, way, recipes) {
+  if (recipes <= 0) return null;
+  const W = c.TidyBatchWords;
+  return way === 'background' ? note(`${W.wayBackgroundTitle}.`, W.wayBackground(recipes)) : note(`${W.wayInstantTitle}.`, W.wayInstant);
+}
+
+/** The top of the first screen: a background tidy that couldn't start or was cleared, another tool's job in this box. */
+function backgroundNotes(c, vm, s) {
+  const W = c.TidyBatchWords;
+  return [
+    s.notice ? h('div.stack', note(s.notice.title ? `${s.notice.title}.` : '', s.notice.text, s.notice.title === null), link(W.ok, () => vm.dismissNotice())) : null,
+    s.otherTool ? note('', W.otherTool(s.otherTool)) : null,
+  ];
+}
+
+/** Under the price: a background run needs more actions than the person has (it sets them all aside). */
+function shortNote(c, short) {
+  return short ? note('', c.TidyBatchWords.needsAllUpFront(short.needed, short.left), true) : null;
+}
+
+/** The waiting screen: warm, plain, and what happens next. */
+function waiting(c, vm, view) {
+  const W = c.TidyBatchWords;
+  if (view.phase === 'sending' || view.phase === 'collecting') {
+    return h('div.stack.tidy-waiting', { 'aria-live': 'polite' },
+      h('h2.tidy-wait-title', view.phase === 'sending' ? W.headline : W.readyTitle),
+      h('div.tidy-spinner', { role: 'progressbar', 'aria-label': 'Working' }),
+      view.phase === 'sending' ? muted(W.sending) : null);
+  }
+  const ask = () => dialog(W.cancelQuestion, (close) => [
+    h('p', W.cancelBody),
+    h('div.row.end',
+      h('button.btn.ghost', { type: 'button', autofocus: true, onclick: () => close(false) }, W.cancelKeep),
+      h('button.btn.danger', { type: 'button', onclick: () => close(true) }, W.cancelYes)),
+  ]).then((yes) => { if (yes) void vm.cancelBackground(); });
+  return h('div.stack.tidy-waiting', { 'aria-live': 'polite' },
+    h('div.tidy-wait-head', h('span.tidy-wait-clock', { 'aria-hidden': 'true' }), h('h2.tidy-wait-title', W.headline)),
+    h('p.tidy-wait-body', W.body),
+    h('ul.tidy-reassure', W.reassurance.map((line) => h('li', line))),
+    muted(W.started(view.recipes, view.startedAt, Date.now())),
+    view.phase === 'canceling' ? note('', W.canceling) : null,
+    view.offline ? note('', W.offline, true) : null,
+    view.notYet && !view.offline && !view.checking && view.phase === 'waiting' ? muted(W.stillGoing) : null,
+    button(view.checking ? W.checking : W.checkNow, () => { if (!view.checking) void vm.checkBackground(); }, false),
+    view.phase === 'waiting' ? link(W.cancel, ask) : null);
+}
+
+/** On top of a review that came from a background tidy. */
+function readyNote(c, ready) {
+  if (!ready) return null;
+  const W = c.TidyBatchWords;
+  return note(`${W.readyTitle}.`, [ready.canceled ? W.readyCanceled : W.ready, W.givenBack(ready.givenBack, ready.unit)].filter((x) => x !== '').join(' '));
 }
 
 /** "Get more advanced feature actions": packs are bought in the app; the Account page says how. Not for family
@@ -113,11 +175,11 @@ function redoSwitch(on, count, onchange) {
 }
 
 /** The one-tap run: every recipe this tool hasn't done, with one review at the end. */
-function oneTapRun(vm, s, verb) {
+function oneTapRun(c, vm, s, verb) {
   const [fresh, done] = vm.doneCounts.value;
   const n = s.redo ? fresh + done : fresh;
   return h('div.stack.tidy-onetap',
-    h(`button.btn${n === 0 ? '.ghost' : ''}`, { type: 'button', onclick: () => { if (n > 0) confirmThen(vm.confirmText(vm.allNew()), () => vm.runAllNew(true)); } },
+    h(`button.btn${n === 0 ? '.ghost' : ''}`, { type: 'button', onclick: () => { if (n > 0) confirmThen(vm.confirmText(vm.allNew()), () => vm.runAllNew(true), yesFor(c, vm.wayFor(vm.allNew()))); } },
       n === 0 ? 'All recipes done' : `${verb} all ${s.redo ? '' : 'new '}(${n})`),
     muted(done === 0
       ? 'Recipes not tidied yet. Runs in the background, with one review at the end.'
@@ -137,9 +199,12 @@ function page(main, title, back, body, footer) {
 function pick(c, vm, s, header) {
   const needed = vm.needed(s);
   return [
+    backgroundNotes(c, vm, s),
     header,
     s.selected.size > 0 ? h('p', c.runSizeLabel(s.selected.size, needed)) : null,
     aiCost(c, vm, s, needed),
+    wayNote(c, vm.wayFor(vm.picked(s)), s.selected.size),
+    shortNote(c, vm.backgroundShort(s)),
     s.loaded && s.recipes.length === 0 ? muted('Your box is empty.') : null,
     h('div.tidy-list', s.recipes.map((r) => tick(s.selected.has(r.id), s.doneIds.has(r.id) ? `${r.title} · already tidied` : r.title, () => vm.toggle(r.id)))),
   ];
@@ -150,7 +215,7 @@ function pickFooter(c, vm, s, label) {
   const can = s.readiness !== null && s.readiness.kind === 'Ready' && c.usesLeft(s.readiness.quota) > 0 && needed > 0;
   return [
     needed > 0 ? h('p.tidy-price', priceOf(c, s.readiness, needed)) : null,
-    h(`button.btn${can ? '' : '.ghost'}`, { type: 'button', onclick: () => { if (can) confirmThen(vm.confirmText(vm.picked(s)), () => void vm.run(true)); } }, label),
+    h(`button.btn${can ? '' : '.ghost'}`, { type: 'button', onclick: () => { if (can) confirmThen(vm.confirmText(vm.picked(s)), () => void vm.run(true), yesFor(c, vm.wayFor(vm.picked(s)))); } }, label),
   ];
 }
 
@@ -173,6 +238,7 @@ function stoppedText(c, s) {
 function review(c, vm, s, header, row, back) {
   const stopped = stoppedText(c, s);
   return [
+    readyNote(c, s.ready),
     stopped !== null ? note('Stopped early.', s.rows.length > 0 ? `${stopped} What came back so far is below.` : stopped, true) : null,
     muted(`Used ${uses(s.used)}. Nothing has been changed yet.`),
     s.rows.length === 0 && s.stopped === null ? h('p', 'Nothing to change.') : null,
@@ -222,7 +288,7 @@ function organizeView(main, c, sess, back, home) {
   let footer = null;
   if (s.stage === 'PICK') {
     body = pick(c, vm, s, [
-      oneTapRun(vm, s, 'Organize'),
+      oneTapRun(c, vm, s, 'Organize'),
       h('p', 'Suggests courses, tags and cuisine (saved as a tag). 20 recipes per advanced feature use.'),
       h('div.chips',
         h(`button.chip${sameSet(s.selected, missing) ? '.on' : ''}`, { type: 'button', onclick: () => vm.selectOnly(missing) }, `Missing details (${missing.length})`),
@@ -231,6 +297,8 @@ function organizeView(main, c, sess, back, home) {
     footer = pickFooter(c, vm, s, `Suggest for ${recipeCount(s.selected.size)}`);
   } else if (s.stage === 'RUNNING') {
     body = running(c, vm, s);
+  } else if (s.stage === 'WAITING') {
+    body = s.background ? waiting(c, vm, s.background) : h('div.tidy-spinner', { role: 'progressbar', 'aria-label': 'Working' });
   } else if (s.stage === 'REVIEW') {
     const label = `Apply to ${recipeCount(vm.toApply(s).length)}`;
     body = review(c, vm, s,
@@ -256,13 +324,15 @@ function cleanUpView(main, c, sess, back, home) {
   let footer = null;
   if (s.stage === 'PICK') {
     body = pick(c, vm, s, [
-      oneTapRun(vm, s, 'Clean up'),
+      oneTapRun(c, vm, s, 'Clean up'),
       h('p', 'Or pick recipes to clean up. 1 advanced feature use per recipe.'),
       link(s.selected.size === 0 ? 'Select all' : 'Select none', () => vm.selectOnly(s.selected.size === 0 ? s.recipes : [])),
     ]);
     footer = pickFooter(c, vm, s, `Clean up ${recipeCount(s.selected.size)}`);
   } else if (s.stage === 'RUNNING') {
     body = running(c, vm, s);
+  } else if (s.stage === 'WAITING') {
+    body = s.background ? waiting(c, vm, s.background) : h('div.tidy-spinner', { role: 'progressbar', 'aria-label': 'Working' });
   } else if (s.stage === 'REVIEW') {
     body = review(c, vm, s, null, (row) => [
       h('strong.tidy-title', row.recipe.title),
@@ -306,6 +376,7 @@ function everythingView(main, c, sess, back, home) {
     const level = c.SIMPLIFY_LEVELS.find((l) => l.level === s.level);
     const intro = everythingIntro(sess.box === null);
     body = [
+      backgroundNotes(c, vm, s),
       h('p', h('strong', intro.bold), intro.text),
       simplifyOn(c) ? [
         h('h2.tidy-h', 'Simplify'),
@@ -324,11 +395,16 @@ function everythingView(main, c, sess, back, home) {
             muted("Answers that change nothing don't count, so it usually takes fewer."),
           ],
       cost,
+      wayNote(c, vm.wayFor(), c.EverythingPlans.recipes(p)),
+      shortNote(c, vm.backgroundShort()),
       redoSwitch(s.redo, s.redoExtra, (on) => vm.setRedo(on)),
     ];
     const n = c.EverythingPlans.recipes(p);
-    footer = h(`button.btn${vm.canStart ? '' : '.ghost'}`, { type: 'button', onclick: () => { if (vm.canStart) confirmThen(vm.confirmText(), () => void vm.run(true)); } },
+    footer = h(`button.btn${vm.canStart ? '' : '.ghost'}`, { type: 'button', onclick: () => { if (vm.canStart) confirmThen(vm.confirmText(), () => void vm.run(true), yesFor(c, vm.wayFor())); } },
       n === 0 ? 'All recipes done' : `Tidy ${recipeCount(n)}`);
+  } else if (s.stage === 'WAITING') {
+    body = s.background ? waiting(c, vm, s.background) : h('div.tidy-spinner', { role: 'progressbar', 'aria-label': 'Working' });
+    footer = null;
   } else if (s.stage === 'RUNNING') {
     const [done, total] = s.progress;
     const step = s.phase === 'cleanUp' ? 'Step 1 of 3: Clean up' : s.phase === 'organize' ? 'Step 2 of 3: Organize' : 'Step 3 of 3: Simplify';
@@ -357,6 +433,7 @@ function everythingView(main, c, sess, back, home) {
         isOpen ? rows.map((row) => h('div.tidy-card', tick(row.accepted, row.recipe.title, () => setOne(row.recipe.id, !row.accepted)), details(row))) : null);
     };
     body = [
+      readyNote(c, s.ready),
       stopped !== null ? note('Stopped early.', c.EverythingStates.hasRows(s) ? `${stopped} What came back so far is below.` : stopped, true) : null,
       muted(`Used ${uses(s.used)}. Nothing has been changed yet. Everything is ticked: untick what you don't want, then apply.`),
       !c.EverythingStates.hasRows(s) && s.stopped === null ? h('p', 'Nothing to change.') : null,
@@ -403,9 +480,9 @@ let evPantry = { vm: null, applied: null, offered: false };
 function pantryStep(c, sess, s) {
   const vm = sess.runs.everything;
   if (evPantry.vm !== vm) evPantry = { vm, applied: null, offered: false };
-  if (s.stage === 'PICK' || s.stage === 'RUNNING') {
+  if (s.stage === 'PICK' || s.stage === 'RUNNING' || s.stage === 'WAITING') {
     evPantry.offered = false;
-    if (s.stage === 'RUNNING') evPantry.applied = null;
+    if (s.stage === 'RUNNING' || s.stage === 'WAITING') evPantry.applied = null;
   }
   const mine = sess.box === null;
   const items = mine && pantryCore() ? shownPantryItems() : null;

@@ -52,6 +52,19 @@
 @keyframes tidy-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .tidy-spinner { animation-duration: 4s; } }
 
+/* Tidy in the background (2026-12-02): the waiting screen. */
+.tidy-waiting { display: grid; gap: 14px; }
+.tidy-wait-head { display: flex; align-items: center; gap: 12px; }
+.tidy-wait-title { margin: 0; font-size: 22px; line-height: 1.25; text-transform: none; color: var(--ink); }
+.tidy-wait-clock { flex: none; width: 30px; height: 30px; border: 3px solid var(--accent); border-radius: 50%; position: relative; }
+.tidy-wait-clock::before, .tidy-wait-clock::after { content: ''; position: absolute; left: 50%; bottom: 50%; width: 3px; margin-left: -1.5px; background: var(--accent); border-radius: 2px; transform-origin: 50% 100%; }
+.tidy-wait-clock::before { height: 9px; }
+.tidy-wait-clock::after { height: 7px; transform: rotate(90deg); }
+.tidy-wait-body { font-size: 17px; }
+.tidy-reassure { list-style: none; margin: 0; padding: 14px 16px; display: grid; gap: 10px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-2); }
+.tidy-reassure li { position: relative; padding-left: 30px; }
+.tidy-reassure li::before { content: '✓'; position: absolute; left: 0; top: 0; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--paper); font-size: 13px; font-weight: 700; line-height: 20px; text-align: center; }
+
 .tidy-consent p { margin: 0 0 10px; }
 .tidy-up-link { white-space: nowrap; }
 
