@@ -137,6 +137,19 @@ function buildMetrics({ global = {}, paid = {}, tts = {}, starter = null, aiMont
       + `in the Claude Console (Settings > Limits) to about ${usd(suggested)}, above the app's own ceilings, then set `
       + 'anthropicOrgLimitDollars in firebase/functions/scaleConfig.js to match.' });
 
+  // Todd 2026-12-02 ("build caches"): what the answer and barcode caches saved this month (lib/answerCache.js). For
+  // the record only: no limit, so it never sends a reminder. Shown once the cache has answered anything.
+  const cache = aiMonth.cache || {};
+  const hits = Math.max(0, Number(cache.hits) || 0);
+  if (hits > 0 || Number(cache.misses) > 0) {
+    const saved = dollarsOf(cache.savedMicros);
+    const misses = Math.max(0, Number(cache.misses) || 0);
+    add({ metric: 'ai_cache_saved', unit: 'usd', value: saved, limit: null, tier: 'info', hits, misses,
+      nextStep: `The AI caches answered ${count(hits)} requests without a model call this month, saving about `
+        + `${usd(saved)} (${count(misses)} paid calls were not in the cache). Nothing to do; node firebase/tools/ai-costs.js `
+        + 'shows it by feature. config/ai {cache: {off: true}} switches the caches off.' });
+  }
+
   // What buyers paid this month (net / (1 - commission), an estimate) against RevenueCat's free allowance.
   const net = dollarsOf(Math.max(0, Number(global.packNetMicros) || 0));
   const gross = Math.round((net / (1 - SCALE_WATCH.assumedStoreCommission)) * 100) / 100;

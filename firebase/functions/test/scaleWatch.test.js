@@ -103,6 +103,15 @@ describe('lib/scaleWatch.js: threshold math', () => {
     assert.equal(byMetric(sw.buildMetrics({ starter: null })).starter_pool, undefined);
   });
 
+  it('the cache row: only once the caches answered anything, never a limit, so never a reminder', () => {
+    assert.equal(byMetric(sw.buildMetrics({ aiMonth: {} })).ai_cache_saved, undefined);
+    const rows = sw.buildMetrics({ aiMonth: { cache: { hits: 40, misses: 10, savedMicros: 2.5 * M } } });
+    const r = byMetric(rows).ai_cache_saved;
+    assert.deepEqual({ value: r.value, limit: r.limit, pct: r.pct, hits: r.hits, misses: r.misses }, { value: 2.5, limit: null, pct: null, hits: 40, misses: 10 });
+    assert.match(r.nextStep, /answered 40 requests without a model call this month, saving about \$2\.50/);
+    assert.equal(sw.planAlerts(rows, null, '2026-12', '02').alerts.some((a) => a.metric === 'ai_cache_saved'), false);
+  });
+
   it('the voice step follows the cap: 4M on WaveNet, then 12M with Todd\'s OK', () => {
     const m = byMetric(sw.buildMetrics({ tts: { chars: 1 } }));
     const limit = speakLib.LIMITS.globalMonthlyChars;

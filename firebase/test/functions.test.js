@@ -701,6 +701,86 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     });
   });
 
+  // Todd 2026-12-02 ("build caches"): the answer cache and the barcode cache (functions/lib/answerCache.js).
+  describe('answer and barcode caches', () => {
+    const answerCache = require('../functions/lib/answerCache');
+    const { CACHE, AI_MODELS } = require('../functions/config');
+    const setLedger = (u, data) => seed((f) => setDoc(doc(f, `users/${u.uid}/entitlements/actions`), data));
+    const ledgerOf = (u) => read(`users/${u.uid}/entitlements/actions`);
+    const tidyPayload = (salt) => JSON.stringify({ title: 'tomato soup', ingredients: ['2 cups tomatos', `1 tsp ${salt}`],
+      steps: ['boil the tomatos for 10 minutes', `add ${salt}`] });
+    const keyOf = (kind, payload) => answerCache.cacheKey(kind, AI_MODELS[kind], payload);
+
+    it('a stored answer comes back with no model call, re-checked, and costs what a fresh one would', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 3, bought: 75 });
+      const payload = tidyPayload(`salt${n}`);
+      const answer = JSON.stringify({ kind: 'tidy', title: 'tomato soup', ingredients: ['2 cups tomatoes', '3 tsp pepper'],
+        steps: ['Boil the tomatoes for 10 minutes.', 'Add the salt.'], changes: ['Fixed spelling'] });
+      const key = keyOf('tidy', payload);
+      await seed((f) => setDoc(doc(f, `${CACHE.collection}/${key}`), { kind: 'tidy', model: AI_MODELS.tidy,
+        promptVersion: answerCache.promptVersion('tidy'), version: CACHE.version, seen: 2, answer, costMicros: 600,
+        hitCount: 0, expiresAt: new Date(Date.now() + 86400000) }));
+      const r = (await callCallable('aiRequest', { kind: 'tidy', payload }, u)).body.result;
+      assert.equal(r.ok, true);
+      assert.equal(r.cached, true);
+      const got = JSON.parse(r.text);
+      assert.equal(got.stub, undefined, 'not the emulator stub: the cached answer');
+      assert.equal(got.ingredients[0], '2 cups tomatoes');
+      assert.equal(got.ingredients[1], JSON.parse(payload).ingredients[1], 'the re-check put back a changed number');
+      assert.equal((await ledgerOf(u)).balance, 2, 'charged like a fresh answer (CACHE.chargeOnHit)');
+      assert.equal((await read(`${CACHE.collection}/${key}`)).hitCount, 1);
+    });
+
+    it('the emulator stub is never stored; nothing about the person is', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 3, bought: 75 });
+      const payload = tidyPayload(`pepper${n}`);
+      for (let i = 0; i < 2; i += 1) {
+        const r = (await callCallable('aiRequest', { kind: 'tidy', payload }, u)).body.result;
+        assert.equal(JSON.parse(r.text).stub, true);
+        assert.equal(r.cached, undefined);
+      }
+      assert.equal(await read(`${CACHE.collection}/${keyOf('tidy', payload)}`), null);
+    });
+
+    it('a barcode read twice alike is served from the products cache, even when the model would fail', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 3, bought: 75 });
+      const barcode = '036000291452';
+      const ask = (extra) => callCallable('aiRequest', { kind: 'label', payload: JSON.stringify({ barcode, ...extra,
+        images: [{ mediaType: 'image/jpeg', data: 'A'.repeat(300) }] }) }, u);
+      await seed((f) => deleteDoc(doc(f, `${CACHE.products.collection}/00${barcode}`)));
+      const r1 = (await ask({ emulator: 'Peanut Butter', emulatorBrand: 'Jif', emulatorCategory: 'PANTRY' })).body.result;
+      assert.deepEqual({ ok: r1.ok, text: r1.text, cached: r1.cached }, { ok: true, text: 'Peanut Butter', cached: undefined });
+      let p = await read(`${CACHE.products.collection}/00${barcode}`);
+      assert.deepEqual({ product: p.product, brand: p.brand, reads: p.reads, confirmed: p.confirmed },
+        { product: 'Peanut Butter', brand: 'Jif', reads: 1, confirmed: false });
+      assert.equal(p.images, undefined, 'the photo is never kept');
+      assert.equal((await ask({ emulator: 'fail' })).body.error?.status !== undefined, true, 'one read: not served yet');
+      await ask({ emulator: 'Peanut Butter', emulatorBrand: 'Jif', emulatorCategory: 'PANTRY' });
+      p = await read(`${CACHE.products.collection}/00${barcode}`);
+      assert.deepEqual({ reads: p.reads, confirmed: p.confirmed }, { reads: 2, confirmed: true });
+      const r3 = (await ask({ emulator: 'fail' })).body.result;
+      assert.deepEqual({ ok: r3.ok, text: r3.text, brand: r3.brand, category: r3.category, cached: r3.cached },
+        { ok: true, text: 'Peanut Butter', brand: 'Jif', category: 'PANTRY', cached: true });
+      assert.equal((await ledgerOf(u)).labelReads, 3, 'a cached read is still a read (1 action per 50)');
+      // without the barcode (an older app): the model as before
+      const old = await callCallable('aiRequest', { kind: 'label', payload: JSON.stringify({ emulator: 'fail',
+        images: [{ mediaType: 'image/jpeg', data: 'A'.repeat(300) }] }) }, u);
+      assert.ok(old.body.error, 'no barcode: no cache');
+    });
+
+    it('no client can read or write either cache', async () => {
+      const { assertFails } = require('@firebase/rules-unit-testing');
+      const me = env.authenticatedContext('cacheReader').firestore();
+      await assertFails(getDoc(doc(me, `${CACHE.collection}/abc`)));
+      await assertFails(setDoc(doc(me, `${CACHE.collection}/abc`), { answer: '{}' }));
+      await assertFails(getDoc(doc(me, `${CACHE.products.collection}/00036000291452`)));
+      await assertFails(setDoc(doc(me, `${CACHE.products.collection}/00036000291452`), { product: 'x', confirmed: true }));
+    });
+  });
+
   it('a client can read its own ledger and never write it', async () => {
     const { assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
     const u = newUser();

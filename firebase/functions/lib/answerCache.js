@@ -262,6 +262,55 @@ async function storeProduct(found, { read, costMicros, now = new Date(), cfg = C
   }
 }
 
+/** Pure: the {brand, product, category} of a fresh label answer (JSON text), or null (the stub, nothing read). */
+function labelRead(text) {
+  try {
+    const p = JSON.parse(text);
+    return p && !p.stub && typeof p.product === 'string' && p.product
+      ? { brand: String(p.brand || ''), product: p.product, category: String(p.category || '') } : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * The one call index.js makes in place of the model call (aiRequest). Answers {text, hit, savedMicros}:
+ *   hit true   the answer came from a cache (no model call) and passed [recheck] (lib/model.js recheckCached), so the
+ *              person gets exactly what a fresh, checked answer would give; savedMicros = what the call that made
+ *              it cost.
+ *   hit false  [ask]() was called (the model, through every check, as before) and its answer was stored when allowed.
+ * [costOf]() = what the fresh call cost so far (micros), read after [ask]. Throws only what [ask] throws: every cache
+ * read, recheck or write failure is logged and treated as a miss.
+ */
+async function answerVia(db, FieldValue, { kind, model, payload, settings, now = new Date(), ask, recheck, costOf,
+  cfg = CACHE }) {
+  const gtin = kind === 'label' && productsEnabled(settings, cfg) ? barcodeOf(payload) : null;
+  const useAnswers = kind !== 'label' && enabledFor(kind, settings, cfg);
+  if (!gtin && !useAnswers) return { text: await ask(), hit: false, savedMicros: 0, cached: false };
+  const found = gtin ? await lookupProduct(db, gtin, { now, cfg }) : await lookup(db, { kind, model, payload, now, cfg });
+  if (found.error) logOutcome(kind, 'readError', { code: found.code });
+  if (found.answer) {
+    try {
+      const text = recheck(found.answer);
+      await recordHit(FieldValue, found.ref);
+      logOutcome(kind, 'hit');
+      return { text, hit: true, savedMicros: found.costMicros, cached: true };
+    } catch (e) {
+      logOutcome(kind, 'recheckRefused', { why: e && e.stopReason === 'payload' ? 'payload' : 'answer' });
+      // A stored answer the checks now refuse is asked again; the fresh answer replaces it below.
+      found.answer = null;
+      found.doc = null;
+    }
+  }
+  const text = await ask();
+  const costMicros = costOf ? costOf() : 0;
+  const outcome = gtin
+    ? await storeProduct(found, { read: labelRead(text), costMicros, now, cfg })
+    : await store(FieldValue, found, { kind, model, answer: text, costMicros, now, cfg });
+  if (outcome === 'error') logOutcome(kind, 'writeError');
+  return { text, hit: false, savedMicros: 0, cached: true };
+}
+
 /** One log line per cache outcome (Cloud Logging, jsonPayload.event = "aiCache"): our own words and numbers only. */
 function logOutcome(kind, outcome, extra = {}) {
   console.log(JSON.stringify({ event: 'aiCache', kind, outcome, ...extra }));
@@ -269,4 +318,4 @@ function logOutcome(kind, outcome, extra = {}) {
 
 module.exports = { DAY_MS, promptVersion, cacheKey, enabledFor, expired, usableAnswer, lookup, cacheableAnswer, storeBody,
   store, recordHit, hitIsFree, validCheckDigit, gtinOf, barcodeOf, productsEnabled, sameName, productAnswer, lookupProduct,
-  productBody, storeProduct, logOutcome };
+  productBody, storeProduct, logOutcome, labelRead, answerVia };
