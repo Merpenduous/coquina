@@ -728,11 +728,12 @@ export async function readSharedMark(uid, key) {
   }
 }
 
-/** Writes them as the app does (null = nothing left to keep: the doc goes). */
+/** Writes them as the app does (null = nothing left to keep: the doc goes). Merged (2026-12-02): only these five keys,
+ *  so the cook history a move into the box brought (written by the server) stays. */
 export function saveSharedMark(uid, key, m) {
   const ref = doc(db, `users/${uid}/sharedMarks/${key}`);
   if (!m) return deleteDocHard(ref);
-  return setDoc(ref, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, at: Date.now() });
+  return setDoc(ref, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, at: Date.now() }, { merge: true });
 }
 
 // ------------------------------------------------------------------ Rate's answers (2026-12-02)

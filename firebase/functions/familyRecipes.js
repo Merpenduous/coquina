@@ -67,6 +67,7 @@ const { onCall } = require('./lib/appCheck'); // App Check monitor in front of e
 const { getFirestore } = require('firebase-admin/firestore');
 const { REGION, AI_ENFORCE_APP_CHECK, WEB_ORIGINS } = require('./config');
 const boxIndex = require('./lib/boxIndex');
+const moveCarry = require('./lib/moveCarry');
 
 const BOX = 'familyBox';
 const INDEX = 'familyBoxIndex';
@@ -291,7 +292,9 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
     const fp = fingerprintOf(fields);
     const id = idOf(fp);
     order.push(id);
-    if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true, photoJpeg: typeof r.photoJpeg === 'string' ? r.photoJpeg : null, fromBox: fromBoxOf(r && r.fromBox), tidy: cleanTidy(r && r.tidy) });
+    // A move carries the mover's own marks, cook history and Rate answers to the recipe in its new home (lib/moveCarry.js).
+    const carry = r.move === true ? moveCarry.carryOf(r.fields, r.ownId) : null;
+    if (!wanted.has(id)) wanted.set(id, { fields, fp, photoRef: r.photoRef, move: r.move === true, photoJpeg: typeof r.photoJpeg === 'string' ? r.photoJpeg : null, fromBox: fromBoxOf(r && r.fromBox), tidy: cleanTidy(r && r.tidy), carry });
   }
   // A copy from another box brings that box's flags too (2026-12-02), together with any the caller sent.
   await Promise.all([...wanted.values()].filter((w) => w.fromBox && w.fromBox.familyId !== fid).map(async (w) => {
@@ -347,10 +350,16 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
     const snaps = refs.length ? await tx.getAll(...refs) : [];
     const pendRefs = isOwner ? [] : [...wanted.keys()].map((id) => famRef.collection(PENDING).doc(id));
     const pendSnaps = pendRefs.length ? await tx.getAll(...pendRefs) : [];
+    // The mover's marks already on these box recipes (an owner's or a Friend Group member's move lands now).
+    const carried = isOwner ? [...wanted].filter(([, w]) => moveCarry.hasMarks(w.carry)).map(([id]) => id) : [];
+    const carryRefs = new Map(carried.map((id) => [id, moveCarry.refsOf(db(), uid, fid, id)]));
+    const carrySnaps = carried.length ? await tx.getAll(...carried.map((id) => carryRefs.get(id).marks)) : [];
+    const markSnap = new Map(carried.map((id, k) => [id, carrySnaps[k]]));
     const out = { added: 0, updated: 0, pending: 0, duplicates: [], invalid };
     const outcome = new Map();
     const change = new Map();
     const writes = [];
+    const carries = [];
     snaps.forEach((s, k) => {
       const id = refs[k].id;
       const w = wanted.get(id);
@@ -370,6 +379,8 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
         const pend = { fields: w.fields, fp: w.fp, submittedBy: uid, submittedByName: name, submittedAt: Date.now(), move: w.move };
         if (photos.get(id)) pend.photoPath = photos.get(id);
         if (w.tidy) pend.tidy = w.tidy;
+        // Waits with it, server only (never handed out): applied when the owner approves (decideFamilyBoxPending).
+        if (w.carry) pend.carry = w.carry;
         writes.push([pendRefs[k], pend, false]);
         out.pending++;
         outcome.set(id, 'pending');
@@ -383,9 +394,13 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
       outcome.set(id, s.exists ? 'updated' : 'added');
       writes.push([refs[k], doc, s.exists]);
       change.set(id, entryOf(id, w.fields, uid, !!photoPath, s.exists ? s.get('addedAt') : doc.addedAt));
+      if (w.carry) carries.push([id, w.carry]);
     });
     if (change.size > 0) await rewriteIndex(tx, famRef, change);
     for (const [r, d, existed] of writes) tx.set(r, d, { merge: existed });
+    // After every read: the mover's marks and cook history onto the recipe in its new home.
+    for (const [id, c] of carries) if (carryRefs.has(id)) moveCarry.writeCarry(tx, carryRefs.get(id), markSnap.get(id), c);
+    out.rateMoves = carries.filter(([, c]) => c.ownId).map(([id, c]) => [c.ownId, moveCarry.markKey(fid, id)]);
     // A recipe sent twice in one call: the second is a duplicate of the first.
     const seen = new Set();
     out.results = order.map((id) => {
@@ -396,6 +411,10 @@ const addToFamilyBox = onCall(callOpts, async (request) => {
     });
     return out;
   });
+  // Rate's answers on the moved recipes follow them (best effort; the move itself is done).
+  const rateMoves = result.rateMoves || [];
+  delete result.rateMoves;
+  if (rateMoves.length) await moveCarry.moveRateVotes(db(), uid, rateMoves);
   return result;
 });
 
@@ -613,14 +632,21 @@ const decideFamilyBoxPending = onCall(callOpts, async (request) => {
   }
   if (ids.length === 0) return { approved: 0, declined: 0, duplicates: [], left: 0 };
   const dropPhotos = [];
+  const rateMoves = new Map(); // submitter -> [[ownId, box key]]
   const out = await db().runTransaction(async (tx) => {
     const pRefs = ids.map((id) => famRef.collection(PENDING).doc(id));
     const bRefs = ids.map((id) => famRef.collection(BOX).doc(id));
     const pSnaps = await tx.getAll(...pRefs);
     const bSnaps = approve ? await tx.getAll(...bRefs) : [];
+    // A move's carry (the mover's marks and cook history, lib/moveCarry.js): their marks already on the box recipe.
+    const carried = approve ? pSnaps.map((p, k) => [p, k]).filter(([p]) => p.exists && moveCarry.hasMarks(p.get('carry'))) : [];
+    const carryRefs = new Map(carried.map(([p, k]) => [k, moveCarry.refsOf(db(), p.get('submittedBy'), famRef.id, ids[k])]));
+    const carrySnaps = carried.length ? await tx.getAll(...carried.map(([, k]) => carryRefs.get(k).marks)) : [];
+    const markSnap = new Map(carried.map(([, k], j) => [k, carrySnaps[j]]));
     const res = { approved: 0, declined: 0, duplicates: [] };
     const change = new Map();
     const sets = [];
+    const carries = [];
     pSnaps.forEach((p, k) => {
       if (!p.exists) return;
       const by = p.get('submittedBy');
@@ -649,12 +675,21 @@ const decideFamilyBoxPending = onCall(callOpts, async (request) => {
       sets.push([bRefs[k], doc, b.exists]);
       change.set(ids[k], entryOf(ids[k], fields, addedBy, !!photoPath, b.exists ? b.get('addedAt') : doc.addedAt));
       res.approved++;
+      const carry = !isEdit && p.get('move') === true ? p.get('carry') : null;
+      if (carry && typeof carry === 'object') carries.push([k, by, carry]);
     });
     if (change.size > 0) await rewriteIndex(tx, famRef, change);
     for (const [r, doc, existed] of sets) tx.set(r, doc, { merge: existed });
     for (const r of pRefs) tx.delete(r);
+    // After every read: the mover's marks onto the approved recipe; Rate's answers follow once it's committed.
+    rateMoves.clear();
+    for (const [k, by, c] of carries) {
+      if (carryRefs.has(k)) moveCarry.writeCarry(tx, carryRefs.get(k), markSnap.get(k), c);
+      if (typeof c.ownId === 'string') rateMoves.set(by, [...(rateMoves.get(by) || []), [c.ownId, moveCarry.markKey(famRef.id, ids[k])]]);
+    }
     return res;
   });
+  for (const [by, moves] of rateMoves) await moveCarry.moveRateVotes(db(), by, moves);
   const { getStorage } = require('firebase-admin/storage');
   await Promise.all(dropPhotos.map((ph) => getStorage().bucket().file(ph).delete().catch(() => {})));
   const left = (await famRef.collection(PENDING).count().get()).data().count;

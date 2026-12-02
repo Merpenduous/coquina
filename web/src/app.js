@@ -22,6 +22,7 @@ import { renderRate } from './views/rate.js';
 import { renderTidy } from './views/tidy.js';
 import { boxHome } from './views/box_pills.js';
 import { openFeedback } from './views/feedback.js';
+import { shareHref } from './share_in.js';
 
 const root = document.getElementById('app');
 let authKnown = false;
@@ -44,6 +45,9 @@ const NAV = [
   if (m) history.replaceState(null, '', `/#/family/${m[1]}`);
   const j = /^\/join\/([A-Za-z0-9-]{8,9})\/?$/.exec(location.pathname);
   if (j) history.replaceState(null, '', `/#/groups/join/${j[1]}`);
+  // A recipe shared into the installed site (manifest share_target, Todd 2026-12-02): Add a recipe, in the last box used.
+  const shared = shareHref(location.pathname, location.search);
+  if (shared) history.replaceState(null, '', shared);
 }
 
 function route() {
