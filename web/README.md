@@ -79,6 +79,36 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
   with Undo. The brand list is the app's `KNOWN_BRANDS` (firebase/tools/lib/pantry-note-split.js keeps a checked copy).
   `test/pantry_cleanup.test.js` runs the app's shared name cases against the bundled core.
 
+## Added 2026-12-02: one place switcher (Recipes, Plan, Pantry)
+- Todd: "recipes, plan, and pantry should all behave identically (just different locations) when toggling between me and
+  groups". The Recipes pills (Me, Family, the friend groups, the Cooking Classes) are `views/box_pills.js placePills`
+  and sit at the top of Plan and Pantry too; their Me | Family toggles went. ONE choice for the three pages
+  (`places.js`: kept for the visit, and as the box shown last in this browser). Each page lists only places that have
+  that thing (`place_list.js`, the app's core `library/places.ts`): only the family shares a plan and a pantry. A page
+  without the choice shows Me with a quiet note and leaves the choice alone.
+- The plan and grocery list follow the choice (`store.js`: `state.space` is the family's only for Family) **without**
+  `switchFamily`: Me shows your own plan and list while you stay in the family. The family's wishes, recipe snapshots and
+  pantry are read from `state.familyShare` whichever plan shows. The Grocery page's Me | Family sets the same choice.
+- Pantry: the search moved out of the header into the body, as on Recipes.
+- Account > Recipe box on startup gains **Last used** (the default): the three pages open where you left off.
+
+## Added 2026-12-02: Plan quick add, Open recipe from the plan
+- Double-click a day (or its **+ Add**, always shown on touch screens): a search box. Typing searches recipe names; the
+  first row is always `Add "<typed text>" to <day>` (a meal with no recipe: kind NOTE with that name); Breakfast / Lunch /
+  Dinner pick the meal (the one double-clicked, else Dinner); a recipe goes on that day; Leftovers is still there.
+  Your own plan searches My box; the family's searches the family box and My box (`quick_add.js`, the app's core
+  `plan/quickAdd.ts` written out until coquina-core.ref passes it; same test cases).
+- A planned meal's menu has **Open recipe** (the app could, the website couldn't): your own recipe's page, the family
+  box's page for a family-box recipe, or `#/planned/<id>` for another member's recipe on the family plan (its snapshot,
+  with Save a copy to My box, as the app's family recipe page).
+
+## Added 2026-12-02: Move my pantry to the family pantry
+- Pantry (your own showing, while the family shares a pantry): **Move my pantry to the family pantry**, and with items
+  Ctrl-clicked, **Move N to the family pantry** on the selection bar. A confirm says how many and how many the family
+  pantry already has; those are combined the way Tidy pantry combines duplicates (counts add up, containers keep their
+  amounts, notes, brand and size kept) under the family's id, the rest are added, then they leave yours; Undo puts it all
+  back (`pantry_move.js`, the app's core `PantryMoves.planMoveAll` written out until coquina-core.ref passes it).
+
 ## The data contract (do not drift from the app)
 Writes follow the phone's sync exactly (`coquina_flutter/lib/services/sync/firestore_field_sync.dart`): one
 transaction per document, each changed field stamped in `_ts`, `set(..., {merge: true})`, deletes as `isDeleted:

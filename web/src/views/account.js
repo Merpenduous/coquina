@@ -6,7 +6,7 @@ import { signOutNow, deleteAccountNow, providerOf, call, saveAdvanced, saveExper
 import { Experience, EXPERIENCE_FEATURES, EXPERIENCE_PRESETS } from '@coquina/core-src/settings/experience';
 import { AdvancedFeatures } from '@coquina/core-src/cloud/advancedFeature';
 import { FamilyOwners } from '@coquina/core-src/cloud/advancedAccount';
-import { readStartBox, saveStartBox, startBoxOptions, startBoxShown } from '../start_box.js';
+import { readStartBox, saveStartBox, startBoxOptions, startBoxShown, LAST_USED } from '../start_box.js';
 import { advancedSettings, encodeAdvancedOff, actionsLine, starterLine, ADVANCED_FEATURES } from '../model.js';
 import { browserSavingPanel } from './browser_saving.js';
 import { exportPanel } from './export_panel.js';
@@ -111,19 +111,21 @@ function unitsPanel() {
     })));
 }
 
-/** Settings > Recipe box on startup (the app's DefaultBoxRow): where Recipes opens. In this browser only, as the app's
+/** Settings > Recipe box on startup (the app's DefaultBoxRow): where Recipes, Plan and Pantry open. In this browser only, as the app's
  *  is per phone. Hidden while Experience hides Groups (Recipes is then always My box). */
 function startBoxPanel() {
   if (hiddenFeatures().has('groups')) return null;
   const b = { family: !!(state.familyId && state.family), classes: [...(state.groups?.values() || [])].sort((x, y) => (x.name || '').localeCompare(y.name || '')) };
   const options = startBoxOptions(b);
-  if (options.length < 2) return null;
+  if (options.length < 3) return null;
   const shown = startBoxShown(readStartBox(), b);
   const label = options.find((o) => o.value === shown)?.label || 'My box';
   return h('section.panel',
     h('h2', 'Recipe box on startup'),
     h('label.start-box',
-      h('span.muted.small', `${label}. Coquina opens Recipes on it each time you visit. In this browser only; the app on your phone has its own setting.`),
+      h('span.muted.small', shown === LAST_USED
+        ? 'Last used. Recipes, Plan and Pantry open where you left off. In this browser only; the app on your phone has its own setting.'
+        : `${label}. Recipes, Plan and Pantry open on it each time you visit. In this browser only; the app on your phone has its own setting.`),
       h('select', { 'aria-label': 'Recipe box on startup', onchange: (e) => { saveStartBox(e.currentTarget.value); changed(); } },
         options.map((o) => h('option', { value: o.value, selected: o.value === shown ? true : null }, o.label)))));
 }

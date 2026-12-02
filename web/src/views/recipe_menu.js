@@ -5,7 +5,7 @@
 // and from a small ⋯ button, because touch screens have no right-click. Shift+right-click, or right-clicking selected
 // text, still gives the browser's own menu so copy works.
 import { h, toast } from '../dom.js';
-import { state, uid, space, inFamilySpace, familySpaceId, hiddenFeatures } from '../store.js';
+import { state, uid, inFamilyShare, familyShare, familyShareId, hiddenFeatures } from '../store.js';
 import { photoUrlOf, pushFields, createDoc, shareRecipe } from '../firebase.js';
 import { familyWish, wishWaiting } from '../rate_writes.js';
 import { planRecipeDialog } from './plan.js';
@@ -17,8 +17,9 @@ export async function sendSoundsGood(r) {
   if (wishWaiting(state.wishes.values(), r.id, me)) return false;
   const name = state.family?.members?.[me]?.name || state.user?.displayName?.split(' ')[0] || 'Someone';
   const w = familyWish({ recipe: r, me, name, now: Date.now(), photoUrl: await photoUrlOf(r).catch(() => null) });
-  await shareRecipe(familySpaceId(), w.recipeId, w.snapshot, me);
-  await createDoc(space(), 'mealWishes', w.wish);
+  // The family's wishes, whichever plan shows (the place switcher can show your own while you stay in the family).
+  await shareRecipe(familyShareId(), w.recipeId, w.snapshot, me);
+  await createDoc(familyShare(), 'mealWishes', w.wish);
   return true;
 }
 
@@ -45,7 +46,7 @@ export function recipeActions(r0) {
   const r = state.recipes.get(r0.id) || r0;
   return [
     hiddenFeatures().has('plan') ? null : ['Add to day', '📅', () => planRecipeDialog(r)],
-    inFamilySpace() ? ['Sounds good', '👍', () => soundsGood(r)] : null,
+    inFamilyShare() ? ['Sounds good', '👍', () => soundsGood(r)] : null,
     [r.favorite ? 'Remove from favorites' : 'Add to favorites', r.favorite ? '♥' : '♡', () => toggleFavorite(r)],
   ].filter(Boolean);
 }

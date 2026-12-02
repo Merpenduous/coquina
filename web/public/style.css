@@ -214,7 +214,7 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 .day.over { background: var(--accent-soft); outline: 2px dashed var(--accent); outline-offset: -3px; }
 .day-head { display: flex; justify-content: space-between; align-items: center; }
 .day-head .num { font-weight: 800; font-size: 14px; }
-.day .add { opacity: 0; background: none; border: 0; cursor: pointer; font-size: 18px; color: var(--accent); width: 28px; height: 28px; border-radius: 50%; }
+.day .add { opacity: 0; background: none; border: 0; cursor: pointer; font-size: 13px; font-weight: 800; color: var(--accent); height: 26px; padding: 0 8px; border-radius: 999px; white-space: nowrap; }
 .day:hover .add, .day .add:focus-visible { opacity: 1; }
 .day .add:hover { background: var(--accent-soft); }
 @media (hover: none) { .day .add { opacity: 1; } }
@@ -395,6 +395,12 @@ label.btn { justify-self: start; margin-top: 6px; }
 .course-btn.on { border-color: var(--ink); }
 .course-btn:hover { filter: brightness(.96); }
 .pop-remove { margin-left: 2px; }
+/* Plan (2026-12-02): Open recipe from a planned meal; the quick add's first row and the family box tag. */
+.pop-open { text-decoration: none; white-space: nowrap; }
+.course-pop { flex-wrap: wrap; max-width: calc(100vw - 16px); }
+.quick-add .quick-slots { margin: 0; }
+.quick-list .quick-name { font-weight: 800; color: var(--accent); }
+.quick-from { margin-left: 6px; }
 
 /* wide dialogs, add-recipe form, scaler, cook mode */
 dialog.sheet.wide { width: min(860px, calc(100% - 24px)); }
@@ -559,6 +565,10 @@ a.group-card:hover { border-color: var(--accent); }
 @media (max-width: 640px) { .pillbar .box-pills + .chips, .pillbar > .family-toggle + .chips, .pillbar > .family-toggle-row + .chips { padding-left: 0; border-left: 0; } }
 .box-pills .chip { text-decoration: none; color: inherit; }
 .box-pills .chip.on { color: var(--on-accent); }
+/* One place switcher for Recipes, Plan and Pantry (2026-12-02): pills that pick the place are buttons on Plan and Pantry,
+   links on Recipes; the quiet line when a page shows Me for a place it doesn't have; Pantry's search in the body. */
+.place-note { margin: -4px 0 12px; }
+.pantry-finder { margin: 0 0 6px; }
 .family-pick { min-height: 40px; border-radius: 999px; padding: 0 12px; border: 1px solid var(--rule); background: var(--paper); }
 
 /* Recipe finder (the phone's Recipes screen filters, 2026-11-30): search, one row of Filters / ticks / heart, panel. */

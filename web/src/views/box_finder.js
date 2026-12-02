@@ -6,7 +6,8 @@
 // card looks, and what only it can do (select and delete in My box, the approval list in the family box).
 import { boxPills } from './box_pills.js';
 import { h, add } from '../dom.js';
-import { pantryDocs, hiddenFeatures, uid } from '../store.js';
+import { pantryDocs, hiddenFeatures, uid, refreshSpace } from '../store.js';
+import { rememberPick } from '../places.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
 import { haveEverythingOffered, onlyReady, readyRunner } from '../have_everything.js';
 import { rateButton } from './rate.js';
@@ -39,6 +40,9 @@ let ready = false;
 export function renderBoxFinder(main, o) {
   // Every way of adding a recipe goes to the box showing (Todd, 2026-12-02), through the + below.
   noteShownBox(o.boxKey);
+  // The place picked for Recipes, Plan and Pantry (places.js): the box on screen; the plan and list follow it.
+  rememberPick(o.boxKey);
+  refreshSpace();
   if (lastBox !== o.boxKey) {
     lastBox = o.boxKey;
     fs.q = finderState('x').q; // a fresh query: filters belong to the box they were set in

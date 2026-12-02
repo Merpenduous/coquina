@@ -7,14 +7,15 @@
 // between 'Me' and 'Family' in pantry)"): while plan and list are the family's, Me | Family at the top picks
 // families/{fid}/pantry instead (same documents; remembered in this browser), and everything here works on that one.
 import { h, add, toast, dialog } from '../dom.js';
-import { state, changed, uid, space, hiddenFeatures, pantrySide, setPantrySide, pantryOwner, pantryDocs, inFamilySpace } from '../store.js';
+import { state, changed, uid, space, hiddenFeatures, pantrySide, pantryOwner, pantryDocs, inFamilySpace, inFamilyShare } from '../store.js';
+import { placePills, placeNote } from './box_pills.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId } from '../model.js';
 import { addItems, itemFields, itemFromPantry, pantryItemsToList } from '../grocery_core.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 
 let core = null; // pantry_core.js once loaded
-const ui = { q: '', starterOpen: false, more: false, sel: new Set() };
+const ui = { q: '', starterOpen: false, more: false, sel: new Set(), side: null };
 // Ctrl/Shift-click to pick several items, then move them to another category (Todd, 2026-12-01; multiselect.js).
 const sel = makeSelection('pantry', ui.sel, () => rerender());
 
@@ -64,20 +65,28 @@ export function renderPantry(main) {
   const nothing = az ? !azList.length : byBrand ? !brandGroups.length : !view.groups.length;
 
   const family = pantrySide() === 'family';
+  // Another place picked (the place switcher): a fresh search and selection, as the old Me | Family switch did.
+  if (ui.side !== pantrySide()) { ui.side = pantrySide(); ui.q = ''; sel.clear(); }
   add(main, h('div.pantry-page',
-    sideSwitch(),
-    // Todd (2026-12-01): no page title and no explainer line; the highlighted nav says where you are.
-    h('div.page-head',
+    // Todd (2026-12-01): no page title and no explainer line; the highlighted nav says where you are. Since 2026-12-02
+    // the place switcher Recipes and Plan have sits on the left (box_pills.js placePills: Me | Family, one choice for
+    // the three pages), and the search is in the body under it, as on Recipes.
+    h('div.pillbar.page-head.pantry-head',
+      placePills('pantry'),
       h('div.tools',
-        h('input.search', {
-          type: 'search', placeholder: 'Search your pantry', value: ui.q, 'aria-label': 'Search your pantry', 'data-keep': 'pantry-q',
-          oninput: (e) => { ui.q = e.target.value; rerender(); },
-        }),
         items.length ? sortSwitch(order) : null,
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
         // Clean up pantry (it replaced Fix categories, as in the app).
         items.length ? h('button.btn.ghost', { onclick: () => cleanUp(items) }, core.PantryCleanUpWords.menu) : null,
-        items.length && starterOn ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
+        items.length && starterOn ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null,
+        // Todd (2026-12-02): "Move my pantry to the family pantry" (the app's Pantry menu), while yours shows.
+        items.length && canMoveToFamily() ? h('button.btn.ghost', { onclick: () => moveToFamily(items, true) }, core.PANTRY_MOVE_WORDS.moveAllMenu) : null)),
+    placeNote('pantry'),
+    h('div.finder.pantry-finder',
+      h('input.search', {
+        type: 'search', placeholder: 'Search your pantry', value: ui.q, 'aria-label': 'Search your pantry', 'data-keep': 'pantry-q',
+        oninput: (e) => { ui.q = e.target.value; rerender(); },
+      })),
     !items.length && family ? familyEmpty() : null,
     starterOn && ((!items.length && !family) || ui.starterOpen) ? starterPanel(items) : null,
     !items.length && !family && !starterOn ? h('div.empty', 'Your pantry is empty. Add what is in your kitchen with + Add.') : null,
@@ -122,24 +131,6 @@ function sortSwitch(order) {
 }
 
 const rerender = () => dispatchEvent(new HashChangeEvent('hashchange'));
-
-/** Me | Family (pills, as the Plan and List toggle), only while there is a family pantry. It changes only which pantry
- * this browser shows; the account's current family stays as it is. */
-function sideSwitch() {
-  if (!inFamilySpace()) return null;
-  const side = pantrySide();
-  const name = state.family?.name || 'Family';
-  const go = (v) => {
-    if (v === side) return;
-    ui.q = '';
-    sel.clear();
-    setPantrySide(v);
-    rerender();
-  };
-  return h('div.chips.family-toggle', { role: 'group', 'aria-label': 'Whose pantry' },
-    h(`button.chip${side === 'me' ? '.on' : ''}`, { 'aria-pressed': String(side === 'me'), onclick: () => go('me') }, 'Me'),
-    h(`button.chip${side === 'family' ? '.on' : ''}`, { 'aria-pressed': String(side === 'family'), onclick: () => go('family') }, name));
-}
 
 /** The same (trimmed, any case) name is the same item, as the Add dialog's duplicate check. */
 const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
@@ -198,6 +189,50 @@ async function moveToOther(item) {
     });
   } catch { toast("Couldn't move it. Check your connection."); }
 }
+/** Your own pantry shows and the family shares one: it can move there. */
+const canMoveToFamily = () => inFamilyShare() && pantrySide() === 'me';
+
+/**
+ * "Move my pantry to the family pantry" (Todd, 2026-12-02): the whole pantry ([whole]) or the picked items, after a
+ * confirm that says how many. What the family pantry already has is combined with it as Tidy pantry combines duplicates
+ * and keeps the family's id; the rest are added; then they leave yours (pantry_move.js, the app's PantryMoves.moveAll).
+ * Saves in the app's sync format; Undo puts everything back.
+ */
+async function moveToFamily(list, whole) {
+  const W = core.PANTRY_MOVE_WORDS;
+  const famItems = [...pantryDocs('family').values()].filter((d) => d.name).map(core.asPantryItem);
+  const plan = core.planMoveAll(list, famItems, newId);
+  const ok = await dialog(whole ? W.moveAllTitle : W.moveSomeTitle(list.length), (close) => h('div',
+    h('p', whole ? W.moveAllConfirm(list.length, plan.combined.length) : W.moveSomeConfirm(list.length, plan.combined.length)),
+    h('div.row.end', h('button.btn.ghost', { onclick: () => close(false) }, 'Cancel'), h('button.btn', { onclick: () => close(true) }, W.moveButton))));
+  if (!ok) return;
+  const to = pantryOwner('family');
+  const from = uid();
+  const now = Date.now();
+  // Raw documents of yours, so an item added there carries every field it had (as Move to Family pantry does).
+  const mineDocs = pantryDocs('me');
+  try {
+    for (const p of plan.placed) {
+      const raw = mineDocs.get(plan.placedFrom[p.id]);
+      await pushFields(to, 'pantry', p.id, { ...(raw ? ownFields(raw) : {}), ...core.pantryDocFields(p), isDeleted: false, updatedAt: now });
+    }
+    for (const c of plan.combined) await pushFields(to, 'pantry', c.after.id, { ...core.pantryDocFields(c.after), updatedAt: now });
+    for (const it of plan.moved) await deleteDoc(from, 'pantry', it.id);
+    sel.clear();
+    toast(W.movedAll(plan.moved.length), {
+      action: 'Undo',
+      ms: 10000,
+      onAction: () => Promise.all([
+        ...plan.placed.map((p) => deleteDoc(to, 'pantry', p.id)),
+        ...plan.combined.map((c) => pushFields(to, 'pantry', c.before.id, { ...core.pantryDocFields(c.before), updatedAt: Date.now() })),
+        ...plan.moved.map((it) => pushFields(from, 'pantry', it.id, { isDeleted: false })),
+      ]).catch(failed),
+    });
+  } catch {
+    toast("Couldn't move them all. Check your connection; anything not moved is still in your pantry.");
+  }
+}
+
 const label = (pairs, k) => pairs.find(([x]) => x === k)?.[1] ?? k;
 /** Where the shown pantry's documents live (the person's uid or families/{fid}). */
 const owner = () => pantryOwner();
@@ -290,6 +325,7 @@ function selectionBar(items) {
     h('strong', `${picked.length} selected`),
     h('span.selbar-actions',
       moveMenu(core.PANTRY_CATEGORY_LABELS, (cat) => moveTo(picked, cat)),
+      canMoveToFamily() ? h('button.btn.small', { onclick: () => moveToFamily(picked, false) }, core.PANTRY_MOVE_WORDS.moveSelected(picked.length)) : null,
       h('button.btn.ghost.small', { onclick: () => sel.clear() }, 'Clear')));
 }
 
@@ -551,7 +587,7 @@ async function editDialog(item) {
     h('div.row.between',
       h('span.row',
         h('button.btn.ghost.danger', { type: 'button', onclick: () => { close(false); remove(item); } }, 'Delete'),
-        inFamilySpace() ? h('button.btn.ghost', { type: 'button', onclick: () => { close(false); moveToOther(item); } },
+        inFamilyShare() ? h('button.btn.ghost', { type: 'button', onclick: () => { close(false); moveToOther(item); } },
           pantrySide() === 'family' ? 'Move to my pantry' : 'Move to Family pantry') : null),
       h('span.row', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button.btn', { type: 'submit' }, 'Save'))));
   });

@@ -20,7 +20,7 @@
 //   4. users/{uid} and everything under it (recipes, pantry, plan, grocery, entitlements, ...)
 //   5. AI counters usage/{uid}_YYYY-MM (the app-wide usage/_global_* count is not personal and stays), and (5c,
 //      2026-12-01) the other uid-keyed counters: usage/_paiduser_*, formats_*, tts_*, label_*, aiReplies/* and
-//      aiCosts/{month}/people/{uid}.
+//      aiCosts/{month}/people/{uid}. (5d, 2026-12-02) their Tidy in the background jobs, tidyJobs/<uid>__<box>.
 //      KEPT ON PURPOSE: usage/id_<sha256>_YYYY-MM, the per-person counter keyed on a sha256 of the verified email
 //      (or Google account id). It holds no personal data (no email, no uid, no name: only a one-way hash in its id
 //      and the month's counts), and keeping it is what stops "delete the account, sign in again" from resetting the
@@ -346,6 +346,28 @@ async function deleteUserData(db, uid, { email = null } = {}) {
       await person.delete();
       counts.costMonths += 1;
     }
+  }
+
+  // 5d. Tidy in the background (2026-12-02, lib/tidyJobs.js): their jobs, tidyJobs/<uid>__<box> with every request
+  // and answer under it. A batch still running at Anthropic is handed to tidyJobOrphans/<batchId> (no uid, no recipe:
+  // only the batch id), so the poller cancels it and books what it cost.
+  counts.tidyJobs = 0;
+  const { TIDY_BATCH } = require('../config');
+  const jobs = await db.collection(TIDY_BATCH.collection)
+    .where(FieldPath.documentId(), '>=', `${uid}__`)
+    .where(FieldPath.documentId(), '<', `${uid}__\uf8ff`)
+    .get();
+  for (const j of jobs.docs) {
+    if (j.get('uid') !== uid) continue;
+    if (['submitted', 'canceling'].includes(j.get('state'))) {
+      for (const b of j.get('batches') || []) {
+        if (b && typeof b.id === 'string' && !b.id.startsWith('stub_')) {
+          await db.collection(TIDY_BATCH.orphans).doc(b.id).set({ batchId: b.id, at: Timestamp.now(), pollAfter: Timestamp.now() });
+        }
+      }
+    }
+    await db.recursiveDelete(j.ref);
+    counts.tidyJobs += 1;
   }
 
   return counts;

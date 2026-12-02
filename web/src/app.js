@@ -1,5 +1,6 @@
 // Coquina on the web: shell, sign-in and routing.
 import { h, clear, toast } from './dom.js';
+import './places.js'; // the place picked for Recipes, Plan and Pantry, read by the store (before anything renders)
 import { state, setUser, onStateChange, hiddenFeatures } from './store.js';
 import { dialog } from './dom.js';
 import { browserBanner, maybeFirstNotice } from './views/browser_saving.js';
@@ -9,7 +10,7 @@ import { showUpdatePrompt } from './views/update_prompt.js';
 import { renderBox } from './views/box.js';
 import { renderRecipe } from './views/recipe.js';
 import { renderAdapt } from './views/adapt.js';
-import { renderPlan } from './views/plan.js';
+import { renderPlan, renderPlanned } from './views/plan.js';
 import { renderGrocery } from './views/grocery.js';
 import { renderCookbook, refreshCookbook } from './views/cookbook.js';
 import { renderAccount, LEGAL } from './views/account.js';
@@ -174,6 +175,7 @@ function render(fromData = false) {
     recipe: () => renderRecipe(main, r.arg),
     adapt: () => renderAdapt(main, r.arg),
     plan: () => renderPlan(main),
+    planned: () => renderPlanned(main, r.arg),
     grocery: () => renderGrocery(main),
     pantry: () => renderPantry(main),
     cookbook: () => renderCookbook(main, r.params),
@@ -191,7 +193,7 @@ function render(fromData = false) {
   };
   (views[r.name] || views.box)();
   const here = location.hash;
-  const tab = r.name === 'recipe' || r.name === 'adapt' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' || r.name === 'collection' || r.name === 'grouprecipes' || r.name === 'rate' || r.name === 'tidy' ? 'box' : r.name === 'family' || r.name === 'friendgroup' ? 'groups' : r.name;
+  const tab = r.name === 'recipe' || r.name === 'adapt' || r.name === 'add' || r.name === 'familybox' || r.name === 'friends' || r.name === 'collection' || r.name === 'grouprecipes' || r.name === 'rate' || r.name === 'tidy' ? 'box' : r.name === 'family' || r.name === 'friendgroup' ? 'groups' : r.name === 'planned' ? 'plan' : r.name;
   keepFocus(() => clear(root, shell(main, tab)));
   if (state.browserSaving) maybeFirstNotice();
   if (here !== lastRoute) {

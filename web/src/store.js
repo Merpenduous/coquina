@@ -48,11 +48,16 @@ export const state = {
   friendGroupIds: [],
   friendGroups: new Map(), // fid -> families/{fid} data, live
   space: null, // 'users/{uid}' or 'families/{fid}': where plan and grocery live right now
+  // 'families/{fid}' while the person's family shares (it is entitled), whichever plan shows: the family's meal wishes,
+  // recipe snapshots and pantry are read from here (2026-12-02: the place switcher can show your own plan and list
+  // while you stay in the family); null otherwise.
+  familyShare: null,
 };
 
 const listeners = new Set();
 let unsubs = [];
 let spaceUnsubs = [];
+let shareUnsubs = [];
 let pending = false;
 
 export function onStateChange(fn) {
@@ -73,7 +78,7 @@ const errorText = (e) => (e?.code === 'permission-denied'
   ? 'The server refused to show some of your data. Try signing out and in again.'
   : "Couldn't reach Coquina's server. Check your connection; the page will catch up.");
 
-/** Points plan / grocery / wishes at [space] (re-subscribing only when it really changes). */
+/** Points plan / grocery at [space] (re-subscribing only when it really changes). */
 function useSpace(space) {
   if (space === state.space) return;
   for (const u of spaceUnsubs) u();
@@ -81,30 +86,59 @@ function useSpace(space) {
   state.space = space;
   state.plan = new Map();
   state.grocery = new Map();
-  state.wishes = new Map();
-  state.familyRecipes = new Map();
-  state.familyPantry = new Map();
   state.loaded.plan = false;
   state.loaded.grocery = false;
   if (!space) { changed(); return; }
-  const segs = space.startsWith('families/') ? ['plan', 'grocery', 'mealWishes', 'recipes', 'pantry'] : ['plan', 'grocery'];
-  const key = { mealWishes: 'wishes', recipes: 'familyRecipes', pantry: 'familyPantry' };
-  for (const seg of segs) {
+  for (const seg of ['plan', 'grocery']) {
     spaceUnsubs.push(watchCollection(space, seg, (docs) => {
-      state[key[seg] || seg] = docs;
-      if (seg === 'plan' || seg === 'grocery') state.loaded[seg] = true;
+      state[seg] = docs;
+      state.loaded[seg] = true;
       changed();
     }, (e) => { state.error = errorText(e); changed(); }));
   }
   changed();
 }
 
+/** Points the family's meal wishes, recipe snapshots and pantry at [share] ('families/{fid}' or null). */
+function useFamilyShare(share) {
+  if (share === state.familyShare) return;
+  for (const u of shareUnsubs) u();
+  shareUnsubs = [];
+  state.familyShare = share;
+  state.wishes = new Map();
+  state.familyRecipes = new Map();
+  state.familyPantry = new Map();
+  if (!share) { changed(); return; }
+  const key = { mealWishes: 'wishes', recipes: 'familyRecipes', pantry: 'familyPantry' };
+  for (const seg of ['mealWishes', 'recipes', 'pantry']) {
+    shareUnsubs.push(watchCollection(share, seg, (docs) => {
+      state[key[seg]] = docs;
+      changed();
+    }, (e) => { state.error = errorText(e); changed(); }));
+  }
+  changed();
+}
+
+// Which plan and list show (Todd, 2026-12-02: one place switcher for Recipes, Plan and Pantry; places.js): the
+// family's for the place Family, the person's own for anything else, without changing the account's current family.
+let planSideOf = () => 'family';
+/** places.js tells the store how to read the place picked ('me' | 'family'). */
+export function setPlanSideSource(fn) {
+  planSideOf = fn;
+}
+/** The place picked changed: plan and list follow. */
+export function refreshSpace() {
+  pickSpace();
+}
+
 function pickSpace() {
-  if (!state.user) return useSpace(null);
+  if (!state.user) { useFamilyShare(null); return useSpace(null); }
   // 2026-12-02: and its 12-month window (families/{fid}.syncUntil) not over, even before familyStatus has rewritten it.
   const shared = familyEnabled && state.familyId && familySyncsNow(state.family)
     && (state.family.memberUids || []).includes(state.user.uid);
-  useSpace(shared ? `families/${state.familyId}` : `users/${state.user.uid}`);
+  const family = shared ? `families/${state.familyId}` : null;
+  useFamilyShare(family);
+  useSpace(family && planSideOf() === 'family' ? family : `users/${state.user.uid}`);
 }
 
 let familyDocUnsub = null;
@@ -199,6 +233,8 @@ export function setUser(user) {
   state.loaded.friendGroups = !familyEnabled;
   state.friendGroupIds = [];
   state.space = undefined;
+  state.familyShare = undefined;
+  useFamilyShare(null);
   useSpace(null);
   if (user) {
     unsubs.push(watchCollection(user.uid, 'recipes', (docs) => {
@@ -313,36 +349,37 @@ export function inFamilySpace() {
   return !!state.space && state.space.startsWith('families/');
 }
 
-// ------------------------------------------------------------------ family pantry: the Pantry page's Me | Family switch
-const PANTRY_SIDE_KEY = 'coquina.pantrySide';
-let pantrySideHere = 'me';
-
-/** 'family' while the family's pantry is there to show (the family is entitled) and Family was picked in this browser;
- * else 'me'. The Pantry page and Have everything use this side's pantry. */
-export function pantrySide() {
-  if (!inFamilySpace()) return 'me';
-  try {
-    const v = localStorage.getItem(PANTRY_SIDE_KEY);
-    if (v) return v === 'family' ? 'family' : 'me';
-  } catch { /* blocked storage: this visit's choice */ }
-  return pantrySideHere;
+/** The person's family shares (wishes, snapshots, pantry), whichever plan shows. */
+export function inFamilyShare() {
+  return !!state.familyShare;
 }
 
-/** The switch, remembered in this browser. */
-export function setPantrySide(side) {
-  pantrySideHere = side === 'family' ? 'family' : 'me';
-  try { localStorage.setItem(PANTRY_SIDE_KEY, pantrySideHere); } catch { /* private window: this visit only */ }
-  changed();
+/** 'families/{fid}' while the family shares, else null: where meal wishes and recipe snapshots go. */
+export function familyShare() {
+  return state.familyShare || null;
+}
+
+/** The family's id while it shares, else null. */
+export function familyShareId() {
+  return state.familyShare ? state.familyShare.slice('families/'.length) : null;
+}
+
+// ------------------------------------------------------------------ family pantry: the place switcher's Me | Family
+/** 'family' while the family's pantry is there to show (the family is entitled) and Family is the place picked
+ * (places.js, Todd 2026-12-02: Recipes, Plan and Pantry show the same place); else 'me'. The Pantry page and Have
+ * everything use this side's pantry. */
+export function pantrySide() {
+  return inFamilyShare() && planSideOf() === 'family' ? 'family' : 'me';
 }
 
 /** Where a side's pantry documents live: the person's uid (users/{uid}/pantry) or `families/{fid}`. */
 export function pantryOwner(side = pantrySide()) {
-  return side === 'family' && inFamilySpace() ? state.space : uid();
+  return side === 'family' && inFamilyShare() ? state.familyShare : uid();
 }
 
 /** The documents of a side's pantry (id -> data). */
 export function pantryDocs(side = pantrySide()) {
-  return side === 'family' && inFamilySpace() ? state.familyPantry : state.pantry;
+  return side === 'family' && inFamilyShare() ? state.familyPantry : state.pantry;
 }
 
 /** Experience (2026-12-01): the free features this person hides (users/{uid}/settings/advanced `experience`); never
