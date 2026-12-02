@@ -46,7 +46,7 @@ export function renderPantry(main) {
         }),
         items.length ? sortSwitch(order) : null,
         h('button.btn', { onclick: () => addDialog() }, '+ Add'),
-        items.length ? h('button.btn.ghost', { onclick: () => fixCategories(items) }, core.FixCategoriesWords.menu) : null,
+        items.length ? h('button.btn.ghost', { onclick: () => cleanUp(items) }, core.PantryCleanUpWords.menu) : null,
         items.length && starterOn ? h('button.btn.ghost', { onclick: () => { ui.starterOpen = !ui.starterOpen; rerender(); } }, 'Herb & spice starter') : null)),
     starterOn && (!items.length || ui.starterOpen) ? starterPanel(items) : null,
     !items.length && !starterOn ? h('div.empty', 'Your pantry is empty. Add what is in your kitchen with + Add.') : null,
@@ -217,29 +217,75 @@ function remove(item) {
   })).catch(() => toast("Couldn't remove it."));
 }
 
-/** "Fix categories" (Todd, 2026-12-01: "do that"): the app's proposal (auto-placed items the guesser now puts elsewhere,
- *  never a hand-placed one), all ticked; Move saves each as the Edit dialog saves a category. Free, offline. */
-async function fixCategories(items) {
-  const W = core.FixCategoriesWords;
-  const moves = core.proposedCategoryMoves(items);
-  await dialog(moves.length ? W.title(moves.length) : W.menu, (close) => {
-    if (!moves.length) return h('div', h('p', W.none), h('div.row.end', h('button.btn', { onclick: () => close(false) }, 'Done')));
-    const boxes = moves.map((m) => [m, h('input', { type: 'checkbox', checked: true })]);
+/** Clean up pantry (Todd 2026-12-02: "can you clean up my pantry and split out brand into the field"; it grew out of
+ *  Fix categories). The app's plan (pantry_core.js): brands and sizes out of names, the right shelf, the same thing
+ *  listed twice merged into one item with containers. Every change listed and ticked; untick any (an unticked rename
+ *  can drop a merge it made, so the list is worked out again); nothing is saved until the button. Saves go through
+ *  pushFields / deleteDoc (the app's sync format), with Undo. Free, offline. */
+async function cleanUp(items, note = null) {
+  const W = core.PantryCleanUpWords;
+  const off = new Set();
+  let stale = false;
+  const all = core.planPantryCleanUp(items);
+  await dialog(W.title(all.edits.length + all.merges.length), (close) => {
+    const body = h('div.cleanup-list');
+    const go = h('button.btn', { type: 'submit' });
+    const draw = () => {
+      const plan = core.planPantryCleanUp(items, off);
+      const n = core.pantryCleanUpCount(plan, off);
+      const row = (key, title, detail) => h('label.check.cleanup-row',
+        h('input', { type: 'checkbox', checked: !off.has(key), onchange: (e) => { if (e.target.checked) off.delete(key); else off.add(key); draw(); } }),
+        h('span', h('span.cleanup-title', title), detail ? h('span.muted.small.cleanup-detail', detail) : null));
+      body.replaceChildren(
+        plan.edits.length ? h('h3', W.editsHeading) : null,
+        ...plan.edits.map((e) => row(core.pantryCleanUpEditKey(e), W.editLine(e), W.editDetail(e))),
+        plan.merges.length ? h('h3', W.mergesHeading) : null,
+        ...plan.merges.map((m) => row(core.pantryCleanUpMergeKey(m), W.mergeLine(m), '')));
+      go.textContent = W.apply(n);
+      go.disabled = n === 0;
+      return plan;
+    };
+    draw();
+    if (!all.edits.length && !all.merges.length) {
+      return h('div', note ? h('p.note.warn', note) : null, h('p', W.none), h('div.row.end', h('button.btn', { onclick: () => close(false) }, W.done)));
+    }
     return h('form.form', {
       onsubmit: async (e) => {
         e.preventDefault();
-        const picked = boxes.filter(([, cb]) => cb.checked).map(([m]) => m);
-        if (!picked.length) { close(false); return; }
+        const plan = core.planPantryCleanUp(items, off);
+        const writes = core.pantryCleanUpWrites(plan, off);
+        if (!writes.length) { close(false); return; }
+        // Changed since the preview (another device saved): show the list again from what is there now.
+        const now = new Map([...state.pantry.values()].filter((d) => d.name).map(core.asPantryItem).map((p) => [p.id, p]));
+        if (writes.some((w) => { const p = now.get(w.before.id); return !p || JSON.stringify(core.pantryDocFields(p)) !== JSON.stringify(core.pantryDocFields(w.before)); })) {
+          stale = true;
+          close(false);
+          return;
+        }
+        go.disabled = true;
         try {
-          for (const m of picked) await pushFields(uid(), 'pantry', m.item.id, { category: m.to, updatedAt: Date.now() });
+          await saveAll(core.cleanUpSaves(writes, Date.now()));
           close(true);
-          toast(W.done(picked.length));
-        } catch { toast("Couldn't move them all. Check your connection."); }
+          const n = core.pantryCleanUpCount(plan, off);
+          toast(W.applied(n), { action: W.undo, onAction: () => saveAll(core.undoSaves(writes, Date.now())).catch(failed) });
+        } catch {
+          go.disabled = false;
+          toast("Couldn't save them all. Check your connection.");
+        }
       },
     },
-    boxes.map(([m, cb]) => h('label.check', cb, W.line(m))),
-    h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, W.cancel), h('button.btn', { type: 'submit' }, W.move)));
-  });
+    note ? h('p.note.warn', note) : null,
+    h('p.muted.small', W.intro),
+    body,
+    h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, W.cancel), go));
+  }, { wide: true });
+  if (stale) cleanUp([...state.pantry.values()].filter((d) => d.name).map(core.asPantryItem), core.PantryCleanUpWords.stale);
+}
+
+/** Clean up's saves, in order: edits and kept rows first, then the rows merged away. */
+async function saveAll(saves) {
+  for (const s of saves) if (!s.remove) await pushFields(uid(), 'pantry', s.id, s.fields);
+  for (const s of saves) if (s.remove) await deleteDoc(uid(), 'pantry', s.id);
 }
 
 function categorySelect(value) {

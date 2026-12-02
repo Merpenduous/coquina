@@ -682,3 +682,11 @@ a.group-card:hover { border-color: var(--accent); }
 .store-name { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
 .store-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .stores-panel .chips { margin: 6px 0 0; }
+
+/* Clean up pantry (2026-12-02): the preview list, one tick per change, the detail under the name. */
+.cleanup-list { max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.cleanup-list h3 { margin: 12px 0 4px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.cleanup-list label.check.cleanup-row { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; padding: 4px 0; }
+.cleanup-row input { margin-top: 3px; }
+.cleanup-title { display: block; font-weight: 600; }
+.cleanup-detail { display: block; }

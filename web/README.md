@@ -35,6 +35,16 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
 - Local testing runs on its OWN emulators (emulator\firebase.json: auth 9299, firestore 8280, storage 9399) so it never
   collides with the app thread's emulators; copy ..\firebase\*.rules into emulator\ first. `tools\seed-family.mjs`.
 
+## Added 2026-12-02
+- Pantry: **Clean up pantry** (the button that was Fix categories). The app's own plan (coquina-app
+  `packages/core/src/pantry/pantryCleanUp.ts`, bundled into the Pantry chunk through `src/pantry_core.js`): a known brand
+  comes off the product's name into Brand ("McCormick Ground Cumin" -> "Ground Cumin", McCormick), a size in the name
+  goes to Size, items go on the right shelf, and the same thing listed twice becomes one item with containers. A preview
+  lists every change, ticked; untick any; Make N changes saves them through pushFields / deleteDoc (`src/pantry_cleanup.js`),
+  with Undo. The brand list is the app's `KNOWN_BRANDS` (firebase/tools/lib/pantry-note-split.js keeps a checked copy).
+  Needs `coquina-core.ref` at a coquina-app commit that has pantryCleanUp.ts; `test/pantry_cleanup.test.js` runs the
+  app's shared name cases against the bundled core.
+
 ## The data contract (do not drift from the app)
 Writes follow the phone's sync exactly (`coquina_flutter/lib/services/sync/firestore_field_sync.dart`): one
 transaction per document, each changed field stamped in `_ts`, `set(..., {merge: true})`, deletes as `isDeleted:
