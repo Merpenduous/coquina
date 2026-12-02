@@ -6,15 +6,16 @@
 import { renderBoxFinder } from './box_finder.js';
 import { h, add, letterTile, toast, confirmDialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
-import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks } from '../firebase.js';
-import { newRecipeFields, minutesText, familyOwner } from '../model.js';
+import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks, readSharedMarks } from '../firebase.js';
+import { minutesText, familyOwner } from '../model.js';
 import {
-  familyBoxItems, tileRecipe, familyBoxMembers, boxCountsByAdder, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+  familyBoxItems, tileRecipe, familyBoxMembers, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
 } from '../family_box.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { whenNearScreen } from './box.js';
-import { recipePage, editRecipeDialog } from './recipe.js';
+import { recipePage, editRecipeDialog, recipeBody, metaLine } from './recipe.js';
+import { pendingTiles, matchingPending, pendingIdOf, pendingKey, pendingChanges } from '../pending_tiles.js';
 
 /** The family recipe's photo over its letter tile, asked for once [box] nears the screen (at once when [lazy] is off). */
 function familyPhotoInto(box, id, title, { lazy = true } = {}) {
@@ -50,6 +51,9 @@ function useBox(fid) {
 const watching = { fid: null, unsub: null, parts: [], loaded: false };
 const opened = new Map(); // id -> {fields, addedBy, addedByName} | {error} | {loading}
 const queue = { fid: null, owner: false, pending: [], loaded: false, busy: false };
+// Waiting recipes opened from their tiles: id -> {loading} | {fields, edit, name, photo} | {old} | {error}.
+const openedWaiting = new Map();
+const waitingSide = new Map(); // id -> 'proposed' | 'current' (a waiting change: which version shows)
 
 function watch(fid) {
   if (watching.fid === fid) return;
@@ -57,6 +61,7 @@ function watch(fid) {
   Object.assign(watching, { fid, unsub: null, parts: [], loaded: false });
   Object.assign(queue, { fid, owner: false, pending: [], loaded: false });
   opened.clear();
+  openedWaiting.clear();
   others.clear();
   if (!fid) return;
   watching.unsub = watchFamilyBoxIndex(fid, (parts) => {
@@ -146,8 +151,15 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
       h('div.empty', state.loaded.family ? 'Join or start a family in Groups to share a family recipe box.' : 'Loading…'));
     return;
   }
-  if (id) { renderOne(main, id); return; }
+  if (id) {
+    const waiting = pendingIdOf(id);
+    if (waiting) renderWaiting(main, waiting); else renderOne(main, id);
+    return;
+  }
   const items = familyBoxItems(watching.parts, cur.doc);
+  // Todd (2026-12-02): what waits for the owner's approval comes first (top left), as faded tiles that open with Accept
+  // and Reject; a member sees their own. Filters leave them in place, typed search text narrows them by title.
+  const tiles = queue.loaded && queue.fid === cur.fid ? pendingTiles(queue.pending, items, queue.owner) : [];
   const members = familyBoxMembers(watching.parts, cur.doc).filter((m) => m.count !== null);
   const marks = sharedMarksNow();
   const boxKey = cur.friends ? `friends:${cur.fid}` : 'family';
@@ -158,6 +170,7 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
     loading: `Loading the ${cur.word} box…`,
     empty: `Nothing in the ${cur.word} box yet. In your recipe box, Ctrl-click recipes (or Select all) and choose Add to ${cur.friends ? (cur.doc.name || 'the group') : 'family'}.`,
     card: (r) => card(r._item),
+    first: (text) => matchingPending(tiles, text).map(waitingCard),
     // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
     tools: [items.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(boxKey)}` }, 'Make a cookbook') : null],
     above: [
@@ -240,6 +253,126 @@ function card(x) {
         h('div.card-meta', h('span', x.addedByName), mins ? h('span', mins) : null))));
 }
 
+/** A recipe waiting for approval: a faded tile with a badge, at the start of the grid. A change keeps its recipe's photo. */
+function waitingCard(tile) {
+  const mins = tile.minutes ? minutesText(tile.minutes) : null;
+  const cur0 = tile.current;
+  return h('div.card-wrap.waiting',
+    h('a.card', { href: `${cur.base}/${encodeURIComponent(pendingKey(tile.pending.id))}`, 'aria-label': `${tile.title}, ${tile.badge}` },
+      cur0?.entry?.ph ? familyPhotoInto(h('div.card-photo'), cur0.key, tile.title) : h('div.card-photo.photo-box', letterTile(tile.title)),
+      h('div.card-text',
+        h('div.card-title', { title: tile.title }, tile.title),
+        h('div.card-meta', h('span.by', tile.byline), mins ? h('span', mins) : null))),
+    h('span.waiting-badge', { 'aria-hidden': 'true' }, '◷ ', tile.badge));
+}
+
+/** #/familybox/pending:<id>: a waiting recipe (or the proposed version of a change), read only, with Accept and Reject
+ *  for the owner (decideFamilyBoxPending for this one id). A member sees their own, with nothing to decide. */
+function renderWaiting(main, id) {
+  const back = h('p.crumb', h('a', { href: cur.base }, '← Family box'));
+  if (!queue.loaded || queue.fid !== cur.fid) { add(main, back, h('div.empty', 'Loading…')); return; }
+  const p = queue.pending.find((x) => x.id === id);
+  if (!p) { add(main, back, h('div.empty', "That recipe isn't waiting for approval any more.")); return; }
+  const items = familyBoxItems(watching.parts, cur.doc);
+  const tile = pendingTiles([p], items, queue.owner)[0];
+  const isEdit = p.edit === true;
+  let got = openedWaiting.get(id);
+  if (!got) {
+    got = { loading: true };
+    openedWaiting.set(id, got);
+    call('familyBoxRecipe', { familyId: cur.fid, id, pending: true, photo: !!p.ph })
+      .then((d) => openedWaiting.set(id, d?.pending === true && d.recipe
+        ? { fields: d.recipe, edit: d.edit === true, photo: typeof d.photo === 'string' ? d.photo : null }
+        : { old: true }),
+      // An older server: a new recipe isn't in the box yet (not found); show the title, Accept and Reject still work.
+      (e) => openedWaiting.set(id, /not.found|isn't (in|waiting)/i.test(String(e?.code || '') + String(e?.message || '')) ? { old: true } : { error: errText(e) }))
+      .finally(changed);
+  }
+  // A change: the family box's current version too, to compare.
+  const curItem = tile?.current || null;
+  if (curItem && !opened.get(curItem.key)) {
+    opened.set(curItem.key, { loading: true });
+    call('familyBoxRecipe', { familyId: cur.fid, id: curItem.key, photo: false })
+      .then((d) => opened.set(curItem.key, { fields: d?.recipe || null, addedBy: d?.addedBy || null, addedByName: d?.addedByName || 'a member' }),
+        (e) => opened.set(curItem.key, { error: errText(e) }))
+      .finally(changed);
+  }
+  const nowFields = curItem ? opened.get(curItem.key)?.fields || null : null;
+  const sentFields = got.fields || null;
+  const side = nowFields && sentFields ? waitingSide.get(id) || 'proposed' : 'proposed';
+  const shown = side === 'current' ? nowFields : sentFields;
+  const name = p.submittedByName || 'A member';
+  const banner = queue.owner
+    ? (isEdit ? `${name} changed this recipe. Accept to put the change in the family box.`
+      : `${name} wants to add this to the family box.${p.move ? ' It leaves their own box once you accept.' : ''}`)
+    : "Waiting for the family owner's approval. It joins the family box once it's approved.";
+  const changes = isEdit && nowFields && sentFields ? pendingChanges(nowFields, sentFields) : [];
+  const toggle = isEdit && nowFields && sentFields ? h('div.seg', { role: 'tablist' },
+    ['proposed', 'current'].map((k) => h('button', {
+      type: 'button', role: 'tab', class: side === k ? 'on' : '', 'aria-selected': side === k ? 'true' : 'false',
+      onclick: () => { waitingSide.set(id, k); changed(); },
+    }, k === 'proposed' ? 'Proposed' : 'Current'))) : null;
+  let body;
+  if (got.loading) body = h('div.empty', 'Loading…');
+  else if (got.error) body = h('div.empty', got.error);
+  else if (!shown) {
+    body = h('article.recipe', h('h1', p.title),
+      h('p.muted', queue.owner ? "The whole recipe can't be shown here yet. You can still accept or reject it." : "The whole recipe can't be shown here yet."));
+  } else {
+    const r = { ...shown, id };
+    const photo = side === 'proposed' && got.photo
+      ? h('div.hero-photo', h('img', { src: `data:image/jpeg;base64,${got.photo}`, alt: '' }))
+      : curItem?.entry?.ph ? familyPhotoInto(h('div.hero-photo'), curItem.key, r.title, { lazy: false }) : h('div.hero-photo', letterTile(r.title));
+    body = h('article.recipe',
+      h('header.recipe-head', photo,
+        h('div.recipe-title',
+          h('h1', r.title || 'Untitled'),
+          r.description ? h('p.lede', r.description) : null,
+          h('p.meta', metaLine(r).join(' · ')),
+          (r.tags || []).length ? h('p.tags', r.tags.map((t) => h('span.tag.soft', t))) : null,
+          h('p.muted', side === 'current' ? 'In the family box now.' : tile?.byline || ''))),
+      recipeBody(r));
+  }
+  const bar = queue.owner
+    ? h('div.decide-bar', { role: 'group', 'aria-label': 'Accept or reject' },
+      h('button.btn.ghost.danger-text', { type: 'button', disabled: queue.busy ? true : null, onclick: () => decideWaiting(p, false) }, '✕ Reject'),
+      h('button.btn', { type: 'button', disabled: queue.busy ? true : null, onclick: () => decideWaiting(p, true) }, queue.busy ? 'Saving…' : '✓ Accept'))
+    : h('div.decide-bar', h('span.muted', 'Only the family owner can accept or reject it.'));
+  add(main, back,
+    h('div.waiting-banner', h('strong', isEdit ? (queue.owner ? 'Changes waiting' : 'Waiting for approval') : (queue.owner ? 'Waiting for you' : 'Waiting for approval')), h('span', banner)),
+    toggle,
+    changes.length ? h('section.panel.changes', h('h2', 'What changed'), h('ul', changes.map((c) => h('li', c)))) : null,
+    body, bar);
+}
+
+/** Accept or Reject one waiting recipe from its page (Reject asks first), then back to the box. */
+async function decideWaiting(p, approve) {
+  if (queue.busy) return;
+  const isEdit = p.edit === true;
+  if (!approve && !(await confirmDialog(isEdit ? 'Reject this change?' : 'Reject this recipe?',
+    isEdit ? `The family box keeps its current version of ${p.title}.` : `${p.title} won't go into the family box. It stays in ${p.submittedByName || 'their'}'s own box.`,
+    'Reject', true))) return;
+  queue.busy = true;
+  changed();
+  try {
+    const r = await call('decideFamilyBoxPending', { familyId: cur.fid, ids: [p.id], approve });
+    if ((r?.duplicates || []).length) toast('Someone else added this recipe first, so it was not added again.');
+    else if (approve) toast(isEdit ? 'Change accepted.' : `${p.title} is in the family box.`);
+    else toast(isEdit ? 'Change rejected.' : `${p.title} was rejected.`);
+    queue.pending = queue.pending.filter((x) => x.id !== p.id);
+    ui.picked.delete(p.id);
+    openedWaiting.delete(p.id);
+    opened.delete(p.id);
+    location.hash = cur.base;
+  } catch (e) {
+    toast(errText(e));
+  } finally {
+    queue.busy = false;
+    refreshPending();
+    changed();
+  }
+}
+
 // Your own marks on the opened family recipe (users/{uid}/sharedMarks), live, and everyone else's (boxMarks).
 const mine = { key: null, unsub: null, marks: NO_MARKS };
 const others = new Map(); // id -> null (loading) | [{uid, name, rating, easeRating, favorite}]
@@ -284,7 +417,8 @@ function renderOne(main, id) {
   if (!got) {
     opened.set(id, { loading: true });
     call('familyBoxRecipe', { familyId: cur.fid, id, photo: false })
-      .then((d) => opened.set(id, { fields: d?.recipe || null, addedBy: d?.addedBy || null, addedByName: d?.addedByName || 'a member' }),
+      // Its Tidy up flags too (2026-12-02), so a copy carries them.
+      .then((d) => opened.set(id, { fields: d?.recipe || null, tidy: d?.tidy || null, addedBy: d?.addedBy || null, addedByName: d?.addedByName || 'a member' }),
         (e) => opened.set(id, { error: errText(e) }))
       .finally(changed);
   }
@@ -298,10 +432,12 @@ function renderOne(main, id) {
   // Todd (2026-12-01): the same page as your own recipe, with your own marks on the family's copy (the app's
   // SharedMarkKeys.apply). Only an http(s) photo of its own is kept; the family box photo comes from its tile.
   const r = { ...base, id, photoRef: null, photo: typeof base.photo === 'string' && /^https?:\/\//.test(base.photo) ? base.photo : null,
-    rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, cookedCount: 0 };
+    rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, cookedCount: 0,
+    // Its Tidy up flags, so planning it shares them in the snapshot (2026-12-02).
+    ...(got.tidy ? { tidy: got.tidy } : {}) };
   const same = [...state.recipes.values()].some((x) => fingerprint(x) === fingerprint(base));
   const entry = familyBoxItems(watching.parts, cur.doc).find((x) => x.key === id)?.entry;
-  const btn = h('button.btn.ghost', { type: 'button', onclick: () => copyTo(id, btn, !!entry?.ph, base) }, 'Copy to…');
+  const btn = h('button.btn.ghost', { type: 'button', onclick: () => copyTo(id, btn, !!entry?.ph, base, got.tidy, marksEmpty(m) ? null : m) }, 'Copy to…');
   const canChange = got.addedBy === uid() || familyOwner(cur.doc) === uid();
   recipePage(main, r, {
     back: [cur.base, cur.friends ? `← ${cur.doc?.name || 'Friend group'}` : '← Family box'],
@@ -348,15 +484,17 @@ async function remove(id) {
   }
 }
 
-/** Copy to… (Todd, 2026-12-01): My box (photo too) or one of your groups. Skips a box that already has it. */
-async function copyTo(id, btn, withPhoto, fields) {
+/** Copy to… (Todd, 2026-12-01): My box (photo too) or one of your groups. Skips a box that already has it.
+ *  Todd (2026-12-02): "pull flags and everything as-is (keep original, keep changes)": the copy is the recipe as it
+ *  stands, with its Tidy up flags ([tidy]); a My box copy also keeps your own marks on it ([marks]). */
+async function copyTo(id, btn, withPhoto, fields, tidy = null, marks = null) {
   const here = cur.friends ? { friends: cur.fid } : 'family';
   const back = cur.friends ? cur.fid : null;
   const key = await pickDestination(here);
   if (!key) return;
   if (key === 'mine') {
     if (inMyBox(fields)) { toast('My box already has this recipe, so it was skipped.'); return; }
-    await pull(id, btn, withPhoto);
+    await pull(id, btn, withPhoto, marks);
     return;
   }
   btn.disabled = true;
@@ -366,12 +504,12 @@ async function copyTo(id, btn, withPhoto, fields) {
     if (key === 'family' || key.startsWith('friends:')) {
       const target = key === 'family' ? null : key.slice('friends:'.length);
       // Its photo comes along from this box (Todd, 2026-12-01: "make sure friend groups see the pictures too").
-      const copy = { ...newRecipeFields(pulledSource(fields), Date.now()), _fromBox: { familyId: cur.fid, id } };
+      const copy = { ...copiedFields(fields, Date.now(), { tidy }), _fromBox: { familyId: cur.fid, id } };
       toast(await addFieldsToFamily([copy], null, target));
       useBox(back);
       return;
     }
-    toast(await copyToGroup(key.slice('group:'.length), fields));
+    toast(await copyToGroup(key.slice('group:'.length), fields, tidy));
   } catch (e) {
     if (!e?.handled) toast(errText(e));
   } finally {
@@ -380,14 +518,14 @@ async function copyTo(id, btn, withPhoto, fields) {
   }
 }
 
-async function pull(id, btn, withPhoto) {
+async function pull(id, btn, withPhoto, marks = null) {
   btn.disabled = true;
   btn.textContent = 'Copying…';
   try {
     // A photo can only be kept in the account (not "saved in this browser"), so it is asked for only then.
     const photo = withPhoto && !state.browserSaving;
     const d = await call('familyBoxRecipe', { familyId: cur.fid, id, photo });
-    const fields = newRecipeFields(pulledSource(d?.recipe), Date.now());
+    const fields = copiedFields(d?.recipe, Date.now(), { tidy: d?.tidy || null, marks });
     const mine = await createDoc(uid(), 'recipes', fields);
     if (photo && typeof d?.photo === 'string') {
       const ref = await backUpPulledPhoto(uid(), mine, d.photo);
@@ -402,10 +540,12 @@ async function pull(id, btn, withPhoto) {
   }
 }
 
-/** Leaving: every family recipe the person doesn't already have, into their own box (no photos). Returns how many. */
+/** Leaving: every family recipe the person doesn't already have, into their own box (no photos). Returns how many.
+ *  Each as it stands, with its Tidy up flags and the person's own marks on it (2026-12-02, as the app copies them). */
 export async function copyAllFamilyRecipes(onProgress, groupId = null) {
   useBox(groupId);
   const have = new Set([...state.recipes.values()].map(fingerprint));
+  const myMarks = await readSharedMarks(uid());
   let after = null; let copied = 0;
   do {
     const page = await call('familyBoxExport', after ? { familyId: cur.fid, after } : { familyId: cur.fid });
@@ -413,7 +553,8 @@ export async function copyAllFamilyRecipes(onProgress, groupId = null) {
       const fp = fingerprint(x.fields);
       if (have.has(fp)) continue;
       have.add(fp);
-      await createDoc(uid(), 'recipes', newRecipeFields(pulledSource(x.fields), Date.now()));
+      const m = marksFrom(myMarks.get(familyMarkKey(cur.fid, x.id)));
+      await createDoc(uid(), 'recipes', copiedFields(x.fields, Date.now(), { tidy: x.tidy || null, marks: marksEmpty(m) ? null : m }));
       copied++;
       onProgress?.(copied);
     }
