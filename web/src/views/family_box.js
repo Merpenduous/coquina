@@ -9,7 +9,7 @@ import { state, uid, changed } from '../store.js';
 import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks, readSharedMarks } from '../firebase.js';
 import { minutesText, familyOwner } from '../model.js';
 import {
-  familyBoxItems, tileRecipe, familyBoxMembers, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
+  familyBoxItems, tileRecipe, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
 } from '../family_box.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
@@ -160,7 +160,6 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
   // Todd (2026-12-02): what waits for the owner's approval comes first (top left), as faded tiles that open with Accept
   // and Reject; a member sees their own. Filters leave them in place, typed search text narrows them by title.
   const tiles = queue.loaded && queue.fid === cur.fid ? pendingTiles(queue.pending, items, queue.owner) : [];
-  const members = familyBoxMembers(watching.parts, cur.doc).filter((m) => m.count !== null);
   const marks = sharedMarksNow();
   const boxKey = cur.friends ? `friends:${cur.fid}` : 'family';
   // The same Recipes screen as My box and the groups (box_finder.js): every filter reads these tiles (the titles index
@@ -174,8 +173,9 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
     // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
     tools: [items.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(boxKey)}` }, 'Make a cookbook') : null],
     above: [
-      h('p.muted', members.length ? `Added by ${members.map((m) => `${m.name} (${m.count})`).join(', ')}. ` : '',
-        'Open a recipe to look, then copy it into your box or a group.'),
+      // Who added how many is on the group's page, not here (Todd, 2026-12-02: "on recipes page don't show how many
+      // recipes everyone has added, I just mean in the groups page").
+      h('p.muted', 'Open a recipe to look, then copy it into your box or a group.'),
       pendingPanel(),
     ],
     below: [after],

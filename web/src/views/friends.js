@@ -10,7 +10,7 @@ import { h, add, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
 import { call, renameFamily } from '../firebase.js';
 import { familyOwner, invitablePeople } from '../model.js';
-import { memberRecipeCountText } from '../family_box.js';
+import { memberTable } from './members.js';
 import { renderFamilyBox, familyBoxCount, copyAllFamilyRecipes, watchBoxOf, boxMemberCounts } from './family_box.js';
 import { inviteInAppSection } from './groups.js';
 
@@ -86,12 +86,12 @@ function manage(fid, g) {
       }) : h('p.muted.small', 'Only the person who started the group can invite people inside Coquina. Anyone can share a code.')),
     h('section.panel',
       h('h2', `Members (${members.length})`),
-      h('ul.members', members.map((m) => h('li',
-        h('span.avatar', (m.name || '?')[0].toUpperCase()),
-        h('span.member-name', m.name || 'Member', m.id === uid() ? h('span.muted', ' (you)') : null,
-          m.id === owner ? h('span.muted', ' · started it') : null),
-        counts ? h('span.muted.small', memberRecipeCountText(counts.get(m.id) || 0)) : null,
-        iOwn && m.id !== uid() ? h('button.btn.ghost.small', { onclick: () => removeMember(fid, m) }, 'Remove') : null)))),
+      // Todd (2026-12-02): the recipes each member added, in one column every member lines up in.
+      memberTable(members.map((m) => ({
+        id: m.id, name: m.name,
+        badges: [m.id === uid() ? '(you)' : null, m.id === owner ? '· started it' : null],
+        actions: [iOwn && m.id !== uid() ? h('button.btn.ghost.small', { onclick: () => removeMember(fid, m) }, 'Remove') : null],
+      })), counts)),
     h('section.panel',
       h('h2', 'Leave the group'),
       h('p.muted', 'Your own recipes stay in My box. You can be invited back any time.'),
