@@ -35,6 +35,18 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
 - Local testing runs on its OWN emulators (emulator\firebase.json: auth 9299, firestore 8280, storage 9399) so it never
   collides with the app thread's emulators; copy ..\firebase\*.rules into emulator\ first. `tools\seed-family.mjs`.
 
+## Added 2026-12-02 (recipe page parity with the app)
+- Recipe page: Show simplified / Show original (when the recipe has simplified steps), tap an ingredient to tick it
+  off, "Your Avg" make time, "I made this" (+1 times made on your own recipe and the pantry drawn down by the app's core
+  PantryDraw; no users/{uid}/cooks doc, which the app writes only for a cook photo), More: Share (Web Share API, else
+  copied) and Add tags, Copy to… on your own recipe (family box / friend groups through addToFamilyBox; a Cooking Class
+  gets it under the same id, as the app's shareRecipe).
+- Edit: photo (resized like the app's photo backup, uploaded to users/{uid}/recipes/{id}/{hash}.jpg, sets photoRef),
+  Source, Total, Notes, tag chips; the app's order and words.
+- Account: Metric units (this browser; ingredients through the core's IngredientFormatter) and Blocked people.
+- Cooking Class recipe of someone else: Report this recipe (reports/{id}) and Block (users/{uid}/blocked/{other});
+  blocked people's shared recipes are hidden. Same documents as the app; no rule changes.
+
 ## The data contract (do not drift from the app)
 Writes follow the phone's sync exactly (`coquina_flutter/lib/services/sync/firestore_field_sync.dart`): one
 transaction per document, each changed field stamped in `_ts`, `set(..., {merge: true})`, deletes as `isDeleted:

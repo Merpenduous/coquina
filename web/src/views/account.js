@@ -9,6 +9,8 @@ import { advancedSettings, encodeAdvancedOff, ownerTurnedOff, actionsLine, ADVAN
 import { browserSavingPanel } from './browser_saving.js';
 import { exportPanel } from './export_panel.js';
 import { LOCAL_SEGMENTS, clearLocal } from '../localstore.js';
+import { unitSystem, setUnitSystem } from '../recipe_page.js';
+import { blockedPeoplePanel } from '../safety.js';
 
 // getQuota's answer for the signed-in person (Todd, 2026-11-30: the same count as the app's Settings > Your actions).
 const quota = { uid: null, value: null, failed: false, at: 0, busy: false };
@@ -92,6 +94,18 @@ function experiencePanel(u) {
       switchRow(f.label, f.note, !hidden.has(f.name), (v) => toggle(f.name, v)))));
 }
 
+/** The app's Settings > Metric units: ingredients in grams and millilitres. A setting of this browser, as the app's is
+ *  a setting of that phone. */
+function unitsPanel() {
+  return h('section.panel',
+    h('h2', 'Units'),
+    h('div.switch-list.flush', switchRow('Metric units', 'Ingredients show in grams and millilitres. In this browser only; '
+      + 'the app on your phone has its own switch in Settings.', unitSystem() === 'METRIC', (on) => {
+      setUnitSystem(on ? 'METRIC' : 'US');
+      changed();
+    })));
+}
+
 export const LEGAL = {
   privacy: 'https://recipe-14bb2.web.app/privacy',
   terms: 'https://recipe-14bb2.web.app/terms',
@@ -111,7 +125,9 @@ export function renderAccount(main) {
     browserSavingPanel(),
     exportPanel(),
     experiencePanel(u),
+    unitsPanel(),
     advancedPanel(u),
+    blockedPeoplePanel(),
     h('section.panel',
       h('h2', 'Privacy'),
       h('p', h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy policy'), ' · ',

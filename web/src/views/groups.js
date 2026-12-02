@@ -21,6 +21,7 @@ import { addFieldsToFamily, sharedMarksNow } from './family_box.js';
 import { copiedFields, sharedCountsByOwner, withMarks, groupMarkKey, marksFrom, marksEmpty } from '../family_box.js';
 import { memberTable } from './members.js';
 import { renderBoxFinder } from './box_finder.js';
+import { isBlocked } from '../safety.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, recipesLoaded: false, unsub: null };
 
@@ -34,11 +35,16 @@ function watchRecipes(gid) {
   ui.unsub = watchGroupRecipes(gid, (docs) => { ui.recipes = docs; ui.recipesLoaded = true; dispatchEvent(new HashChangeEvent('hashchange')); }, () => {});
 }
 
+/** The group's recipes without those of anyone you blocked (the app's GroupsRepository.setBlocked hides them). */
+function visibleRecipes() {
+  return [...ui.recipes.values()].filter((r) => !isBlocked(r.ownerUid));
+}
+
 /** A Cooking Class's shared recipes for a cookbook (Todd, 2026-12-01: groups make cookbooks too): starts watching
  *  them if need be; the page redraws when they arrive. */
 export function groupRecipesNow(gid) {
   watchRecipes(gid);
-  return { loaded: ui.recipesLoaded, recipes: [...ui.recipes.values()] };
+  return { loaded: ui.recipesLoaded, recipes: visibleRecipes() };
 }
 
 function myName() {
@@ -321,7 +327,7 @@ export function renderGroupRecipes(main, gid) {
   }
   watchRecipes(gid);
   const marks = sharedMarksNow();
-  const all = [...ui.recipes.values()].map((r) => withMarks({ ...r, _doc: r }, marks.get(groupMarkKey(gid, r.id))));
+  const all = visibleRecipes().map((r) => withMarks({ ...r, _doc: r }, marks.get(groupMarkKey(gid, r.id))));
   // The same Recipes screen as My box and the family box (box_finder.js); a group's recipes are whole recipes, so every
   // filter reads them as they are, with your own stars and heart laid over them.
   renderBoxFinder(main, {

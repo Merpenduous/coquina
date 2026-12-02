@@ -765,6 +765,38 @@ main.rate-page { flex: 1 1 auto; min-height: 0; width: 100%; padding-top: 12px; 
   .thumb { height: 60px; }
 }
 @media (prefers-reduced-motion: reduce) { .rate-wait .spin { animation: none; } }
+/* Recipe page parity with the app (2026-12-02): tick-off ingredients, Show simplified, Your Avg, I made this, tags,
+   the editor's photo and times, Report reasons, Blocked people. */
+.ing-list li.ing-tick { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; border-radius: 6px; }
+.ing-list li.ing-tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tick-box { flex: none; width: 18px; height: 18px; margin-top: 3px; border: 2px solid var(--muted); border-radius: 4px; display: grid; place-items: center; }
+.ing-list li.ing-tick.ticked .tick-box { background: var(--accent); border-color: var(--accent); }
+.ing-list li.ing-tick.ticked .tick-box::after { content: '✓'; color: var(--on-accent); font-size: 12px; font-weight: 800; line-height: 1; }
+.ing-list li.ing-tick.ticked .tick-text { color: var(--muted); text-decoration: line-through; }
+.steps-head { margin: 0; align-items: center; }
+.steps-head h2 { margin: 0; }
+.avg-line { margin-top: -4px; }
+.avg-line strong { color: var(--ink); }
+.made-it { margin-top: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.made-it p { margin: 0; }
+.tag-chips { margin: 4px 0 8px; }
+.tag-add input { flex: 1; min-width: 0; }
+.tags-sheet .other-tags { max-height: 180px; overflow: auto; }
+.edit-times label { flex: 1 1 90px; min-width: 0; }
+.edit-times input { width: 100%; }
+.edit-photo-row { align-items: center; gap: 14px; }
+.edit-photo { width: 96px; height: 72px; border-radius: 10px; overflow: hidden; background: var(--paper-3); flex: none; }
+.edit-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.edit-photo .tile { width: 100%; height: 100%; font-size: 28px; }
+.edit-photo-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.error-text { color: var(--danger); margin: 0; min-height: 0; }
+.error-text:empty { display: none; }
+.report-reasons { display: grid; gap: 2px; }
+.report-reasons label.check { font-weight: 500; min-height: 40px; }
+.blocked-list { list-style: none; padding: 0; margin: 0; }
+.blocked-list li { padding: 6px 0; border-top: 1px solid var(--rule); }
+@media print { .made-it, .steps-head button, .tick-box { display: none !important; } .ing-list li.ing-tick.ticked .tick-text { color: inherit; text-decoration: none; } }
+
 /* Waiting for the family owner's approval (Todd, 2026-12-02: "top left of the family box ... lighter colored"): a faded
    tile with a badge first in the grid; its page has Accept and Reject in a bar that stays in view. */
 .card-wrap.waiting .card { background: var(--paper); border-style: dashed; }

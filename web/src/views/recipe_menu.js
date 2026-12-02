@@ -68,13 +68,18 @@ function closeMenu(refocus = true) {
  * and rose again on the way off, and the photos flickered (Todd, 2026-11-30: "pictures seem to strobe").
  */
 export function showRecipeMenu(r, x, y, from = null, owner = null) {
+  showMenu(recipeActions(r), r.title || 'Recipe', x, y, from, owner);
+}
+
+/** The same menu with any [actions] ([label, icon, run]); the recipe page's More uses it. */
+export function showMenu(actions, label, x, y, from = null, owner = null) {
   closeMenu(false);
   owner?.classList.add('menu-open');
-  const items = recipeActions(r).map(([label, icon, run]) => h('button.ctx-item', {
+  const items = actions.map(([text, icon, run]) => h('button.ctx-item', {
     type: 'button', role: 'menuitem', tabindex: '-1',
     onclick: () => { closeMenu(); run(); },
-  }, h('span.ctx-icon', { 'aria-hidden': 'true' }, icon), label));
-  const el = h('div.ctx-menu', { role: 'menu', 'aria-label': r.title || 'Recipe' }, items);
+  }, h('span.ctx-icon', { 'aria-hidden': 'true' }, icon), text));
+  const el = h('div.ctx-menu', { role: 'menu', 'aria-label': label }, items);
   document.body.append(el);
   // Keep it on screen.
   const { width, height } = el.getBoundingClientRect();

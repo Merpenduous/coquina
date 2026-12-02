@@ -9,6 +9,8 @@ import { call, pushFields, watchSharedMark, saveSharedMark, watchGroupRatings, s
 import { groupMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom, groupOthers, groupAverage } from '../family_box.js';
 import { recipePage, editRecipeDialog } from './recipe.js';
 import { photoInto } from './box.js';
+import { ContentReports } from '@coquina/core-src/safety/safety';
+import { reportDialog, confirmBlock, isBlocked } from '../safety.js';
 
 const mine = { key: null, unsub: null, marks: NO_MARKS };
 const votes = { at: null, unsub: null, map: new Map(), loaded: false };
@@ -51,7 +53,8 @@ function loadShared(gid, id) {
 export function renderGroupRecipe(main, g, id, recipes, recipesLoaded, copyTo) {
   const back = [`#/grouprecipes/${encodeURIComponent(g.id)}`, `← ${g.name || 'Group'}`];
   const r0 = recipes.get(id);
-  if (!r0) {
+  // Someone you blocked: their shared recipes are hidden, as in the app (GroupsRepository.setBlocked).
+  if (!r0 || isBlocked(r0.ownerUid)) {
     add(main, h('p.crumb', h('a', { href: back[0] }, back[1])),
       h('div.empty', recipesLoaded ? "This recipe isn't in the group any more. Whoever shared it may have taken it out." : 'Loading…'));
     return;
@@ -98,6 +101,13 @@ export function renderGroupRecipe(main, g, id, recipes, recipesLoaded, copyTo) {
   };
 
   const copyBtn = h('button.btn.ghost', { type: 'button', onclick: () => copyTo(r0) }, 'Copy to…');
+  // The app's + menu rows for someone else's shared recipe (1.0.13, UGC): Report this recipe, Block them.
+  const who = r0.ownerName || '';
+  const menu = !isMine && me ? [
+    ['Report this recipe', '⚑', () => reportDialog(ContentReports.of('groupRecipe', `groups/${g.id}/recipes/${id}`,
+      { targetOwnerUid: r0.ownerUid || null, excerpt: r0.title || '' }), 'Report this recipe')],
+    [`Block ${who || 'them'}`, '⊘', async () => { if (await confirmBlock(r0.ownerUid, who)) location.hash = back[0]; }],
+  ] : [];
   recipePage(main, r, {
     back,
     photo: photoInto(h('div.hero-photo'), r, { lazy: false }),
@@ -113,6 +123,7 @@ export function renderGroupRecipe(main, g, id, recipes, recipesLoaded, copyTo) {
     remove: () => takeOut(g, id, isMine),
     removeLabel: 'Take out of the group',
     actions: [copyBtn],
+    menu,
   });
 }
 
