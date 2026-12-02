@@ -43,6 +43,17 @@ describe('consents rules (the Adapt disclaimer record)', { skip }, () => {
     assert.ok(s.data().acceptedAt instanceof Timestamp);
   });
 
+  it('appVersion names the running update or website build (2026-12-02), in the same field', async () => {
+    // What the app sends now (core misc/updateLabel.ts diagnosticVersionText) and what the website sends (feedback.js
+    // webVersionText). The record is create-once, so each shape gets its own person.
+    const shapes = ['2.0.0 (1013) · update 12.02.26.9a', '2.0.0 (1013) · built in', '2.0.0 (1012) · update 12.02.26.1',
+      '2.0.0 (10130) · update 12.31.26.23zz', 'web · build 202612021530', 'web', '2.0.0'];
+    for (const [i, appVersion] of shapes.entries()) {
+      const uid = `c-label-${i}`;
+      await assertSucceeds(setDoc(doc(as(uid), path(uid)), record({ appVersion, platform: appVersion.startsWith('web') ? 'other' : 'ios' })));
+    }
+  });
+
   it('no update and no delete from any client, the owner included', async () => {
     const f = as('c-bob');
     await assertSucceeds(setDoc(doc(f, path('c-bob')), record()));

@@ -127,7 +127,7 @@ export const FILES_DIR = '/coquina';
  * [bulk] see below. Answers { gate, recipeAi, consent }.
  */
 export function makeWebAi({ raw, uid, files = null, agreementsRemote = null, consentRemote = null, askConsent = null,
-  onOutOfActions = null, retryDelays = FunctionsAiGateway.appRetryDelays, newRequestId, bulk } = {}) {
+  onOutOfActions = null, retryDelays = FunctionsAiGateway.appRetryDelays, newRequestId, bulk, version = 'web' } = {}) {
   const signedIn = () => uid() != null;
   const agreements = new AccountAgreements(files, files ? AccountAgreements.fileIn(FILES_DIR) : null, agreementsRemote);
   // [bulk] 'everything': Tidy everything's own gateway (the app's everythingFunctions), every request and quota read
@@ -137,8 +137,9 @@ export function makeWebAi({ raw, uid, files = null, agreementsRemote = null, con
   gate.askConsent = askConsent;
   gate.onOutOfActions = onOutOfActions;
   const recipeAi = new AiBackedRecipeAi(gate);
-  // The Adapt disclaimer record: platform 'other' (firestore.rules allows android, ios, other), version 'web'.
-  const consent = new AdaptConsentStore(files, files ? AdaptConsentStore.fileIn(FILES_DIR) : null, consentRemote, () => 'other', () => 'web');
+  // The Adapt disclaimer record: platform 'other' (firestore.rules allows android, ios, other), [version] the site's
+  // build ("web · build 202612021530", feedback.js webVersionText; 'web' when not given).
+  const consent = new AdaptConsentStore(files, files ? AdaptConsentStore.fileIn(FILES_DIR) : null, consentRemote, () => 'other', () => version);
   return { gate, recipeAi, consent };
 }
 

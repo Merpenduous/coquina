@@ -7,6 +7,7 @@
 import { h, clear, dialog } from '../dom.js';
 import { state } from '../store.js';
 import { TYPES, feedbackPayload } from '../feedback.js';
+import { webBuild } from '../firebase.js';
 import { FeedbackLimits, FeedbackMessages, FeedbackValidator } from '@coquina/core-src/feedback/feedback';
 import { IdeaLimits, IdeaProblem } from '@coquina/core-src/ideas/ideas';
 import { FEEDBACK_IMAGES_MAX, sendFeedbackDoc, shrinkImage, uploadFeedbackImages } from '../feedback_remote.js';
@@ -142,7 +143,7 @@ function buildSend(pane, { screen, user, images, onIdeas, close }) {
     e.preventDefault();
     if (sending || !FeedbackValidator.isValid(msg.value)) return;
     err.textContent = '';
-    const payload = feedbackPayload({ type, message: msg.value, screen, includeScreen: true, user, browser: browserInfo() });
+    const payload = feedbackPayload({ type, message: msg.value, screen, includeScreen: true, user, browser: browserInfo(), build: webBuild });
     if (!payload) { err.textContent = FeedbackMessages.EMPTY; msg.focus(); return; }
     sending = true;
     refresh();

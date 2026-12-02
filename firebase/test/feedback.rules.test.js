@@ -90,6 +90,18 @@ describe('firestore.rules: feedback', { skip }, () => {
     await assertFails(create(alice(), valid({ os: { v: 15 } })));
   });
 
+  it('appVersion naming the running update or website build (2026-12-02) fits the same field', async () => {
+    // The app (core misc/updateLabel.ts diagnosticVersionText) and the website (web/src/feedback.js webVersionText).
+    for (const appVersion of ['2.0.0 (1013) · update 12.02.26.9a', '2.0.0 (1013) · built in', '2.0.0 (1012) · update 12.02.26.1',
+      '2.0.0 (10130) · update 12.31.26.23zz', 'web · build 202612021530', 'web']) {
+      await assertSucceeds(create(alice(), valid({ appVersion })));
+      await assertSucceeds(create(anon(), signedOut({ appVersion })));
+    }
+    // size() counts the middle dot as one character, as the app's 40-character check does.
+    await assertSucceeds(create(alice(), valid({ appVersion: '·'.repeat(40) })));
+    await assertFails(create(alice(), valid({ appVersion: '·'.repeat(41) })));
+  });
+
   it('uid: must be the signer, or null when signed out (no spoofing)', async () => {
     await assertFails(create(alice(), valid({ uid: 'bob' }))); // spoof another uid
     await assertFails(create(alice(), valid({ uid: null }))); // signed in but claims anonymous

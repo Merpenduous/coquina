@@ -184,6 +184,13 @@ test('the Adapt disclaimer record is the app\'s: users/{uid}/consents/adapt_v1 f
   assert.equal(rec.platform, 'other');
   assert.equal(rec.disclaimerVersion, 1);
   assert.match(rec.textHash, /^[0-9a-f]{64}$/);
+  assert.equal(rec.appVersion, 'web');
+  // With the site's build stamp (views/recipe_ai.js passes feedback.js webVersionText(webBuild)).
+  const stamped = new Map();
+  const stampedAi = AI.makeWebAi({ raw: async () => ({}), uid: () => 'u2', files: AI.browserFiles({ m: new Map(), getItem(k) { return this.m.get(k) ?? null; }, setItem(k, v) { this.m.set(k, v); }, removeItem(k) { this.m.delete(k); } }),
+    consentRemote: { exists: async (u, id) => stamped.has(`${u}/${id}`), create: async (u, id, f) => { stamped.set(`${u}/${id}`, f); } }, version: 'web · build 202612021530' });
+  await stampedAi.consent.accept('u2');
+  assert.equal(stamped.get('u2/adapt_v1').appVersion, 'web · build 202612021530');
   // Remembered in this browser: a new page (a new store over the same storage) does not ask again.
   const again = AI.makeWebAi({ raw: async () => ({}), uid: () => 'u1', files, consentRemote });
   assert.equal(await again.consent.acceptedHere('u1'), true);
