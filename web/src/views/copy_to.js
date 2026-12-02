@@ -12,6 +12,7 @@ import { pushFields, watchGroupRecipes } from '../firebase.js';
 import { newId } from '../model.js';
 import { fingerprint, copiedFields } from '../family_box.js';
 import { groupShareFields } from '../recipe_page.js';
+import { canAddToClass, maySendToClass, TEACHER_ONLY } from '../class_share.js';
 
 /** Where a copy can go, leaving out [here] ('mine' | 'family' | {group: id} | {friends: id}). */
 export function copyDestinations(here) {
@@ -23,7 +24,8 @@ export function copyDestinations(here) {
   // Friend Groups (2026-12-01): each one's shared box.
   for (const g of friendGroupList()) if (typeof here === 'string' || here.friends !== g.id) out.push({ key: `friends:${g.id}`, label: g.name || 'Friend group' });
   const groups = [...(state.groups?.values() || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  for (const g of groups) if (typeof here === 'string' || here.group !== g.id) out.push({ key: `group:${g.id}`, label: g.name || 'Group' });
+  // A Cooking Class only for its teacher (Todd, 2026-12-02: adding to a class is teacher only).
+  for (const g of groups) if ((typeof here === 'string' || here.group !== g.id) && canAddToClass(g, uid())) out.push({ key: `group:${g.id}`, label: g.name || 'Group' });
   return out;
 }
 
@@ -71,6 +73,7 @@ export async function shareOwnToGroup(gid, r) {
   const name = state.groups?.get(gid)?.name || 'the group';
   const fp = fingerprint(r);
   const there = await groupRecipesOnce(gid);
+  if (!maySendToClass(state.groups?.get(gid), uid(), r.id, there)) return TEACHER_ONLY;
   if ([...there.values()].some((x) => x.id !== r.id && fingerprint(x) === fp)) return `${name} already has this recipe, so it was skipped.`;
   await pushFields(`groups/${gid}`, 'recipes', r.id, groupShareFields(r, { ownerUid: uid(), ownerName: myName(), now: Date.now() }));
   return `Copied to ${name}.`;
@@ -80,6 +83,7 @@ export async function shareOwnToGroup(gid, r) {
  *  recipe's own `tidy`). Returns what to tell the person. */
 export async function copyToGroup(gid, fields, tidy) {
   const name = state.groups?.get(gid)?.name || 'the group';
+  if (!canAddToClass(state.groups?.get(gid), uid())) return TEACHER_ONLY;
   const fp = fingerprint(fields);
   const there = await groupRecipesOnce(gid);
   if ([...there.values()].some((x) => fingerprint(x) === fp)) return `${name} already has this recipe, so it was skipped.`;

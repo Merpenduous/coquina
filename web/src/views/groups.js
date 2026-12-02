@@ -5,7 +5,7 @@
 // the existing rules; joining one uses the joinGroup callable). Meal Train arrives with app 1.0.33.
 import { h, add, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid, friendGroupList, recipeList } from '../store.js';
-import { classTile, notYetShared } from '../class_share.js';
+import { canAddToClass, classTile, notYetShared, TEACHER_ONLY } from '../class_share.js';
 import { myClassVotes, removeClassMember, shareToClass } from '../group_writes.js';
 import {
   call, createGroup, rotateGroupInvite, leaveGroup, deleteGroup, renameGroup, watchGroupRecipes, createDoc, familyEnabled,
@@ -300,7 +300,10 @@ function renderGroup(main, gid) {
     // Todd (2026-12-01): the recipes live under the group's pill on Recipes; this page is only the group itself.
     h('p.muted', `${shared.length} shared recipe${shared.length === 1 ? '' : 's'}: `,
       h('a', { href: `#/grouprecipes/${encodeURIComponent(gid)}` }, `see them under Recipes`), '.'),
-    h('div.row', h('button.btn.small', { type: 'button', onclick: () => shareRecipesDialog(g) }, 'Share recipes')),
+    // Only the class's teacher adds recipes (Todd, 2026-12-02); Designate owner hands that on.
+    canAddToClass(g, uid())
+      ? h('div.row', h('button.btn.small', { type: 'button', onclick: () => shareRecipesDialog(g) }, 'Share recipes'))
+      : h('p.muted.teacher-only', TEACHER_ONLY),
     MEAL_TRAINS_ON ? groupTrainsSection(g) : null,
     h('section.panel', h('h2', `Members (${members.length})`),
       // Todd (2026-12-02): the recipes each member shared into the group, in one column every member lines up in.
@@ -339,7 +342,7 @@ export function renderGroupRecipes(main, gid) {
   // filter reads them as they are, with your own stars and heart laid over them.
   renderBoxFinder(main, {
     boxKey: gid, recipes: all, loaded: ui.recipesLoaded, loading: 'Loading…',
-    empty: 'Nothing shared yet. Use + to add a recipe here, or share one from the app.',
+    empty: canAddToClass(g, uid()) ? 'Nothing shared yet. Use + to add a recipe here, or share one from the app.' : `Nothing here yet. ${TEACHER_ONLY}`,
     card: (t) => {
       const r = t._doc;
       return h('div.card-wrap',
@@ -368,6 +371,7 @@ async function removeMember(g, m) {
 /** Share recipes (the app's ShareRecipesScreen): pick recipes of yours the group doesn't have yet; each goes in as a
  *  copy shared by you. */
 async function shareRecipesDialog(g) {
+  if (!canAddToClass(g, uid())) return toast(TEACHER_ONLY);
   const mine = notYetShared(recipeList(), [...(ui.recipesFor === g.id ? ui.recipes.values() : [])]);
   const picked = new Set();
   const ids = await dialog(`Share with ${g.name || 'the group'}`, (close) => {
@@ -407,8 +411,8 @@ async function shareRecipesDialog(g) {
   try {
     const n = await shareToClass(g.id, chosen, { ownerUid: uid(), ownerName: myName(), existing: ui.recipesFor === g.id ? ui.recipes : new Map() });
     toast(`Shared ${n} recipe${n === 1 ? '' : 's'} with "${g.name || 'the group'}".`);
-  } catch {
-    toast("Couldn't share them. Check your connection and try again.");
+  } catch (e) {
+    toast(e?.message === TEACHER_ONLY ? TEACHER_ONLY : "Couldn't share them. Check your connection and try again.");
   }
 }
 

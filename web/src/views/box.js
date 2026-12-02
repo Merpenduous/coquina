@@ -8,6 +8,7 @@ import { makeSelection, selectable, inChunks, MOD_KEY } from '../multiselect.js'
 import { sendToBox } from './family_box.js';
 import { sendTargets, moveQuestion, sendSummary, photoOnlyHere } from '../box_send.js';
 import { shareToClass } from '../group_writes.js';
+import { canAddToClass } from '../class_share.js';
 import { renderBoxFinder } from './box_finder.js';
 import { emptyBoxStart } from './first_run.js';
 
@@ -173,7 +174,8 @@ function drawBar(bar, all, list, draw) {
 /** Where picked recipes can go: the current family's box, each friend group's, and (Add only) each Cooking Class. */
 function targetsNow(move = false) {
   if (hiddenFeatures().has('groups')) return []; // Experience hides Groups
-  const classes = [...(state.groups?.values() || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  // A Cooking Class only for its teacher (Todd, 2026-12-02).
+  const classes = [...(state.groups?.values() || [])].filter((g) => canAddToClass(g, uid())).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   return sendTargets({ family: state.familyId && state.family ? state.family : null, friends: friendGroupList(), classes }, { move });
 }
 
