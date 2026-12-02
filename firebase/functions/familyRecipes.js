@@ -682,13 +682,42 @@ const familyBoxExport = onCall(callOpts, async (request) => {
 });
 
 /** The last member left: the family box and its photos go with the family. */
+/**
+ * Account deletion (2026-12-02): the recipes [uid] sent to the family box that still wait for the owner go, with their
+ * name on them (submittedByName) and the photo copied for them (unless the box itself uses that photo). Returns how
+ * many. The box recipes they added stay: they are the family's now.
+ */
+async function deletePendingOf(fid, uid) {
+  const famRef = db().collection('families').doc(fid);
+  const snap = await famRef.collection(PENDING).where('submittedBy', '==', uid).get();
+  if (snap.empty) return 0;
+  const drop = [];
+  for (const p of snap.docs) {
+    const ph = p.get('photoPath');
+    if (ph) {
+      const b = await famRef.collection(BOX).doc(p.id).get();
+      if (!(b.exists && b.get('photoPath') === ph)) drop.push(ph);
+    }
+  }
+  for (let i = 0; i < snap.docs.length; i += 400) {
+    const batch = db().batch();
+    snap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+  if (drop.length) {
+    const { getStorage } = require('firebase-admin/storage');
+    await Promise.all(drop.map((ph) => getStorage().bucket().file(ph).delete().catch(() => {})));
+  }
+  return snap.size;
+}
+
 async function deleteFamilyBoxPhotos(fid) {
   const { getStorage } = require('firebase-admin/storage');
   await getStorage().bucket().deleteFiles({ prefix: `families/${fid}/${BOX}/` }).catch(() => {});
 }
 
 module.exports = {
-  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, mergeTidy, boxRecipeOut, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
+  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, mergeTidy, boxRecipeOut, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos, deletePendingOf,
   visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
   fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, MAX_NAMES, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
 };
