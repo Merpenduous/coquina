@@ -18,6 +18,7 @@ import * as esbuild from 'esbuild';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSiteFromRepo } from './site/build_site.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const emulator = process.argv.includes('--emulator');
@@ -83,6 +84,10 @@ cpSync(join(here, 'public'), out, { recursive: true });
 cpSync(join(here, 'fonts'), join(out, 'fonts'), { recursive: true });
 // Metrics of the PDF standard font Times-Italic, for the cookbook PDF's "Elegant" lettering (cookbook_pdf.js).
 cpSync(join(here, 'node_modules', '@foliojs-fork', 'pdfkit', 'js', 'data', 'Times-Italic.afm'), join(out, 'fonts', 'Times-Italic.afm'));
+// The public website (site/build_site.js): the home page (also the app's shell, see public/boot.js), features, recipes,
+// kitchen notes, legal pages, sitemap.xml and robots.txt. Only a production build may be indexed by search engines.
+const sitePages = buildSiteFromRepo({ web: here, out, indexable: !emulator && target === 'production' });
+console.log(`public site: ${sitePages.length} pages`);
 writeFileSync(join(out, 'build.txt'), `${emulator ? 'emulator' : target} ${new Date().toISOString()} build ${webBuild}\n`);
 
 // Import a file reuses the phone app's importer (Merpenduous/coquina-app, public, packages/core, TypeScript), at the

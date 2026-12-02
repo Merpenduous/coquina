@@ -1,0 +1,29 @@
+// The public website's facts in one place (coquina.classical.coffee: home, features, recipes, kitchen notes, legal).
+// Everything here is public already (the privacy policy and terms on recipe-14bb2.web.app name the same maker and
+// email). Change a fact here and every page that shows it follows.
+
+export const SITE = Object.freeze({
+  origin: 'https://coquina.classical.coffee',
+  name: 'Coquina',
+  tagline: 'Recipe box, meal planner, pantry and grocery list',
+  // The maker, as the privacy policy, terms and store listings name it.
+  maker: 'Bluegrass Digital Strategies',
+  // Where the maker is (Todd's brief for the site, 2026-12-02). Only the city and state; no street address is published.
+  makerPlace: 'Bowling Green, Kentucky',
+  // The address the privacy policy, terms and delete-account page already give for questions and requests.
+  supportEmail: 'todd@bluegrass.digital',
+  // The phone apps are in testing (closed tracks), not publicly listed: no store badges until they are.
+  appsListed: false,
+  // Open the web app at its home (its own router picks the box; the boot script starts it for any "#/" address).
+  appHref: '/#/',
+});
+
+// Affiliate programs (none live yet). A program's links appear only once Todd has been approved AND turned it on here;
+// until then every affiliate spot in an article renders as plain text with no link.
+//   amazon: true also shows Amazon's required sentence on /disclosure ("As an Amazon Associate I earn from qualifying
+//   purchases."), which Amazon asks for only once the account is approved.
+export const AFFILIATES = Object.freeze({
+  amazon: false,
+  // Where each affiliate spot would point, by slot name, once a program is approved; empty = plain text.
+  links: Object.freeze({}),
+});
