@@ -401,6 +401,27 @@ dialog.sheet.wide { width: min(860px, calc(100% - 24px)); }
 .panel.wide { max-width: 980px; }
 .add-form .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .add-photo { max-width: 260px; border-radius: 12px; }
+/* Add a recipe (2026-12-02, app parity): the photo step, and Snap a recipe with its photos and crop box. */
+.add-photo-row { margin: 0 0 4px; }
+input[type=file] { max-width: 100%; }
+.snap-modes { margin: 0 0 8px; }
+.snap-photos { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.snap-photo { width: 150px; border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; background: var(--paper); }
+.snap-thumb { height: 96px; display: grid; place-items: center; background: var(--paper-3); overflow: hidden; }
+.snap-thumb canvas { max-width: 100%; max-height: 96px; display: block; }
+.snap-tools { justify-content: space-evenly; padding: 2px 0; }
+.snap-add { gap: 8px; margin: 4px 0 8px; }
+.snap-add .btn { flex: 1 1 140px; }
+.snap-foot { align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.crop-sheet { display: grid; gap: 12px; }
+.crop-sheet p { margin: 0; }
+.crop-frame { position: relative; margin: 0 auto; touch-action: none; user-select: none; }
+.crop-clip { position: absolute; inset: 0; overflow: hidden; }
+.crop-image { position: absolute; inset: 0; width: 100%; height: 100%; }
+.crop-box { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); pointer-events: none; }
+.crop-handle { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; background: var(--accent);
+  border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); cursor: grab; touch-action: none; }
+.crop-handle:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .ings-head { margin: 0; }
 .ings-head h2 { margin: 0; }
 .scaler { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: 14px; color: var(--muted); }
