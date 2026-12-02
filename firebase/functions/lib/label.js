@@ -8,8 +8,8 @@
 //             name on one line (what the app's LabelRead.name reads), "" when the photo shows no readable product.
 //
 // Charging (Todd: "anything I have to pay for becomes an advanced feature", then "do something like 50 scans per
-// action"): only pack buyers (actions doc bought > 0) and the family allowlist. A pack buyer pays 1 action on the read
-// that starts each block of AI_LIMITS.labelReadsPerAction (read #1, #51, #101, ...) and 0 on the others; the lifetime
+// action", then "Sonnet, 10 reads per action", 2026-12-01): only pack buyers (actions doc bought > 0) and the family allowlist. A pack buyer pays 1 action on the read
+// that starts each block of AI_LIMITS.labelReadsPerAction (read #1, #11, #21, ...) and 0 on the others; the lifetime
 // count is `labelReads` on users/{uid}/entitlements/actions (server-written only, like the rest of that doc).
 // Everyone: at most AI_LIMITS.labelPerDay reads a UTC day (usage/label_<uid>_<YYYY-MM-DD> {count}).
 'use strict';

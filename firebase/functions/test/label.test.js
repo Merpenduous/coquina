@@ -20,29 +20,30 @@ function fakeClient(answer) {
     calls,
     beta: { messages: { create: async (req) => {
       calls.push(req);
-      return { model: 'claude-haiku-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }],
+      return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }],
         usage: { input_tokens: 900, output_tokens: 12 } };
     } } },
   };
 }
 
-test('label is a kind, on Haiku 5.5, with a closed {name} schema and a cached system prompt', () => {
+test('label is a kind, on Sonnet 5.5, with a closed {name} schema and a cached system prompt', () => {
   assert.ok(AI_KINDS.includes('label'));
-  assert.equal(AI_MODELS.label, 'claude-haiku-5-5');
-  assert.equal(model.modelFor('label'), 'claude-haiku-5-5');
+  assert.equal(AI_MODELS.label, 'claude-sonnet-5-5');
+  assert.equal(model.modelFor('label'), 'claude-sonnet-5-5');
   assert.deepEqual(KINDS.label.schema, { type: 'object', properties: { name: { type: 'string' } }, required: ['name'],
     additionalProperties: false });
   const req = model.buildRequest('label', payloadWith([photo()]));
-  assert.equal(req.model, 'claude-haiku-5-5');
+  assert.equal(req.model, 'claude-sonnet-5-5');
   assert.deepEqual(req.system[0].cache_control, { type: 'ephemeral' });
-  assert.equal(req.fallbacks, undefined, 'Haiku has no refusal fallback');
+  assert.equal(req.fallbacks, 'default', 'Sonnet gets the server-side refusal fallback like simplify');
+  assert.deepEqual(req.betas, [ANTHROPIC.fallbackBeta]);
   // one image block and the one-line ask; nothing else from the payload is sent
   const content = req.messages[0].content;
   assert.equal(content.length, 2);
   assert.equal(content[0].type, 'image');
   assert.equal(content[0].source.media_type, 'image/jpeg');
   assert.equal(content[1].type, 'text');
-  assert.ok(ANTHROPIC.model !== 'claude-haiku-5-5');
+  assert.ok(ANTHROPIC.model !== 'claude-sonnet-5-5');
 });
 
 test('the prompt asks for brand + product, no slogans or sizes, at most 50 characters, "" for no product', () => {
@@ -122,18 +123,22 @@ test('stub and emulator stand-in', async () => {
   assert.equal(label.emulatorAnswer('{}'), null);
 });
 
-test('charging: 1 action on read #1, #51, #101 ...; 0 on the others (Todd: "50 scans per action")', () => {
-  assert.equal(AI_LIMITS.labelReadsPerAction, 50);
-  const costs = Array.from({ length: 101 }, (_, i) => label.readCost(i)); // the cost of read #i+1
+test('charging: 1 action on read #1, #11, #21 ...; 0 on the others (Todd: "Sonnet, 10 reads per action")', () => {
+  assert.equal(AI_LIMITS.labelReadsPerAction, 10);
+  const costs = Array.from({ length: 31 }, (_, i) => label.readCost(i)); // the cost of read #i+1
   assert.equal(costs[0], 1, 'read #1');
-  assert.ok(costs.slice(1, 50).every((c) => c === 0), 'reads #2-#50');
-  assert.equal(costs[50], 1, 'read #51');
-  assert.equal(costs[100], 1, 'read #101');
-  assert.equal(costs.reduce((a, b) => a + b, 0), 3);
+  assert.ok(costs.slice(1, 10).every((c) => c === 0), 'reads #2-#10');
+  assert.equal(costs[10], 1, 'read #11');
+  assert.equal(costs[20], 1, 'read #21');
+  assert.equal(costs[30], 1, 'read #31');
+  assert.equal(costs.reduce((a, b) => a + b, 0), 4);
   assert.equal(label.readsLeftInBlock(0), 0);
-  assert.equal(label.readsLeftInBlock(1), 49);
-  assert.equal(label.readsLeftInBlock(50), 0);
-  assert.equal(label.readsLeftInBlock(51), 49);
+  assert.equal(label.readsLeftInBlock(1), 9);
+  assert.equal(label.readsLeftInBlock(10), 0);
+  assert.equal(label.readsLeftInBlock(11), 9);
+  // a buyer already mid-block under the old 50-read size (counter 37, 45, 50, 51): only the counter and the constant matter
+  assert.deepEqual([37, 45, 50, 51].map((n) => label.readCost(n)), [0, 0, 1, 0]);
+  assert.deepEqual([37, 45, 50, 51].map((n) => label.readsLeftInBlock(n)), [3, 5, 0, 9]);
 });
 
 test('advanced feature: a never-paid ledger is refused even though a 0-action read passes the balance check', () => {

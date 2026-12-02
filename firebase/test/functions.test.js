@@ -472,32 +472,42 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [] }));
     });
 
-    it('a pack buyer pays 1 action on read #1 and #51, 0 on #2-#50', async () => {
+    it('a pack buyer pays 1 action on read #1 and #11, 0 on #2-#10', async () => {
       const u = newUser();
       await setLedger(u, { balance: 3, bought: 75, used: 0 });
       const r1 = (await ask(u)).body.result;
-      assert.deepEqual({ ok: r1.ok, balance: r1.balance, left: r1.labelReadsLeftInBlock }, { ok: true, balance: 2, left: 49 });
+      assert.deepEqual({ ok: r1.ok, balance: r1.balance, left: r1.labelReadsLeftInBlock }, { ok: true, balance: 2, left: 9 });
       const r2 = (await ask(u)).body.result;
-      assert.deepEqual({ balance: r2.balance, left: r2.labelReadsLeftInBlock }, { balance: 2, left: 48 });
-      for (let i = 3; i <= 50; i += 1) assert.equal((await ask(u)).body.result.balance, 2, `read #${i} is free`);
-      assert.equal((await ledgerOf(u)).labelReads, 50);
+      assert.deepEqual({ balance: r2.balance, left: r2.labelReadsLeftInBlock }, { balance: 2, left: 8 });
+      for (let i = 3; i <= 10; i += 1) assert.equal((await ask(u)).body.result.balance, 2, `read #${i} is free`);
+      assert.equal((await ledgerOf(u)).labelReads, 10);
       assert.equal((await callCallable('getQuota', null, u)).body.result.labelReadsLeftInBlock, 0, 'the next read starts a block');
-      const r51 = (await ask(u)).body.result;
-      assert.deepEqual({ balance: r51.balance, left: r51.labelReadsLeftInBlock }, { balance: 1, left: 49 });
+      const r11 = (await ask(u)).body.result;
+      assert.deepEqual({ balance: r11.balance, left: r11.labelReadsLeftInBlock }, { balance: 1, left: 9 });
       const l = await ledgerOf(u);
-      assert.deepEqual({ balance: l.balance, used: l.used, labelReads: l.labelReads }, { balance: 1, used: 2, labelReads: 51 });
-      assert.equal((await callCallable('getQuota', null, u)).body.result.labelReadsLeftInBlock, 49);
+      assert.deepEqual({ balance: l.balance, used: l.used, labelReads: l.labelReads }, { balance: 1, used: 2, labelReads: 11 });
+      assert.equal((await callCallable('getQuota', null, u)).body.result.labelReadsLeftInBlock, 9);
+    });
+
+    it('a buyer already mid-block under the old 50-read size follows the new block size from the counter alone', async () => {
+      const u = newUser();
+      await setLedger(u, { balance: 2, bought: 75, used: 1, labelReads: 37 });
+      assert.equal((await callCallable('getQuota', null, u)).body.result.labelReadsLeftInBlock, 3);
+      for (let i = 38; i <= 40; i += 1) assert.equal((await ask(u)).body.result.balance, 2, `read #${i} is free`);
+      const r41 = (await ask(u)).body.result;
+      assert.equal(r41.balance, 1, 'read #41 starts a block of 10');
+      assert.equal((await ledgerOf(u)).labelReads, 41);
     });
 
     it('a block-starting read with no actions left is refused (buy a pack); a mid-block one still goes', async () => {
       const u = newUser();
-      await setLedger(u, { balance: 0, bought: 75, labelReads: 50 });
+      await setLedger(u, { balance: 0, bought: 75, labelReads: 10 });
       const r = (await ask(u)).body.result;
       assert.deepEqual({ ok: r.ok, reason: r.reason, balance: r.balance }, { ok: false, reason: 'balance', balance: 0 });
-      assert.equal((await ledgerOf(u)).labelReads, 50, 'not counted');
+      assert.equal((await ledgerOf(u)).labelReads, 10, 'not counted');
       assert.equal(await dayCount(u), 0);
-      await setLedger(u, { balance: 0, bought: 75, labelReads: 51 });
-      assert.equal((await ask(u)).body.result.ok, true, 'read #52 was paid for with #51');
+      await setLedger(u, { balance: 0, bought: 75, labelReads: 11 });
+      assert.equal((await ask(u)).body.result.ok, true, 'read #12 was paid for with #11');
     });
 
     it('a repeated requestId is neither counted nor charged twice; a failed call consumes nothing', async () => {
@@ -511,15 +521,15 @@ describe('callables aiRequest / getQuota', { skip }, () => {
       let l = await ledgerOf(u);
       assert.deepEqual({ balance: l.balance, labelReads: l.labelReads }, { balance: 1, labelReads: 1 });
       assert.equal(await dayCount(u), 1);
-      // a failure on read #2 (0 actions) and, with the count at 50, on a block-starting read: both given back
+      // a failure on read #2 (0 actions) and, with the count at 10, on a block-starting read: both given back
       const failed = await ask(u, { emulator: 'fail' });
       assert.ok(failed.body.error, 'the model failure reaches the app as an error');
       l = await ledgerOf(u);
       assert.deepEqual({ balance: l.balance, labelReads: l.labelReads }, { balance: 1, labelReads: 1 });
-      await setLedger(u, { balance: 1, bought: 75, labelReads: 50 });
+      await setLedger(u, { balance: 1, bought: 75, labelReads: 10 });
       await ask(u, { emulator: 'fail' });
       l = await ledgerOf(u);
-      assert.deepEqual({ balance: l.balance, used: l.used, labelReads: l.labelReads }, { balance: 1, used: 0, labelReads: 50 });
+      assert.deepEqual({ balance: l.balance, used: l.used, labelReads: l.labelReads }, { balance: 1, used: 0, labelReads: 10 });
       assert.equal(await dayCount(u), 1, 'failed reads are not reads today');
     });
 
