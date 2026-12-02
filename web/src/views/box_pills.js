@@ -23,7 +23,7 @@ export function boxPills(current) {
   return placePills('recipes', current);
 }
 
-const ARIA = { recipes: 'Whose recipes', plan: 'Whose plan', pantry: 'Whose pantry' };
+const ARIA = { recipes: 'Whose recipes', plan: 'Whose plan', pantry: 'Whose pantry', list: 'Whose list' };
 
 /** A family that isn't current any more: picking Family makes it current again (as the Family page does). */
 function bringBackFamily(p, s) {

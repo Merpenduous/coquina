@@ -38,7 +38,8 @@ const NAV = [
   ['#/box', 'Recipes'],
   ['#/plan', 'Meal plan'],
   ['#/pantry', 'Pantry'],
-  ['#/grocery', 'Grocery'],
+  // Todd (2026-12-02): "shorten grocery list header to 'List'", as the app's tab.
+  ['#/grocery', 'List'],
   ['#/cookbook', 'Cookbook'],
   ['#/groups', 'Groups'],
   ['#/account', 'Account'],

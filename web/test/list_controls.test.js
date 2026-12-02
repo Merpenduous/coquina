@@ -52,11 +52,30 @@ test('Pantry: the sort pills are gone; Sort and a Category filter are in the con
   assert.match(page, /filterPantryByCategory\(items, ui\.cats\)/);
 });
 
-test('List: the store pills are gone; the Store choice and a store\'s Sort are in the control', () => {
+test("List (Todd 2026-12-02): the place switcher in the head, the store pills back in the control, a store's Sort", () => {
   const page = read('views/grocery.js');
-  assert.ok(!page.includes("h('div.chips', [['', 'All']"), 'no row of store pills');
-  assert.match(page, /choiceSelect\(\{ label: StoreChoiceWords\.title/);
+  assert.match(page, /placePills\('list'\)/, 'the place switcher Recipes, Plan and Pantry have');
+  assert.match(page, /placeNote\('list'\)/);
+  assert.ok(!page.includes('familyToggle'), 'the Me | Family toggle row went');
+  assert.ok(!page.includes('choiceSelect'), 'one way to pick a store: the pills');
+  assert.match(page, /h\('nav\.chips\.store-pills'/);
+  assert.match(page, /storeChoiceList\(stores, leftOn\(''\), leftOn\)/);
+  assert.match(page, /holdable\(pill, \(\) => storeMenu\(/, "a store's pill holds for rename / move / delete");
+  assert.match(page, /W\.addPill/);
   assert.match(page, /sortSelect\(\{ options: STORE_SORTS/);
   // What follows the store picked still reads ui.list: Send to Kroger cart / step-through shopping (shopBar).
   assert.match(page, /const chain = ui\.list \? chainOf\(ui\.list\) : 'other';/);
+});
+
+test("List (Todd's report 2026-12-02): the store picked is always a pill, else All; an empty store says so", () => {
+  const page = read('views/grocery.js');
+  assert.match(page, /if \(ui\.list\) ui\.list = stores\.find\(\(x\) => storeKey\(x\) === storeKey\(ui\.list\)\) \|\| '';/);
+  assert.match(page, /W\.emptyStore\(ui\.list\)/);
+});
+
+test("the store pill words match the app's core", () => {
+  const page = read('views/grocery.js');
+  for (const w of ["addPill: '+ Store'", 'Nothing for ${store} yet. Add items here, or pick another store.', 'All done at ${store}. Everything here is bought.']) {
+    assert.ok(page.includes(w), w);
+  }
 });

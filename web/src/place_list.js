@@ -1,8 +1,8 @@
-// Pure half of places.js (the one place switcher for Recipes, Plan and Pantry, Todd 2026-12-02), the app's core
+// Pure half of places.js (the one place switcher for Recipes, Plan, Pantry and the List, Todd 2026-12-02), the app's core
 // library/places.ts in website keys ('me', 'family', 'friends:<fid>', a Cooking Class group's id). No imports, so the
 // tests read it directly.
 
-const THING = { recipes: 'recipes', plan: 'plan', pantry: 'pantry' };
+const THING = { recipes: 'recipes', plan: 'plan', pantry: 'pantry', list: 'list' };
 
 /** The places [tab] lists, in the Recipes order (Me, Family, the friend groups, the Cooking Classes). */
 export function placeList(tab, s) {
