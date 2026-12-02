@@ -2,7 +2,9 @@
 // someone with 10000 recipes". Every paid-for model call (aiRequest, ideas moderation) is written to a cost ledger
 // the app never sees (no rule matches aiCosts/*, so clients can neither read nor write it):
 //
-//   aiCosts/{YYYY-MM}                       the month: micros, calls, units, tokens, byKind, bySource, byDay
+//   aiCosts/{YYYY-MM}                       the month: micros, calls, units, tokens, byKind, bySource, byDay; since
+//                                           the db review (DM-4) counted in aiCosts/{YYYY-MM}/shards/{0..9}, summed
+//                                           with the doc itself on read (lib/shardedCounter.js)
 //   aiCosts/{YYYY-MM}/people/{uid}          one account's month: the same, plus byDay and lastAt
 //
 // micros = US$ x 1e6 from the API's own token usage x MODEL_PRICES (quota.costMicros), the same number the spend
@@ -12,6 +14,7 @@
 
 const { AI_LIMITS } = require('../config');
 const { opsLog, OPS_EVENTS } = require('./opsLog');
+const counters = require('./shardedCounter');
 
 const COLLECTION = 'aiCosts';
 
@@ -94,14 +97,14 @@ async function recordCost(db, FieldValue, { uid, kind, source, micros, usages, u
   try {
     // Read the totals before this call's increments, for the once-only warnings (not a transaction: a warning that
     // two parallel calls both miss or both log is acceptable; the counts themselves are exact increments).
-    const [monthSnap, personSnap] = await Promise.all([monthRef.get(), personRef ? personRef.get() : null]);
-    const writes = [monthRef.set(bodyOf(e, inc, { month, updatedAt: FieldValue.serverTimestamp() }), { merge: true })];
+    const [monthData, personSnap] = await Promise.all([counters.total(db, monthRef), personRef ? personRef.get() : null]);
+    const writes = [counters.add(monthRef, bodyOf(e, inc, { month, updatedAt: FieldValue.serverTimestamp() }))];
     if (personRef) {
       writes.push(personRef.set(bodyOf(e, inc, { uid: String(uid), month, lastAt: FieldValue.serverTimestamp() }),
         { merge: true }));
     }
     await Promise.all(writes);
-    const dayBefore = monthSnap.exists ? Number((monthSnap.get('byDay') || {})[day]?.micros) || 0 : 0;
+    const dayBefore = Number((monthData.byDay || {})[day]?.micros) || 0;
     const personBefore = personSnap && personSnap.exists ? Number(personSnap.get('micros')) || 0 : 0;
     const dayLimit = Math.round(AI_LIMITS.costWarnDayDollars * 1e6);
     const personLimit = Math.round(AI_LIMITS.costWarnPersonDollars * 1e6);
@@ -130,7 +133,7 @@ async function recordTts(db, FieldValue, { uid, chars, now = new Date() }) {
   const monthRef = db.collection(COLLECTION).doc(month);
   const body = { tts: { chars: inc(n), calls: inc(1), byDay: { [day]: { chars: inc(n) } } } };
   try {
-    const writes = [monthRef.set({ ...body, month }, { merge: true })];
+    const writes = [counters.add(monthRef, { ...body, month })];
     if (uid) writes.push(monthRef.collection('people').doc(String(uid)).set({ ...body, uid: String(uid), month }, { merge: true }));
     await Promise.all(writes);
   } catch (err) {
