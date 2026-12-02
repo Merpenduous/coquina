@@ -1,7 +1,8 @@
 // Family recipe box (Todd, 2026-12-01): the pure half, shared by the page and its tests. Twin of the app's
 // coquina-app packages/core/src/family/familyBox.ts. The family's own box: the titles are at
-// families/{fid}/familyBoxIndex/{n} = {part, entries: [{i, t, tg?, m?, s?, ph?, by}], at}; everything else goes through
-// the callables in firebase/functions/familyRecipes.js.
+// families/{fid}/familyBoxIndex/{b<prefix>} = {bucket, entries: [{i, t, tg?, m?, s?, ph?, by}], at, v: 4} (buckets by id
+// prefix, functions/lib/boxIndex.js; before v 4 numbered parts {part, entries}); readers take every doc's entries, one
+// per id. Everything else goes through the callables in firebase/functions/familyRecipes.js.
 import { newRecipeFields } from './model.js';
 
 /** Every family recipe, by title: [{key, entry, addedByName}]. */

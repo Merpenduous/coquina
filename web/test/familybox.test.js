@@ -82,3 +82,13 @@ test('member recipe counts: by who added each box recipe (de-duplicated, blank t
   assert.deepEqual([s.get('ann'), s.get('bob'), s.get('cat')], [2, 1, undefined]);
   assert.deepEqual([0, 1, 12].map(memberRecipeCountText), ['No recipes yet', '1 recipe', '12 recipes']);
 });
+
+test('familyBoxItems reads the v 4 buckets (db review DM-2) and the old numbered parts alike, one item per id', () => {
+  const docs = [
+    { part: 0, entries: [{ i: 'a1', t: 'Soup', by: 'ann' }] },
+    { bucket: '', split: true, entries: [], v: 4 },
+    { bucket: 'a', entries: [{ i: 'a1', t: 'Soup', by: 'ann' }, { i: 'a9', t: 'Pie', by: 'bob' }], v: 4 },
+  ];
+  assert.deepEqual(familyBoxItems(docs, family).map((x) => x.key), ['a9', 'a1']);
+  assert.deepEqual([...boxCountsByAdder(docs)].sort(), [['ann', 1], ['bob', 1]]);
+});

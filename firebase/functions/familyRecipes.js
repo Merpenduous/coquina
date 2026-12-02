@@ -4,8 +4,9 @@
 //
 //   families/{fid}/familyBox/{id}        one family recipe: {fields, fp, addedBy, addedByName, addedAt, updatedAt,
 //                                        photoPath?}. Server only: no client reads or writes it.
-//   families/{fid}/familyBoxIndex/{n}    the titles, ≤ INDEX_PART entries a doc: {part, entries: [{i, t, tg?, c?, e?, p?, m?, s?,
-//                                        ph?, by}], at}. Members read it (firestore.rules); only the server writes it.
+//   families/{fid}/familyBoxIndex/{b..}  the titles, in buckets by id prefix (lib/boxIndex.js, v 4): {bucket, entries: [{i, t,
+//                                        tg?, c?, e?, p?, m?, s?, ph?, by}], at, v}. Members read it (firestore.rules);
+//                                        only the server writes it. An edit rewrites only the bucket its id is in.
 //   families/{fid}/familyBox/{id}/{hash}.jpg in Storage: the recipe's photo, copied here from the adder's own backed-up
 //                                        photo (server side, nothing uploads from the phone). Nobody reads it directly.
 //
@@ -59,6 +60,7 @@ const crypto = require('node:crypto');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { getFirestore } = require('firebase-admin/firestore');
 const { REGION, AI_ENFORCE_APP_CHECK, WEB_ORIGINS } = require('./config');
+const boxIndex = require('./lib/boxIndex');
 
 const BOX = 'familyBox';
 const INDEX = 'familyBoxIndex';
@@ -66,10 +68,9 @@ const PENDING = 'familyBoxPending';
 const DECIDE_MAX = 150;
 const MAX_ADD = 40;
 const MAX_FIELDS_BYTES = 80 * 1024;
-const INDEX_PART = 300; // was 800: entries now carry up to 60 ingredient names, and a Firestore doc is 1 MiB at most
 // Todd (2026-12-01): Lifestyle found nothing in the family box; diet tags (Organize adds them last) fell past the old 8-tag cut.
 const MAX_TAGS = 24;
-const INDEX_VERSION = 3; // 3: entries also carry courses (c) and ease (e)
+const INDEX_VERSION = 4; // 3: entries also carry courses (c) and ease (e); 4: stable buckets by id prefix (lib/boxIndex.js)
 const MAX_NAMES = 60; // was 20: Have everything and the Ingredient chip need every ingredient
 const PHOTO_REF = /^users\/([A-Za-z0-9_-]{1,128})\/recipes\/([A-Za-z0-9_-]{1,128})\/([0-9a-f]{32})\.jpg$/;
 const MAX_PHOTO_BYTES = 512 * 1024;
@@ -190,14 +191,6 @@ function entryOf(id, fields, by, hasPhoto, addedAt) {
   return e;
 }
 
-/** Pure: entries -> index parts, in id order. */
-function chunk(entries) {
-  const sorted = [...entries].sort((a, b) => (a.i < b.i ? -1 : a.i > b.i ? 1 : 0));
-  const parts = [];
-  for (let k = 0; k < sorted.length; k += INDEX_PART) parts.push(sorted.slice(k, k + INDEX_PART));
-  return parts;
-}
-
 /** Pure: may [uid] remove a family recipe added by [addedBy] from [family]? */
 function decideRemove({ family, uid, addedBy, ownerUid }) {
   const members = family && Array.isArray(family.memberUids) ? family.memberUids : [];
@@ -224,28 +217,20 @@ async function familyOf(request) {
   return { uid, fid, family, ref: snap.ref };
 }
 
-/** Rewrites the index in [tx] after [change] (entries map: id -> entry | null to drop). An index written before
- * INDEX_VERSION is rebuilt from the box itself, so older entries gain ingredient names and the added time. */
+/** Rewrites the index in [tx] after [change] (entries map: id -> entry | null to drop): only the buckets the changed
+ * ids are in (lib/boxIndex.js). An old numbered index is converted on its first write; one older than v 3 is rebuilt
+ * from the box itself (tools/backfill-family-index.js converts every box ahead of time instead). */
 async function rewriteIndex(tx, famRef, change) {
-  const snap = await tx.get(famRef.collection(INDEX));
-  const all = new Map();
-  if (snap.docs.some((d) => d.get('v') !== INDEX_VERSION)) {
+  const rebuild = async () => {
+    const all = new Map();
     const box = await tx.get(famRef.collection(BOX));
     for (const d of box.docs) {
       const f = d.get('fields');
       if (f && typeof f.title === 'string') all.set(d.id, entryOf(d.id, f, d.get('addedBy') || null, !!d.get('photoPath'), d.get('addedAt')));
     }
-  } else {
-    for (const d of snap.docs) for (const e of d.get('entries') || []) if (e && e.i) all.set(e.i, e);
-  }
-  for (const [id, e] of change) {
-    if (e === null) all.delete(id);
-    else all.set(id, e);
-  }
-  const parts = chunk([...all.values()]);
-  const at = Date.now();
-  parts.forEach((entries, part) => tx.set(famRef.collection(INDEX).doc(String(part)), { part, entries, at, v: INDEX_VERSION }));
-  for (const d of snap.docs) if (Number(d.id) >= parts.length) tx.delete(d.ref);
+    return all;
+  };
+  return boxIndex.rewriteBuckets(tx, famRef.collection(INDEX), change, { version: INDEX_VERSION, rebuild });
 }
 
 /** Pure: a recipe's {familyId, id} source box, or null when it doesn't look like one. */
@@ -690,5 +675,5 @@ async function deleteFamilyBoxPhotos(fid) {
 module.exports = {
   addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, mergeTidy, boxRecipeOut, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
   visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
-  fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, MAX_NAMES, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
+  fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, decideRemove, MAX_NAMES, MAX_TAGS, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD,
 };

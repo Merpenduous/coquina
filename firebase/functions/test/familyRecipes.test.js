@@ -28,7 +28,7 @@ test("cleanFields drops the adder's own marks and phone-only photos; refuses unt
   assert.equal(R.cleanFields(null), null);
 });
 
-test('entryOf and chunk', () => {
+test('entryOf', () => {
   assert.deepEqual(R.entryOf('a', { title: 'Soup', prepMinutes: 5, cookMinutes: 10, servings: 2, tags: ['easy'] }, 'u', true),
     { i: 'a', t: 'Soup', by: 'u', tg: ['easy'], m: 15, s: 2, ph: true });
   // v 2: ingredient names (deduplicated, at most 20) and when it was added
@@ -43,8 +43,6 @@ test('entryOf and chunk', () => {
   assert.ok(R.entryOf('e', { title: 'Bread', tags: manyTags }, 'u', false).tg.includes('Gluten-free'));
   const lots = Array.from({ length: 30 }, (_, k) => ({ name: `thing ${String.fromCharCode(97 + (k % 26))}${k}` }));
   assert.equal(R.entryOf('c', { title: 'Lots', ingredients: lots }, 'u', false).g.length, 30);
-  const many = Array.from({ length: R.INDEX_PART + 1 }, (_, k) => ({ i: String(k).padStart(5, '0') }));
-  assert.deepEqual(R.chunk(many).map((p) => p.length), [R.INDEX_PART, 1]);
 });
 
 test('decideEdit: the same people as remove, with its own sentence', () => {
