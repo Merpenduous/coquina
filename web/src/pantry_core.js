@@ -1,12 +1,12 @@
 // The Pantry page's logic is the phone app's own (coquina-app packages/core/src/pantry, resolved by build.mjs like
 // Import a file): grouping and search, the herb and spice starter, and "You can make". Loaded as its own chunk the first
 // time the Pantry page opens.
-import { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, missingLine } from '@coquina/core-src/pantry/pantryScreen';
+import { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, missingLine, proposedCategoryMoves, FixCategoriesWords } from '@coquina/core-src/pantry/pantryScreen';
 import { SpiceStarter, rackExtras } from '@coquina/core-src/pantry/logic';
 import { WhatCanIMake } from '@coquina/core-src/pantry/whatCanIMake';
 import { pantryItem, topFraction, levelOfFraction } from '@coquina/core-src/model/models';
 
-export { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, missingLine, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
+export { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, missingLine, proposedCategoryMoves, FixCategoriesWords, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
 
 // The five-bar gauge, the same as the app's (coquina-app models.ts pantryBars / barsFraction and pantryScreen.ts
 // PANTRY_AMOUNTS). Written out here because coquina-core.ref predates them; use the core's once the ref moves past.
