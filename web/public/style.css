@@ -685,3 +685,4 @@ a.group-card:hover { border-color: var(--accent); }
 .store-name { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
 .store-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .stores-panel .chips { margin: 6px 0 0; }
+.finder-row .have-everything { white-space: nowrap; padding: 4px 12px; font-size: 13px; }

@@ -17,8 +17,9 @@ import { renderGroupRecipe } from './group_recipe.js';
 import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.js';
 import { MEAL_TRAINS_ON } from '../features.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
-import { addFieldsToFamily } from './family_box.js';
-import { pulledSource, sharedCountsByOwner, memberRecipeCountText } from '../family_box.js';
+import { addFieldsToFamily, sharedMarksNow } from './family_box.js';
+import { pulledSource, sharedCountsByOwner, memberRecipeCountText, withMarks, groupMarkKey } from '../family_box.js';
+import { renderBoxFinder } from './box_finder.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, recipesLoaded: false, unsub: null };
 
@@ -317,32 +318,26 @@ export function renderGroupRecipes(main, gid) {
     return;
   }
   watchRecipes(gid);
-  const all = [...ui.recipes.values()].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
-  const grid = h('div.grid');
-  const count = h('p.muted');
-  const draw = () => {
-    const words = gr.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = all.filter((r) => words.every((w) => `${r.title || ''} ${r.ownerName || ''}`.toLowerCase().includes(w)));
-    grid.replaceChildren(...list.map((r) => h('div.card-wrap',
-      h('a.card', { href: `#/groups/${encodeURIComponent(gid)}/recipe/${encodeURIComponent(r.id)}` },
-        photoInto(h('div.card-photo'), r),
-        h('div.card-text',
-          h('div.card-title', { title: r.title || '' }, r.title || 'Untitled'),
-          h('div.card-meta', h('span', r.ownerUid === uid() ? 'yours' : (r.ownerName || '')),
-            h('button.btn.ghost.small', { type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); copyShared(gid, r); } }, 'Copy to…')))))));
-    const n = (k) => `${k} recipe${k === 1 ? '' : 's'}`;
-    count.textContent = list.length === all.length ? n(all.length) : `${list.length} of ${n(all.length)}`;
-    if (!list.length) grid.append(h('div.empty', all.length ? 'Nothing matches. Try another word.' : 'Nothing shared yet. Recipes are shared to a group from the app.'));
-  };
-  add(main,
-    h('div.pillbar', boxPills(gid),
-      h('div.tools', h('input.search', { type: 'search', placeholder: `Search ${g.name || 'the group'}`, value: gr.q, 'aria-label': 'Search',
-        oninput: (e) => { gr.q = e.target.value; draw(); } }),
-      // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
-      all.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(`group:${gid}`)}` }, 'Make a cookbook') : null)),
-    count, grid);
-  if (!ui.recipesLoaded) grid.append(h('div.empty', 'Loading…'));
-  else draw();
+  const marks = sharedMarksNow();
+  const all = [...ui.recipes.values()].map((r) => withMarks({ ...r, _doc: r }, marks.get(groupMarkKey(gid, r.id))));
+  // The same Recipes screen as My box and the family box (box_finder.js); a group's recipes are whole recipes, so every
+  // filter reads them as they are, with your own stars and heart laid over them.
+  renderBoxFinder(main, {
+    boxKey: gid, recipes: all, loaded: ui.recipesLoaded, loading: 'Loading…',
+    empty: 'Nothing shared yet. Recipes are shared to a group from the app.',
+    card: (t) => {
+      const r = t._doc;
+      return h('div.card-wrap',
+        h('a.card', { href: `#/groups/${encodeURIComponent(gid)}/recipe/${encodeURIComponent(r.id)}` },
+          photoInto(h('div.card-photo'), r),
+          h('div.card-text',
+            h('div.card-title', { title: r.title || '' }, r.title || 'Untitled'),
+            h('div.card-meta', h('span', r.ownerUid === uid() ? 'yours' : (r.ownerName || '')),
+              h('button.btn.ghost.small', { type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); copyShared(gid, r); } }, 'Copy to…')))));
+    },
+    // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
+    tools: [all.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(`group:${gid}`)}` }, 'Make a cookbook') : null],
+  });
 }
 
 async function renameDialog(g) {
