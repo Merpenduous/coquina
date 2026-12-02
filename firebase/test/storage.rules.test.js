@@ -99,6 +99,62 @@ describe('storage.rules', { skip }, () => {
     await assert.rejects(getBytes(ref(as('ann'), `users/ann/recipes/none/${H}.jpg`)), (e) => e.code === 'storage/object-not-found');
   });
 
+  describe('thumbnails (2026-12-02): the owner reads them; nobody writes or deletes them', () => {
+    const thumbs = [`users/ann/recipes/r-1_A/${H}_384.webp`, `users/ann/recipes/r-1_A/${H}_768.webp`, `users/ann/cooks/log-1/${H}_384.webp`];
+    const webp = { contentType: 'image/webp' };
+    const seedThumb = (p) => env.withSecurityRulesDisabled(async (c) => { await uploadBytes(ref(c.storage(), p), bytes(10), webp); });
+    // Each test starts from an empty bucket and uses paths of its own (nothing left for the feedback tests below).
+    beforeEach(async () => { await env.clearStorage(); });
+
+    it('the owner gets one, its metadata and its download address', async () => {
+      for (const p of thumbs) {
+        await seedThumb(p);
+        assert.equal((await assertSucceeds(getBytes(ref(as('ann'), p)))).byteLength, 10);
+        await assertSucceeds(getMetadata(ref(as('ann'), p)));
+        await assertSucceeds(getDownloadURL(ref(as('ann'), p)));
+      }
+    });
+
+    it('a thumbnail not made yet reads as not found (the apps then show the original)', async () => {
+      await assert.rejects(getBytes(ref(as('ann'), `users/ann/recipes/never/${H2}_384.webp`)), (e) => e.code === 'storage/object-not-found');
+    });
+
+    it('nobody else reads one', async () => {
+      for (const p of thumbs) await seedThumb(p);
+      for (const s of [as('bob'), anon()]) {
+        for (const p of thumbs) {
+          await assertFails(getBytes(ref(s, p)));
+          await assertFails(getDownloadURL(ref(s, p)));
+        }
+      }
+    });
+
+    it('nobody creates, overwrites, changes or deletes one, the owner included', async () => {
+      for (const ct of [webp, jpg]) await assertFails(uploadBytes(ref(as('ann'), thumbs[0]), bytes(10), ct));
+      await seedThumb(thumbs[1]);
+      await assertFails(uploadBytes(ref(as('ann'), thumbs[1]), bytes(10), webp));
+      await assertFails(updateMetadata(ref(as('ann'), thumbs[1]), { cacheControl: 'no-store' }));
+      await assertFails(deleteObject(ref(as('ann'), thumbs[1])));
+    });
+
+    it('only the two sizes, only WebP, only beside a recipe or cook photo', async () => {
+      for (const p of [`users/ann/recipes/r1/${H}_256.webp`, `users/ann/recipes/r1/${H}_384.jpg`, `users/ann/recipes/r1/${H}_384.webp.html`,
+        `users/ann/other/r1/${H}_384.webp`, `users/ann/recipes/r1/${H.toUpperCase()}_384.webp`, `users/ann/recipes/r1/x_384.webp`]) {
+        await seedThumb(p);
+        await assertFails(getBytes(ref(as('ann'), p)));
+      }
+    });
+
+    it("the apps' and the website's real uploads are still accepted (unchanged)", async () => {
+      // apps/mobile/src/services/photoStore.ts putFile, and web/src/firebase.js backUpPulledPhoto uploadBytes: the same.
+      const real = { contentType: 'image/jpeg', cacheControl: 'private, max-age=31536000, immutable' };
+      await assertSucceeds(uploadBytes(ref(as('ann'), `users/ann/recipes/r9/${H}.jpg`), bytes(150 * 1024), real));
+      await assertSucceeds(uploadBytes(ref(as('ann'), `users/ann/cooks/c9/${H}.jpg`), bytes(400 * 1024), real));
+      // The feedback screenshot upload (apps/mobile/src/services/feedbackImages.ts).
+      await assertSucceeds(uploadBytes(ref(as('ann'), 'feedbackImages/ann/ZyXwVuTsRqPoNmLkJiHg/1.jpg'), bytes(100), { contentType: 'image/jpeg', cacheControl: 'private, max-age=0' }));
+    });
+  });
+
   describe('feedback screenshots (2026-11-30)', () => {
     const FID = 'AbCdEfGhIjKlMnOpQrSt';
     const shot = `feedbackImages/ann/${FID}/1.jpg`;

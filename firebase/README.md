@@ -7,7 +7,7 @@ Nothing in this folder has been deployed. Deploying rules or functions needs Tod
 |---|---|
 | `firebase.json`, `.firebaserc` | Emulator ports: auth 9099, Firestore 8080, Functions 5001, Storage 9199, UI 4000 |
 | `firestore.rules` | Security rules (own data, entitlements, usage, family allowlist, groups, meal trains, public summaries) |
-| `storage.rules` | Photo backup (0.2.12): `users/{uid}/{recipes\|cooks}/{id}/{32 hex}.jpg`, owner get/create/delete only, image/jpeg up to 512 KB, never overwritten, no listing at all, everything else denied. Tests: `test/storage.rules.test.js` |
+| `storage.rules` | Photo backup (0.2.12): `users/{uid}/{recipes\|cooks}/{id}/{32 hex}.jpg`, owner get/create/delete only, image/jpeg up to 512 KB, never overwritten, no listing at all, everything else denied. Thumbnails beside them (`{32 hex}_384.webp`, `_768.webp`, 2026-12-02; written only by the `photoThumbnails` function): owner get only. Tests: `test/storage.rules.test.js` |
 | `functions/` | Cloud Functions v2, plain JavaScript, Node 22: `aiRequest`, `getQuota`, `deleteAccount` |
 | `functions/config.js` | **All AI limits in one place**: free 30, Plus 300, app-wide 2000 a month (UTC months); soft daily caps free 15, Plus 60 (UTC days) |
 | `test/` | `unit.test.js` (no emulator), `rules.test.js`, `functions.test.js`, `deleteAccount.test.js` (emulator; they skip without it) |
