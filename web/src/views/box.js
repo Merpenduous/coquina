@@ -1,7 +1,7 @@
 // Recipe box: search, course and favourite filters, cards.
 import { boxPills } from './box_pills.js';
 import { h, add, clear, letterTile, toast, confirmDialog, dialog } from '../dom.js';
-import { state, recipeList, uid, friendGroupList, hiddenFeatures } from '../store.js';
+import { state, recipeList, uid, friendGroupList, hiddenFeatures, pantryDocs } from '../store.js';
 import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
 import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
@@ -139,11 +139,13 @@ export function renderBox(main) {
   // need to make it"): only recipes the pantry fully covers. Not offered with an empty pantry or Pantry hidden in
   // Experience; not remembered across visits. Worked out apart from drawing (have_everything.js), once per visit to the
   // box and again when it is switched on, not on every letter typed.
-  const offered = haveEverythingOffered(state.pantry, hiddenFeatures());
+  // Family pantry (2026-12-01): the pantry the Pantry page's Me | Family switch shows is the kitchen you cook in.
+  const pantryNow = pantryDocs();
+  const offered = haveEverythingOffered(pantryNow, hiddenFeatures());
   let readyIds = null;
   const startReady = () => {
     readyIds = null;
-    readyWork.start(all, state.pantry, (ids) => { readyIds = ids; draw(); });
+    readyWork.start(all, pantryNow, (ids) => { readyIds = ids; draw(); });
   };
   const readyOn = () => ui.ready && offered;
 

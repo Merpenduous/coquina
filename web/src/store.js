@@ -17,6 +17,9 @@ export const state = {
   plan: new Map(),
   grocery: new Map(),
   pantry: new Map(), // users/{uid}/pantry (always the person's own, as on the phone): the grocery list's "At home"
+  // Family pantry (Todd, 2026-12-01: "family should share a pantry (you should switch between 'Me' and 'Family' in
+  // pantry)"): families/{fid}/pantry, read while plan and grocery are the family's (it is entitled), as the phone.
+  familyPantry: new Map(),
   wishes: new Map(),
   groups: new Map(), // groups/{g} the person is in (cooking classes)
   invites: { groups: [], family: [] }, // in-app invites to the person (groupInvites, familyInvitesTo), 2026-12-01
@@ -75,11 +78,12 @@ function useSpace(space) {
   state.grocery = new Map();
   state.wishes = new Map();
   state.familyRecipes = new Map();
+  state.familyPantry = new Map();
   state.loaded.plan = false;
   state.loaded.grocery = false;
   if (!space) { changed(); return; }
-  const segs = space.startsWith('families/') ? ['plan', 'grocery', 'mealWishes', 'recipes'] : ['plan', 'grocery'];
-  const key = { mealWishes: 'wishes', recipes: 'familyRecipes' };
+  const segs = space.startsWith('families/') ? ['plan', 'grocery', 'mealWishes', 'recipes', 'pantry'] : ['plan', 'grocery'];
+  const key = { mealWishes: 'wishes', recipes: 'familyRecipes', pantry: 'familyPantry' };
   for (const seg of segs) {
     spaceUnsubs.push(watchCollection(space, seg, (docs) => {
       state[key[seg] || seg] = docs;
@@ -299,6 +303,38 @@ export function familySpaceId() {
 
 export function inFamilySpace() {
   return !!state.space && state.space.startsWith('families/');
+}
+
+// ------------------------------------------------------------------ family pantry: the Pantry page's Me | Family switch
+const PANTRY_SIDE_KEY = 'coquina.pantrySide';
+let pantrySideHere = 'me';
+
+/** 'family' while the family's pantry is there to show (the family is entitled) and Family was picked in this browser;
+ * else 'me'. The Pantry page and Have everything use this side's pantry. */
+export function pantrySide() {
+  if (!inFamilySpace()) return 'me';
+  try {
+    const v = localStorage.getItem(PANTRY_SIDE_KEY);
+    if (v) return v === 'family' ? 'family' : 'me';
+  } catch { /* blocked storage: this visit's choice */ }
+  return pantrySideHere;
+}
+
+/** The switch, remembered in this browser. */
+export function setPantrySide(side) {
+  pantrySideHere = side === 'family' ? 'family' : 'me';
+  try { localStorage.setItem(PANTRY_SIDE_KEY, pantrySideHere); } catch { /* private window: this visit only */ }
+  changed();
+}
+
+/** Where a side's pantry documents live: the person's uid (users/{uid}/pantry) or `families/{fid}`. */
+export function pantryOwner(side = pantrySide()) {
+  return side === 'family' && inFamilySpace() ? state.space : uid();
+}
+
+/** The documents of a side's pantry (id -> data). */
+export function pantryDocs(side = pantrySide()) {
+  return side === 'family' && inFamilySpace() ? state.familyPantry : state.pantry;
 }
 
 /** Experience (2026-12-01): the free features this person hides (users/{uid}/settings/advanced `experience`); never

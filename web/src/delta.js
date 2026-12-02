@@ -15,7 +15,7 @@ export const FULL_EVERY_MS = 30 * 24 * 60 * 60 * 1000;
 const PREFIX = 'coquina.delta.';
 
 /** The collections whose writers stamp `_m`; the same list as pushFields' DELTA_SYNCED. */
-export const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery))$/;
+export const DELTA_SYNCED = /^(users\/[^/]+\/(recipes|pantry|plan|grocery)|families\/[^/]+\/(plan|grocery|pantry))$/; // family pantry: 2026-12-01
 
 /** A cursor as kept: {s, ns} = the newest `_m` seen (seconds, nanoseconds), n = documents then, full = epoch ms. */
 export function decodeCursor(text) {
