@@ -19,14 +19,15 @@ import { whenNearScreen } from './box.js';
 import { recipePage, editRecipeDialog, recipeBody, metaLine } from './recipe.js';
 import { pendingTiles, matchingPending, pendingIdOf, pendingKey, pendingChanges } from '../pending_tiles.js';
 
-/** The family recipe's photo over its letter tile, asked for once [box] nears the screen (at once when [lazy] is off). */
-function familyPhotoInto(box, id, title, { lazy = true } = {}) {
+/** The family recipe's photo over its letter tile, asked for once [box] nears the screen (at once when [lazy] is off).
+ * [size] (2026-12-02): 'small' for cards, 'medium' for the recipe page (the server's thumbnails). */
+function familyPhotoInto(box, id, title, { lazy = true, size = 'small' } = {}) {
   box.classList.add('photo-box');
   box.append(letterTile(title));
   const fid = cur.fid;
-  const load = () => familyPhotoUrl(fid, id).then((url) => {
+  const load = () => familyPhotoUrl(fid, id, size).then((url) => {
     if (!url) return;
-    const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, referrerpolicy: 'no-referrer' });
+    const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, decoding: 'async', referrerpolicy: 'no-referrer' });
     i.onload = () => i.classList.add('loaded');
     i.onerror = () => i.remove();
     box.append(i);
@@ -401,7 +402,7 @@ function renderWaiting(main, id) {
     const r = { ...shown, id };
     const photo = side === 'proposed' && got.photo
       ? h('div.hero-photo', h('img', { src: `data:image/jpeg;base64,${got.photo}`, alt: '' }))
-      : curItem?.entry?.ph ? familyPhotoInto(h('div.hero-photo'), curItem.key, r.title, { lazy: false }) : h('div.hero-photo', letterTile(r.title));
+      : curItem?.entry?.ph ? familyPhotoInto(h('div.hero-photo'), curItem.key, r.title, { lazy: false, size: 'medium' }) : h('div.hero-photo', letterTile(r.title));
     body = h('article.recipe',
       h('header.recipe-head', photo,
         h('div.recipe-title',
@@ -520,7 +521,7 @@ function renderOne(main, id) {
   const canChange = got.addedBy === uid() || familyOwner(cur.doc) === uid();
   recipePage(main, r, {
     back: [cur.base, cur.friends ? `← ${cur.doc?.name || 'Friend group'}` : '← Family box'],
-    photo: entry?.ph ? familyPhotoInto(h('div.hero-photo'), id, r.title, { lazy: false }) : null,
+    photo: entry?.ph ? familyPhotoInto(h('div.hero-photo'), id, r.title, { lazy: false, size: 'medium' }) : null,
     byline: `In ${cur.friends ? (cur.doc?.name || 'the group box') : 'the family box'}, added by ${got.addedByName}.${same ? ' My box already has this recipe.' : ''}`,
     setMarks: (patch, done) => setMarks(id, key, patch, done),
     others: others.get(id) ?? null,

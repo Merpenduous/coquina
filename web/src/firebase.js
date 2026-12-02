@@ -20,6 +20,7 @@ import { SyncClock, feedClock, modifiedMillis } from './sync_clock.js';
 import { votesFrom } from './family_box.js';
 import { foodCourtWrite } from './rate_writes.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
+import { photoPathFor, photoSrcset, PHOTO_SIZES_ATTR, SRCSET_FOR_USE } from './photo_sizes.js';
 
 /* global __COQUINA_CONFIG__ */
 const CONFIG = __COQUINA_CONFIG__;
@@ -570,22 +571,71 @@ export async function renameFamily(fid, name) {
   return updateDoc(doc(db, `families/${fid}`), { name });
 }
 const photoUrls = new Map();
+/** Storage refused a thumbnail (storage.rules from before thumbnails): originals only for this visit. */
+let thumbsOff = false;
+
+/** The download address of one of my own Storage objects, asked for once a visit. Firebase keeps one token per object,
+ * so it is the same address every time and the browser's cache (a year, immutable) works. */
+function urlOfPath(path) {
+  if (photoUrls.has(path)) return photoUrls.get(path);
+  const promise = getDownloadURL(storageRef(storage, path)).catch((e) => {
+    if (e?.code === 'storage/unauthorized' && path.endsWith('.webp')) thumbsOff = true;
+    return null;
+  });
+  photoUrls.set(path, promise);
+  return promise;
+}
+
+/** My own backed-up photo's path, or null (Storage lets only the owner read one, so a group copy's is not asked for). */
+function ownPhotoRef(recipe) {
+  const r = recipe.photoRef;
+  if (typeof r !== 'string' || !r) return null;
+  const me = auth.currentUser?.uid;
+  return me && r.startsWith(`users/${me}/`) ? r : null;
+}
 
 /**
  * A recipe's photo to show: an http(s) URL as is, else its backed-up copy (photoRef), else null. Storage lets only
  * the owner read a backed-up photo, so a ref under someone else's folder (a group's shared copy) is not asked for.
+ * size (2026-12-02, photo_sizes.js): 'small' or 'medium' is the server's thumbnail when it has been made, else the
+ * original; the default is the original (sharing, export and the cookbook use it).
  */
-export async function photoUrlOf(recipe) {
+export async function photoUrlOf(recipe, size = 'original') {
   const p = recipe.photo;
   if (typeof p === 'string' && /^https?:\/\//i.test(p)) return p;
-  const r = recipe.photoRef;
-  if (typeof r !== 'string' || !r) return null;
-  const me = auth.currentUser?.uid;
-  if (!me || !r.startsWith(`users/${me}/`)) return null;
-  if (photoUrls.has(r)) return photoUrls.get(r);
-  const promise = getDownloadURL(storageRef(storage, r)).catch(() => null);
-  photoUrls.set(r, promise);
-  return promise;
+  const r = ownPhotoRef(recipe);
+  if (!r) return null;
+  if (size !== 'original' && !thumbsOff) {
+    const t = photoPathFor(r, size);
+    const u = t ? await urlOfPath(t) : null;
+    if (u) return u;
+  }
+  return urlOfPath(r);
+}
+
+/**
+ * What an <img> shows for a recipe's photo in [use] ('grid' or 'page'): {src, srcset, sizes}, or null for none. The
+ * browser picks one address from srcset for the space and the screen, and downloads only that one. A website photo is
+ * its own address; a thumbnail not made yet is left out, and with none the original is the src.
+ */
+export async function photoSourcesOf(recipe, use = 'grid') {
+  const p = recipe.photo;
+  if (typeof p === 'string' && /^https?:\/\//i.test(p)) return { src: p, srcset: null, sizes: null };
+  const r = ownPhotoRef(recipe);
+  if (!r) return null;
+  const want = SRCSET_FOR_USE[use] || SRCSET_FOR_USE.grid;
+  const urls = {};
+  await Promise.all(want.map(async (size) => {
+    if (size !== 'original' && thumbsOff) return;
+    const path = photoPathFor(r, size);
+    urls[size] = path ? await urlOfPath(path) : null;
+  }));
+  const thumbs = want.filter((s) => s !== 'original' && urls[s]);
+  if (!thumbs.length) {
+    const src = urls.original ?? await urlOfPath(r);
+    return src ? { src, srcset: null, sizes: null } : null;
+  }
+  return { src: urls[thumbs[0]], srcset: photoSrcset(urls), sizes: PHOTO_SIZES_ATTR[use] || PHOTO_SIZES_ATTR.grid };
 }
 
 // ------------------------------------------------------------------ family recipe box (Todd, 2026-12-01)

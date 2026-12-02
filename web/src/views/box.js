@@ -1,7 +1,7 @@
 // My recipe box: the shared Recipes screen (box_finder.js) plus selecting, sending and deleting.
 import { h, add, clear, letterTile, toast, confirmDialog, dialog } from '../dom.js';
 import { state, recipeList, uid, friendGroupList, hiddenFeatures } from '../store.js';
-import { photoUrlOf, pushFields, deleteDoc } from '../firebase.js';
+import { photoSourcesOf, pushFields, deleteDoc } from '../firebase.js';
 import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 import { makeSelection, selectable, inChunks, MOD_KEY } from '../multiselect.js';
@@ -78,14 +78,16 @@ export function sortRecipes(list, sort) {
 /**
  * The recipe's photo over its letter tile, in [box]. The <img> goes into the page straight away and fades in once
  * loaded: a lazy image that is not in the page never loads, which kept every photo off the recipe box until
- * 2026-11-30. [lazy] for long lists, so only the photos scrolled to are downloaded.
+ * 2026-11-30. [lazy] for long lists, so only the photos scrolled to are downloaded. [use] (2026-12-02): 'grid' for
+ * cards (the small thumbnail), 'page' for a recipe page's photo (medium); srcset lets the browser pick for the screen.
  */
-export function photoInto(box, r, { lazy = true } = {}) {
+export function photoInto(box, r, { lazy = true, use = 'grid' } = {}) {
   box.classList.add('photo-box');
   box.append(letterTile(r.title));
-  const load = () => photoUrlOf(r).then((url) => {
-    if (!url) return;
-    const i = h('img.photo', { src: url, alt: '', loading: lazy ? 'lazy' : null, referrerpolicy: 'no-referrer' });
+  const load = () => photoSourcesOf(r, use).then((got) => {
+    if (!got) return;
+    const i = h('img.photo', { src: got.src, srcset: got.srcset, sizes: got.sizes, alt: '', loading: lazy ? 'lazy' : null,
+      decoding: 'async', referrerpolicy: 'no-referrer' });
     i.onload = () => i.classList.add('loaded');
     i.onerror = () => i.remove();
     box.append(i);
