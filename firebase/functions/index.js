@@ -319,7 +319,10 @@ async function adaptSave(auth, payload) {
 // timeoutSeconds sits above the model client's timeout x (retries + 1) (config.js ANTHROPIC).
 // Todd 2026-12-01: a repeat of the same requestId gets the first answer back instead of being charged again
 // (lib/aiReplies.js). Requests without one run as before.
-const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_TIMEOUT_SECONDS }, async (request) => {
+// Todd 2026-12-02 ("AI features should come to the website"): the website's origins may call it (CORS), so its recipe
+// page asks exactly as the app does. Nothing else changes: sign-in, the ledger, the tester cap, the daily limits, the
+// family owner's per-member switch and the spend caps all apply as for the app.
+const aiRequest = onCall({ ...aiCallableOptions(), timeoutSeconds: AI_FUNCTION_TIMEOUT_SECONDS, cors: require('./config').WEB_ORIGINS }, async (request) => {
   const auth = requireUser(request);
   return aiReplies.withReplyCache(db, FieldValue, auth.uid, (request.data || {}).requestId, () => handleAiRequest(request));
 });
@@ -513,7 +516,7 @@ function unchangedAnswer(text) {
 }
 
 // Todd (2026-11-30): the website's Account page shows the same count, so its origins may call this (CORS). It only
-// reads the caller's own numbers; aiRequest stays cors: false.
+// reads the caller's own numbers. (aiRequest takes the same origins since 2026-12-02.)
 const getQuota = onCall({ ...aiCallableOptions(), cors: require('./config').WEB_ORIGINS }, async (request) => {
   const auth = requireUser(request);
   const now = new Date();
@@ -582,7 +585,7 @@ function photoBucket() {
 // 2026-11-26: App Check OFF here too (aiCallableOptions, AI_ENFORCE_APP_CHECK): Todd's GrapheneOS phone never passes
 // Play Integrity, so his delete was refused at 17:51Z ("AppCheck token was rejected", 401) and nothing was deleted.
 // Sign-in is still required, and the function only ever deletes the caller's own data.
-// Todd (17:40Z): the web app's origins may call deleteAccount (CORS); aiRequest stays cors: false.
+// Todd (17:40Z): the web app's origins may call deleteAccount (CORS).
 const deleteAccount = onCall({ ...aiCallableOptions(), timeoutSeconds: 300, cors: require('./config').WEB_ORIGINS }, async (request) => {
   const auth = request.auth;
   if (!auth || !auth.uid) throw new HttpsError('unauthenticated', 'Sign in to delete your account.');

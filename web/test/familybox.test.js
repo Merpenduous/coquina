@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   familyBoxItems, familyBoxMembers, boxCountsByAdder, sharedCountsByOwner, memberRecipeCountText, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
-  groupMarkKey, votesFrom, groupAverage, groupOthers,
+  groupMarkKey, votesFrom, groupAverage, groupOthers, simplifiedToBoxRequest, simplifiedToBoxMessage, simplifiedToBoxFailed,
 } from '../src/family_box.js';
 import { newRecipeFields } from '../src/model.js';
 
@@ -81,4 +81,17 @@ test('member recipe counts: by who added each box recipe (de-duplicated, blank t
   const s = sharedCountsByOwner([{ ownerUid: 'ann' }, { ownerUid: 'ann' }, { ownerUid: 'bob' }, {}, null]);
   assert.deepEqual([s.get('ann'), s.get('bob'), s.get('cat')], [2, 1, undefined]);
   assert.deepEqual([0, 1, 12].map(memberRecipeCountText), ['No recipes yet', '1 recipe', '12 recipes']);
+});
+
+test('Simplify on a family recipe goes to the box as an edit: the owner\'s straight in, a member\'s to the owner', () => {
+  const base = { id: 'x1', title: 'Soup', steps: [{ text: 'Cook.' }], simplifiedSteps: null, tidy: { cleanup: 3 }, _ts: { title: 1 } };
+  const steps = [{ text: 'Cook it.', section: null, ingredientRefs: [], detail: null, highlights: [] }];
+  const req = simplifiedToBoxRequest('fam1', 'x1', base, steps);
+  assert.deepEqual(req, { familyId: 'fam1', id: 'x1', fields: { title: 'Soup', steps: [{ text: 'Cook.' }], simplifiedSteps: steps } });
+  assert.equal('tidy' in req.fields, false); // the box keeps its own flags; the single-recipe Simplify sets none
+  // The app's FamilyBoxRecipeScreen words.
+  assert.equal(simplifiedToBoxMessage('updated', 'the family box'), 'Simplified steps saved to the family box.');
+  assert.equal(simplifiedToBoxMessage('updated', 'Supper club'), 'Simplified steps saved to Supper club.');
+  assert.equal(simplifiedToBoxMessage('pending', 'the family box'), "Simplified steps sent to the family's owner for approval.");
+  assert.equal(simplifiedToBoxFailed('the family box'), "Simplified here, but they couldn't be saved to the family box.");
 });

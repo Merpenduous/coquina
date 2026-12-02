@@ -215,3 +215,21 @@ export function groupOthers(rows, votes, names, me) {
   return [...by.values()].map((p) => ({ ...p, rating: votes.get(p.uid) ?? null }))
     .sort((a, b) => (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name));
 }
+
+// ------------------------------------------------------------------------------------------------ Simplify on a shared recipe
+// The recipe page's Simplify (Todd, 2026-12-02: "AI features should come to the website") on a family box or friend
+// group recipe goes to the box, as the app's FamilyBoxRecipeScreen.saveSimplified: the recipe as it stands with the
+// new simplified steps, through updateFamilyBoxRecipe (the owner's change goes straight in, a member's waits for the
+// owner). Its Tidy up flags are left as they are (the app's single-recipe Simplify sets none).
+
+/** The updateFamilyBoxRecipe request: the whole recipe (as recipeForFamily sends it) with [simplifiedSteps]. */
+export function simplifiedToBoxRequest(familyId, id, base, simplifiedSteps) {
+  return { familyId, id, fields: { ...recipeForFamily(base).fields, simplifiedSteps } };
+}
+
+/** What the app says after it ([boxName]: 'the family box', or the friend group's name). */
+export function simplifiedToBoxMessage(outcome, boxName) {
+  return outcome === 'updated' ? `Simplified steps saved to ${boxName}.` : "Simplified steps sent to the family's owner for approval.";
+}
+
+export const simplifiedToBoxFailed = (boxName) => `Simplified here, but they couldn't be saved to ${boxName}.`;

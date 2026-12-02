@@ -120,6 +120,8 @@ export function renderGroupRecipe(main, g, id, recipes, recipesLoaded, copyTo) {
     canRemove: isMine || groupOwner,
     canPlan: isMine && !!ownCopy ? true : undefined,
     edit: () => editShared(g.id, id, ownCopy),
+    // Simplify on this page (the app's saveSimplified): your own recipe and the group's copy of it.
+    saveSimplified: (steps) => saveSimplifiedShared(g.id, id, steps),
     remove: () => takeOut(g, id, isMine),
     removeLabel: 'Take out of the group',
     actions: [copyBtn],
@@ -138,6 +140,18 @@ async function editShared(gid, id, ownCopy) {
     toast('Saved to your recipe and the group.');
   } catch (e) {
     if (!e?.handled) toast("Couldn't save. Check your connection and try again.");
+  }
+}
+
+/** The app's group saveSimplified: your own recipe's simplified steps, and the group's copy with the same change. */
+async function saveSimplifiedShared(gid, id, steps) {
+  if (!state.recipes.get(id)) return 'Simplified here.';
+  try {
+    await pushFields(uid(), 'recipes', id, { simplifiedSteps: steps, updatedAt: Date.now() });
+    await pushFields(`groups/${gid}`, 'recipes', id, { simplifiedSteps: steps });
+    return 'Simplified steps saved to your recipe and the group.';
+  } catch {
+    return 'Simplified here.';
   }
 }
 

@@ -8,7 +8,7 @@ import {
 } from 'firebase/auth';
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
-  collection, doc, getDoc, getDocs, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
+  collection, doc, getDoc, getDocFromServer, getDocs, onSnapshot, runTransaction, deleteDoc as deleteDocHard, updateDoc, setDoc, addDoc, writeBatch, query, where, serverTimestamp, Timestamp,
   deleteField, arrayRemove, CACHE_SIZE_UNLIMITED, documentId,
 } from 'firebase/firestore';
 import { DELTA_SYNCED as DELTA_READ, laterOf, newestStamp, planFor, readCursor, writeCursor } from './delta.js';
@@ -395,6 +395,29 @@ export async function call(name, data = {}) {
   const res = await httpsCallable(functions, name, { timeout: 60000 })(data);
   return res.data;
 }
+
+// ------------------------------------------------------------------ advanced features (the app's cloud.ts pieces)
+// Todd (2026-12-02): "AI features should come to the website". The app's core (ai_core.js) does the asking; these are
+// the same Firebase calls the app's services/cloud.ts makes for it.
+
+/** Any callable with its own deadline ([timeoutMs]); a failure is thrown as the SDK gives it ({code, details}). */
+export async function callWithin(name, data, timeoutMs) {
+  const res = await httpsCallable(functions, name, { timeout: timeoutMs })(data);
+  return res.data;
+}
+
+/** The app's agreementsRemote: the person's own users/{uid} doc (AI consent: aiConsentVersion, aiConsentAt). */
+export const agreementsRemote = {
+  read: async (uid) => (await getDoc(doc(db, `users/${uid}`))).data() ?? null,
+  write: (uid, a) => setDoc(doc(db, `users/${uid}`), { [a.versionField]: a.version, [a.atField]: serverTimestamp() }, { merge: true }),
+};
+
+/** The app's ConsentRemote: users/{uid}/consents/{id} (the Adapt disclaimer), read from the server and created once,
+ *  stamped with the server's time (firestore.rules: create-only). */
+export const consentRemote = {
+  exists: async (uid, id) => (await getDocFromServer(doc(db, `users/${uid}/consents/${id}`))).exists(),
+  create: (uid, id, fields) => setDoc(doc(db, `users/${uid}/consents/${id}`), { ...fields, acceptedAt: serverTimestamp() }),
+};
 
 /**
  * Shares a recipe snapshot with the family: families/{fid}/recipes/{recipeId} (set, merge), keyed by the sharer's own

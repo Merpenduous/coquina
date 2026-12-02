@@ -3,6 +3,8 @@
 // 2026-12-02 (app/website parity, Todd: "everything from your findings is approved to build"): Show simplified / Show
 // original, tick off ingredients, Metric units, "Your Avg", "I made this", Share, Add tags, Copy to… on your own
 // recipe, the app's full editor (photo, Source, Total, Notes, tag chips), all as the app's RecipeScreen does them.
+// 2026-12-02 (Todd: "AI features should come to the website"): Simplify and standardize, Standardize ingredients and
+// Adapt to my preferences, where the app has them (views/recipe_ai.js, views/adapt.js).
 import { h, add, letterTile, toast, dialog, confirmDialog } from '../dom.js';
 import { state, uid, inFamilySpace, hiddenFeatures, recipeList, pantryDocs, pantryOwner } from '../store.js';
 import { photoUrlOf, pushFields, deleteDoc, uploadRecipePhoto } from '../firebase.js';
@@ -20,6 +22,7 @@ import { planRecipeDialog } from './plan.js';
 import { soundsGood, showMenu } from './recipe_menu.js';
 import { copyDestinations, pickDestination, shareOwnToGroup } from './copy_to.js';
 import { addToFamily } from './family_box.js';
+import { aiParts } from './recipe_ai.js';
 
 /**
  * One ingredient as shown: the app's IngredientFormatter (scaled, in the chosen units, US kitchen fractions or metric
@@ -70,13 +73,16 @@ export function recipeBody(r, factor = 1, servingsControl = null, page = null) {
     n++;
     steps.push(h('li.step', h('span.num', String(n)), h('div', h('p', s.text), s.detail ? h('p.muted', s.detail) : null)));
   }
-  // The app's STEPS header: "Show simplified" / "Show original" (a switch) whenever the recipe has simplified steps.
-  const simplifyLink = page && hasSimplified(r) ? h('button.link.small', {
+  // The app's STEPS header: "Show simplified" / "Show original" (a switch) whenever the recipe has simplified steps and
+  // Advanced features are off; with them on, the Simplify and standardize card (views/recipe_ai.js) takes its place.
+  const simplifyLink = page && !page.advanced && hasSimplified(r) ? h('button.link.small', {
     type: 'button', role: 'switch', 'aria-checked': page.simplified ? 'true' : 'false', onclick: page.toggleSimplified,
   }, page.simplified ? 'Show original' : 'Show simplified') : null;
   return h('div.recipe-body',
-    h('section.ings', h('div.row.between.ings-head', h('h2', 'Ingredients'), servingsControl), ings.length ? h('ul.ing-list', ings) : h('p.muted', 'No ingredients.')),
-    h('section.steps', h('div.row.between.steps-head', h('h2', 'Steps'), simplifyLink), steps.length ? h('ol.step-list', steps) : h('p.muted', 'No steps.')));
+    h('section.ings', h('div.row.between.ings-head', h('h2', 'Ingredients'), servingsControl), page?.ingsExtra || null,
+      ings.length ? h('ul.ing-list', ings) : h('p.muted', 'No ingredients.')),
+    h('section.steps', h('div.row.between.steps-head', h('h2', 'Steps'), simplifyLink), page?.stepsExtra || null,
+      steps.length ? h('ol.step-list', steps) : h('p.muted', 'No steps.')));
 }
 
 export function metaLine(r) {
@@ -136,10 +142,13 @@ export function renderRecipe(main, id) {
 }
 
 /** What the page remembers while it is open (the app keeps these in the screen's state): the ticked ingredients and
- *  Show simplified, for the recipe on screen; another recipe starts afresh. */
-const view = { key: null, ticked: new Set(), simplified: false };
+ *  Show simplified, for the recipe on screen; another recipe starts afresh. With them the advanced features' own
+ *  (views/recipe_ai.js): a Simplify or Standardize under way, their Keep / Undo, and a shared recipe's simplified steps
+ *  shown here only ([localSteps], undefined = none). */
+const FRESH = () => ({ ticked: new Set(), simplified: false, simplifying: false, undo: null, standardizing: false, stdUndo: null, localSteps: undefined });
+const view = { key: null, ...FRESH() };
 function viewFor(key) {
-  if (view.key !== key) Object.assign(view, { key, ticked: new Set(), simplified: false });
+  if (view.key !== key) Object.assign(view, { key, ...FRESH() });
   return view;
 }
 
@@ -153,6 +162,10 @@ function viewFor(key) {
  * No Cook mode on the website (Todd, 2026-12-01: "no one is using a laptop to cook"); the app keeps it.
  */
 export function recipePage(main, r, host) {
+  const back = host?.back || ['#/box', '← Recipe box'];
+  const v = viewFor(`${back[0]}|${r.id}`);
+  // A shared recipe simplified on this page (views/recipe_ai.js): shown here until the box has it.
+  if (host && v.localSteps !== undefined) r = { ...r, simplifiedSteps: v.localSteps };
   let photo = host?.photo || null;
   if (!photo) {
     const box = h('div.hero-photo', letterTile(r.title));
@@ -177,16 +190,16 @@ export function recipePage(main, r, host) {
   const notes = h('textarea.notes', { rows: 4, placeholder: host ? 'Your notes (only you see these)' : 'Your notes',
     value: r.notes || '', 'data-keep': host ? 'shared-notes' : 'notes' });
   const notesBtn = h('button.btn.small', { onclick: () => mark({ notes: host ? notes.value.trim() : notes.value }, 'Notes saved') }, 'Save notes');
-  const back = host?.back || ['#/box', '← Recipe box'];
   const inFamily = inFamilySpace();
   const mayChange = !host || host.canChange;
   const mayRemove = !host || (host.canRemove ?? host.canChange);
   const hidden = hiddenFeatures();
   // Experience hiding Plan: no way onto a plan you can't see.
   const mayPlan = !hidden.has('plan') && (!host || (host.canPlan ?? inFamily));
-  const v = viewFor(`${back[0]}|${r.id}`);
+  // Advanced features (Todd, 2026-12-02: "AI features should come to the website"): Simplify, Standardize, Adapt.
+  const ai = aiParts(r, host, v);
   const page = {
-    ticked: v.ticked, simplified: v.simplified,
+    ticked: v.ticked, simplified: v.simplified, advanced: ai.advanced, ingsExtra: ai.ings, stepsExtra: ai.steps,
     toggleSimplified: () => { v.simplified = !v.simplified; dispatchEvent(new HashChangeEvent('hashchange')); },
   };
   // Todd (2026-11-30, app): "Your Avg 30 min" under the recipe's own times, nothing before the first timed cook.
@@ -203,11 +216,13 @@ export function recipePage(main, r, host) {
   // Your own recipe's Copy to… (the app's + menu, Todd 2026-12-01): the family box, friend groups and Cooking Classes.
   const copyBtn = !host && copyDestinations('mine').length
     ? h('button.btn.ghost', { type: 'button', onclick: () => copyOwn(r, copyBtn) }, 'Copy to…') : null;
-  // The rest of the app's + menu: Share, Add tags (your own), and a shared box's own rows (Report, Block).
+  // The rest of the app's + menu, in its order: Share, Add tags (your own), a shared box's own rows (Report, Block), and
+  // last Adapt to my preferences (your own, with Advanced features on and Adapt not switched off).
   const more = [
     ['Share', '↗', () => shareRecipe(r)],
     host ? null : ['Add tags', '🏷', () => tagsSheet(r.id)],
     ...(host?.menu || []),
+    ...ai.more,
   ].filter(Boolean);
   const moreBtn = h('button.btn.ghost', {
     type: 'button', 'aria-haspopup': 'menu', title: 'More',
