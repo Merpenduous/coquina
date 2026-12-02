@@ -28,7 +28,7 @@ test("cleanFields drops the adder's own marks and phone-only photos; refuses unt
   assert.equal(R.cleanFields(null), null);
 });
 
-test('entryOf and chunk', () => {
+test('entryOf', () => {
   assert.deepEqual(R.entryOf('a', { title: 'Soup', prepMinutes: 5, cookMinutes: 10, servings: 2, tags: ['easy'] }, 'u', true),
     { i: 'a', t: 'Soup', by: 'u', tg: ['easy'], m: 15, s: 2, ph: true });
   // v 2: ingredient names (deduplicated, at most 20) and when it was added
@@ -43,8 +43,6 @@ test('entryOf and chunk', () => {
   assert.ok(R.entryOf('e', { title: 'Bread', tags: manyTags }, 'u', false).tg.includes('Gluten-free'));
   const lots = Array.from({ length: 30 }, (_, k) => ({ name: `thing ${String.fromCharCode(97 + (k % 26))}${k}` }));
   assert.equal(R.entryOf('c', { title: 'Lots', ingredients: lots }, 'u', false).g.length, 30);
-  const many = Array.from({ length: R.INDEX_PART + 1 }, (_, k) => ({ i: String(k).padStart(5, '0') }));
-  assert.deepEqual(R.chunk(many).map((p) => p.length), [R.INDEX_PART, 1]);
 });
 
 test('decideEdit: the same people as remove, with its own sentence', () => {
@@ -67,6 +65,33 @@ test('visiblePending: the owner sees all, a member only their own', () => {
   const rows = [{ id: '1', submittedBy: 'a' }, { id: '2', submittedBy: 'b' }];
   assert.deepEqual(R.visiblePending(rows, 'b', false).map((r) => r.id), ['2']);
   assert.deepEqual(R.visiblePending(rows, 'z', true).map((r) => r.id), ['1', '2']);
+});
+
+test('pendingReadable: the owner reads every waiting recipe, a member only their own', () => {
+  assert.equal(R.pendingReadable({ uid: 'a', ownerUid: 'a', submittedBy: 'b' }), true);
+  assert.equal(R.pendingReadable({ uid: 'b', ownerUid: 'a', submittedBy: 'b' }), true);
+  assert.equal(R.pendingReadable({ uid: 'c', ownerUid: 'a', submittedBy: 'b' }), false);
+  assert.equal(R.pendingReadable({ uid: '', ownerUid: '', submittedBy: '' }), false);
+  assert.equal(R.pendingReadable({ uid: 'c', ownerUid: null, submittedBy: undefined }), false);
+});
+
+test('pendingReply: says it is the waiting copy, with who sent it and whether it is a change', () => {
+  const fields = { title: 'Soup', steps: [{ text: 'Cook' }] };
+  assert.deepEqual(R.pendingReply({ fields, submittedBy: 'b', submittedByName: 'Bee', submittedAt: 5, edit: true, fp: 'x', photoPath: 'p' }), {
+    pending: true, recipe: fields, edit: true, submittedBy: 'b', submittedByName: 'Bee', submittedAt: 5, addedBy: 'b', addedByName: 'Bee',
+  });
+  assert.deepEqual(R.pendingReply({ fields, tidy: { cleanup: 5 } }).tidy, { cleanup: 5 });
+  assert.equal('tidy' in R.pendingReply({ fields, tidy: { nonsense: 5 } }), false);
+  assert.deepEqual(R.pendingReply({ fields }), {
+    pending: true, recipe: fields, edit: false, submittedBy: null, submittedByName: 'Member', submittedAt: 0, addedBy: null, addedByName: 'Member',
+  });
+});
+
+test('pendingTileOf: minutes and servings for the tile, as an index entry has them', () => {
+  assert.deepEqual(R.pendingTileOf({ title: 'Soup', totalMinutes: 45, servings: 4 }), { m: 45, s: 4 });
+  assert.deepEqual(R.pendingTileOf({ title: 'Soup', prepMinutes: 10, cookMinutes: 20 }), { m: 30 });
+  assert.deepEqual(R.pendingTileOf({ title: 'Soup' }), {});
+  assert.deepEqual(R.pendingTileOf(null), {});
 });
 
 test('jpegBytes: a JPEG under 512 KB; anything else is refused', () => {

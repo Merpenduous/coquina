@@ -19,7 +19,7 @@ Nothing in this folder has been deployed. Deploying rules or functions needs Tod
 
 ## Run
 ```powershell
-cd D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase
+cd <path-to-repo>\firebase
 npm install; npm --prefix functions install          # once
 npm run test:unit                                    # pure tests, no emulator
 firebase emulators:exec --only firestore,functions,auth,storage --project demo-coquina "npm test"   # everything
@@ -51,6 +51,15 @@ Use the global `firebase` command, never `npx firebase-tools`. Only one emulator
   under `users/{uid}/` (a missing bucket is fine, any other Storage error fails the call), and finally deletes
   the Auth user. It deliberately KEEPS `usage/id_<sha256>_*` (a hash and counts only, no personal data). Idempotent: a retry just finds less. Code:
   `functions/lib/deleteAccount.js`; test: `test/deleteAccount.test.js`.
+- `transferGroupOwner({groupId, newOwnerUid, kind?})` (Designate owner, 2026-12-02; `functions/owners.js`): the CURRENT
+  owner of a Family or Friend Group (`families/{fid}`, owner = `familyOwner()`) or a Cooking Class (`groups/{g}`) hands
+  it to another current member, in one transaction. Families: `ownerUid` (and the new owner leaves `advancedOffUids`);
+  classes: `ownerUid` plus `members.<new>.role = 'owner'` and `members.<old>.role = 'member'`. Both get
+  `lastOwnerTransfer {from, to, at}`. A retry after it worked answers `{already: true}`. `kind` (`family`, `friends`,
+  `class`) is optional. Approvals, removing people, in-app invites and the advanced-feature switches follow at once
+  (they all read the owner); the family's pack (`entitled`, any member's) is untouched. No rules change.
+  Returns `{groupId, kind, ownerUid, previousOwnerUid, already}`. Tests: `functions/test/owners.test.js`,
+  `test/owners.test.js`.
 - **The model is Claude** (`claude-opus-5-5`), called from `functions/lib/model.js`; per-kind prompts, JSON schemas
   (structured outputs), effort (`low`) and `max_tokens` are in `functions/lib/aiKinds.js`. Each answer is the same
   JSON shape the stub returns, without `"stub"`. Refusal, `max_tokens`, bad JSON or any API/network error throws, and
@@ -69,7 +78,7 @@ Use the global `firebase` command, never `npx firebase-tools`. Only one emulator
     20 s (`FunctionsAiGateway.ASK_TIMEOUT_SECONDS`).
   - Tests: `functions/test/model.test.js` (`npm test` in `functions/`, fake client, no network).
   - Deploy (needs Todd's OK): from `Claude\firebase\`,
-    `powershell -NoProfile -File D:\VS_Claude\BluegrassDigital\Recipe\Claude\firebase\tools\with-deployer.ps1 firebase deploy --only functions:aiRequest --project recipe-14bb2`
+    `powershell -NoProfile -File <path-to-repo>\firebase\tools\with-deployer.ps1 firebase deploy --only functions:aiRequest --project recipe-14bb2`
 
 ## Plus on the server
 Plus = the family allowlist **or** a verified Play subscription record.

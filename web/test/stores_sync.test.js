@@ -1,12 +1,17 @@
 // The stores the website sets up (src/stores_sync.js) must read and write users/{uid}/settings/stores exactly as the
-// phone does (coquina-app packages/core/src/grocery/storeSync.ts). Todd 2026-12-01: "is there a reason stores aren't
-// setup-able in web?"
-import { test } from 'node:test';
+// phone does: the changes are the app's own (coquina-app packages/core/src/grocery/storeBook.ts + storeSync.ts, bundled
+// as build.mjs bundles them; test/core.js). Todd 2026-12-01: "is there a reason stores aren't setup-able in web?"
 import assert from 'node:assert/strict';
-import {
+import { coreTest as test, bundle } from './core.js';
+
+const m = await bundle(`export * from './src/stores_sync.js';
+export { StoreSync } from '@coquina/core-src/grocery/storeSync';
+export { StoreBook } from '@coquina/core-src/grocery/storeBook';
+export { AislePath, CheckOff } from '@coquina/core-src/grocery/aislePath';`);
+const {
   storesFromDoc, liveStores, storeNames, storeEntry, storeKey, cleanStoreName, addStore, renameStore, removeStore,
-  restoreStore, moveStore, sortStore, MAX_STORES,
-} from '../src/stores_sync.js';
+  restoreStore, moveStore, sortStore, storeWrites, bookOf, MAX_STORES, STORE_SORTS, StoreSync, StoreBook, AislePath, CheckOff,
+} = m ?? {};
 
 /** Firestore's setDoc(..., { merge: true }): nested maps merge, everything else is replaced. */
 function setMerge(doc, changes) {
@@ -112,4 +117,38 @@ test('sort: only that field, stamped', () => {
 test("the pills: the account's stores, then stores items name that it doesn't have", () => {
   assert.deepEqual(storeNames(storesFromDoc(phoneDoc), ['aldi', 'Costco', '', 'costco']), ['Kroger', 'Aldi', 'Costco']);
   assert.deepEqual(storeNames(new Map(), ['Meijer']), ['Meijer']);
+});
+
+test("every change is the phone's: the doc after the website's write reads exactly as StoreSync.stamp makes it", () => {
+  const entries = storesFromDoc(phoneDoc);
+  const ops = [
+    (b) => b.add('Meijer'), (b) => b.rename('Kroger', 'Kroger East'), (b) => b.remove('Aldi'), (b) => b.move('Aldi', -1),
+    (b) => b.sortBy('Aldi', 'az'), (b) => b.add('Walmart'),
+  ];
+  for (const op of ops) {
+    const book = op(bookOf(entries));
+    const want = StoreSync.stamp(entries, book, 5000);
+    const got = storesFromDoc(setMerge(phoneDoc, storeWrites(entries, book, 5000) ?? {}));
+    const text = (es) => JSON.stringify([...es].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, e]) => [k, StoreSync.entryDoc(e)]));
+    assert.equal(text(got), text(want));
+  }
+  assert.equal(storeWrites(entries, bookOf(entries), 5000), null, 'nothing changed, nothing written');
+});
+
+test('a learned path (a trip, or Move up / down) is written alone, stamped', () => {
+  const entries = storesFromDoc(phoneDoc);
+  const book = bookOf(entries);
+  const item = (key, category) => ({ key, category, name: key });
+  const learned = book.placed('Aldi', item('eggs', 'DAIRY_EGGS'), null, null, [item('eggs', 'DAIRY_EGGS')]);
+  const w = storeWrites(entries, learned, 6000);
+  assert.deepEqual(Object.keys(w), ['aldi']);
+  assert.deepEqual(Object.keys(w.aldi), ['path', '_ts']);
+  assert.deepEqual(w.aldi._ts, { path: 6000 });
+  assert.ok(AislePath.fromJson(JSON.parse(w.aldi.path)).learned);
+});
+
+test("the sorts are the app's, in its order", () => {
+  assert.deepEqual(STORE_SORTS, [['path', 'Your usual path'], ['az', 'A-Z'], ['aisle', 'By aisle']]);
+  assert.equal(MAX_STORES, StoreBook.MAX_STORES);
+  assert.ok(CheckOff);
 });

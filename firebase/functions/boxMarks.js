@@ -74,4 +74,28 @@ const boxMarks = onCall(callOpts, async (request) => {
   return { people: peopleOf(snap.docs.map((d) => ({ uid: d.id, ...d.data() })), box, uid) };
 });
 
-module.exports = { setBoxMarks, boxMarks, targetOf, marksOf, peopleOf };
+/**
+ * Account deletion (2026-12-02): [uid]'s marks on every shared recipe, in any family or group, including ones they have
+ * left since. The people docs hold no uid field and their parents (boxMarks/{key}) are never written, so this lists
+ * every key (listDocuments finds keys without a document of their own) and looks for people/{uid} under each, 100 at a
+ * time. Fine at today's size (one read per marked recipe in the whole app); past many thousands of marked recipes, add a
+ * uid field and a collection-group index instead. Returns how many went.
+ */
+async function deleteMarksOf(db, uid) {
+  if (typeof uid !== 'string' || !ID.test(uid)) throw new Error('uid required');
+  const keys = await db.collection('boxMarks').listDocuments();
+  let n = 0;
+  for (let i = 0; i < keys.length; i += 100) {
+    const refs = keys.slice(i, i + 100).map((k) => k.collection('people').doc(uid));
+    const snaps = await db.getAll(...refs);
+    const there = snaps.filter((s) => s.exists);
+    if (!there.length) continue;
+    const batch = db.batch();
+    there.forEach((s) => batch.delete(s.ref));
+    await batch.commit();
+    n += there.length;
+  }
+  return n;
+}
+
+module.exports = { setBoxMarks, boxMarks, targetOf, marksOf, peopleOf, deleteMarksOf };

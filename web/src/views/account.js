@@ -9,6 +9,9 @@ import { advancedSettings, encodeAdvancedOff, ownerTurnedOff, actionsLine, ADVAN
 import { browserSavingPanel } from './browser_saving.js';
 import { exportPanel } from './export_panel.js';
 import { LOCAL_SEGMENTS, clearLocal } from '../localstore.js';
+import { unitSystem, setUnitSystem } from '../recipe_page.js';
+import { blockedPanel } from './safety.js';
+import { yourFeedbackPanel } from './your_feedback.js';
 
 // getQuota's answer for the signed-in person (Todd, 2026-11-30: the same count as the app's Settings > Your actions).
 const quota = { uid: null, value: null, failed: false, at: 0, busy: false };
@@ -43,7 +46,7 @@ function advancedPanel(u) {
       h('span.muted.small', 'Your actions'),
       h('strong.actions-count', actionsLine(quota.value, quota.failed))),
     h('p.muted.small', 'Actions never expire and follow your account to every phone. Feature packs are bought in the '
-      + 'Coquina app on your phone (Settings > Your actions), where advanced features run.'),
+      + 'Coquina app on your phone (Settings > Your actions). The website uses the same actions.'),
     blocked ? h('div.banner.soft', { role: 'note' }, "Your family's owner has turned advanced features off for you.") : null,
     switchRow('Advanced features', 'Off: no AI help is offered and nothing is sent for it. This follows your account to every phone.',
       on, (v) => save({ ...s, enabled: v }), blocked),
@@ -92,6 +95,18 @@ function experiencePanel(u) {
       switchRow(f.label, f.note, !hidden.has(f.name), (v) => toggle(f.name, v)))));
 }
 
+/** The app's Settings > Metric units: ingredients in grams and millilitres. A setting of this browser, as the app's is
+ *  a setting of that phone. */
+function unitsPanel() {
+  return h('section.panel',
+    h('h2', 'Units'),
+    h('div.switch-list.flush', switchRow('Metric units', 'Ingredients show in grams and millilitres. In this browser only; '
+      + 'the app on your phone has its own switch in Settings.', unitSystem() === 'METRIC', (on) => {
+      setUnitSystem(on ? 'METRIC' : 'US');
+      changed();
+    })));
+}
+
 export const LEGAL = {
   privacy: 'https://recipe-14bb2.web.app/privacy',
   terms: 'https://recipe-14bb2.web.app/terms',
@@ -111,7 +126,12 @@ export function renderAccount(main) {
     browserSavingPanel(),
     exportPanel(),
     experiencePanel(u),
+    unitsPanel(),
     advancedPanel(u),
+    // The app's Settings > Blocked people and Your feedback (P85). One Blocked people list: views/safety.js and
+    // ../safety.js both follow users/{uid}/blocked live, so an Unblock here also shows on the recipe pages.
+    blockedPanel(u.uid),
+    yourFeedbackPanel(u.uid),
     h('section.panel',
       h('h2', 'Privacy'),
       h('p', h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy policy'), ' · ',

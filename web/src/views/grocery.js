@@ -2,19 +2,22 @@
 // store shows only under that store (app 1.0.8). Ticking an item marks it bought (`checked: true`), as on the phone.
 // Todd (2026-12-01, "is there a reason stores aren't setup-able in web?"): the stores are the account's (users/{uid}/
 // settings/stores, shared with the app; src/stores_sync.js), set up here under Stores, plus any store an item names.
-import { h, add, toast, confirmDialog, dialog } from '../dom.js';
-import { AislePath } from '@coquina/core-src/grocery/aislePath';
+// What the list does is the app's own (src/grocery_core.js over coquina-app packages/core): adding typed lines and a
+// plan's meals (merged as the phone merges), At home, bought = full in the pantry, each store's learned path.
+import { h, add, clear, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, space, hiddenFeatures } from '../store.js';
 import { entryRecipe } from './plan.js';
-import { pushFields, createDoc, deleteDoc, saveStores } from '../firebase.js';
-import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, groceryKey, listOf, newGroceryFields, parseQuantity, displayName } from '../model.js';
+import { pushFields, deleteDoc, saveStores, syncClock } from '../firebase.js';
+import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, listOf, newId } from '../model.js';
 import { familyToggle } from './family_toggle.js';
-import { splitAtHome, atHomeLeftovers } from '../pantry.js';
+import {
+  addItems, addRecipes, atHomeLeftovers, checkedOffIn, groceryDetailLine, itemFromTyped, lastStoreOf, localBook, localBookJson,
+  movedInStore, nameSuggestions, orderedIn, planFactor, pushedTo, restockFor, settled, shareText, splitAtHome, typedName,
+} from '../grocery_core.js';
 import { chainOf, SITES, storeChoices, SUGGESTED_STORES } from '../shopping.js';
 import {
   storeNames, storeEntry, storeKey, addStore, renameStore, removeStore, restoreStore, moveStore, sortStore, STORE_SORTS,
 } from '../stores_sync.js';
-import { groceryDetailLine } from '../pantry_containers.js';
 import { krogerStatus, krogerCart, stepShop, searchLink } from './shop.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 
@@ -42,24 +45,86 @@ function saveStoreChange(changes) {
 
 /** Moving items to a store the account doesn't have yet (one of the suggested ones) sets it up, as on the phone. */
 function ensureStore(store) {
-  if (store && !storeEntry(accountStores(), store)) saveStoreChange(addStore(accountStores(), store, Date.now()));
+  if (store && !storeEntry(accountStores(), store)) saveStoreChange(addStore(accountStores(), store, syncClock.tick()));
 }
 
-function nextOrder() {
-  let max = 0;
-  for (const g of state.grocery.values()) if (Number.isInteger(g.sortOrder) && g.sortOrder > max) max = g.sortOrder;
-  return max + 1;
+// ---- this browser's memory (the phone keeps these on the phone only, so they don't sync: grocery_core.js localBook):
+// which store each item went to last time, a trip's check-offs not yet learned, and the names typed before.
+const memKey = (k) => `coquina.grocery.${k}.${uid() || 'signed-out'}`;
+function readMem(k, fallback) {
+  try {
+    const v = localStorage.getItem(memKey(k));
+    return v ? JSON.parse(v) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function writeMem(k, v) {
+  try { localStorage.setItem(memKey(k), JSON.stringify(v)); } catch { /* private window: this visit only */ }
+}
+const book = () => localBook(readMem('book', null));
+const keepBook = (b) => writeMem('book', localBookJson(b));
+
+/** Writes a list change worked out by grocery_core.js (only the fields that changed; new lines whole). */
+const saveLines = (writes) => Promise.all(writes.map((w) => pushFields(space(), 'grocery', w.id, w.fields)));
+
+/** The pantry changes a check-off made this visit (grocery id -> what checking it back on writes). */
+const restocked = new Map();
+
+/**
+ * Checks an item off (or back), as the phone's GroceryController.setChecked: in a store's list a check-off teaches that
+ * store's walking order (synced as the store's path once the trip is over), and (app 1.0.44) bought = full in your
+ * pantry; checking it back on puts the pantry back.
+ */
+function setChecked(g, checked) {
+  pushFields(space(), 'grocery', g.id, { checked }).catch(() => toast("Couldn't save. Check your connection."));
+  const me = uid();
+  if (checked) {
+    const store = ui.list ? listOf(g) || ui.list : null;
+    if (store && state.stores) {
+      const r = checkedOffIn(accountStores(), book(), store, g, syncClock.tick());
+      keepBook(r.local);
+      saveStoreChange(r.writes);
+    }
+    if (!me) return;
+    const r = restockFor([...state.pantry.values()], g, Date.now(), newId);
+    if (r === null) return;
+    restocked.set(g.id, r.undo);
+    pushFields(me, 'pantry', r.write.id, r.write.fields).catch(() => {});
+  } else {
+    const undo = restocked.get(g.id);
+    if (!undo || !me) return;
+    restocked.delete(g.id);
+    pushFields(me, 'pantry', undo.id, undo.fields).catch(() => {});
+  }
 }
 
-function itemRow(g, stores, chain = 'other') {
+/** One item bought (its row's tick): "Bought Milk" with Undo, as on the phone. */
+function bought(g) {
+  setChecked(g, true);
+  toast(`Bought ${g.name}`, { action: 'Undo', onAction: () => setChecked(g, false) });
+}
+
+/** Items put in a store: this browser remembers where each went, to offer that store first next time. */
+function rememberPushed(list, store) {
+  if (store && state.stores) keepBook(pushedTo(accountStores(), book(), list, store));
+}
+
+function itemRow(g, stores, chain = 'other', move = null) {
   const amt = amountText(g.amount, g.unit, g.unitText);
-  const move = h('select.small', {
+  // The phone's "Put in…" offers the store it went to last time first ("Where it went last time").
+  const last = !listOf(g) && state.stores ? lastStoreOf(accountStores(), book(), g) : null;
+  const where = h('select.small', {
     'aria-label': `Move ${g.name} to a store`,
     onchange: (e) => {
-      ensureStore(e.target.value);
-      pushFields(space(), 'grocery', g.id, { store: e.target.value || null }).catch(() => toast("Couldn't move it."));
+      const to = e.target.value || null;
+      ensureStore(to);
+      rememberPushed([g], to);
+      pushFields(space(), 'grocery', g.id, { store: to }).catch(() => toast("Couldn't move it."));
     },
-  }, h('option', { value: '' }, 'All'), storeChoices(stores).map((s) => h('option', { value: s, selected: onList(g, s) ? true : null }, s)));
+  }, h('option', { value: '' }, 'All'),
+  last ? h('option', { value: last }, `${last} (where it went last time)`) : null,
+  storeChoices(stores).filter((s) => s !== last).map((s) => h('option', { value: s, selected: onList(g, s) ? true : null }, s)));
   return selectable(h('li.gitem', { class: g.checked ? 'done' : '' },
     h('input.gsel', {
       type: 'checkbox', checked: ui.sel.has(g.id), 'aria-label': `Select ${g.name}`, title: 'Select',
@@ -68,8 +133,7 @@ function itemRow(g, stores, chain = 'other') {
     h('label.gcheck',
       h('input', {
         type: 'checkbox', checked: !!g.checked, 'aria-label': `${g.name} bought`,
-        onchange: (e) => pushFields(space(), 'grocery', g.id, { checked: e.target.checked })
-          .catch(() => toast("Couldn't save. Check your connection.")),
+        onchange: (e) => (e.target.checked ? bought(g) : setChecked(g, false)),
       }),
       h('span.gname', g.name, amt ? h('span.gamt', ` ${amt}`) : null,
         // Todd (2026-12-01): the brand (and the person's note) small under the name.
@@ -77,7 +141,11 @@ function itemRow(g, stores, chain = 'other') {
     // As the phone: the pantry's note first ("From your pantry: out"), else the recipes it came from.
     g.pantryNote ? h('span.gfrom', /^From your pantry/.test(g.pantryNote) ? g.pantryNote : `Pantry: ${g.pantryNote}`)
       : (g.fromRecipes || []).length ? h('span.gfrom', g.fromRecipes.join(', ')) : null,
-    stores.length ? move : null,
+    stores.length ? where : null,
+    // Move up / Move down in a store's list (the phone's hold menu): the store learns the new place.
+    move ? h('span.gmove',
+      h('button.icon.small', { 'aria-label': `Move ${g.name} up`, title: 'Move up', disabled: move.index === 0 ? true : null, onclick: () => move.by(-1) }, '↑'),
+      h('button.icon.small', { 'aria-label': `Move ${g.name} down`, title: 'Move down', disabled: move.index >= move.count - 1 ? true : null, onclick: () => move.by(1) }, '↓')) : null,
     // 2026-11-30: on a Kroger, Meijer, Walmart or Azure Standard list, the retailer's own search for this item, in a new tab.
     chain !== 'other' && !g.checked ? searchLink(chain, g) : null,
     h('button.icon.small', { 'aria-label': `Edit ${g.name}`, title: 'Edit', onclick: () => editItem(g) }, '✎'),
@@ -98,13 +166,23 @@ function moveToAisle(list, aisle) {
 /** To another store's list (or All), as the row's own store menu does; Undo puts them back. */
 function moveToStore(list, store) {
   ensureStore(store);
+  rememberPushed(list, store);
   moveItems(list, 'store', store || null, store || 'All', (id, v) => pushFields(space(), 'grocery', id, { store: v }));
 }
+
+let settledFor = null;
 
 export function renderGrocery(main) {
   const items = [...state.grocery.values()];
   const stores = storeNames(accountStores(), storesOf(items));
   if (ui.list && !stores.includes(ui.list)) ui.list = '';
+  // As the phone when the List opens: a trip that ended since is learned now.
+  if (state.stores && settledFor !== (uid() || '')) {
+    settledFor = uid() || '';
+    const r = settled(accountStores(), book(), syncClock.tick());
+    keepBook(r.local);
+    saveStoreChange(r.writes);
+  }
   // "At home" (the phone's pantry check): what the pantry covers is shown apart, under its own heading, not to buy.
   const [shownHere, atHome] = splitAtHome(items.filter((g) => onList(g, ui.list)), pantryList());
   const atHomeIds = new Set(atHome.map((g) => g.id));
@@ -115,27 +193,57 @@ export function renderGrocery(main) {
   const open = here.filter((g) => !g.checked);
   const done = here.filter((g) => g.checked);
 
+  // A store's list in its own sort (the app's StoreBook.ordered: your usual path, A-Z, or by aisle); All by aisle.
+  const flat = storeOrder(open, ui.list);
   const groups = new Map();
-  for (const g of open.sort((a, b) => (AISLE_ORDER[a.category] ?? 99) - (AISLE_ORDER[b.category] ?? 99)
-    || (a.sortOrder ?? 0) - (b.sortOrder ?? 0))) {
+  const byAisle = flat ? flat.items : [...open].sort((a, b) => (AISLE_ORDER[a.category] ?? 99) - (AISLE_ORDER[b.category] ?? 99)
+    || (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  for (const g of byAisle) {
     const k = g.category || 'OTHER';
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(g);
   }
-  // A store's list in its own sort (the app's: your usual path, A-Z, or by aisle); All and "by aisle" keep the aisles.
-  const flat = storeOrder(open, ui.list);
-  sel.setOrder([...(flat ? flat.items : [...groups.values()].flat()), ...done].map((g) => g.id)); // the order shown, for Shift-click
+  sel.setOrder([...(flat?.flat ? flat.items : [...groups.values()].flat()), ...done].map((g) => g.id)); // the order shown, for Shift-click
   const pick = (ids) => here.filter((g) => ids.includes(g.id));
 
-  const input = h('input', { placeholder: 'Add an item, e.g. 2 lemons', 'aria-label': 'Add an item', 'data-keep': 'g-add', maxlength: 200 });
+  const input = h('input', {
+    placeholder: ui.list ? `Add to ${ui.list}` : 'Add an item, e.g. 2 lemons', 'aria-label': 'Add an item', 'data-keep': 'g-add', maxlength: 200,
+    oninput: () => drawOffers(),
+  });
+  // The phone's add box: what is typed is read by the app's parser ("2 lb chicken" is 2 lb) and merged into the list
+  // as its Add does; earlier names are offered as you type (this browser's, then the names on the list: the phone's
+  // typed names stay on the phone).
+  const addTyped = (text) => {
+    const raw = String(text).trim();
+    if (!raw) return;
+    const line = itemFromTyped(raw, ui.list || null);
+    writeMem('typed', typedName(readMem('typed', []), line.name));
+    saveLines(addItems(items, [line]).writes).catch(() => toast("Couldn't add it. Check your connection."));
+  };
+  const offers = h('div.chips.gsuggest', { 'aria-label': 'Earlier items' });
+  const hint = h('p.muted.small.ghint');
+  const known = () => {
+    const seen = new Set();
+    return [...readMem('typed', []), ...items.map((g) => g.name)].filter((n) => {
+      const low = String(n || '').toLowerCase();
+      if (!low || seen.has(low)) return false;
+      seen.add(low);
+      return true;
+    });
+  };
+  function drawOffers() {
+    const list = nameSuggestions(known(), input.value);
+    clear(offers, ...list.map((o) => h('button.chip', { type: 'button', onclick: () => { addTyped(o); input.value = ''; drawOffers(); } }, o)));
+    hint.textContent = input.value.trim() && !list.length ? 'Amounts work too: "2 lb chicken"' : '';
+  }
   const submitAdd = (e) => {
     e.preventDefault();
-    const name = input.value.trim();
-    if (!name) return;
+    const text = input.value;
     input.value = '';
-    createDoc(space(), 'grocery', newGroceryFields({ name, sortOrder: nextOrder(), store: ui.list || null }))
-      .catch(() => toast("Couldn't add it. Check your connection."));
+    addTyped(text);
+    drawOffers();
   };
+  queueMicrotask(drawOffers); // after the page puts back what was being typed (data-keep)
 
   add(main,
     // Todd (2026-12-01): one row, not stacked: whose list (Me | family), a thin rule, the store pills, then Print list
@@ -153,9 +261,12 @@ export function renderGrocery(main) {
           'aria-expanded': ui.stores ? 'true' : 'false',
           onclick: () => { ui.stores = !ui.stores; main.replaceChildren(); renderGrocery(main); },
         }, 'Stores') : null,
+        items.length ? h('button.btn.ghost', { onclick: () => clearAll(items.filter((g) => onList(g, ui.list))) }, 'Clear all') : null,
+        h('button.btn.ghost', { onclick: () => textList(items, open) }, 'Text the list'),
         h('button.btn.ghost', { onclick: () => window.print() }, 'Print list'))),
     ui.stores ? storesPanel(main, stores, items) : null,
     h('form.addbar', { onsubmit: submitAdd }, input, h('button.btn', { type: 'submit' }, 'Add')),
+    offers, hint,
     here.length ? selectionBar(here, picked, stores) : null,
     shopBar(main, open),
     !state.loaded.grocery ? h('div.empty', 'Loading your list…') : null,
@@ -165,9 +276,10 @@ export function renderGrocery(main) {
     }, `⌂ Skipped ${atHome.length} thing${atHome.length === 1 ? '' : 's'} you have at home · ${ui.showAtHome ? 'Hide' : 'Show'}`) : null,
     state.loaded.grocery && !here.length && !atHome.length ? h('div.empty', ui.list
       ? `Nothing for ${ui.list} right now.` : 'Your list is empty. Add something above, or add a recipe from its page.') : null,
-    flat ? h('section.aisle', h('h3', flat.label), h('ul.glist', flat.items.map((g) => itemRow(g, stores, chainOf(ui.list)))))
+    flat ? h('p.muted.small.gsorted', flat.label) : null,
+    flat?.flat ? h('section.aisle', h('ul.glist', flat.items.map((g) => itemRow(g, stores, chainOf(ui.list), flat.move(g)))))
       : [...groups].map(([k, gs]) => dropTarget(h('section.aisle', h('h3', AISLE_LABEL[k] || 'Other'),
-        h('ul.glist', gs.map((g) => itemRow(g, stores, chainOf(ui.list))))), sel, (ids) => moveToAisle(pick(ids), k))),
+        h('ul.glist', gs.map((g) => itemRow(g, stores, chainOf(ui.list), flat ? flat.move(g) : null)))), sel, (ids) => moveToAisle(pick(ids), k))),
     done.length ? h('section.aisle.bought',
       h('div.row.between', h('h3', `Bought (${done.length})`),
         h('button.btn.ghost.small', { onclick: () => clearBought(done) }, 'Clear bought')),
@@ -178,21 +290,27 @@ export function renderGrocery(main) {
       h('button.link.small', { onclick: () => { ui.stores = true; main.replaceChildren(); renderGrocery(main); } }, 'Set up stores')));
 }
 
-/** A store's open items in its own sort, or null to show them by aisle (All, "By aisle", nothing learned yet). */
+/**
+ * A store's open items in the phone's order (StoreBook.ordered), or null on All (and for a store only an item names).
+ * `flat`: one list (your usual path once learned, A-Z); otherwise by aisle, as the phone sorts it until it learns.
+ * `label`: the phone's line above the list. `move(g)`: Move up / Move down for that row.
+ */
 function storeOrder(open, store) {
-  const e = store ? storeEntry(accountStores(), store) : null;
-  if (!e || e.sort === 'aisle') return null;
-  if (e.sort === 'az') {
-    const low = (g) => String(g.name || '').toLowerCase();
-    return { label: 'A-Z', items: [...open].sort((a, b) => (low(a) < low(b) ? -1 : low(a) > low(b) ? 1 : 0)) };
-  }
-  let path = AislePath.EMPTY;
-  try {
-    if (e.path) path = AislePath.fromJson(JSON.parse(e.path));
-  } catch {
-    // unreadable: nothing learned
-  }
-  return path.learned ? { label: 'Your usual path', items: path.order(open.map((g) => ({ ...g, category: g.category || 'OTHER' }))) } : null;
+  if (!store || !storeEntry(accountStores(), store)) return null;
+  const o = orderedIn(accountStores(), book(), store, open);
+  const sortLabel = STORE_SORTS.find(([w]) => w === o.sort)?.[1] ?? '';
+  const label = o.sort === 'path'
+    ? (o.learned ? 'Sorted by your usual path · ↑ ↓ to move one' : 'Sorted by aisle until it learns your path')
+    : `Sorted ${sortLabel}`;
+  const rows = o.rows;
+  const move = (g) => {
+    const index = rows.indexOf(g);
+    return {
+      index, count: rows.length,
+      by: (d) => saveStoreChange(movedInStore(accountStores(), book(), store, rows, index, index + d, syncClock.tick())),
+    };
+  };
+  return { items: rows, flat: o.sort === 'az' || (o.sort === 'path' && o.learned), label, move };
 }
 
 /**
@@ -202,7 +320,7 @@ function storeOrder(open, store) {
  */
 function storesPanel(main, stores, items) {
   const entries = accountStores();
-  const now = () => Date.now();
+  const now = () => syncClock.tick();
   const itemsOf = (name) => items.filter((g) => onList(g, name));
   const input = h('input', { placeholder: 'Add a store, e.g. Aldi', 'aria-label': 'Store name', 'data-keep': 'store-add', maxlength: 40 });
   const addNamed = (name) => {
@@ -241,7 +359,7 @@ function storesPanel(main, stores, items) {
     toast(`Removed ${name}${ids.length ? `; its ${ids.length} item${ids.length === 1 ? '' : 's'} went back to All` : ''}`, {
       action: 'Undo',
       onAction: () => {
-        if (before) saveStoreChange(restoreStore(before, Date.now()));
+        if (before) saveStoreChange(restoreStore(before, syncClock.tick()));
         ids.forEach((id) => pushFields(space(), 'grocery', id, { store: name }));
       },
     });
@@ -291,8 +409,8 @@ function shopBar(main, open) {
   if (chain === 'other' || !open.length) return null;
   const markBought = (sent) => {
     if (!sent?.length) return;
-    Promise.all(sent.map((g) => pushFields(space(), 'grocery', g.id, { checked: true })))
-      .catch(() => toast("Couldn't check them all off. Check your connection."));
+    sent.forEach((g) => setChecked(g, true));
+    toast(sent.length === 1 ? `Bought ${sent[0].name}` : `Marked ${sent.length} items bought`);
   };
   if (chain === 'kroger') {
     if (hiddenFeatures().has('kroger')) return null; // Experience hides Kroger cart
@@ -307,14 +425,6 @@ function shopBar(main, open) {
 function selectionBar(here, picked, stores) {
   const all = picked.length === here.length;
   const redraw = () => dispatchEvent(new HashChangeEvent('hashchange'));
-  const write = async (fields, done) => {
-    try {
-      await Promise.all(picked.map((g) => pushFields(space(), 'grocery', g.id, fields)));
-      toast(done);
-    } catch {
-      toast("Couldn't update them all. Check your connection.");
-    }
-  };
   return h('div.selbar.ms-bar', { role: 'toolbar', 'aria-label': 'Selected items' },
     h('label.check', h('input', {
       type: 'checkbox', checked: all && here.length > 0, 'aria-label': 'Select all',
@@ -323,8 +433,12 @@ function selectionBar(here, picked, stores) {
     picked.length ? null : h('span.muted.small', selectionHint('items')),
     picked.length ? h('span.selbar-actions',
       h('button.btn.ghost.small', { onclick: () => { ui.sel.clear(); redraw(); } }, 'Clear'),
-      h('button.btn.small', { onclick: () => write({ checked: true }, `Marked ${picked.length} bought`) }, 'Mark bought'),
-      picked.some((g) => g.checked) ? h('button.btn.ghost.small', { onclick: () => write({ checked: false }, 'Back on the list') }, 'Not bought') : null,
+      h('button.btn.small', {
+        onclick: () => { picked.filter((g) => !g.checked).forEach((g) => setChecked(g, true)); toast(`Marked ${picked.length} bought`); },
+      }, 'Mark bought'),
+      picked.some((g) => g.checked) ? h('button.btn.ghost.small', {
+        onclick: () => { picked.filter((g) => g.checked).forEach((g) => setChecked(g, false)); toast('Back on the list'); },
+      }, 'Not bought') : null,
       moveMenu(AISLES, (aisle) => moveToAisle(picked, aisle), { placeholder: 'Move to aisle…', ariaLabel: 'Move selected to an aisle' }),
       stores.length ? moveMenu([['', 'All'], ...storeChoices(stores).filter((s) => s !== ui.list).map((s) => [s, s])].filter(([v]) => v !== ui.list),
         (store) => { moveToStore(picked, store); ui.sel.clear(); },
@@ -358,6 +472,53 @@ export function withAtHomeLeftovers(gone) {
   return [...gone, ...extra.filter((g) => !gone.some((x) => x.id === g.id))];
 }
 
+/**
+ * Clear all (the phone's, app 1.0.25): on All, everything on All; in a store's list, everything there. Asks first,
+ * with Undo after. The at-home rows of a recipe whose shopping that finished go too.
+ */
+async function clearAll(here) {
+  const view = ui.list || null;
+  if (!here.length) {
+    toast(view === null ? 'All is already empty.' : `${view} is already empty.`);
+    return;
+  }
+  const count = here.length === 1 ? '1 item' : `${here.length} items`;
+  const ok = await confirmDialog(view === null ? 'Clear All?' : `Clear ${view}?`,
+    view === null ? `Takes ${count} off the list. Items in your stores stay.` : `Takes ${count} off the ${view} list.`, `Clear ${count}`, true);
+  if (!ok) return;
+  const gone = withAtHomeLeftovers(here);
+  ui.sel.clear();
+  await Promise.all(gone.map((g) => deleteDoc(space(), 'grocery', g.id))).catch(() => toast("Couldn't clear them all."));
+  toast(`Cleared ${count}`, { action: 'Undo', onAction: () => gone.forEach((g) => pushFields(space(), 'grocery', g.id, { isDeleted: false })) });
+}
+
+/**
+ * Text the list (the phone's share button): what is left to buy as plain text by aisle (GroceryLists.shareText). On
+ * All, everything still to buy in All and every store; in a store's list, that store's. The browser's own share sheet
+ * where there is one, else copied to paste into a text.
+ */
+async function textList(items, open) {
+  const toBuy = splitAtHome(items, pantryList())[0].filter((g) => !g.checked);
+  if (!toBuy.length) { toast('Nothing left to send.'); return; }
+  const text = shareText(ui.list ? open : toBuy);
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'Grocery list', text });
+      return;
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied the list. Paste it into a text.');
+  } catch {
+    dialog('Text the list', (close) => h('div.form',
+      h('textarea.sharetext', { readonly: true, rows: 12, 'aria-label': 'The list as text' }, text),
+      h('div.row.end', h('button.btn', { onclick: () => close(null) }, 'Done'))));
+  }
+}
+
 async function clearBought(done) {
   const ok = await confirmDialog('Clear bought items?', `${done.length} ticked item${done.length > 1 ? 's' : ''} leave this list on every device.`, 'Clear');
   if (!ok) return;
@@ -388,70 +549,24 @@ async function editItem(g) {
   if (res.brand !== (g.brand ?? null)) fields.brand = res.brand;
   if (res.note !== (g.note ?? null)) fields.note = res.note;
   if (res.text !== original) {
-    const q = parseQuantity(res.text);
-    Object.assign(fields, { name: displayName(q.name), key: groceryKey(q.name), amount: q.amount, unit: null, unitText: q.unitText });
+    // Read as the phone reads a typed line (its parser: "2 lb" is 2 lb, a unit it can add up).
+    const t = itemFromTyped(res.text);
+    Object.assign(fields, { name: t.name, key: t.key, amount: t.amount, unit: t.unit, unitText: t.unitText });
   }
   pushFields(space(), 'grocery', g.id, fields).catch(() => toast("Couldn't save. Check your connection."));
 }
 
-/**
- * Puts recipes' ingredients on the master list, like the phone's Make list: each [job] = {recipe, source} where
- * source is `recipe:<id>` (from a recipe page) or `plan:<entry id>` (from the plan); a source already on the list is
- * skipped, and an ingredient merges into an open master-list item with the same key and unit.
- */
-export async function addToGrocery(jobs) {
-  const work = [...state.grocery.values()].map((g) => ({ ...g }));
-  let order = nextOrder();
-  const writes = [];
-  let added = 0;
-  let skipped = 0;
-  for (const { recipe: r, source } of jobs) {
-    if (work.some((g) => (g.sources || []).includes(source) && !g.checked)) { skipped++; continue; }
-    for (const i of r.ingredients || []) {
-      const name = i.name || i.raw;
-      if (!name) continue;
-      const key = groceryKey(name);
-      const same = work.find((g) => g.key === key && !g.checked && !g.store && (g.unit ?? null) === (i.unit ?? null)
-        && (g.unitText ?? null) === (i.unitText ?? null));
-      if (same) {
-        same.amount = same.amount?.min != null && i.amount?.min != null
-          ? { min: same.amount.min + i.amount.min, max: null } : same.amount ?? i.amount ?? null;
-        same.fromRecipes = [...new Set([...(same.fromRecipes || []), r.title])];
-        same.sources = [...new Set([...(same.sources || []), source])];
-        same.dirty = true;
-      } else {
-        const f = newGroceryFields({ name, sortOrder: order++ });
-        f.manual = false;
-        f.amount = i.amount?.min != null ? { min: i.amount.min, max: i.amount.max ?? null } : null;
-        f.unit = i.unit ?? null;
-        f.unitText = i.unitText ?? null;
-        f.fromRecipes = [r.title];
-        f.sources = [source];
-        work.push({ ...f, isNew: true });
-        added++;
-      }
-    }
-  }
-  for (const g of work) {
-    if (g.isNew) {
-      const { isNew, ...f } = g;
-      writes.push(createDoc(space(), 'grocery', f));
-    } else if (g.dirty) {
-      writes.push(pushFields(space(), 'grocery', g.id, { amount: g.amount, fromRecipes: g.fromRecipes, sources: g.sources }));
-    }
-  }
-  await Promise.all(writes);
-  return { changed: writes.length, added, skipped };
-}
-
 /** The plan's recipes between two days onto the list, each planned meal once. */
 export async function addPlanToGrocery(entries) {
-  const jobs = entries.filter((e) => e.kind === 'RECIPE').map((e) => ({ recipe: entryRecipe(e), source: `plan:${e.id}` }))
-    .filter((j) => j.recipe);
+  // The phone's "Add this week to the list" (PlanScreen addAll): each planned meal's recipe, scaled by its servings,
+  // merged in once (source plan:<entry id>), with the app's keys, units and aisles (grocery_core.js addRecipes).
+  const jobs = entries.filter((e) => e.recipeId).map((e) => ({ e, recipe: entryRecipe(e) })).filter((j) => j.recipe)
+    .map(({ e, recipe }) => ({ recipe, factor: planFactor(e, recipe), source: `plan:${e.id}` }));
   if (!jobs.length) { toast('No recipes are planned on those days.'); return; }
   try {
-    const res = await addToGrocery(jobs);
-    const meals = jobs.length - res.skipped;
+    const res = addRecipes([...state.grocery.values()], jobs);
+    await saveLines(res.writes);
+    const meals = res.added;
     toast(meals ? `Added ${meals} meal${meals === 1 ? '' : 's'} to your list${res.skipped ? ` (${res.skipped} already there)` : ''}`
       : 'Those meals are already on your list.',
     hiddenFeatures().has('list') ? {} : { action: 'Open list', onAction: () => { location.hash = '#/grocery'; } });

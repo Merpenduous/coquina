@@ -1,7 +1,8 @@
 // Family recipe box (Todd, 2026-12-01): the pure half, shared by the page and its tests. Twin of the app's
 // coquina-app packages/core/src/family/familyBox.ts. The family's own box: the titles are at
-// families/{fid}/familyBoxIndex/{n} = {part, entries: [{i, t, tg?, m?, s?, ph?, by}], at}; everything else goes through
-// the callables in firebase/functions/familyRecipes.js.
+// families/{fid}/familyBoxIndex/{b<prefix>} = {bucket, entries: [{i, t, tg?, m?, s?, ph?, by}], at, v: 4} (buckets by id
+// prefix, functions/lib/boxIndex.js; before v 4 numbered parts {part, entries}); readers take every doc's entries, one
+// per id. Everything else goes through the callables in firebase/functions/familyRecipes.js.
 import { newRecipeFields } from './model.js';
 
 /** Every family recipe, by title: [{key, entry, addedByName}]. */
@@ -214,4 +215,42 @@ export function groupOthers(rows, votes, names, me) {
   }
   return [...by.values()].map((p) => ({ ...p, rating: votes.get(p.uid) ?? null }))
     .sort((a, b) => (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name));
+}
+
+// ------------------------------------------------------------------------------------------------ Simplify on a shared recipe
+// The recipe page's Simplify (Todd, 2026-12-02: "AI features should come to the website") on a family box or friend
+// group recipe goes to the box, as the app's FamilyBoxRecipeScreen.saveSimplified: the recipe as it stands with the
+// new simplified steps, through updateFamilyBoxRecipe (the owner's change goes straight in, a member's waits for the
+// owner). Its Tidy up flags are left as they are (the app's single-recipe Simplify sets none).
+
+/** The updateFamilyBoxRecipe request: the whole recipe (as recipeForFamily sends it) with [simplifiedSteps]. */
+export function simplifiedToBoxRequest(familyId, id, base, simplifiedSteps) {
+  return { familyId, id, fields: { ...recipeForFamily(base).fields, simplifiedSteps } };
+}
+
+/** What the app says after it ([boxName]: 'the family box', or the friend group's name). */
+export function simplifiedToBoxMessage(outcome, boxName) {
+  return outcome === 'updated' ? `Simplified steps saved to ${boxName}.` : "Simplified steps sent to the family's owner for approval.";
+}
+
+export const simplifiedToBoxFailed = (boxName) => `Simplified here, but they couldn't be saved to ${boxName}.`;
+
+/**
+ * Pure: which of this browser's waiting imports have settled (Todd, 2026-12-02, parity with the app's PendingMoves). A
+ * member's recipe imported into the family box waits in their own box while the owner decides; [moves] maps the
+ * family box id it waits under to that own recipe's id. Once it no longer waits: the family box has it as the
+ * member's (approved) -> their own copy goes ([gone]); not there (declined, or another member's copy won) -> it stays.
+ * Still waiting -> kept in [moves].
+ * @returns {{gone: string[], moves: Object<string, string>}}
+ */
+export function settleMoves(moves, { pendingIds, entries, me }) {
+  const waiting = new Set(pendingIds);
+  const mine = new Set((entries || []).filter((e) => e && e.by === me).map((e) => e.i));
+  const gone = [];
+  const left = {};
+  for (const [boxId, ownId] of Object.entries(moves || {})) {
+    if (waiting.has(boxId)) { left[boxId] = ownId; continue; }
+    if (mine.has(boxId)) gone.push(ownId);
+  }
+  return { gone, moves: left };
 }

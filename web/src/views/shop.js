@@ -224,6 +224,7 @@ function openSearch(chain, item) {
 export function stepShop(chain, items) {
   const site = SITES[chain];
   const stops = [...items];
+  const trail = stops.map((item) => ({ item })); // the phone's StepShop stops (it reads each stop's item id)
   return dialog(`Shop on ${site.site}`, (close) => {
     let trip = StepShop.start();
     let started = false;
@@ -254,10 +255,10 @@ export function stepShop(chain, items) {
         h('div.row.end',
           trip.index > 0 ? h('button.btn.ghost', { onclick: () => { trip = StepShop.back(trip); draw(); } }, 'Back') : null,
           h('button.btn.ghost', {
-            onclick: () => { trip = StepShop.skip(trip, stops.length, stop.id); if (!trip.done && started) openSearch(chain, stops[trip.index]); draw(); },
+            onclick: () => { trip = StepShop.skip(trip, trail); if (!trip.done && started) openSearch(chain, stops[trip.index]); draw(); },
           }, 'Skip'),
           h('button.btn', {
-            onclick: () => { trip = StepShop.added(trip, stops.length, stop.id); if (!trip.done && started) openSearch(chain, stops[trip.index]); draw(); },
+            onclick: () => { trip = StepShop.added(trip, trail); if (!trip.done && started) openSearch(chain, stops[trip.index]); draw(); },
           }, 'Added, next')));
     };
     draw();

@@ -1,0 +1,62 @@
+/* Tidy up (views/tidy.js): loaded only on the Tidy page. Colors are the site's tokens (style.css :root), so dark mode
+   follows them. */
+.tidy-page { max-width: 760px; }
+.tidy-page h1 { margin-bottom: 14px; }
+.tidy-body { display: grid; gap: 12px; padding-bottom: 12px; }
+.tidy-body > p, .tidy-body p { margin: 0; }
+.tidy-h { font-family: inherit; font-weight: 700; font-size: 13px; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); margin: 10px 0 0; }
+.tidy-muted { margin: 0; }
+.tidy-big { font-size: 18px; }
+
+.tidy-option { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); text-decoration: none; }
+.tidy-option:hover { background: var(--paper-2); }
+.tidy-option-title { font-size: 16px; }
+.tidy-cost { color: var(--accent); font-size: 13px; }
+
+.tidy-card { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); }
+.tidy-card p { margin: 0; }
+.tidy-recent { grid-template-columns: 1fr auto auto; align-items: center; }
+.tidy-recent .icon { background: none; border: 0; font-size: 20px; cursor: pointer; color: var(--muted); min-width: 36px; min-height: 36px; }
+
+.tidy-note { padding: 12px 14px; border-radius: var(--radius); background: var(--paper-2); }
+.tidy-note.warn { background: var(--accent-soft); color: var(--on-accent-soft); }
+
+.tidy-link { background: none; border: 0; padding: 6px 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; justify-self: start; text-align: left; }
+.tidy-link:hover { text-decoration: underline; }
+
+.tidy-list { display: grid; }
+.tidy-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; border-top: 1px solid var(--rule); }
+.tidy-tick input, .tidy-pick input, .tidy-part-head input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+.tidy-tick span { overflow-wrap: anywhere; }
+.tidy-switch { border-top: 0; padding: 4px 0; }
+.tidy-switch .switch-text { display: grid; gap: 2px; }
+
+.tidy-footer { position: sticky; bottom: 0; display: grid; gap: 8px; padding: 12px 0 16px; background: var(--paper); border-top: 1px solid var(--rule); z-index: 2; }
+.tidy-price { margin: 0; font-weight: 600; }
+
+.tidy-ba { display: grid; gap: 2px; }
+.tidy-ba-label { font-size: 12px; color: var(--muted); }
+.tidy-ba-label.on { color: var(--accent); }
+.tidy-title { font-size: 16px; }
+
+.tidy-pick { display: flex; align-items: center; gap: 10px; min-height: 56px; cursor: pointer; }
+.tidy-pick .tile { width: 44px; height: 44px; flex: none; }
+.tidy-pick-text { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tidy-keep { color: var(--accent); font-weight: 600; }
+
+.tidy-part-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-2); }
+.tidy-part-open { flex: 1; display: flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 4px 0; }
+.tidy-caret { color: var(--accent); width: 16px; }
+
+.tidy-spinner { width: 28px; height: 28px; border: 3px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: tidy-spin 1s linear infinite; }
+@keyframes tidy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tidy-spinner { animation-duration: 4s; } }
+
+.tidy-consent p { margin: 0 0 10px; }
+.tidy-up-link { white-space: nowrap; }
+
+@media (max-width: 600px) {
+  .tidy-option { padding: 12px 14px; }
+  .tidy-footer { padding-bottom: 12px; }
+}
+.tidy-card .tidy-tick { border-top: 0; min-height: 36px; }

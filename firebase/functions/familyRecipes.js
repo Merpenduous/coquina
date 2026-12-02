@@ -4,8 +4,9 @@
 //
 //   families/{fid}/familyBox/{id}        one family recipe: {fields, fp, addedBy, addedByName, addedAt, updatedAt,
 //                                        photoPath?}. Server only: no client reads or writes it.
-//   families/{fid}/familyBoxIndex/{n}    the titles, ≤ INDEX_PART entries a doc: {part, entries: [{i, t, tg?, c?, e?, p?, m?, s?,
-//                                        ph?, by}], at}. Members read it (firestore.rules); only the server writes it.
+//   families/{fid}/familyBoxIndex/{b..}  the titles, in buckets by id prefix (lib/boxIndex.js, v 4): {bucket, entries: [{i, t,
+//                                        tg?, c?, e?, p?, m?, s?, ph?, by}], at, v}. Members read it (firestore.rules);
+//                                        only the server writes it. An edit rewrites only the bucket its id is in.
 //   families/{fid}/familyBox/{id}/{hash}.jpg in Storage: the recipe's photo, copied here from the adder's own backed-up
 //                                        photo (server side, nothing uploads from the phone). Nobody reads it directly.
 //
@@ -19,6 +20,11 @@
 //   removeFromFamilyBox({familyId?, ids})                          the member who added it, or the family's owner
 //   familyBoxRecipe({familyId?, id, photo?})                       any member -> {recipe, addedBy, addedByName, photo?,
 //        tidy?}   tidy (2026-12-02): the recipe's Tidy up flags, so a copy into My box or another box carries them
+//   familyBoxRecipe({familyId?, id, photo?, pending: true})        one recipe (or change) waiting for the owner: the
+//        owner may read any, a member only their own (pendingReadable) -> {pending: true, recipe, edit, submittedBy,
+//        submittedByName, submittedAt, photo?, tidy?}. Todd (2026-12-02): the owner opens a waiting recipe from its
+//        faded tile in the box and accepts or rejects it there. An older server answers without `pending`, so the app
+//        can tell.
 //
 // A copy is the recipe as it stands (Todd, 2026-12-02: "pulls into or from your own box should pull flags and
 // everything as-is (keep original, keep changes)"): every recipe field (simplifiedSteps beside the original steps
@@ -59,6 +65,7 @@ const crypto = require('node:crypto');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { getFirestore } = require('firebase-admin/firestore');
 const { REGION, AI_ENFORCE_APP_CHECK, WEB_ORIGINS } = require('./config');
+const boxIndex = require('./lib/boxIndex');
 
 const BOX = 'familyBox';
 const INDEX = 'familyBoxIndex';
@@ -66,10 +73,9 @@ const PENDING = 'familyBoxPending';
 const DECIDE_MAX = 150;
 const MAX_ADD = 40;
 const MAX_FIELDS_BYTES = 80 * 1024;
-const INDEX_PART = 300; // was 800: entries now carry up to 60 ingredient names, and a Firestore doc is 1 MiB at most
 // Todd (2026-12-01): Lifestyle found nothing in the family box; diet tags (Organize adds them last) fell past the old 8-tag cut.
 const MAX_TAGS = 24;
-const INDEX_VERSION = 3; // 3: entries also carry courses (c) and ease (e)
+const INDEX_VERSION = 4; // 3: entries also carry courses (c) and ease (e); 4: stable buckets by id prefix (lib/boxIndex.js)
 const MAX_NAMES = 60; // was 20: Have everything and the Ingredient chip need every ingredient
 const PHOTO_REF = /^users\/([A-Za-z0-9_-]{1,128})\/recipes\/([A-Za-z0-9_-]{1,128})\/([0-9a-f]{32})\.jpg$/;
 const MAX_PHOTO_BYTES = 512 * 1024;
@@ -190,14 +196,6 @@ function entryOf(id, fields, by, hasPhoto, addedAt) {
   return e;
 }
 
-/** Pure: entries -> index parts, in id order. */
-function chunk(entries) {
-  const sorted = [...entries].sort((a, b) => (a.i < b.i ? -1 : a.i > b.i ? 1 : 0));
-  const parts = [];
-  for (let k = 0; k < sorted.length; k += INDEX_PART) parts.push(sorted.slice(k, k + INDEX_PART));
-  return parts;
-}
-
 /** Pure: may [uid] remove a family recipe added by [addedBy] from [family]? */
 function decideRemove({ family, uid, addedBy, ownerUid }) {
   const members = family && Array.isArray(family.memberUids) ? family.memberUids : [];
@@ -224,28 +222,20 @@ async function familyOf(request) {
   return { uid, fid, family, ref: snap.ref };
 }
 
-/** Rewrites the index in [tx] after [change] (entries map: id -> entry | null to drop). An index written before
- * INDEX_VERSION is rebuilt from the box itself, so older entries gain ingredient names and the added time. */
+/** Rewrites the index in [tx] after [change] (entries map: id -> entry | null to drop): only the buckets the changed
+ * ids are in (lib/boxIndex.js). An old numbered index is converted on its first write; one older than v 3 is rebuilt
+ * from the box itself (tools/backfill-family-index.js converts every box ahead of time instead). */
 async function rewriteIndex(tx, famRef, change) {
-  const snap = await tx.get(famRef.collection(INDEX));
-  const all = new Map();
-  if (snap.docs.some((d) => d.get('v') !== INDEX_VERSION)) {
+  const rebuild = async () => {
+    const all = new Map();
     const box = await tx.get(famRef.collection(BOX));
     for (const d of box.docs) {
       const f = d.get('fields');
       if (f && typeof f.title === 'string') all.set(d.id, entryOf(d.id, f, d.get('addedBy') || null, !!d.get('photoPath'), d.get('addedAt')));
     }
-  } else {
-    for (const d of snap.docs) for (const e of d.get('entries') || []) if (e && e.i) all.set(e.i, e);
-  }
-  for (const [id, e] of change) {
-    if (e === null) all.delete(id);
-    else all.set(id, e);
-  }
-  const parts = chunk([...all.values()]);
-  const at = Date.now();
-  parts.forEach((entries, part) => tx.set(famRef.collection(INDEX).doc(String(part)), { part, entries, at, v: INDEX_VERSION }));
-  for (const d of snap.docs) if (Number(d.id) >= parts.length) tx.delete(d.ref);
+    return all;
+  };
+  return boxIndex.rewriteBuckets(tx, famRef.collection(INDEX), change, { version: INDEX_VERSION, rebuild });
 }
 
 /** Pure: a recipe's {familyId, id} source box, or null when it doesn't look like one. */
@@ -437,10 +427,65 @@ const removeFromFamilyBox = onCall(callOpts, async (request) => {
   return { removed: ids.length };
 });
 
+/** Pure: may [uid] read a recipe waiting for approval that [submittedBy] sent? The owner reads every one (to decide),
+ *  a member only their own (the same people familyBoxPending lists it to). */
+function pendingReadable({ uid, ownerUid, submittedBy }) {
+  return typeof uid === 'string' && uid !== '' && (uid === ownerUid || uid === submittedBy);
+}
+
+/** Pure: the reply for one waiting recipe (familyBoxRecipe with pending: true). */
+function pendingReply(data) {
+  const d = data || {};
+  return {
+    pending: true, recipe: d.fields || null, edit: d.edit === true, submittedBy: d.submittedBy || null,
+    submittedByName: d.submittedByName || 'Member', submittedAt: Number.isFinite(d.submittedAt) ? d.submittedAt : 0,
+    // The same names the box copy has, so a reader that only knows those still works.
+    addedBy: d.submittedBy || null, addedByName: d.submittedByName || 'Member',
+    // Its Tidy up flags, as the box copy has them (2026-12-02: copies carry everything as-is).
+    ...(cleanTidy(d.tidy) ? { tidy: cleanTidy(d.tidy) } : {}),
+  };
+}
+
+/** Pure: the numbers a waiting recipe's tile shows (minutes, servings), as its index entry would carry them. */
+function pendingTileOf(fields) {
+  const f = fields || {};
+  const e = typeof f.title === 'string' ? entryOf('x', f, null, false, null) : {};
+  const out = {};
+  if (e.m) out.m = e.m;
+  if (e.s) out.s = e.s;
+  return out;
+}
+
+async function photoBase64(path) {
+  if (typeof path !== 'string' || !path) return null;
+  try {
+    const { getStorage } = require('firebase-admin/storage');
+    const [bytes] = await getStorage().bucket().file(path).download();
+    if (bytes.length > 0 && bytes.length <= MAX_PHOTO_BYTES) return bytes.toString('base64');
+  } catch (e) {
+    console.warn('family box photo not sent', e && e.code);
+  }
+  return null;
+}
+
 const familyBoxRecipe = onCall(callOpts, async (request) => {
-  const { ref: famRef } = await familyOf(request);
+  const { uid, family, ref: famRef } = await familyOf(request);
   const id = (request.data || {}).id;
   if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id)) throw new HttpsError('invalid-argument', 'Say which recipe.');
+  if ((request.data || {}).pending === true) {
+    const p = await famRef.collection(PENDING).doc(id).get();
+    const { familyOwner } = require('./families');
+    // Someone else's waiting recipe reads as gone to a member, the same as one already decided.
+    if (!p.exists || !pendingReadable({ uid, ownerUid: familyOwner(family), submittedBy: p.get('submittedBy') })) {
+      throw new HttpsError('not-found', "That recipe isn't waiting for approval any more.");
+    }
+    const out = pendingReply(p.data());
+    if ((request.data || {}).photo === true) {
+      const b = await photoBase64(p.get('photoPath'));
+      if (b) out.photo = b;
+    }
+    return out;
+  }
   const snap = await famRef.collection(BOX).doc(id).get();
   if (!snap.exists) throw new HttpsError('not-found', "That recipe isn't in the family box any more.");
   // Its Tidy up flags too (2026-12-02), so a copy carries them (Todd: "pull flags and everything as-is").
@@ -515,10 +560,12 @@ const familyBoxPending = onCall(callOpts, async (request) => {
   const { familyOwner } = require('./families');
   const isOwner = familyOwner(family) === uid;
   const q = isOwner ? famRef.collection(PENDING) : famRef.collection(PENDING).where('submittedBy', '==', uid);
-  const snap = await q.select('fields.title', 'submittedBy', 'submittedByName', 'submittedAt', 'move', 'photoPath', 'edit').get();
+  const snap = await q.select('fields.title', 'fields.totalMinutes', 'fields.prepMinutes', 'fields.cookMinutes', 'fields.servings', 'submittedBy', 'submittedByName', 'submittedAt', 'move', 'photoPath', 'edit').get();
+  // m, s (2026-12-02): minutes and servings for the waiting recipe's tile in the box, as an index entry has them.
   const rows = snap.docs.map((d) => ({
     id: d.id, title: String(d.get('fields.title') || ''), submittedBy: d.get('submittedBy'), submittedByName: d.get('submittedByName') || 'Member',
     submittedAt: d.get('submittedAt') || 0, move: d.get('move') === true, ph: !!d.get('photoPath'), edit: d.get('edit') === true,
+    ...pendingTileOf(d.get('fields')),
   }));
   return { owner: isOwner, pending: visiblePending(rows, uid, isOwner).sort((a, b) => a.submittedAt - b.submittedAt) };
 });
@@ -682,13 +729,42 @@ const familyBoxExport = onCall(callOpts, async (request) => {
 });
 
 /** The last member left: the family box and its photos go with the family. */
+/**
+ * Account deletion (2026-12-02): the recipes [uid] sent to the family box that still wait for the owner go, with their
+ * name on them (submittedByName) and the photo copied for them (unless the box itself uses that photo). Returns how
+ * many. The box recipes they added stay: they are the family's now.
+ */
+async function deletePendingOf(fid, uid) {
+  const famRef = db().collection('families').doc(fid);
+  const snap = await famRef.collection(PENDING).where('submittedBy', '==', uid).get();
+  if (snap.empty) return 0;
+  const drop = [];
+  for (const p of snap.docs) {
+    const ph = p.get('photoPath');
+    if (ph) {
+      const b = await famRef.collection(BOX).doc(p.id).get();
+      if (!(b.exists && b.get('photoPath') === ph)) drop.push(ph);
+    }
+  }
+  for (let i = 0; i < snap.docs.length; i += 400) {
+    const batch = db().batch();
+    snap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+  if (drop.length) {
+    const { getStorage } = require('firebase-admin/storage');
+    await Promise.all(drop.map((ph) => getStorage().bucket().file(ph).delete().catch(() => {})));
+  }
+  return snap.size;
+}
+
 async function deleteFamilyBoxPhotos(fid) {
   const { getStorage } = require('firebase-admin/storage');
   await getStorage().bucket().deleteFiles({ prefix: `families/${fid}/${BOX}/` }).catch(() => {});
 }
 
 module.exports = {
-  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, mergeTidy, boxRecipeOut, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos,
-  visiblePending, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
-  fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, chunk, decideRemove, MAX_NAMES, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD, INDEX_PART,
+  addToFamilyBox, removeFromFamilyBox, updateFamilyBoxRecipe, markFamilyBoxTidy, cleanTidy, mergeTidy, boxRecipeOut, tidyMarksOf, TIDY_MAX, TIDY_TOOLS, familyBoxRecipe, familyBoxPhotos, familyBoxExport, familyBoxPending, decideFamilyBoxPending, deleteFamilyBoxPhotos, deletePendingOf,
+  visiblePending, pendingReadable, pendingReply, pendingTileOf, photoIdsOf, webPhotoOf, PHOTOS_MAX, PENDING, DECIDE_MAX, decideEdit, INDEX_VERSION,
+  fingerprintOf, idOf, cleanFields, fromBoxOf, jpegBytes, entryOf, decideRemove, MAX_NAMES, MAX_TAGS, ingredientName, cleanUrl, BOX, INDEX, MAX_ADD,
 };

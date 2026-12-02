@@ -2,15 +2,21 @@
 // Import a file): grouping and search, the herb and spice starter, and WhatCanIMake for the recipe box's "Have
 // everything" filter (the Pantry page's own "You can make" panel went, Todd 2026-12-01). Loaded as its own chunk the
 // first time the Pantry page opens.
-import { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, proposedCategoryMoves, FixCategoriesWords } from '@coquina/core-src/pantry/pantryScreen';
 import { SpiceStarter, rackExtras } from '@coquina/core-src/pantry/logic';
 import { WhatCanIMake } from '@coquina/core-src/pantry/whatCanIMake';
 import { pantryItem, topFraction, levelOfFraction } from '@coquina/core-src/model/models';
 import { PantryPackage } from '@coquina/core-src/pantry/package';
+// Clean up pantry (Todd 2026-12-02: "can you clean up my pantry and split out brand into the field"): the app's plan,
+// preview words and writes, so the website splits names, moves shelves and merges exactly as the phone does. The brand
+// list is the app's (brand.ts KNOWN_BRANDS). It replaced Fix categories, as in the app.
+import { planPantryCleanUp, pantryCleanUpWrites, pantryCleanUpCount, pantryCleanUpEditKey, pantryCleanUpMergeKey, PantryCleanUpWords } from '@coquina/core-src/pantry/pantryCleanUp';
+import { pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS } from '@coquina/core-src/pantry/pantryScreen';
 import { reconcileContainers, textField } from './pantry_containers.js';
 
 export * from './pantry_containers.js';
-export { PantryPackage, pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, proposedCategoryMoves, FixCategoriesWords, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
+export * from './pantry_cleanup.js';
+export { PantryPackage, pantryView, PANTRY_CATEGORY_LABELS, PANTRY_LEVEL_LABELS, SpiceStarter, rackExtras, WhatCanIMake, topFraction, levelOfFraction };
+export { planPantryCleanUp, pantryCleanUpWrites, pantryCleanUpCount, pantryCleanUpEditKey, pantryCleanUpMergeKey, PantryCleanUpWords };
 
 // The five-bar gauge, the same as the app's (coquina-app models.ts pantryBars / barsFraction and pantryScreen.ts
 // PANTRY_AMOUNTS). Written out here because coquina-core.ref predates them; use the core's once the ref moves past.

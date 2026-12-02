@@ -1,7 +1,8 @@
 # Coquina CI and deploys
 
 The server (Firebase functions and rules, hosting, the coquina.classical.coffee web app) deploys from GitHub (repo
-`Merpenduous/coquina`), with Todd's PC as the fallback runner when the free GitHub Actions minutes run out.
+`Merpenduous/coquina`). **The repo is public** (see "Public repo" below): every job runs on GitHub-hosted
+`ubuntu-latest`, never on a self-hosted runner.
 
 > **The Flutter app was retired on 2026-11-30.** The React Native app (`Merpenduous/coquina-app`) replaced it on the
 > same store listings. The app code, `android.yml` and `codemagic.yaml` were removed from `main`; the last version is
@@ -16,6 +17,7 @@ The server (Firebase functions and rules, hosting, the coquina.classical.coffee 
 
 | Trigger | Workflow | What it does | Gate |
 |---|---|---|---|
+| Every push, every pull request | `workflow-guard.yml` | Runners, action pins and triggers are safe for a public repo (`tools/check-workflows.mjs`) | none, deploys nothing |
 | Every push, every pull request | `ci.yml` | Functions unit tests; Firestore rules + callables against the emulators; web tests + build | none, deploys nothing |
 | Push to `main` that changes `firebase/`, `hosting/` or `web/` | `deploy.yml` | CI, then **backup** (live Firestore rules + live functions list, kept 90 days as a run artifact), then deploys what changed since the last successful deploy: **functions + Firestore rules**, **hosting**, the **Cloudflare web app** (then checks the site answers 200) | none; jobs run in Environment **production** (main only). Run workflow by hand still deploys everything |
 
@@ -40,25 +42,39 @@ Nothing here ever releases to Play closed/open testing or production, or submits
 | **ci.yml total** | **~6-8** (jobs run in parallel; minutes are billed per job) |
 | deploy.yml (CI again + Firebase + web), on a server/web push | ~12-15 |
 
-So a push to `main` costs about 8 minutes (ci.yml), plus ~15 when it changes the server or web, out of 2,000 free minutes a month (private repo, Free plan). When that runs low, flip RUNNER (below).
+Standard GitHub-hosted runners are free and unmetered for public repos, so there is no minutes budget to watch.
 
-## Switching to the PC: the RUNNER variable
+## Public repo
 
-Every job uses `runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}`.
+The repo is public, so anyone can fork it and open a pull request, and `ci.yml` runs on pull requests. What keeps
+that safe:
 
-- GitHub > repo > Settings > Secrets and variables > Actions > **Variables** > `RUNNER`:
-  - unset or `ubuntu-latest`: GitHub's machines (uses minutes)
-  - `self-hosted`: Todd's PC (free; the PC must be on and the runner running)
+- **Fork PRs never get secrets or the production environment.** GitHub gives a `pull_request` run from a fork a
+  read-only token and no repository or environment secrets. `ci.yml` uses none, and only `deploy.yml` (push to `main`
+  or a hand run, never `pull_request` or `pull_request_target`) touches the `production` environment, whose
+  deployment branch rule is `main` only. Google access goes through Workload Identity Federation bound to the subject
+  `repo:Merpenduous/coquina:environment:production`, so a fork's token cannot impersonate the deployer.
+- **GitHub-hosted runners only.** Every job is `runs-on: ubuntu-latest`. A self-hosted runner on a public repo would
+  run code from any fork PR on that machine, so there is no runner switch and there must be no self-hosted runner.
+- **Third-party actions are pinned to full commit SHAs** (with the version in a comment), so a moved tag cannot
+  change what runs with the deploy credentials. To update one, look up the new tag's commit
+  (`git ls-remote https://github.com/<owner>/<repo>.git 'refs/tags/<tag>*'`, use the `^{}` line for an annotated tag)
+  and replace both the SHA and the comment.
+- **No `pull_request_target`, no `workflow_run` deploys, no secrets in `ci.yml`.** Keep it that way.
+- **`workflow-guard.yml`** (`node tools/check-workflows.mjs`) fails any push or PR whose workflows break the three
+  rules above (a non-hosted or variable runner, an unpinned action, `pull_request_target`). It is separate from
+  `ci.yml`, so it never blocks a deploy; it is a required check on `main` instead.
 
-### Register the PC as a self-hosted runner (once)
-1. GitHub > repo > Settings > Actions > Runners > **New self-hosted runner** > Windows x64. Follow the shown commands
-   in PowerShell in a folder outside the repo, e.g. `D:\actions-runner` (the token on that page is one-time; do not
-   paste it anywhere else).
-2. When asked, keep the default labels (`self-hosted, Windows, X64`); install it as a service so it starts with Windows.
-3. The PC already has Node 22, Java and the Firebase CLI. Workflows still run `setup-*` steps, which
-   reuse what is installed.
-4. Set the `RUNNER` variable to `self-hosted`. Set it back to `ubuntu-latest` when minutes reset.
-5. Note: a self-hosted runner on a private repo runs only this repo's workflows; never enable it for public forks.
+Settings Todd keeps on (GitHub > repo > Settings), none of which live in the repo:
+
+| Where | Setting |
+|---|---|
+| Advanced Security (Code security) | **Secret scanning** and **Push protection** on; **Dependabot alerts** and **Dependabot security updates** on |
+| Actions > General | Fork pull request workflows from outside collaborators: **Require approval for all external contributors** (or at least first-time contributors). Workflow permissions: **Read repository contents** (the default token is read-only; jobs ask for more themselves) |
+| Rules > Rulesets | A branch ruleset on `main` (the default branch): **block force pushes**, **restrict deletions**, **require a pull request** before merging, and **require status checks**: `Functions unit tests`, `Rules + callables (emulators)`, `Web build + tests`, `Workflow guard`. Bypass list: Todd only |
+| Environments > `production` | Deployment branches and tags: **Selected branches: `main`** only. `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are **environment secrets** here, not repository secrets |
+| Actions > Runners | **No self-hosted runners**. No `RUNNER` variable |
+| Secrets and variables > Actions | Only what is listed below. No leftover Flutter-era secrets |
 
 ## Secrets and variables (exact names)
 
@@ -66,27 +82,54 @@ Repository **variables** (Settings > Secrets and variables > Actions > Variables
 
 | Name | Value |
 |---|---|
-| `RUNNER` | `ubuntu-latest` (or `self-hosted`) |
 | `GCP_WIF_PROVIDER` | `projects/235618445593/locations/global/workloadIdentityPools/github/providers/coquina` |
 
-Repository **secrets**:
+**Environment secrets** (Settings > Environments > `production`; not repository secrets, so only the deploy jobs,
+which run in that environment on `main`, can read them):
 
 | Name | What |
 |---|---|
 | `CLOUDFLARE_API_TOKEN` | a token with Workers Scripts:Edit on the classical.coffee account (and Zone read for the custom domain) |
 | `CLOUDFLARE_ACCOUNT_ID` | `9666e7803710600332e9d5631c88b84e` (also in web/wrangler.toml) |
 
-**Environment** `production` (Settings > Environments): deployment branches: `main` only. Required reviewers needs
-GitHub Pro for a private repo and is deliberately NOT used: deploys are full auto (2026-11-29).
-The deploy jobs read the same repository variables and secrets.
+**Environment** `production` (Settings > Environments): deployment branches: `main` only. Required reviewers is
+deliberately NOT used: deploys are full auto (2026-11-29).
+There are no repository secrets. The deploy jobs read the repository variable `GCP_WIF_PROVIDER` and the environment
+secrets above.
 
 Google side (Workload Identity Federation, no JSON keys):
 - Pool `github`, provider `coquina` in project number 235618445593 (recipe-14bb2), issuer
-  `https://token.actions.githubusercontent.com`, attribute condition limiting to `repository == 'Merpenduous/coquina'`.
+  `https://token.actions.githubusercontent.com`. Attribute condition: the repo's and owner's numeric IDs (repository
+  `1471840821`, owner `267494332`), not the names, so a deleted and re-created repo or account with the same name
+  cannot mint tokens. The condition lives in GCP, not in this repo; to set it (Todd runs this, from a gcloud login
+  with IAM admin on recipe-14bb2):
+
+  ```sh
+  # 1. See what is there now (keep a copy of the output).
+  gcloud iam workload-identity-pools providers describe coquina \
+    --project=recipe-14bb2 --location=global --workload-identity-pool=github \
+    --format="yaml(attributeCondition,attributeMapping)"
+
+  # 2. Restrict the provider to this repo and owner by ID. Only the condition changes; the mapping is left as is.
+  gcloud iam workload-identity-pools providers update-oidc coquina \
+    --project=recipe-14bb2 --location=global --workload-identity-pool=github \
+    --attribute-condition="assertion.repository_id == '1471840821' && assertion.repository_owner_id == '267494332'"
+  ```
+
+  Then merge any server change (or run `deploy` by hand) and check the Firebase job gets past "auth". To undo, run
+  step 2 again with the old condition from step 1. IDs from `gh api repos/Merpenduous/coquina --jq '.id, .owner.id'`.
 - `coquina-deployer`: Workload Identity User for principal subject
   `repo:Merpenduous/coquina:environment:production` (so only production-environment jobs can deploy).
 - `coquina-play-upload`: was the Flutter app's Play upload (subject `repo:Merpenduous/coquina:ref:refs/heads/main`).
-  Unused here since 2026-11-30; to be removed once the React Native app's Play uploads are confirmed to use their own key.
+  Unused here since 2026-11-30. Remove this repo's binding once the React Native app's Play uploads are confirmed to use
+  their own key (Todd runs it; check the exact member first with `get-iam-policy`):
+
+  ```sh
+  gcloud iam service-accounts get-iam-policy coquina-play-upload@recipe-14bb2.iam.gserviceaccount.com --project=recipe-14bb2
+  gcloud iam service-accounts remove-iam-policy-binding coquina-play-upload@recipe-14bb2.iam.gserviceaccount.com \
+    --project=recipe-14bb2 --role=roles/iam.workloadIdentityUser \
+    --member="principal://iam.googleapis.com/projects/235618445593/locations/global/workloadIdentityPools/github/subject/repo:Merpenduous/coquina:ref:refs/heads/main"
+  ```
 
 ## Rollback
 - Functions or rules: revert the commit on `main` (the deploy runs again by itself), or restore the rules from the

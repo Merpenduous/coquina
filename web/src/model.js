@@ -6,6 +6,8 @@
 // every field of the model, defaults included (SyncMappers.*Fields, encodeDefaults = true, without "id").
 // The shapes below follow lib/domain/model/models.dart; keep them in step with it.
 
+import { stampAfter } from './sync_clock.js';
+
 export const TS = '_ts';
 export const DELETED = 'isDeleted';
 
@@ -71,8 +73,9 @@ export function isLive(data) {
 
 /**
  * The write for a set of field changes on a document whose server copy is [remote] (null = no document yet).
- * Each changed field is stamped max(now, its server stamp + 1), so what the person just did on the web is the newest
- * write of that field even when a phone's clock runs ahead; the app's per-field merge then keeps it everywhere.
+ * Each changed field is stamped max(now, its server stamp + 1) (sync_clock.js stampAfter, the app's rule too), so what
+ * the person just did on the web is the newest write of that field even when a phone's clock runs ahead; the app's
+ * per-field merge then keeps it everywhere. now is the sync clock's tick (server-corrected, never repeats).
  * Returns null when nothing would change. The result is for `set(ref, result, {merge: true})`, which merges `_ts`
  * key by key exactly as the phone's push does.
  */
@@ -84,7 +87,7 @@ export function stampedWrite(remote, fields, now) {
     if (k === TS || k === 'id') continue;
     if (remote && k in remote && sameValue(remote[k], v)) continue;
     write[k] = v;
-    ts[k] = Math.max(now, Number(rts[k] ?? 0) + 1);
+    ts[k] = stampAfter(now, Number(rts[k] ?? 0));
   }
   // A deleted document that gets an edit is revived by the app's merge (FieldMerge._revive); say so explicitly.
   if (remote && !isLive(remote) && !(DELETED in write) && Object.keys(write).length) {
@@ -108,99 +111,8 @@ export function newPlanFields({ epochDay, kind = 'RECIPE', title, recipeId = nul
   return { epochDay, kind, title: String(title), recipeId, servings, note, makesExtra, course, [DELETED]: false };
 }
 
-const UNIT_WORDS = new Set(['cup', 'cups', 'tbsp', 'tsp', 'lb', 'lbs', 'oz', 'can', 'cans', 'bag', 'bags', 'box', 'boxes',
-  'bunch', 'bunches', 'jar', 'jars', 'pack', 'packs', 'dozen', 'gallon', 'gallons', 'quart', 'quarts', 'loaf', 'loaves']);
-
-/** "2 lemons" -> {amount 2, name lemons}; "1/2 lb ham" -> {amount 0.5, unitText lb, name ham}; else just the name. */
-export function parseQuantity(text) {
-  const s = String(text).trim().replace(/\s+/g, ' ');
-  const m = /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s+(.+)$/.exec(s);
-  if (!m) return { amount: null, unitText: null, name: s };
-  const q = m[1];
-  let min;
-  if (q.includes(' ')) { const [w, f] = q.split(' '); const [a, b] = f.split('/'); min = +w + a / b; }
-  else if (q.includes('/')) { const [a, b] = q.split('/'); min = a / b; }
-  else min = +q;
-  if (!Number.isFinite(min) || min <= 0) return { amount: null, unitText: null, name: s };
-  let rest = m[2];
-  let unitText = null;
-  const first = rest.split(' ')[0].toLowerCase().replace(/\.$/, '');
-  if (UNIT_WORDS.has(first) && rest.includes(' ')) {
-    unitText = first;
-    rest = rest.slice(rest.indexOf(' ') + 1);
-  }
-  return { amount: { min: Math.round(min * 1000) / 1000, max: null }, unitText, name: rest };
-}
-
-const AISLE_WORDS = [
-  ['PRODUCE', 'apple avocado banana basil berry broccoli cabbage carrot celery cilantro cucumber garlic ginger grape herb kale lemon lettuce lime mushroom onion orange parsley pepper potato scallion shallot spinach squash tomato zucchini fruit vegetable'],
-  ['BAKERY', 'bagel baguette bread bun croissant loaf pita roll tortilla'],
-  ['MEAT_SEAFOOD', 'bacon beef chicken fish ham lamb pork salmon sausage shrimp steak thigh breast tuna turkey'],
-  ['DAIRY_EGGS', 'butter cheese cream egg milk yogurt parmesan cheddar mozzarella'],
-  ['BAKING', 'baking flour sugar yeast vanilla cocoa chocolate'],
-  ['SPICES', 'cinnamon cumin oregano paprika salt spice thyme nutmeg'],
-  ['CANNED_JARRED', 'bean broth canned chickpea stock soup'],
-  ['PASTA_GRAINS', 'pasta rice noodle oat quinoa spaghetti couscous cereal'],
-  ['CONDIMENTS', 'oil vinegar ketchup mustard mayonnaise mayo honey soy sauce tahini salsa'],
-  ['SNACKS', 'chip cracker pretzel popcorn nut'],
-  ['FROZEN', 'frozen ice'],
-  ['BEVERAGES', 'coffee juice soda tea water wine beer'],
-].map(([a, w]) => [a, new Set(w.split(' '))]);
-
-/** A rough aisle for a hand-typed item, from its key words; OTHER when nothing fits. */
-export function guessAisle(key) {
-  const words = String(key).split(' ').map(singular);
-  for (const [aisle, set] of AISLE_WORDS) if (words.some((w) => set.has(w))) return aisle;
-  return 'OTHER';
-}
-
-/** Every field of a new hand-added grocery item (GroceryItem.toJson(encodeDefaults: true) + sortOrder). */
-export function newGroceryFields({ name: typed, sortOrder, store = null, category, brand = null }) {
-  const { amount, unitText, name } = parseQuantity(typed);
-  category = category || guessAisle(groceryKey(name));
-  const shown = displayName(name);
-  const f = {
-    key: groceryKey(name), name: shown, amount, unit: null, unitText, category,
-    fromRecipes: [], checked: false, manual: true, pantryNote: null, sources: [], sortOrder: Math.trunc(sortOrder),
-    [DELETED]: false,
-  };
-  // `store` is written only when set (models.dart: `if (store != null) 'store': store`).
-  if (store) f.store = store;
-  // `brand` (2026-12-01) likewise: written only when set (the phone's groceryItemToJson).
-  if (brand && String(brand).trim()) f.brand = String(brand).trim();
-  return f;
-}
-
-const LEADING = new Set(['large', 'medium', 'small', 'ripe', 'extra-large', 'jumbo', 'fresh', 'chopped', 'minced',
-  'diced', 'sliced']);
-
-/** The app's _displayName: drop leading descriptors, collapse spaces, capitalise the first letter. */
-export function displayName(name) {
-  const words = String(name).trim().replace(/\s+/g, ' ').split(' ');
-  while (words.length > 1 && LEADING.has(words[0].toLowerCase())) words.shift();
-  const s = words.join(' ');
-  return s ? s[0].toUpperCase() + s.slice(1) : s;
-}
-
-const DESCRIPTORS = new Set([...LEADING, 'organic', 'whole', 'boneless', 'skinless', 'of', 'the', 'a', 'an',
-  'cup', 'cups', 'tbsp', 'tsp', 'lb', 'lbs', 'oz', 'pound', 'pounds', 'ounce', 'ounces']);
-
-/** A simplified GroceryLogic.keyOf: lower case, no parentheses, before a comma, descriptors out, singular words. */
-export function groceryKey(name) {
-  let s = String(name).toLowerCase().replace(/\([^)]*\)/g, ' ');
-  s = s.split(',')[0];
-  const key = s.split(/\s+/).map((w) => w.replace(/^-+|-+$/g, '')).filter((w) => w && !DESCRIPTORS.has(w))
-    .map(singular).join(' ');
-  return key || String(name).toLowerCase().trim();
-}
-
-export function singular(w) {
-  if (w.length <= 3 || w.endsWith('ss') || w.endsWith('us')) return w;
-  if (w.endsWith('ies')) return w.slice(0, -3) + 'y';
-  if (/(ches|shes|xes|oes)$/.test(w)) return w.slice(0, -2);
-  if (w.endsWith('s')) return w.slice(0, -1);
-  return w;
-}
+// The grocery list's own logic (the merge key, the aisle, reading "2 lb chicken", a new line's fields) is the app's,
+// in src/grocery_core.js (coquina-app packages/core through coquina-core.ref).
 
 /** The slot a plan entry shows in: its own course, else the recipe's first course, else dinner (PlanCourses.slotOf). */
 export function slotOf(entry, recipe) {

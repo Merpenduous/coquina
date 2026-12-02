@@ -7,19 +7,26 @@
 import { h, toast } from '../dom.js';
 import { state, uid, space, inFamilySpace, familySpaceId, hiddenFeatures } from '../store.js';
 import { photoUrlOf, pushFields, createDoc, shareRecipe } from '../firebase.js';
-import { recipeSnapshot, newWishFields } from '../model.js';
+import { familyWish, wishWaiting } from '../rate_writes.js';
 import { planRecipeDialog } from './plan.js';
+
+/** The family's Sounds good on [r] (a snapshot so anyone can plan it, then the wish), as the app's FamilyService.wish.
+ *  False when the person already has one waiting for it; throws when it didn't reach. Also Rate's thumbs up. */
+export async function sendSoundsGood(r) {
+  const me = uid();
+  if (wishWaiting(state.wishes.values(), r.id, me)) return false;
+  const name = state.family?.members?.[me]?.name || state.user?.displayName?.split(' ')[0] || 'Someone';
+  const w = familyWish({ recipe: r, me, name, now: Date.now(), photoUrl: await photoUrlOf(r).catch(() => null) });
+  await shareRecipe(familySpaceId(), w.recipeId, w.snapshot, me);
+  await createDoc(space(), 'mealWishes', w.wish);
+  return true;
+}
 
 /** Family: wish for this recipe (it shows in everyone's Meal wishes, with a snapshot so anyone can plan it). */
 export async function soundsGood(r) {
-  const already = [...state.wishes.values()].some((w) => w.recipeId === r.id && w.wishedBy === uid() && w.plannedFor == null);
-  if (already) { toast("Already on the family's meal wishes."); return; }
   try {
-    const snapshot = recipeSnapshot(r, await photoUrlOf(r).catch(() => null));
-    const me = state.family?.members?.[uid()]?.name || state.user?.displayName?.split(' ')[0] || 'Someone';
-    await shareRecipe(familySpaceId(), r.id, snapshot, uid());
-    await createDoc(space(), 'mealWishes', newWishFields({ recipeId: r.id, title: r.title, uid: uid(), name: me, now: Date.now() }));
-    toast(`Added ${r.title} to the family's meal wishes`);
+    if (await sendSoundsGood(r)) toast(`Added ${r.title} to the family's meal wishes`);
+    else toast("Already on the family's meal wishes.");
   } catch {
     toast("Couldn't add the wish. Check your connection.");
   }
@@ -61,13 +68,18 @@ function closeMenu(refocus = true) {
  * and rose again on the way off, and the photos flickered (Todd, 2026-11-30: "pictures seem to strobe").
  */
 export function showRecipeMenu(r, x, y, from = null, owner = null) {
+  showMenu(recipeActions(r), r.title || 'Recipe', x, y, from, owner);
+}
+
+/** The same menu with any [actions] ([label, icon, run]); the recipe page's More uses it. */
+export function showMenu(actions, label, x, y, from = null, owner = null) {
   closeMenu(false);
   owner?.classList.add('menu-open');
-  const items = recipeActions(r).map(([label, icon, run]) => h('button.ctx-item', {
+  const items = actions.map(([text, icon, run]) => h('button.ctx-item', {
     type: 'button', role: 'menuitem', tabindex: '-1',
     onclick: () => { closeMenu(); run(); },
-  }, h('span.ctx-icon', { 'aria-hidden': 'true' }, icon), label));
-  const el = h('div.ctx-menu', { role: 'menu', 'aria-label': r.title || 'Recipe' }, items);
+  }, h('span.ctx-icon', { 'aria-hidden': 'true' }, icon), text));
+  const el = h('div.ctx-menu', { role: 'menu', 'aria-label': label }, items);
   document.body.append(el);
   // Keep it on screen.
   const { width, height } = el.getBoundingClientRect();
