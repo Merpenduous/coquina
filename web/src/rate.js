@@ -120,18 +120,29 @@ export function dealRound(deck, random = Math.random) {
 
 export const RATE_LINE = 'Just for you. It won’t change the recipe.';
 
-/** What the chevron opens: the longer words, which differ in and out of a family. */
-export function rateMore(inFamily) {
-  return 'Thumbs up adds a recipe to your Sounds good list: ones you’d be interested in making sometime. It doesn’t plan it for this week, and it doesn’t change or rate the recipe. '
-    + (inFamily
-      ? 'Your family sees your Sounds good on the Plan tab. Thumbs down stays private. Plan my meals can include Sounds good recipes when you plan a week or month.'
-      : 'Nobody else sees your answers. Plan my meals can include Sounds good recipes when you plan a week or month.');
+/** Which kind of box Rate is rating (the app's RateBoxKind): 'own' | 'family' | 'friends' | 'group'. */
+export function rateBoxKind(box) {
+  return box.kind === 'own' ? 'own' : box.kind === 'group' ? 'group' : box.friends ? 'friends' : 'family';
+}
+
+/** What the chevron opens (the app's FoodCourtWords.more): what a thumbs up does and who sees it. Round 4 (Todd,
+ *  2026-12-02): it stays until you change your answer, and a friend group or a Cooking Class sees who said it. */
+export function rateMore(inFamily, kind = 'own', boxName = '') {
+  const head = 'Thumbs up adds a recipe to your Sounds good list: ones you’d be interested in making sometime. It doesn’t plan it for this week, and it doesn’t change or rate the recipe. It stays on your list until you change your answer. ';
+  const plan = 'Plan my meals can include Sounds good recipes when you plan a week or month.';
+  if (kind === 'friends' || kind === 'group') {
+    return `${head}Everyone in ${boxName} can see your Sounds good (the Sounds good filter on Recipes). Thumbs down stays private. ${plan}`;
+  }
+  return inFamily
+    ? `${head}Your family sees your Sounds good on the Plan tab and in the Sounds good filter. Thumbs down stays private. ${plan}`
+    : `${head}Nobody else sees your answers. ${plan}`;
 }
 
 export const NOTE = {
   failed: "That didn't work. Try again.",
   unsaved: "Your answer didn't save. Check your connection; it will try again.",
   family: "Your answer counted, but Sounds good didn't reach your family. Try it from the recipe page.",
+  group: (name) => `Your answer counted, but Sounds good didn't reach ${name}. Try again later.`,
 };
 
 // ------------------------------------------------------------------ the core's FoodCourt on Firestore
@@ -156,11 +167,13 @@ export function webFoodCourtRemote(watch, put) {
  * The screen's state, as FoodCourtScreen.tsx (#161) keeps it: the round's keys (dealt once the answers are in, so a
  * vote never reshuffles it), how many were answered this round, and the note under the buttons.
  * deps: {court (core FoodCourt), cards, boxName, inFamily(), wish(card) -> Promise (throws when it didn't reach),
- * onChange(), random}.
+ * kind ('own' | 'family' | 'friends' | 'group'), share(card) -> Promise (a friend group's or Cooking Class's Sounds
+ * good, throws when it didn't reach), onChange(), random}. A thumbs up on a friend group's card is only that group's
+ * Sounds good; on a Cooking Class's card the class's, and the family's too in a family; otherwise the family's in one.
  */
 export class RateSession {
-  constructor({ court, cards, boxName, inFamily = () => false, wish = async () => {}, onChange = () => {}, random = Math.random }) {
-    Object.assign(this, { court, cards, boxName, inFamily, wish, onChange, random });
+  constructor({ court, cards, boxName, inFamily = () => false, wish = async () => {}, kind = 'own', share = async () => {}, onChange = () => {}, random = Math.random }) {
+    Object.assign(this, { court, cards, boxName, inFamily, wish, kind, share, onChange, random });
     this.round = null;
     this.done = 0;
     this.note = null;
@@ -213,7 +226,10 @@ export class RateSession {
     }
     this.done++;
     cast.saved.catch(() => { this.note = NOTE.unsaved; this.onChange(); });
-    if (verdict === 'up' && this.inFamily()) {
+    if (verdict === 'up' && (this.kind === 'friends' || this.kind === 'group')) {
+      Promise.resolve().then(() => this.share(card)).catch(() => { this.note = NOTE.group(this.boxName); this.onChange(); });
+    }
+    if (verdict === 'up' && this.kind !== 'friends' && this.inFamily()) {
       Promise.resolve().then(() => this.wish(card)).catch(() => { this.note = NOTE.family; this.onChange(); });
     }
     this.onChange();

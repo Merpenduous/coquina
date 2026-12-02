@@ -16,7 +16,7 @@ import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 import {
   FILL_SLOTS, FILL_STEPS, draftWeek, mixLabel, swapPick, removePick, pickKey, whereFree,
 } from '../weekfill.js';
-import { fromRate, fromWishes, mergeMarks, stillToTry, marksToRecipes, rateSinceId } from '../sounds_good.js';
+import { fromRate, fromWishes, mergeMarks, order, byPeople, people as soundsGoodPeople, marksToRecipes, RATE_ALL, ANYONE } from '../sounds_good.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
   'November', 'December'];
@@ -100,19 +100,20 @@ export async function planRecipe(r, day, slot) {
     .catch(() => toast("Couldn't add it. Check your connection."));
 }
 
-/** A meal wish onto a day: a family plan entry pointing at the wish's recipe, and the wish marked as planned. */
+/** A meal wish onto a day: a family plan entry pointing at the wish's recipe. The wish stays a Sounds good (Todd,
+ *  2026-12-02 round 4: planning never takes one off), so nothing is written to it. */
 export async function planWish(w, day) {
   const r = state.recipes.get(w.recipeId) || (state.familyRecipes.has(w.recipeId) ? recipeFromSnapshot(state.familyRecipes.get(w.recipeId), w.recipeId) : null);
   const id = await createDoc(space(), 'plan', newPlanFields({
     epochDay: day, kind: 'RECIPE', title: w.title || r?.title || 'Untitled', recipeId: w.recipeId ?? null, course: slotOf({}, r),
   })).catch(() => null);
   if (!id) { toast("Couldn't plan it. Check your connection."); return; }
-  await pushFields(space(), 'mealWishes', w.id, { plannedFor: day, planEntryId: id }).catch(() => {});
   toast(`${w.title} planned for ${dayLabel(day)}`);
 }
 
 function wishPanel() {
-  const open = [...state.wishes.values()].filter((w) => w.plannedFor == null).sort((a, b) => (b.wishedAt || 0) - (a.wishedAt || 0));
+  // Planned ones too (round 4: Sounds good stays until the person changes it; an older build's plannedFor is ignored).
+  const open = [...state.wishes.values()].sort((a, b) => (b.wishedAt || 0) - (a.wishedAt || 0));
   return h('section.wishes',
     h('h2', 'Meal wishes'),
     h('p.muted.small', open.length ? 'Drag a wish onto a day to plan it.' : 'Nothing wished for yet. Tap "Sounds good" on a recipe to add one.'),
@@ -193,14 +194,27 @@ const fillPrefs = () => ({
 });
 
 /**
- * The Sounds good recipes still to try, best first (sounds_good.js): on the family's plan, the family's meal wishes
- * (most votes first); and the person's own thumbs up in the app's Rate. Family wishes are only loaded on the family's
- * plan here, so on your own plan it is your Rate thumbs up.
+ * Everyone's Sounds good marks (sounds_good.js), each saying who: on the family's plan, the family's meal wishes (most
+ * votes first); and the person's own thumbs up in Rate. Family wishes are only loaded on the family's plan here, so on
+ * your own plan it is your Rate thumbs up.
  */
-function soundsGoodRecipes(rateDays, lastCooked = new Map()) {
-  const marks = mergeMarks(inFamilySpace() ? fromWishes([...state.wishes.values()]) : [], fromRate(rateDays));
+function soundsGoodMarks(rateDays) {
+  return mergeMarks(inFamilySpace() ? fromWishes([...state.wishes.values()]) : [], fromRate(rateDays, uid() ?? null));
+}
+
+/** The people the planner's "Whose Sounds good" offers (You first, then the family by name; never "Anyone"). */
+function plannerPeople(marks) {
+  const names = new Map();
+  for (const w of state.wishes.values()) if (w?.wishedByName) names.set(w.wishedBy, w.wishedByName);
+  for (const [id, m] of Object.entries(state.family?.members || {})) if (m?.name) names.set(id, m.name);
+  const who = new Map(marks.map((m) => [m.recipeId, new Set(m.by || [])]));
+  return soundsGoodPeople(who, uid() ?? null, names).filter((p) => p.uid !== ANYONE);
+}
+
+/** The Sounds good recipes in the planner's order (round 4: it rotates), from the people picked (null = everyone's). */
+function soundsGoodRecipes(marks, whose, lastCooked = new Map()) {
   const resolve = (id) => state.recipes.get(id) || (state.familyRecipes.has(id) ? recipeFromSnapshot(state.familyRecipes.get(id), id) : null);
-  return marksToRecipes(stillToTry(marks, [...state.plan.values()], lastCooked), resolve);
+  return marksToRecipes(order(byPeople(marks, whose), [...state.plan.values()], lastCooked), resolve);
 }
 
 /**
@@ -212,6 +226,8 @@ function soundsGoodRecipes(rateDays, lastCooked = new Map()) {
  * Todd (2026-12-02): "When you do 'plan my week/month' give an option for including sounds goods": the "Include Sounds
  * good recipes" box (on by default) puts the Sounds good recipes still to try in first, as the app does; off, the
  * planner picks exactly as before. Planning one doesn't take it off the Sounds good list (a general list).
+ * Round 4 (Todd, 2026-12-02): it rotates (the ones not planned or cooked since first), and "Whose Sounds good" picks the
+ * people ("sounds good filter by people in family or group"): everyone's on the family's plan, yours on your own.
  */
 const MAX_RANGE_DAYS = 31;
 async function planMeals(weekEnd) {
@@ -226,8 +242,16 @@ async function planMeals(weekEnd) {
   // The app's cook log (users/{uid}/cooks): as the app's WeekFill, a recipe cooked in the last 60 days counts as a
   // favorite, and a Sounds good recipe stops being one once cooked. Read once when this opens.
   let lastCooked = new Map();
-  let soundsGood = soundsGoodRecipes(rateDays, lastCooked);
+  let marks = soundsGoodMarks(rateDays);
+  // Whose Sounds good, for this plan only: null = the default (everyone's on the family's plan, yours on your own).
+  let picked = null;
+  const whose = () => picked ?? (inFamilySpace() || !uid() ? null : new Set([uid()]));
+  let soundsGood = soundsGoodRecipes(marks, whose(), lastCooked);
   let sgIds = new Set(soundsGood.map((r) => r.id));
+  const recount = () => {
+    soundsGood = soundsGoodRecipes(marks, whose(), lastCooked);
+    sgIds = new Set(soundsGood.map((r) => r.id));
+  };
   const fresh = () => {
     draft = draftWeek(prefs.percent, prefs.slots, range.from, today, recipes, rangeEntries(range.from, range.to), lastCooked, Date.now(),
       { mixed: prefs.mixed, to: range.to, soundsGood: prefs.soundsGood ? soundsGood : [] });
@@ -235,10 +259,11 @@ async function planMeals(weekEnd) {
   fresh();
   let redraw = null;
   // The app's Rate answers, while this is open (the person's own users/{uid}/foodCourt; read only).
-  const stopRate = uid() ? watchFoodCourt(uid(), rateSinceId(today), (days) => {
+  // Every answer, however old (round 4: Sounds good never expires).
+  const stopRate = uid() ? watchFoodCourt(uid(), RATE_ALL, (days) => {
     rateDays = days;
-    soundsGood = soundsGoodRecipes(rateDays, lastCooked);
-    sgIds = new Set(soundsGood.map((r) => r.id));
+    marks = soundsGoodMarks(rateDays);
+    recount();
     fresh();
     redraw?.();
   }) : null;
@@ -246,8 +271,7 @@ async function planMeals(weekEnd) {
     readLastCooked(uid()).then((cooked) => {
       if (!cooked.size) return;
       lastCooked = cooked;
-      soundsGood = soundsGoodRecipes(rateDays, lastCooked);
-      sgIds = new Set(soundsGood.map((r) => r.id));
+      recount();
       fresh();
       redraw?.();
     });
@@ -298,8 +322,11 @@ async function planMeals(weekEnd) {
           onchange: (e) => { prefs.soundsGood = e.target.checked; localStorage.setItem('coquina.fillSoundsGood', prefs.soundsGood ? '1' : '0'); fresh(); draw(); },
         }), 'Include Sounds good recipes'),
         h('p.muted.small', soundsGood.length === 0
-          ? 'Nothing on your Sounds good list to try yet. Give recipes a thumbs up in Rate (Recipes tab).'
-          : prefs.soundsGood ? `${soundsGood.length} to try. They go in first.` : `${soundsGood.length} to try. Off: they're picked like any other recipe.`),
+          ? (marks.length === 0 ? 'Nothing on your Sounds good list yet. Give recipes a thumbs up in Rate (Recipes tab).'
+            : 'Nothing on the Sounds good list from the people picked.')
+          : prefs.soundsGood ? `${soundsGood.length} on the Sounds good list. They go in first, the ones not planned lately before the rest.`
+            : `${soundsGood.length} on the Sounds good list. Off: they're picked like any other recipe.`),
+        whoseChips(chip),
         draft.picks.length
           ? h('div.fill-picks', draft.picks.map((p) => h('div.fill-pick',
             h('div', h('div.muted.small', `${dayLabel(p.epochDay)} · ${FILL_SLOTS.find(([w]) => w === p.slot)[1]}${prefs.soundsGood && sgIds.has(p.recipe.id) ? ' · Sounds good' : ''}`), h('div', p.recipe.title)),
@@ -311,6 +338,22 @@ async function planMeals(weekEnd) {
           h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'),
           draft.picks.length ? h('button.btn', { type: 'button', onclick: () => close({ picks: draft.picks, from: range.from, to: range.to }) }, `Add ${draft.picks.length}`) : null));
     };
+    // Todd (2026-12-02): "sounds good filter by people in family or group", in Plan my week/month too.
+    function whoseChips(chip) {
+      const ppl = plannerPeople(marks);
+      if (!prefs.soundsGood || ppl.length < 2) return null;
+      const now = whose();
+      const all = now === null || ppl.every((p) => now.has(p.uid));
+      const setPicked = (next) => { picked = next; recount(); fresh(); draw(); };
+      return h('div.fill-whose', h('div.muted.small', 'Whose Sounds good'),
+        h('div.chips.small',
+          chip('Everyone', all, () => setPicked(all ? new Set(uid() ? [uid()] : []) : new Set(ppl.map((p) => p.uid)))),
+          ...ppl.map((p) => chip(p.name, now === null || now.has(p.uid), () => {
+            const next = new Set(now ?? ppl.map((x) => x.uid));
+            if (next.has(p.uid)) next.delete(p.uid); else next.add(p.uid);
+            setPicked(next);
+          }))));
+    }
     draw();
     redraw = draw;
     return body;

@@ -19,6 +19,7 @@ import { stampedWrite, newId, isLive, withCopyAt, tombstoneSpecFor, tombstoneWri
 import { SyncClock, feedClock, modifiedMillis } from './sync_clock.js';
 import { votesFrom } from './family_box.js';
 import { foodCourtWrite } from './rate_writes.js';
+import { parseSoundsGoodCopy } from './sounds_good.js';
 import { applyLocal, mergeViews, readLocal, writeLocal, onLocalChange, fieldsForUpload, LOCAL_SEGMENTS } from './localstore.js';
 import { photoPathFor, photoSrcset, PHOTO_SIZES_ATTR, SRCSET_FOR_USE } from './photo_sizes.js';
 import { DOC_PATH as APP_CONFIG_DOC, isUpdateRequired, withClient } from './update_gate.js';
@@ -789,6 +790,14 @@ export async function readLastCooked(uid) {
 export function watchFoodCourt(uid, sinceId, onDays) {
   return onSnapshot(query(collection(db, `users/${uid}/foodCourt`), where(documentId(), '>=', sinceId)),
     (snap) => onDays(snap.docs.map((d) => [d.id, d.data()])), () => onDays([]));
+}
+
+/** A Cooking Class's Sounds good, live (Todd, 2026-12-02): who said it on each shared recipe, from the group's vote copy
+ *  (groups/{g}/recipeVotes, soundsGood.{recipeId}.{uid} = when; written by the callable groupSoundsGood). [onMarks] gets
+ *  Map recipeId -> {uid: at} (empty on failure). */
+export function watchGroupSoundsGood(gid, onMarks) {
+  return onSnapshot(collection(db, `groups/${gid}/recipeVotes`),
+    (snap) => onMarks(parseSoundsGoodCopy(snap.docs.map((d) => [d.id, d.data()]))), () => onMarks(new Map()));
 }
 
 /** One Rate vote (null = taken back), merged into that day's doc exactly as the app writes it (rate_writes.js). */

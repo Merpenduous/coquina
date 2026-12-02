@@ -5,15 +5,17 @@
 // → Sounds good.
 import { h, add } from '../dom.js';
 import { state, uid, inFamilySpace, hiddenFeatures, recipeList } from '../store.js';
-import { watchFoodCourt, putFoodCourtVote, photoUrlOf, call } from '../firebase.js';
+import { watchFoodCourt, putFoodCourtVote, photoUrlOf, call, pushFields } from '../firebase.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { sendSoundsGood } from './recipe_menu.js';
 import { finderState, finderResults } from './recipe_filters.js';
 import { boxHome } from './box_pills.js';
 import {
   FoodCourt, FoodCourtCards, MutableStateFlow, RateSession, rateBox, rateCards, hrefOf, webFoodCourtRemote, RATE_NAME, RATE_LINE,
-  rateMore,
+  rateMore, rateBoxKind,
 } from '../rate.js';
+import { newWishFields } from '../model.js';
+import { wishIdOf } from '../sounds_good.js';
 
 const uidFlow = new MutableStateFlow(null);
 let court = null;
@@ -47,6 +49,26 @@ async function fullRecipe(card, origin, box) {
   return origin.get(card.key) || card.recipe;
 }
 
+/**
+ * A friend group's or a Cooking Class's Sounds good on [card] (Todd, 2026-12-02: "sounds good filter by people in
+ * family or group"): a friend group's mealWishes (one per person per recipe, the app's FamilyService.wishIn), or the
+ * callable groupSoundsGood for a class. Throws when it didn't reach.
+ */
+async function shareSoundsGood(card, box) {
+  const s = card.source;
+  const me = uid();
+  if (box.kind === 'group' && s.kind === 'group') {
+    await call('groupSoundsGood', { groupId: box.id, recipeId: card.recipe.id, on: true });
+    return;
+  }
+  if (box.friends && s.kind === 'family') {
+    const key = s.item.key;
+    const name = state.friendGroups?.get(box.id)?.members?.[me]?.name || state.user?.displayName?.split(' ')[0] || 'Someone';
+    await pushFields(`families/${box.id}`, 'mealWishes', wishIdOf(me, key),
+      newWishFields({ recipeId: key, title: card.recipe.title, uid: me, name, now: Date.now() }));
+  }
+}
+
 function startVisit(boxKey, list, back) {
   visit?.s.close();
   const box = boxFor(boxKey);
@@ -56,6 +78,8 @@ function startVisit(boxKey, list, back) {
     court: courtNow(), cards, boxName: box.name,
     inFamily: () => inFamilySpace(),
     wish: async (card) => { await sendSoundsGood(await fullRecipe(card, origin, box)); },
+    kind: rateBoxKind(box),
+    share: (card) => shareSoundsGood(card, box),
     onChange: () => { if (visit === v) redraw(); },
   });
   visit = v;
@@ -143,7 +167,7 @@ function body(v) {
     'aria-label': "Just for you. It won't change the recipe.", title: s.why ? 'Hide the details' : 'What your answers do',
     onclick: () => { s.why = !s.why; redraw(); },
   }, h('span', RATE_LINE), svg(s.why ? ICON.less : ICON.more, 20));
-  const more = s.why ? h('p.rate-more', rateMore(inFamilySpace())) : null;
+  const more = s.why ? h('p.rate-more', rateMore(inFamilySpace(), rateBoxKind(visit.box), visit.box.name)) : null;
   if (v.kind === 'empty') return [why, more, h('div.rate-end', h('h2', v.title), h('p.muted', v.body))];
   if (v.kind === 'round') {
     return [why, more, h('div.rate-end',
