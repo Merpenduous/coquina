@@ -42,3 +42,17 @@ test('a backup round-trips and junk is refused', () => {
   const bad = readBackup(JSON.stringify({ kind: 'coquina-browser-backup', version: 1, recipes: { '../x': { a: 1 }, ok: [1] } }));
   assert.deepEqual(bad.recipes, {});
 });
+
+// Todd (2026-12-01): every recipe carries Tidy up's flags (`tidy`, written by the phone app). The website has no Tidy
+// up, but its edits must never drop them: an edit on the web leaves the recipe tidied ("don't have editing a recipe count
+// as new again"), so the app doesn't re-run (and charge for) it.
+test("a web edit leaves the phone app's tidy flags alone, in the cloud write and in this browser", async () => {
+  const { stampedWrite } = await import('../src/model.js');
+  const cloud = { title: 'Soup', tidy: { cleanup: 5, organize: 6 }, _ts: { title: 5, tidy: 6 } };
+  const write = stampedWrite(cloud, { title: 'Better soup', updatedAt: 9 }, 1000);
+  assert.equal('tidy' in write, false); // set with merge: the field stays as it is
+  assert.equal('tidy' in write._ts, false);
+  const local = applyLocal(cloud, { title: 'Better soup' }, 1000);
+  assert.deepEqual(local.tidy, { cleanup: 5, organize: 6 });
+  assert.deepEqual(fieldsForUpload(local).tidy, { cleanup: 5, organize: 6 });
+});
