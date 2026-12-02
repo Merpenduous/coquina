@@ -40,6 +40,12 @@ export function tileRecipe(item, marks = null) {
   return marks ? withMarks(r, marks) : r;
 }
 
+/** The byline a box recipe's page shows, from its titles entry alone (while the recipe itself is on its way): the same
+ *  words as the page once it has come ("In the family box, added by Ann."). */
+export function openingByline(item, where) {
+  return `In ${where}, added by ${item.addedByName}.`;
+}
+
 /** The person's own marks on a shared recipe (stars, ease face, heart) laid over it, as the app's SharedMarkKeys.apply,
  *  and the cook history they brought with it when they moved it in (2026-12-02). */
 export function withMarks(r, marks) {

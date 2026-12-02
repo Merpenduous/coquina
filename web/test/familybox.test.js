@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   familyBoxItems, familyBoxMembers, boxCountsByAdder, sharedCountsByOwner, memberRecipeCountText, pulledSource, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
   groupMarkKey, votesFrom, groupAverage, groupOthers, simplifiedToBoxRequest, simplifiedToBoxMessage, simplifiedToBoxFailed,
+  tileRecipe, openingByline,
 } from '../src/family_box.js';
 import { newRecipeFields } from '../src/model.js';
 
@@ -104,4 +105,14 @@ test('familyBoxItems reads the v 4 buckets (db review DM-2) and the old numbered
   ];
   assert.deepEqual(familyBoxItems(docs, family).map((x) => x.key), ['a9', 'a1']);
   assert.deepEqual([...boxCountsByAdder(docs)].sort(), [['ann', 1], ['bob', 1]]);
+});
+
+test('opening a box recipe: the page shows what the titles know at once (the app\'s tile placeholder), same words', () => {
+  // Todd (2026-12-02): "it's taking a long time to load stuff". The recipe comes from the server (familyBoxRecipe); until
+  // then the page has its title, time, servings, photo and who added it, all from the index already on the page.
+  const [item] = familyBoxItems([{ entries: [{ i: 'c1', t: 'Weeknight Chili', by: 'ann', m: 45, s: 6, ph: true }] }], family);
+  const r = tileRecipe(item);
+  assert.deepEqual([r.title, r.totalMinutes, r.servings], ['Weeknight Chili', 45, 6]);
+  assert.equal(openingByline(item, 'the family box'), 'In the family box, added by Ann.');
+  assert.equal(openingByline(item, 'Supper club'), 'In Supper club, added by Ann.');
 });
