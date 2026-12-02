@@ -592,36 +592,64 @@ a.group-card:hover { border-color: var(--accent); }
 .import-list .import-row { display: flex; flex-direction: row; width: 100%; gap: 8px; align-items: center; padding: 4px 0; margin: 0; }
 .import-list .import-row input { width: auto; margin: 0; }
 
-/* Pantry: the app's 5-bar gauge, the starter, You can make */
-.pantry-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; align-items: start; }
-.pantry-list { list-style: none; margin: 0; padding: 0; }
-.pantry-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--rule); }
-.pantry-row:first-child { border-top: 0; }
-.pantry-row .row { margin: 0; gap: 4px; }
-.gauge { display: inline-flex; align-items: flex-end; gap: 3px; }
-.gauge .bar { width: 8px; padding: 0; border: 1px solid var(--rule); border-radius: 3px; background: var(--paper-2); cursor: pointer; }
-.gauge .bar:nth-child(1) { height: 8px; } .gauge .bar:nth-child(2) { height: 11px; } .gauge .bar:nth-child(3) { height: 14px; }
-.gauge .bar:nth-child(4) { height: 17px; } .gauge .bar:nth-child(5) { height: 20px; }
+/* Pantry (Todd 2026-12-01): "category, then boxes that fill in a grid left to right, top to bottom, then next category",
+   "make them all the same size". Every category's grid has the same column track (auto-fill, so a short category keeps
+   the empty tracks) and every card the same fixed height: a 2-line product name, a 1-line brand · size, and up to three
+   gauges (more show "+N more"). */
+.pantry-page { --pc-h: 188px; }
+.pantry-groups { display: grid; gap: 18px; }
+.pantry-group h2 { margin: 0 0 8px; }
+.pantry-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); grid-auto-rows: var(--pc-h); }
+.pantry-card { display: grid; grid-template-rows: auto auto 1fr; gap: 2px; min-width: 0; overflow: hidden; padding: 10px 10px 8px 12px;
+  border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); }
+.pantry-card.out { background: var(--paper-2); }
+.pc-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px; }
+.pc-name { font-weight: 800; font-size: 16px; line-height: 1.25; min-height: 2.5em; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pc-edit { font-size: 16px; padding: 4px 6px; margin: -4px -6px 0 0; min-width: 32px; min-height: 32px; }
+.pc-brand { font-size: 13px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-amount { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; min-height: 0; }
+.pc-list { align-self: flex-start; padding: 2px 8px; font-size: 13px; }
+.pc-bars { display: flex; align-items: flex-end; gap: 8px; }
+.pc-times { display: grid; gap: 2px; font-weight: 800; color: var(--muted); font-size: 14px; }
+.pc-more { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; text-align: left; }
+.pc-gauges { display: grid; gap: 4px; }
+.gauge { display: inline-flex; align-items: flex-end; gap: 4px; height: 24px; }
+.gauge .bar { width: 14px; padding: 0; border: 1px solid var(--rule); border-radius: 3px; background: var(--paper-2); cursor: pointer; }
+.gauge .bar:nth-child(1) { height: 9px; } .gauge .bar:nth-child(2) { height: 12px; } .gauge .bar:nth-child(3) { height: 16px; }
+.gauge .bar:nth-child(4) { height: 20px; } .gauge .bar:nth-child(5) { height: 24px; }
 .gauge .bar.on { background: var(--brand); border-color: var(--brand); }
 .gauge .bar.on.l1 { background: #E8A33D; border-color: #E8A33D; }
-.gauge .chip { margin-left: 6px; padding: 2px 8px; font-size: 12px; }
-.counter { display: inline-flex; align-items: center; gap: 6px; }
-.type-switch { display: flex; gap: 6px; margin-top: 4px; }
-.type-pill { padding: 1px 10px; border: 1px solid var(--rule); border-radius: 999px; background: transparent; font-size: 12px; cursor: pointer; color: inherit; }
-.type-pill.on { border-color: var(--brand); background: var(--paper-2); font-weight: 700; cursor: default; }
-.counter .count-btn { width: 26px; height: 26px; padding: 0; border: 1px solid var(--rule); border-radius: 50%; background: var(--paper-2); color: var(--brand); font-weight: 700; cursor: pointer; line-height: 1; }
-.counter .count-btn:disabled { opacity: .4; cursor: default; }
-.counter .count-n { min-width: 34px; text-align: center; font-weight: 700; }
-.counter .count-n.out { color: #B3261E; }
+/* Cans / boxes: big − and + (44px) with the can and the count between. */
+.pc-count { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 4px; }
+.pc-count .count-btn { width: 44px; height: 44px; padding: 0; border: 1px solid var(--rule); border-radius: 50%; background: var(--paper-2);
+  color: var(--brand); font-size: 22px; font-weight: 700; cursor: pointer; line-height: 1; }
+.pc-count .count-btn:disabled { opacity: .4; cursor: default; }
+.pc-count .count-n { display: inline-flex; align-items: center; justify-content: center; gap: 3px; font-weight: 800; font-size: 16px; }
+.pc-count .count-n.out { color: var(--danger); }
+.can-icon { width: 13px; height: 16px; flex: none; color: var(--muted); }
+.pantry-sort .chip { min-height: 36px; }
+.methods { display: flex; gap: 6px; margin-top: 4px; }
+.methods .chip input { position: absolute; opacity: 0; pointer-events: none; }
+.methods .chip:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pc-containers { display: grid; gap: 6px; }
+.pc-containers h3 { margin: 6px 0 0; }
+.pc-containers ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pc-containers li { align-items: center; margin: 0; }
+@media (max-width: 700px) {
+  .pantry-page { margin: 0 4px; } /* .page's 12px + 4px: a 16px gutter */
+  .pantry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+}
+@media (max-width: 359px) { .pantry-grid { grid-template-columns: minmax(0, 1fr); } }
 .starter-section h3 { margin: 12px 0 4px; }
 .starter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 2px 12px; }
 .starter-grid .starter-item { display: flex; flex-direction: row; gap: 6px; align-items: center; margin: 0; }
 .starter-grid .starter-item input { width: auto; margin: 0; }
-.can-make { columns: 2 260px; margin: 4px 0 12px; }
 
 /* Ctrl/Shift-click selection and moving it to another category (multiselect.js, 2026-12-01). */
 .ms-item.selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
-.pantry-row.ms-item { padding-left: 8px; padding-right: 4px; border-radius: 8px; }
+.pantry-card.ms-item.selected { box-shadow: inset 0 0 0 2px var(--accent); }
 .ms-item.dragging { opacity: .45; }
 .ms-target.over { outline: 2px dashed var(--accent); outline-offset: 2px; background: var(--accent-soft); }
 .chip.ms-target.over { outline-offset: 1px; }
