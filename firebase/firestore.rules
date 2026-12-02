@@ -157,6 +157,13 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/families/$(fid)).data.memberUids;
     }
 
+    // Family pantry (2026-12-01): a member of a FAMILY (not a Friend Group, kind 'friends', which shares only a
+    // recipe box). One get of the family doc, as isFamilyMember.
+    function isFamilyPantryMember(fid) {
+      let fam = get(/databases/$(database)/documents/families/$(fid)).data;
+      return signedIn() && request.auth.uid in fam.memberUids && fam.get('kind', 'family') != 'friends';
+    }
+
     match /familyMembers/{uid} {
       allow read: if isUser(uid);
       allow write: if false;
@@ -195,6 +202,16 @@ service cloud.firestore {
       match /{collection}/{docId} {
         allow read: if collection in ['plan', 'grocery', 'mealWishes', 'recipes'] && isFamilyMember(fid);
         allow create, update: if collection in ['plan', 'grocery', 'mealWishes', 'recipes'] && isFamilyMember(fid);
+        allow delete: if false;
+      }
+
+      // Family pantry (Todd, 2026-12-01: "family should share a pantry (you should switch between 'Me' and 'Family'
+      // in pantry)"): the same document format as users/{uid}/pantry (fields + _ts + isDeleted, and _m), shared exactly
+      // like the family grocery list above: every current member reads, creates and updates; a removal is a soft delete
+      // (isDeleted), so nobody hard-deletes. Like the family list it does not need the member's own pack (mayCloudSync):
+      // the apps use it only while the family syncs (families/{fid}.entitled, any member has a pack). Families only.
+      match /pantry/{docId} {
+        allow read, create, update: if isFamilyPantryMember(fid);
         allow delete: if false;
       }
 
