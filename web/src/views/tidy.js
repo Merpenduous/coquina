@@ -19,13 +19,11 @@ import { pantryCore, shownPantryItems, openPantryCleanUp } from './pantry.js';
 
 const TIDY_SIGN_IN = 'Sign in to use advanced features.';
 const TIDY_OFFLINE = "Can't reach advanced features right now. Connect to the internet and try again.";
-const TIDY_NONE_LEFT = 'You have no advanced feature uses left for now.';
 const TIDY_NOT_ON = "This isn't switched on yet.";
 // The app says "even if Coquina is closed": a closed tab ends a run on the website, and what came back so far is kept
 // in this browser and comes back as the review.
 const KEEPS_GOING = 'You can leave this page. It keeps going while Coquina is open in this tab, and what is done so far is kept even if the tab is closed.';
 const KEEPS_GOING_EVERYTHING = `${KEEPS_GOING} Each part is its own step, so a large box can take a while.`;
-const uses = (n) => (n === 1 ? '1 advanced feature use' : `${n} advanced feature uses`);
 const recipeCount = (n) => (n === 1 ? '1 recipe' : `${n} recipes`);
 const stepsLabel = (n) => (n === 1 ? '1 step' : `${n} steps`);
 
@@ -144,10 +142,8 @@ function getActions(quota, c) {
   return c.usesLeft(quota) <= 0 ? button('Get more advanced feature actions', go) : link('Get more advanced feature actions', go);
 }
 
-function priceOf(c, r, needed) {
-  const left = r !== null && r.kind === 'Ready' ? c.usesLeft(r.quota) : needed;
-  return left >= 1 && left < needed ? `Uses up to ${uses(left)}.` : `Uses ${uses(needed)}.`;
-}
+// Todd 2026-12-02: prices in actions at the server's price (Organize 3 per 20 recipes), the core's TidyCostWords.
+const priceOf = (c, r, needed) => c.TidyCostWords.price(r, needed);
 
 function problem(text, label, onclick) {
   return h('div.stack', note('', text, true), button(label, onclick, false));
@@ -158,13 +154,14 @@ const signIn = () => { location.hash = '#/account'; };
 /** What a run costs, or why it can't run (the app's AiCost). */
 function aiCost(c, vm, s, needed) {
   const r = s.readiness;
-  if (r === null) return muted('Checking how many advanced feature uses you have…');
+  if (r === null) return muted(c.TidyCostWords.checking);
   if (r.kind === 'SignedOut') return problem(TIDY_SIGN_IN, 'Sign in', signIn);
   if (r.kind === 'Offline') return problem(TIDY_OFFLINE, 'Try again', () => vm.check());
   if (r.kind === 'NotOnYet') return problem(TIDY_NOT_ON, 'Try again', () => vm.check());
   const left = c.usesLeft(r.quota);
-  const text = left <= 0 ? TIDY_NONE_LEFT : needed === 0 ? 'Pick some recipes first.'
-    : needed > left ? `All of these would take ${uses(needed)}. You have ${uses(left)} left, so it will stop after that many.` : '';
+  const family = c.TidyCostWords.family(r);
+  const text = left <= 0 ? c.TidyCostWords.noneLeft(family) : needed === 0 ? 'Pick some recipes first.'
+    : needed > left ? c.TidyCostWords.tooMany(needed, left, family) : '';
   return h('div.stack', note(needed > 0 ? priceOf(c, r, needed) : '', text, needed > left || left <= 0), getActions(r.quota, c));
 }
 
@@ -201,7 +198,7 @@ function pick(c, vm, s, header) {
   return [
     backgroundNotes(c, vm, s),
     header,
-    s.selected.size > 0 ? h('p', c.runSizeLabel(s.selected.size, needed)) : null,
+    s.selected.size > 0 ? h('p', c.runSizeLabel(s.selected.size, needed, c.TidyCostWords.family(s.readiness))) : null,
     aiCost(c, vm, s, needed),
     wayNote(c, vm.wayFor(vm.picked(s)), s.selected.size),
     shortNote(c, vm.backgroundShort(s)),
@@ -240,7 +237,7 @@ function review(c, vm, s, header, row, back) {
   return [
     readyNote(c, s.ready),
     stopped !== null ? note('Stopped early.', s.rows.length > 0 ? `${stopped} What came back so far is below.` : stopped, true) : null,
-    muted(`Used ${uses(s.used)}. Nothing has been changed yet.`),
+    muted(`${c.TidyCostWords.used(s.used, c.TidyCostWords.family(s.readiness))} Nothing has been changed yet.`),
     s.rows.length === 0 && s.stopped === null ? h('p', 'Nothing to change.') : null,
     s.rows.length > 0 ? header : null,
     s.error !== null ? h('p.error', s.error) : null,
@@ -289,7 +286,7 @@ function organizeView(main, c, sess, back, home) {
   if (s.stage === 'PICK') {
     body = pick(c, vm, s, [
       oneTapRun(c, vm, s, 'Organize'),
-      h('p', 'Suggests courses, tags and cuisine (saved as a tag). 20 recipes per advanced feature use.'),
+      h('p', c.TidyCostWords.organizeIntro(c.ActionCosts.perGroup(s.readiness && s.readiness.kind === 'Ready' ? s.readiness.quota : null, 'organize'), c.TidyCostWords.family(s.readiness))),
       h('div.chips',
         h(`button.chip${sameSet(s.selected, missing) ? '.on' : ''}`, { type: 'button', onclick: () => vm.selectOnly(missing) }, `Missing details (${missing.length})`),
         h(`button.chip${sameSet(s.selected, s.recipes) ? '.on' : ''}`, { type: 'button', onclick: () => vm.selectOnly(s.recipes) }, `All (${s.recipes.length})`)),
@@ -325,7 +322,7 @@ function cleanUpView(main, c, sess, back, home) {
   if (s.stage === 'PICK') {
     body = pick(c, vm, s, [
       oneTapRun(c, vm, s, 'Clean up'),
-      h('p', 'Or pick recipes to clean up. 1 advanced feature use per recipe.'),
+      h('p', c.TidyCostWords.cleanUpIntro(c.TidyCostWords.family(s.readiness))),
       link(s.selected.size === 0 ? 'Select all' : 'Select none', () => vm.selectOnly(s.selected.size === 0 ? s.recipes : [])),
     ]);
     footer = pickFooter(c, vm, s, `Clean up ${recipeCount(s.selected.size)}`);
@@ -356,21 +353,24 @@ function everythingView(main, c, sess, back, home) {
   const vm = sess.runs.everything;
   const s = vm.state.value;
   const p = s.plan;
-  const line = (what, n, u) => `${what}: ${recipeCount(n)}${n === 0 ? '' : `, ${uses(u)}`}`;
+  const family = c.TidyCostWords.family(s.readiness);
+  const line = (what, n, u) => `${what}: ${recipeCount(n)}${n === 0 ? '' : `, ${c.TidyCostWords.amount(u, family)}`}`;
   const leave = () => { if (vm.state.value.stage === 'DONE') vm.reset(); location.hash = home; };
   const r = s.readiness;
-  const needed = c.EverythingPlans.uses(p);
+  // Organize's part at the server's price (ActionCosts.perGroup: 3 actions per 20 recipes, 1 use on a family account).
+  const perGroup = vm.organizePerGroup;
+  const needed = c.EverythingPlans.uses(p, perGroup);
   let body;
   let footer;
   if (s.stage === 'PICK') {
     let cost;
-    if (r === null) cost = muted('Checking how many advanced feature uses you have…');
+    if (r === null) cost = muted(c.TidyCostWords.checking);
     else if (r.kind === 'SignedOut') cost = problem(TIDY_SIGN_IN, 'Sign in', signIn);
     else if (r.kind === 'Offline') cost = problem(TIDY_OFFLINE, 'Try again', () => vm.check());
     else if (r.kind === 'NotOnYet') cost = problem(TIDY_NOT_ON, 'Try again', () => vm.check());
     else {
       const left = c.usesLeft(r.quota);
-      const text = left <= 0 ? TIDY_NONE_LEFT : needed > left ? `All of these would take ${uses(needed)}. You have ${uses(left)} left, so it will stop after that many.` : '';
+      const text = left <= 0 ? c.TidyCostWords.noneLeft(family) : needed > left ? c.TidyCostWords.tooMany(needed, left, family) : '';
       cost = h('div.stack', needed > 0 ? note(priceOf(c, r, needed), text, needed > left || left <= 0) : null, getActions(r.quota, c));
     }
     const level = c.SIMPLIFY_LEVELS.find((l) => l.level === s.level);
@@ -389,9 +389,9 @@ function everythingView(main, c, sess, back, home) {
         : c.EverythingPlans.recipes(p) === 0 ? h('p.tidy-big', 'Every recipe is already tidy.')
           : [
             h('p', line('Clean up', p.cleanUp.length, c.EverythingPlans.cleanUpUses(p))),
-            h('p', line('Organize', p.organize.length, c.EverythingPlans.organizeUses(p))),
+            h('p', line('Organize', p.organize.length, c.EverythingPlans.organizeUses(p, perGroup))),
             p.level !== 'off' ? h('p', line('Simplify', p.simplifyNew.length + p.simplifyHave.length, c.EverythingPlans.simplifyUses(p))) : null,
-            h('p', h('strong', c.runSizeLabel(c.EverythingPlans.recipes(p), needed).replace('about', 'at most'))),
+            h('p', h('strong', c.runSizeLabel(c.EverythingPlans.recipes(p), needed, family).replace('about', 'at most'))),
             muted("Answers that change nothing don't count, so it usually takes fewer."),
           ],
       cost,
@@ -435,7 +435,7 @@ function everythingView(main, c, sess, back, home) {
     body = [
       readyNote(c, s.ready),
       stopped !== null ? note('Stopped early.', c.EverythingStates.hasRows(s) ? `${stopped} What came back so far is below.` : stopped, true) : null,
-      muted(`Used ${uses(s.used)}. Nothing has been changed yet. Everything is ticked: untick what you don't want, then apply.`),
+      muted(`${c.TidyCostWords.used(s.used, family)} Nothing has been changed yet. Everything is ticked: untick what you don't want, then apply.`),
       !c.EverythingStates.hasRows(s) && s.stopped === null ? h('p', 'Nothing to change.') : null,
       s.error !== null ? h('p.error', s.error) : null,
       c.EverythingStates.hasRows(s) ? link('Throw these suggestions away', () => vm.reset()) : null,
@@ -635,6 +635,8 @@ function pantryCard() {
     a.undone === null ? button(W.undo, () => undoPantry(a), false) : null);
 }
 
+const quotaOf = (r) => (r !== null && r.kind === 'Ready' ? r.quota : null);
+
 function homeView(main, c, sess, t, back, q) {
   dup.found = null; // Find duplicates looks again when it opens
   const box = sess.box;
@@ -656,7 +658,8 @@ function homeView(main, c, sess, t, back, q) {
           : h('p.muted', s.count === 0 ? 'There are no recipes here you can change.' : `${s.count} ${s.count === 1 ? 'recipe' : 'recipes'} you can change.`),
       saved !== null ? h('p', h('strong', saved)) : null) : null,
     box !== null && !advanced ? h('p.muted', 'Tidy up here uses advanced features. Turn them on in ', h('a', { href: '#/account' }, forWeb('Settings')), ' to use it.') : null,
-    tidyUpSections(c.TidyUpWords, { mine: box === null, advanced, boxReady }).map((sec) => [
+    // Todd 2026-12-02: the prices are the server's (getQuota `costs`, read by the box's Organize: 3 actions per 20 recipes).
+    tidyUpSections(c.TidyUpWords.forQuota(quotaOf(sess.runs.organize.state.value.readiness)), { mine: box === null, advanced, boxReady }).map((sec) => [
       h('h2.tidy-h', sec.heading),
       sec.items.map((o) => (o.key === 'pantry'
         ? [option(o.title, o.body, o.cost, '#/pantry', tidyPantry), pantryCard()]

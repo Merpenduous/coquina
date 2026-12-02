@@ -115,7 +115,8 @@ test('more than 50 recipes asks first, with the count and the actions it uses (t
   const server = fakeServer();
   const { organize } = runsOn(myBox(list), server);
   await until(() => organize.state.value.readiness !== null);
-  assert.equal(organize.confirmText(organize.allNew()), 'Tidy 51 recipes? This uses about 3 actions.');
+  // Todd 2026-12-02: Organize is 3 actions for every 20 recipes (the server's price), so 51 recipes are 9, not 3.
+  assert.equal(organize.confirmText(organize.allNew()), 'Tidy 51 recipes? This uses about 9 actions.');
   assert.equal(organize.confirmText(organize.allNew().slice(0, 50)), null);
   // Without the yes nothing starts and nothing is sent.
   assert.equal(organize.runAllNew(false), false);
@@ -131,6 +132,41 @@ test('more than 50 recipes asks first, with the count and the actions it uses (t
   await until(() => runs.organize.state.value.readiness !== null);
   assert.equal(runs.organize.confirmText(runs.organize.allNew()), 'Tidy 51 recipes?');
   assert.equal(runs.everything.confirmText(), 'Tidy 51 recipes?');
+});
+
+// Todd 2026-12-02: the instant Organize page said "1 use per 20" while the server takes 3 actions per 20 recipes. The
+// price is getQuota's `costs.organize` (3 when the server doesn't say); a family account counts its own uses, 1 per 20.
+test('Organize and Tidy everything price Organize at the server price, in actions; a family account in its own uses', { skip }, async () => {
+  const list = Array.from({ length: 45 }, (_, i) => [soup(`r${i}`, `Soup ${String(i).padStart(2, '0')}`)]);
+  const priced = runsOn(myBox(list), fakeServer({ quota: { ...LEDGER, costs: { organize: 4 } } }));
+  await until(() => priced.organize.state.value.readiness !== null && priced.everything.state.value.readiness !== null);
+  priced.organize.selectOnly(priced.organize.state.value.recipes);
+  const needed = priced.organize.needed(priced.organize.state.value);
+  assert.equal(needed, 12); // 3 groups of up to 20, 4 actions each
+  assert.equal(T.TidyCostWords.price(priced.organize.state.value.readiness, needed), 'Uses 12 actions.');
+  assert.equal(T.runSizeLabel(45, needed), '45 recipes, about 12 actions');
+  assert.equal(priced.everything.organizePerGroup, 4);
+  assert.equal(T.EverythingPlans.organizeUses(priced.everything.state.value.plan, 4), 12);
+  const words = T.TidyUpWords.forQuota(priced.organize.state.value.readiness.quota);
+  assert.equal(words.organize.cost, '4 actions per 20 recipes');
+  assert.equal(T.TidyUpWords.organize.cost, '3 actions per 20 recipes');
+  assert.equal(T.TidyUpWords.cleanUp.cost, '1 action per recipe');
+  assert.equal(T.TidyCostWords.organizeIntro(4), 'Suggests courses, tags and cuisine (saved as a tag). 4 actions per 20 recipes.');
+  assert.equal(T.TidyCostWords.cleanUpIntro(), 'Or pick recipes to clean up. 1 action per recipe.');
+
+  const fam = runsOn(myBox(list), fakeServer({ quota: FAMILY }));
+  await until(() => fam.organize.state.value.readiness !== null);
+  fam.organize.selectOnly(fam.organize.state.value.recipes);
+  assert.equal(fam.organize.needed(fam.organize.state.value), 3);
+  assert.equal(T.TidyCostWords.price(fam.organize.state.value.readiness, 3), 'Uses 3 advanced feature uses.');
+  assert.equal(T.TidyUpWords.forQuota(fam.organize.state.value.readiness.quota).organize.cost, '1 advanced feature use per 20 recipes');
+
+  // The page writes none of the old "use" prices itself.
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../src/views/tidy.js', import.meta.url), 'utf8');
+  for (const old of ['20 recipes per advanced feature use', '1 advanced feature use per recipe', 'advanced feature uses you have']) {
+    assert.ok(!page.includes(old), `views/tidy.js still says "${old}"`);
+  }
 });
 
 test('a run goes through aiRequest with the app kinds and a requestId; each recipe is flagged once the AI answers, and the flag syncs', { skip }, async () => {

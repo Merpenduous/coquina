@@ -45,9 +45,9 @@ export { DuplicateFinder, duplicateGroupKey } from '@coquina/core-src/tidy/dupli
 export { CleanUpLogic } from '@coquina/core-src/tidy/cleanUp';
 export { TidyFilters } from '@coquina/core-src/tidy/tidyFilters';
 export { TidyAi, usesLeft } from '@coquina/core-src/ai/tidyAi';
-export { AiQuotas } from '@coquina/core-src/cloud/cloudContracts';
+export { AiQuotas, ActionCosts } from '@coquina/core-src/cloud/cloudContracts';
 export { COURSE_LABELS, recipeEquals } from '@coquina/core-src/model/models';
-export { batchProgressLabel, runSizeLabel, timeLeftLabel, MANY_BATCHES_MESSAGE, AiTidyController } from '@coquina/core-src/tidy/aiTidyRun';
+export { batchProgressLabel, runSizeLabel, timeLeftLabel, MANY_BATCHES_MESSAGE, AiTidyController, TidyCostWords } from '@coquina/core-src/tidy/aiTidyRun';
 export { EverythingPlans, EverythingStates, SIMPLIFY_LEVELS } from '@coquina/core-src/tidy/tidyEverything';
 export { TIDY_CONFIRM_OVER, tidyConfirmText, TidyRecords } from '@coquina/core-src/tidy/tidyMarks';
 // Tidy up's words and Tidy everything's pantry step (coquina-app#177), for tidy_home.js.
