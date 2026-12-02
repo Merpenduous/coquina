@@ -8,7 +8,7 @@ import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, groceryKey, listOf, newGroceryFields, parseQuantity, displayName } from '../model.js';
 import { familyToggle } from './family_toggle.js';
 import { splitAtHome, atHomeLeftovers } from '../pantry.js';
-import { chainOf, SITES } from '../shopping.js';
+import { chainOf, SITES, storeChoices } from '../shopping.js';
 import { krogerStatus, krogerCart, stepShop, searchLink } from './shop.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 
@@ -35,7 +35,7 @@ function itemRow(g, stores, chain = 'other') {
     'aria-label': `Move ${g.name} to a store`,
     onchange: (e) => pushFields(space(), 'grocery', g.id, { store: e.target.value || null })
       .catch(() => toast("Couldn't move it.")),
-  }, h('option', { value: '' }, 'All'), stores.map((s) => h('option', { value: s, selected: g.store === s ? true : null }, s)));
+  }, h('option', { value: '' }, 'All'), storeChoices(stores).map((s) => h('option', { value: s, selected: g.store === s ? true : null }, s)));
   return selectable(h('li.gitem', { class: g.checked ? 'done' : '' },
     h('input.gsel', {
       type: 'checkbox', checked: ui.sel.has(g.id), 'aria-label': `Select ${g.name}`, title: 'Select',
@@ -52,7 +52,7 @@ function itemRow(g, stores, chain = 'other') {
     g.pantryNote ? h('span.gfrom', /^From your pantry/.test(g.pantryNote) ? g.pantryNote : `Pantry: ${g.pantryNote}`)
       : (g.fromRecipes || []).length ? h('span.gfrom', g.fromRecipes.join(', ')) : null,
     stores.length ? move : null,
-    // 2026-11-30: on a Kroger, Meijer or Walmart list, the retailer's own search for this item, in a new tab.
+    // 2026-11-30: on a Kroger, Meijer, Walmart or Azure Standard list, the retailer's own search for this item, in a new tab.
     chain !== 'other' && !g.checked ? searchLink(chain, g) : null,
     h('button.icon.small', { 'aria-label': `Edit ${g.name}`, title: 'Edit', onclick: () => editItem(g) }, '✎'),
     h('button.icon.small', {
@@ -185,7 +185,7 @@ function selectionBar(here, picked, stores) {
       h('button.btn.small', { onclick: () => write({ checked: true }, `Marked ${picked.length} bought`) }, 'Mark bought'),
       picked.some((g) => g.checked) ? h('button.btn.ghost.small', { onclick: () => write({ checked: false }, 'Back on the list') }, 'Not bought') : null,
       moveMenu(AISLES, (aisle) => moveToAisle(picked, aisle), { placeholder: 'Move to aisle…', ariaLabel: 'Move selected to an aisle' }),
-      stores.length ? moveMenu([['', 'All'], ...stores.filter((s) => s !== ui.list).map((s) => [s, s])].filter(([v]) => v !== ui.list),
+      stores.length ? moveMenu([['', 'All'], ...storeChoices(stores).filter((s) => s !== ui.list).map((s) => [s, s])].filter(([v]) => v !== ui.list),
         (store) => { moveToStore(picked, store); ui.sel.clear(); },
         { placeholder: 'Move to store…', ariaLabel: 'Move selected to a store' }) : null,
       h('button.btn.ghost.small.danger-text', {

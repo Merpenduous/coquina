@@ -214,13 +214,13 @@ function searchDialog(start) {
   });
 }
 
-// ---------- Meijer / Walmart: step-through ----------
+// ---------- Meijer / Walmart / Azure Standard: step-through ----------
 
 function openSearch(chain, item) {
   window.open(searchUrl(chain, item), '_blank', 'noopener,noreferrer');
 }
 
-/** Walks the list on meijer.com / walmart.com; returns the items the person said they added (to check off), or null. */
+/** Walks the list on meijer.com / walmart.com / azurestandard.com; returns the items the person said they added (to check off), or null. */
 export function stepShop(chain, items) {
   const site = SITES[chain];
   const stops = [...items];

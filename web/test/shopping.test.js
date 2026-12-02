@@ -1,7 +1,7 @@
 // Shopping a store's list on the web (src/shopping.js) must match the phone (coquina-app packages/core/src/grocery/).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chainOf, searchQuery, searchUrl, StepShop, productFromJson, KrogerMatch, productLine, krogerAuthorizeUrl, newWebState, WEB_STATE_PREFIX } from '../src/shopping.js';
+import { chainOf, SUGGESTED_STORES, storeChoices, searchQuery, searchUrl, StepShop, productFromJson, KrogerMatch, productLine, krogerAuthorizeUrl, newWebState, WEB_STATE_PREFIX } from '../src/shopping.js';
 
 const item = (name, id = name) => ({ id, name, key: name.toLowerCase() });
 
@@ -76,4 +76,14 @@ test('Kroger sign-in from the web: registered redirect, web- state', () => {
   assert.equal(u.searchParams.get('redirect_uri'), 'https://coquina.classical.coffee/kroger/callback');
   assert.equal(u.searchParams.get('state'), s);
   assert.match(u.searchParams.get('scope'), /cart\.basic:write/);
+});
+
+test('Azure Standard: chain, path-segment search URL, offered as a default store', () => {
+  assert.equal(chainOf('Azure Standard'), 'azure');
+  assert.equal(searchUrl('azure', item('black beans')), 'https://www.azurestandard.com/shop/search/black%20beans');
+  assert.equal(searchUrl('azure', item('half & half')), 'https://www.azurestandard.com/shop/search/half%20%26%20half');
+  assert.equal(searchUrl('azure', item('jalapeño')), 'https://www.azurestandard.com/shop/search/jalape%C3%B1o');
+  assert.equal(searchUrl('azure', { name: 'and/or salt', key: 'x' }), 'https://www.azurestandard.com/shop/search/and%20or%20salt');
+  assert.deepEqual([...SUGGESTED_STORES], ['Kroger', 'Meijer', 'Walmart', 'Azure Standard']);
+  assert.deepEqual(storeChoices(['Aldi', 'azure standard']), ['Aldi', 'azure standard', 'Kroger', 'Meijer', 'Walmart']);
 });
