@@ -24,12 +24,12 @@ describe('Rate (foodCourt) rules', { skip }, () => {
 
   const as = (uid) => env.authenticatedContext(uid).firestore();
 
-  it('the owner writes up to 15 verdicts for today, merged, and reads them back', async () => {
+  it('the owner writes up to 100 verdicts for today, merged, and reads them back', async () => {
     const f = as('ann');
     const ref = doc(f, `users/ann/foodCourt/${dayOf(0)}`);
-    await assertSucceeds(setDoc(ref, { votes: votes(14), at: Date.now() }, { merge: true }));
+    await assertSucceeds(setDoc(ref, { votes: votes(99), at: Date.now() }, { merge: true }));
     await assertSucceeds(setDoc(ref, { votes: { card99: 'up' }, at: Date.now() }, { merge: true }));
-    await assertFails(setDoc(ref, { votes: { card100: 'up' }, at: Date.now() }, { merge: true }), '16th verdict');
+    await assertFails(setDoc(ref, { votes: { card101: 'up' }, at: Date.now() }, { merge: true }), '101st verdict');
     await assertSucceeds(setDoc(ref, { votes: { card99: deleteField() }, at: Date.now() }, { merge: true }), 'undo');
     await assertSucceeds(getDoc(ref));
   });
