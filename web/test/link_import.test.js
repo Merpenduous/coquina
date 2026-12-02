@@ -6,10 +6,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { importWithCore, coreDir } from './core_bundle.js';
 import { extractRecipe } from '../src/import.js';
-import { recipePage, pageLike } from '../src/worker.js';
+import { recipePage, pageLike, privateHost, publicTarget, fetchPublic } from '../src/worker.js';
 
 const L = await importWithCore('src/link_import.js');
 const fixturesDir = coreDir() && join(coreDir(), 'test', 'fixtures', 'importer');
@@ -171,4 +172,67 @@ test('/api/page: signed in only, public links only, no body for errors or non-pa
   assert.equal(pageLike('text/plain'), true);
   assert.equal(pageLike(''), true);
   assert.equal(pageLike('application/json'), false);
+});
+
+// ------------------------------------------------------------------------------------------------ never an open proxy
+
+test('/api/page refuses private, loopback, link-local and odd addresses, whatever way they are written', async () => {
+  const refused = [
+    'http://localhost/x', 'http://LOCALHOST./x', 'http://foo.localhost/x', 'http://printer.local/x', 'http://db.internal/x',
+    'http://router.home.arpa/x', 'http://intranet/x', 'http://127.0.0.1/x', 'http://127.1/x', 'http://2130706433/x',
+    'http://0x7f.0.0.1/x', 'http://0177.0.0.1/x', 'http://0.0.0.0/x', 'http://10.1.2.3/x', 'http://172.16.0.1/x',
+    'http://172.31.255.255/x', 'http://192.168.1.1/x', 'http://169.254.169.254/latest/meta-data', 'http://100.64.0.1/x',
+    'http://198.18.0.1/x', 'http://224.0.0.1/x', 'http://255.255.255.255/x', 'http://[::1]/x', 'http://[fd00::1]/x',
+    'http://[::ffff:127.0.0.1]/x', 'ftp://pie.test/x', 'file:///etc/passwd', 'javascript:alert(1)', 'https://u:p@pie.test/x',
+    'https://pie.test:8080/x', 'not a url', '',
+  ];
+  for (const u of refused) {
+    assert.equal(publicTarget(u), null, u);
+    assert.equal((await recipePage(...req(u), env, async () => { throw new Error(`fetched ${u}`); })).status, 400, u);
+  }
+  for (const u of ['https://pie.test/r', 'http://www.allrecipes.com/recipe/1', 'https://8.8.8.8/x', 'https://172.32.0.1/x', 'https://pie.test:443/r']) {
+    assert.ok(publicTarget(u), u);
+  }
+  assert.equal(privateHost('172.15.0.1'), false);
+  assert.equal(privateHost('100.128.0.1'), false);
+});
+
+test('/api/page follows redirects by hand and refuses one to a private address (or too many)', async () => {
+  const hops = [];
+  const site = (map) => async (u, init) => {
+    hops.push([u, init.redirect]);
+    const to = map[u];
+    if (to) return new Response(null, { status: 302, headers: { Location: to } });
+    return new Response('<html>pie</html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  };
+  const ok = await recipePage(...req('https://pie.test/r'), env, site({ 'https://pie.test/r': '/r2', 'https://pie.test/r2': 'https://www.pie.test/r3' }));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('X-Page-Url'), 'https://www.pie.test/r3');
+  assert.equal(await ok.text(), '<html>pie</html>');
+  assert.ok(hops.every(([, r]) => r === 'manual'), 'never redirect: follow');
+  for (const to of ['http://127.0.0.1/admin', 'http://169.254.169.254/latest/meta-data', 'http://10.0.0.1/', 'http://[::1]/', 'ftp://pie.test/', 'http://localhost:8080/']) {
+    hops.length = 0;
+    const res = await recipePage(...req('https://pie.test/r'), env, site({ 'https://pie.test/r': to }));
+    assert.equal(res.status, 400, to);
+    assert.equal(hops.length, 1, `${to} was never fetched`);
+  }
+  const loop = {};
+  for (let i = 0; i < 10; i++) loop[`https://pie.test/${i}`] = `https://pie.test/${i + 1}`;
+  hops.length = 0;
+  assert.equal((await recipePage(...req('https://pie.test/0'), env, site(loop))).status, 400);
+  assert.equal(hops.length, 6, 'at most 5 redirects');
+  await assert.rejects(fetchPublic(new URL('https://pie.test/a'), {}, site({ 'https://pie.test/a': 'http://192.168.0.1/' })), { name: 'BlockedRedirect' });
+});
+
+test('/api/page, /api/import and /api/photo all need sign-in and go through the same checks', () => {
+  const w = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'worker.js'), 'utf8');
+  assert.doesNotMatch(w, /redirect: 'follow'/);
+  for (const fn of ['recipePhoto', 'importRecipe', 'recipePage']) {
+    const body = w.slice(w.indexOf(`function ${fn}(`));
+    const head = body.slice(0, body.indexOf('\n}\n'));
+    assert.match(head, /if \(!\(await signedIn\(request, env\)\)\) return json\(\{ error: 'signin' \}, 401\)/, fn);
+    assert.match(head, /const target = publicUrl\(url\)/, fn);
+    assert.match(head, /fetchPublic\(target/, fn);
+    assert.match(head, /AbortSignal\.timeout\(/, fn);
+  }
 });

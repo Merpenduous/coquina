@@ -43,16 +43,68 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 const signedIn = async (request, env) => env.LOCAL_DEV === '1'
   || verifyIdToken((request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''), projectOf(env));
 
-/** The ?url= of a request if it is a public http(s) address, else null. */
-function publicUrl(url) {
+/**
+ * Pure: [host] (a URL's hostname, already normalized by URL: 0x7f.1 and 2130706433 read as 127.0.0.1) is not a public
+ * internet host: localhost and *.localhost, .local / .internal / .home.arpa names, a name without a dot, any IPv6
+ * literal, and the IPv4 ranges that are not public (RFC 6890: this network, private, carrier-grade NAT, loopback,
+ * link-local, IETF protocol, documentation, benchmarking, multicast, reserved and broadcast).
+ */
+export function privateHost(host) {
+  const h = String(host || '').toLowerCase().replace(/\.$/, '');
+  if (!h || !h.includes('.') || h.startsWith('[') || h.includes(':')) return true;
+  if (/(^|\.)localhost$|\.local$|\.internal$|\.home\.arpa$|\.lan$/.test(h)) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return false;
+  const [a, b, c] = m.slice(1).map(Number);
+  return a === 0 || a === 10 || a === 127 || a >= 224
+    || (a === 100 && b >= 64 && b <= 127)
+    || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 0 && (c === 0 || c === 2))
+    || (a === 192 && b === 168)
+    || (a === 198 && (b === 18 || b === 19))
+    || (a === 198 && b === 51 && c === 100)
+    || (a === 203 && b === 0 && c === 113);
+}
+
+/** Pure: [raw] as a URL if it is a public http(s) address on the usual ports with no credentials, else null. */
+export function publicTarget(raw) {
   let target;
-  try { target = new URL(url.searchParams.get('url') || ''); } catch { return null; }
+  try { target = new URL(String(raw || '')); } catch { return null; }
   if (!/^https?:$/.test(target.protocol) || target.username || target.password || (target.port && !['80', '443'].includes(target.port))
-    || /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|\[)/i.test(target.hostname) || !target.hostname.includes('.')) {
+    || privateHost(target.hostname)) {
     return null;
   }
   return target;
 }
+
+/** The ?url= of a request if it is a public http(s) address, else null. */
+function publicUrl(url) {
+  return publicTarget(url.searchParams.get('url') || '');
+}
+
+/**
+ * GETs [target] and follows at most [maxHops] redirects BY HAND, checking every Location the same way as the first
+ * address, so a public page can't bounce the Worker to a private or loopback one. Answers { res, url } (url = the
+ * address that answered). Throws { name: 'BlockedRedirect' } for a redirect elsewhere or too many of them.
+ */
+export async function fetchPublic(target, init, fetcher = fetch, maxHops = 5) {
+  let current = target;
+  for (let hop = 0; ; hop++) {
+    const res = await fetcher(current.toString(), { ...init, redirect: 'manual' });
+    const where = res.status >= 300 && res.status < 400 ? res.headers.get('Location') : null;
+    if (!where) return { res, url: current.toString() };
+    try { await res.body?.cancel(); } catch { /* nothing to drop */ }
+    let next = null;
+    try { next = publicTarget(new URL(where, current).toString()); } catch { next = null; }
+    if (!next || hop >= maxHops) throw Object.assign(new Error('redirect refused'), { name: 'BlockedRedirect' });
+    current = next;
+  }
+}
+
+/** The JSON answer for a failed fetch: a refused redirect is a bad address, a timeout 504, anything else 502. */
+const fetchFailed = (e) => (e?.name === 'BlockedRedirect' ? json({ error: 'url' }, 400)
+  : e?.name === 'TimeoutError' || e?.name === 'AbortError' ? json({ error: 'timeout' }, 504) : json({ error: 'fetch' }, 502));
 
 /** /api/photo?url=...: a recipe photo for a signed-in person's cookbook PDF. The page itself may not read pictures from
  *  other sites (CORS), so this fetches one image (at most 10 MB) and hands it back. Images only, never pages. */
@@ -62,11 +114,11 @@ async function recipePhoto(request, url, env) {
   if (!target) return json({ error: 'url' }, 400);
   let res;
   try {
-    res = await fetch(target.toString(), {
+    ({ res } = await fetchPublic(target, {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CoquinaCookbook/1.0)', Accept: 'image/jpeg,image/png,image/webp;q=0.9,image/*;q=0.8' },
-      redirect: 'follow', signal: AbortSignal.timeout(15000),
-    });
-  } catch { return json({ error: 'fetch' }, 502); }
+      signal: AbortSignal.timeout(15000),
+    }));
+  } catch (e) { return e?.name === 'BlockedRedirect' ? fetchFailed(e) : json({ error: 'fetch' }, 502); }
   const type = res.headers.get('Content-Type') || '';
   if (!res.ok) return json({ error: 'fetch', status: res.status }, 502);
   if (!/^image\/(jpeg|png|webp|gif|avif)/i.test(type)) return json({ error: 'notimage' }, 422);
@@ -86,12 +138,13 @@ async function importRecipe(request, url, env) {
   const target = publicUrl(url);
   if (!target) return json({ error: 'url' }, 400);
   let res;
+  let finalUrl;
   try {
-    res = await fetch(target.toString(), {
+    ({ res, url: finalUrl } = await fetchPublic(target, {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CoquinaRecipeImport/1.0)', Accept: 'text/html,application/xhtml+xml' },
-      redirect: 'follow', signal: AbortSignal.timeout(12000),
-    });
-  } catch { return json({ error: 'fetch' }, 502); }
+      signal: AbortSignal.timeout(12000),
+    }));
+  } catch (e) { return e?.name === 'BlockedRedirect' ? fetchFailed(e) : json({ error: 'fetch' }, 502); }
   if (!res.ok) return json({ error: 'fetch', status: res.status }, 502);
   if (!/html|xml/i.test(res.headers.get('Content-Type') || '')) return json({ error: 'nothtml' }, 422);
   // Read at most 4 MB.
@@ -109,7 +162,7 @@ async function importRecipe(request, url, env) {
   let at = 0;
   for (const c of chunks) { all.set(c, at); at += c.length; }
   const html = new TextDecoder().decode(all);
-  const recipe = extractRecipe(html, res.url || target.toString());
+  const recipe = extractRecipe(html, finalUrl);
   return recipe ? json({ recipe }) : json({ error: 'norecipe' }, 422);
 }
 
@@ -136,18 +189,20 @@ export async function recipePage(request, url, env, fetcher = fetch) {
   const target = publicUrl(url);
   if (!target) return json({ error: 'url' }, 400);
   let res;
+  let finalUrl;
   try {
-    // Under the importer's own 20 s, so the browser hears "took too long" from here first.
-    res = await fetcher(target.toString(), { headers: PAGE_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(18000) });
+    // Under the importer's own 20 s (one deadline for every hop), so the browser hears "took too long" from here first.
+    // Redirects are followed by hand and each must be public too (fetchPublic): never an open proxy into a private net.
+    ({ res, url: finalUrl } = await fetchPublic(target, { headers: PAGE_HEADERS, signal: AbortSignal.timeout(18000) }, fetcher));
   } catch (e) {
-    return json({ error: e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'timeout' : 'fetch' }, e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 504 : 502);
+    return fetchFailed(e);
   }
   const type = res.headers.get('Content-Type') || '';
   const length = res.headers.get('Content-Length') || '';
   const head = {
     'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'no-store',
-    'X-Page-Status': String(res.status), 'X-Page-Url': res.url || target.toString(), 'X-Page-Type': type, 'X-Page-Length': length,
+    'X-Page-Status': String(res.status), 'X-Page-Url': finalUrl, 'X-Page-Type': type, 'X-Page-Length': length,
   };
   if (!res.ok || !pageLike(type) || Number(length) > PAGE_MAX_BYTES) {
     try { await res.body?.cancel(); } catch { /* nothing to drop */ }
@@ -165,7 +220,7 @@ export async function recipePage(request, url, env, fetcher = fetch) {
       if (size > PAGE_MAX_BYTES) { reader.cancel().catch(() => {}); break; }
     }
   } catch (e) {
-    return json({ error: e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'timeout' : 'fetch' }, e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 504 : 502);
+    return fetchFailed(e);
   }
   const all = new Uint8Array(Math.min(size, PAGE_MAX_BYTES + 1));
   let at = 0;
