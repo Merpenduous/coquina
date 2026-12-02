@@ -243,3 +243,28 @@ test('the card\'s words are the app\'s: "6 steps, down from 11", the strength th
   assert.equal(AI.savedUsable({ steps: doc.steps, simplifiedSteps: doc.steps }), false); // stale: redone once
   assert.deepEqual(AI.SIMPLIFY_STRENGTHS.map((s) => s.label), ['Simplify', 'Aggressive Simplify', 'Ruthless Simplify']);
 });
+
+// AI economics review (Todd 2026-12-02): the Adapt price shown before the click is the server's (getQuota `costs`):
+// 2 actions while Adapt runs on Opus, 1 once config/ai moves it to Sonnet; the app's words.
+test('Adapt shows the server\'s price before the click (Opus 2, Sonnet 1, older server 2)', { skip }, async () => {
+  const opus = await webAi(server({ quota: { ...LEDGER, costs: { adapt: 2, scan: 2, learnformat: 0 } } })).gate.remaining();
+  assert.equal(AI.ActionCosts.of(opus, 'adapt'), 2);
+  assert.equal(AI.AdaptWords.intro(AI.ActionCosts.of(opus, 'adapt')),
+    "Pick what to change, or type your own. Coquina rewrites the ingredients and steps and saves a new copy. The original stays as it is. Adapt: 2 actions, none if it can't be adapted.");
+  assert.equal(AI.AdaptWords.paysOnSave(2), 'Saving uses 2 actions. Cancel costs nothing.');
+  const sonnet = await webAi(server({ quota: { ...LEDGER, costs: { adapt: 1 } } })).gate.remaining();
+  assert.match(AI.AdaptWords.intro(AI.ActionCosts.of(sonnet, 'adapt')), /Adapt: 1 action, none/);
+  const old = await webAi(server()).gate.remaining();
+  assert.equal(AI.ActionCosts.of(old, 'adapt'), 2);
+  assert.equal(AI.ActionCosts.of(null, 'adapt'), 2);
+});
+
+// Packs-only economics (Todd 2026-12-02): Snap is 2 actions, 3 for three photos while it runs on Opus; the app's words.
+test('Snap shows the server\'s price before the click', { skip }, async () => {
+  const opus = await webAi(server({ quota: { ...LEDGER, costs: { scan: 2, scan3: 3 } } })).gate.remaining();
+  assert.equal(AI.SnapWords.handwritten(AI.ActionCosts.snapWords(opus)),
+    'Claude reads the handwriting: 2 actions (3 for three photos). Up to 3 photos: front and back.');
+  const sonnet = await webAi(server({ quota: { ...LEDGER, costs: { scan: 2, scan3: 2 } } })).gate.remaining();
+  assert.equal(AI.SnapWords.cookbook(AI.ActionCosts.snapWords(sonnet)),
+    'Claude reads the page and lays out the recipe: 2 actions. Up to 3 photos: two pages is fine.');
+});
