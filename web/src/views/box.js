@@ -7,6 +7,7 @@ import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
 import { makeSelection, selectable, inChunks, MOD_KEY } from '../multiselect.js';
 import { addToFamily } from './family_box.js';
+import { haveEverythingOffered, onlyReady, readyRunner } from '../have_everything.js';
 
 const FILTERS = [
   ['all', 'All'], ['fav', 'Favorites'], ['BREAKFAST', 'Breakfast'], ['LUNCH', 'Lunch'], ['DINNER', 'Dinner'],
@@ -14,7 +15,8 @@ const FILTERS = [
 ];
 const SORTS = [['recent', 'Recently added'], ['az', 'A to Z'], ['rated', 'Top rated'], ['cooked', 'Most cooked']];
 
-const ui = { q: '', filter: 'all', sort: 'recent', sel: new Set() };
+const ui = { q: '', filter: 'all', sort: 'recent', sel: new Set(), ready: false };
+const readyWork = readyRunner(() => import('../pantry_core.js'));
 
 // Mass delete (Todd, 2026-12-01: "add a proper mass delete", "shift click to get multiple"). Ctrl-click (Cmd on a
 // Mac) picks a recipe or takes it out, Shift-click picks a run, "Select all" picks everything the search and filter
@@ -133,31 +135,54 @@ export function renderBox(main) {
   const bar = h('div.selbar.ms-bar.box-selbar', { role: 'toolbar', 'aria-label': 'Selected recipes' });
   const allIds = new Set(all.map((r) => r.id));
 
+  // "Have everything" (Todd, 2026-12-01: "in recipes, add a filter at the top for recipes where you have everything you
+  // need to make it"): only recipes the pantry fully covers. Not offered with an empty pantry or Pantry hidden in
+  // Experience; not remembered across visits. Worked out apart from drawing (have_everything.js), once per visit to the
+  // box and again when it is switched on, not on every letter typed.
+  const offered = haveEverythingOffered(state.pantry, hiddenFeatures());
+  let readyIds = null;
+  const startReady = () => {
+    readyIds = null;
+    readyWork.start(all, state.pantry, (ids) => { readyIds = ids; draw(); });
+  };
+  const readyOn = () => ui.ready && offered;
+
   const draw = () => {
     let list = all.filter((r) => matches(r, ui.q));
     if (ui.filter === 'fav') list = list.filter((r) => r.favorite);
     else if (ui.filter !== 'all') list = list.filter((r) => (r.courses || []).includes(ui.filter));
+    if (readyOn()) list = readyIds ? onlyReady(list, readyIds) : [];
     list = sortRecipes(list, ui.sort);
     sel.setOrder(list.map((r) => r.id), { prune: false, exists: (id) => allIds.has(id) });
     grid.replaceChildren(...list.map((r) => selectable(recipeCard(r), sel, r.id, { drag: false, native: CARD_NATIVE })));
     drawBar(bar, all, list, draw);
-    count.textContent = list.length === all.length ? `${all.length} recipes` : `${list.length} of ${all.length} recipes`;
-    if (!list.length) {
+    count.textContent = readyOn() && !readyIds ? 'Checking your pantry…'
+      : list.length === all.length ? `${all.length} recipes` : `${list.length} of ${all.length} recipes`;
+    if (!list.length && !(readyOn() && !readyIds)) {
       grid.append(h('div.empty', all.length
-        ? 'Nothing matches. Try another word or filter.'
+        ? (readyOn() ? 'Nothing you have everything for yet. Turn off Have everything to see them all.' : 'Nothing matches. Try another word or filter.')
         : 'Your recipe box is empty. Use + Add a recipe, or add them in the Coquina app.'));
     }
     for (const b of chips.children) b.classList.toggle('on', b.dataset.f === ui.filter);
+    readyChip?.classList.toggle('on', readyOn());
+    readyChip?.setAttribute('aria-pressed', readyOn() ? 'true' : 'false');
   };
 
   const chips = h('div.chips', FILTERS.map(([f, label]) =>
     h('button.chip', { dataset: { f }, onclick: () => { ui.filter = f; draw(); } }, label)));
 
+  const readyChip = !offered ? null : h('button.chip.have-everything', {
+    type: 'button', title: 'Only recipes you have every ingredient for',
+    onclick: () => { ui.ready = !ui.ready; if (ui.ready) startReady(); else readyWork.stop(); draw(); },
+  }, '✓ Have everything');
+  if (readyOn()) startReady();
+  else readyWork.stop();
+
   redrawBox = draw;
   add(main,
     // Todd (2026-12-01): no page title (the highlighted nav says where you are); the search joins the pill bar and
     // the sort stays at its far right.
-    h('div.pillbar.ms-keep', boxPills('me'), chips,
+    h('div.pillbar.ms-keep', boxPills('me'), chips, readyChip ? h('div.chips', readyChip) : null,
       h('div.tools',
         h('input.search', {
           type: 'search', placeholder: 'Search recipes', value: ui.q, 'aria-label': 'Search recipes and ingredients',
