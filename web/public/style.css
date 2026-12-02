@@ -253,7 +253,7 @@ dialog.sheet::backdrop { background: rgba(20,18,17,.45); }
 
 /* grocery */
 .addbar { display: flex; gap: 8px; max-width: 760px; margin: 0 0 16px; }
-.addbar input { flex: 1; }
+.addbar input { flex: 1; min-width: 0; }
 .aisle { max-width: 760px; margin-bottom: 16px; }
 .glist { list-style: none; padding: 0; margin: 0; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; }
 .gitem { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--rule); }
@@ -677,6 +677,26 @@ a.group-card:hover { border-color: var(--accent); }
 .bar-fill { height: 8px; border-radius: 4px; background: var(--accent); }
 .bar-fill.unsorted { background: var(--rule); }
 .tm-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+/* My collection > Compare (2026-12-02): up to five versions side by side, scrolling sideways on a phone. */
+.compare-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+.compare-col { background: var(--paper-2); border: 1px solid var(--rule); border-radius: var(--radius); padding: 12px; display: grid; gap: 4px; align-content: start; }
+.compare-col p { margin: 0; }
+.compare-title { font-weight: 800; }
+.compare-lines { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.compare-lines li.only-some { font-weight: 800; }
+.collection-actions { margin: 4px 0; }
+/* Lists to tick (Share recipes, Add recipes here), and Account > Recipe box on startup. */
+.share-list { max-height: min(50vh, 420px); }
+.share-row { display: flex; padding: 6px 8px; border-radius: 8px; cursor: pointer; font-weight: 400; }
+.share-row:hover { background: var(--accent-soft); }
+.share-row input { flex: none; }
+.start-box { display: grid; gap: 8px; }
+.start-box select { max-width: 360px; }
+/* The family owner's approval list: no bullets, and its four buttons wrap on a phone ("Decline all" ran off the
+   screen). A switch alone in a panel (Advanced features for the whole family) has no rule above it. */
+ul.plain { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 6px; }
+.panel > ul.plain + .row { flex-wrap: wrap; }
+.panel > .switch-row:first-child { border-top: 0; padding-top: 0; }
 
 /* Grocery > Stores (2026-12-01): the stores shared with the app. */
 .stores-panel h3 { margin: 0; }
