@@ -97,31 +97,11 @@ service cloud.firestore {
       return d.diff(before).addedKeys().union(d.diff(before).changedKeys());
     }
 
-    // One field, checked only when this write sets it. [max] caps a string's length or a list's / map's size. Null is
-    // always accepted: a delete clears a document's content to null (the tombstone: core sync/tombstones.ts, website
-    // model.js tombstoneWrite, functions/lib/tombstones.js), and null stores nothing.
-    // [d] is request.resource.data, [w] writtenKeys(): passed in, so each check costs as few expressions as it can (a
-    // rule may evaluate at most 1,000, and a whole new recipe checks some 30 fields).
-    function wStr(d, w, k, max) {
-      let v = d.get(k, null);
-      return !(k in w) || v == null || (v is string && v.size() <= max);
-    }
-    function wNum(d, w, k) {
-      let v = d.get(k, null);
-      return !(k in w) || v == null || v is number;
-    }
-    function wBool(d, w, k) {
-      let v = d.get(k, null);
-      return !(k in w) || v == null || v is bool;
-    }
-    function wList(d, w, k, max) {
-      let v = d.get(k, null);
-      return !(k in w) || v == null || (v is list && v.size() <= max);
-    }
-    function wMap(d, w, k, max) {
-      let v = d.get(k, null);
-      return !(k in w) || v == null || (v is map && v.size() <= max);
-    }
+    // Each shape check below reads one field only when this write sets it ('k' in w), accepts null (a delete clears a
+    // document's content to null: the tombstone, core sync/tombstones.ts, website model.js tombstoneWrite,
+    // functions/lib/tombstones.js), and otherwise checks the type and, for text, lists and maps, the size. The checks
+    // are written out in full on purpose: a rule may evaluate at most 1,000 expressions, and a function call per field
+    // costs so much that a whole new recipe (about 30 fields) did not fit.
 
     // The keys a write sets ([w]) are all [allowed]. One exception: a delete (the result has isDeleted true) clears
     // every field the document holds, including one an older app or a server job left that is not on the list; it may
@@ -133,14 +113,12 @@ service cloud.firestore {
           && unknown.intersection(d.diff(resource == null ? {} : resource.data).addedKeys()).size() == 0);
     }
 
-    function wTime(d, w, k) {
-      return !(k in w) || d.get(k, null) is timestamp;
-    }
-
     // The sync format's own fields: `id` (some writers repeat the doc id), the tombstone flag, and the per-field
     // write stamps (`_ts`, a map; rules cannot look inside it: the nightly clampFutureStamps job does).
     function syncMetaOk(d, w) {
-      return wStr(d, w, 'id', 200) && wBool(d, w, 'isDeleted') && (!('_ts' in w) || (d._ts is map && d._ts.size() <= 200))
+      return (!('id' in w) || d.get('id', null) == null || (d.id is string && d.id.size() <= 200))
+        && (!('isDeleted' in w) || d.get('isDeleted', null) == null || d.isDeleted is bool)
+        && (!('_ts' in w) || (d._ts is map && d._ts.size() <= 200))
         && (!('_m' in w) || d._m == request.time);
     }
 
@@ -157,21 +135,39 @@ service cloud.firestore {
       let d = request.resource.data;
       let w = writtenKeys();
       return keysOk(d, w, ['title', 'description', 'photo', 'photoRef', 'prepMinutes', 'cookMinutes', 'totalMinutes',
-          'servings', 'yieldText', 'sourceUrl', 'sourceName', 'ingredients', 'steps', 'simplifiedSteps', 'tags',
-          'courses', 'favorite', 'rating', 'notes', 'boxId', 'cookedCount', 'createdAt', 'updatedAt', 'easeRating',
-          'protein', 'makeSecondsTotal', 'makeTimedCount', 'tidy', 'id', 'isDeleted', '_ts', '_m'])
+          'servings', 'yieldText', 'sourceUrl', 'sourceName', 'ingredients', 'steps', 'simplifiedSteps',
+          'tags', 'courses', 'favorite', 'rating', 'notes', 'boxId', 'cookedCount', 'createdAt', 'updatedAt',
+          'easeRating', 'protein', 'makeSecondsTotal', 'makeTimedCount', 'tidy', 'id', 'isDeleted', '_ts',
+          '_m'])
         && syncMetaOk(d, w)
-        && wStr(d, w, 'title', 1000) && wStr(d, w, 'description', 100000)
-        && wStr(d, w, 'photo', 100000) && wStr(d, w, 'photoRef', 1000)
-        && wNum(d, w, 'prepMinutes') && wNum(d, w, 'cookMinutes') && wNum(d, w, 'totalMinutes')
-        && wNum(d, w, 'servings') && wStr(d, w, 'yieldText', 2000) && wStr(d, w, 'sourceUrl', 10000)
-        && wStr(d, w, 'sourceName', 2000)
-        && wList(d, w, 'ingredients', 2000) && wList(d, w, 'steps', 2000) && wList(d, w, 'simplifiedSteps', 2000)
-        && wList(d, w, 'tags', 500) && wList(d, w, 'courses', 50)
-        && wBool(d, w, 'favorite') && wNum(d, w, 'rating') && wStr(d, w, 'notes', 100000)
-        && wStr(d, w, 'boxId', 200) && wNum(d, w, 'cookedCount') && wNum(d, w, 'createdAt') && wNum(d, w, 'updatedAt')
-        && wNum(d, w, 'easeRating') && wStr(d, w, 'protein', 200) && wNum(d, w, 'makeSecondsTotal')
-        && wNum(d, w, 'makeTimedCount') && wMap(d, w, 'tidy', 50);
+        && (!('title' in w) || d.get('title', null) == null || (d.title is string && d.title.size() <= 1000))
+        && (!('description' in w) || d.get('description', null) == null || (d.description is string && d.description.size() <= 100000))
+        && (!('photo' in w) || d.get('photo', null) == null || (d.photo is string && d.photo.size() <= 100000))
+        && (!('photoRef' in w) || d.get('photoRef', null) == null || (d.photoRef is string && d.photoRef.size() <= 1000))
+        && (!('prepMinutes' in w) || d.get('prepMinutes', null) == null || d.prepMinutes is number)
+        && (!('cookMinutes' in w) || d.get('cookMinutes', null) == null || d.cookMinutes is number)
+        && (!('totalMinutes' in w) || d.get('totalMinutes', null) == null || d.totalMinutes is number)
+        && (!('servings' in w) || d.get('servings', null) == null || d.servings is number)
+        && (!('yieldText' in w) || d.get('yieldText', null) == null || (d.yieldText is string && d.yieldText.size() <= 2000))
+        && (!('sourceUrl' in w) || d.get('sourceUrl', null) == null || (d.sourceUrl is string && d.sourceUrl.size() <= 10000))
+        && (!('sourceName' in w) || d.get('sourceName', null) == null || (d.sourceName is string && d.sourceName.size() <= 2000))
+        && (!('ingredients' in w) || d.get('ingredients', null) == null || (d.ingredients is list && d.ingredients.size() <= 2000))
+        && (!('steps' in w) || d.get('steps', null) == null || (d.steps is list && d.steps.size() <= 2000))
+        && (!('simplifiedSteps' in w) || d.get('simplifiedSteps', null) == null || (d.simplifiedSteps is list && d.simplifiedSteps.size() <= 2000))
+        && (!('tags' in w) || d.get('tags', null) == null || (d.tags is list && d.tags.size() <= 500))
+        && (!('courses' in w) || d.get('courses', null) == null || (d.courses is list && d.courses.size() <= 50))
+        && (!('favorite' in w) || d.get('favorite', null) == null || d.favorite is bool)
+        && (!('rating' in w) || d.get('rating', null) == null || d.rating is number)
+        && (!('notes' in w) || d.get('notes', null) == null || (d.notes is string && d.notes.size() <= 100000))
+        && (!('boxId' in w) || d.get('boxId', null) == null || (d.boxId is string && d.boxId.size() <= 200))
+        && (!('cookedCount' in w) || d.get('cookedCount', null) == null || d.cookedCount is number)
+        && (!('createdAt' in w) || d.get('createdAt', null) == null || d.createdAt is number)
+        && (!('updatedAt' in w) || d.get('updatedAt', null) == null || d.updatedAt is number)
+        && (!('easeRating' in w) || d.get('easeRating', null) == null || d.easeRating is number)
+        && (!('protein' in w) || d.get('protein', null) == null || (d.protein is string && d.protein.size() <= 200))
+        && (!('makeSecondsTotal' in w) || d.get('makeSecondsTotal', null) == null || d.makeSecondsTotal is number)
+        && (!('makeTimedCount' in w) || d.get('makeTimedCount', null) == null || d.makeTimedCount is number)
+        && (!('tidy' in w) || d.get('tidy', null) == null || (d.tidy is map && d.tidy.size() <= 50));
     }
 
     // users/{uid}/pantry/{id} and families/{fid}/pantry/{id}: core pantryItemToJson.
@@ -181,10 +177,17 @@ service cloud.firestore {
       return keysOk(d, w, ['name', 'category', 'level', 'note', 'usesSinceRestock', 'updatedAt', 'fraction', 'count',
           'containers', 'brand', 'quantity', 'id', 'isDeleted', '_ts', '_m'])
         && syncMetaOk(d, w)
-        && wStr(d, w, 'name', 1000) && wStr(d, w, 'category', 100) && wStr(d, w, 'level', 100)
-        && wStr(d, w, 'note', 10000) && wNum(d, w, 'usesSinceRestock') && wNum(d, w, 'updatedAt')
-        && wNum(d, w, 'fraction') && wNum(d, w, 'count') && wList(d, w, 'containers', 200)
-        && wStr(d, w, 'brand', 500) && wStr(d, w, 'quantity', 500);
+        && (!('name' in w) || d.get('name', null) == null || (d.name is string && d.name.size() <= 1000))
+        && (!('category' in w) || d.get('category', null) == null || (d.category is string && d.category.size() <= 100))
+        && (!('level' in w) || d.get('level', null) == null || (d.level is string && d.level.size() <= 100))
+        && (!('note' in w) || d.get('note', null) == null || (d.note is string && d.note.size() <= 10000))
+        && (!('usesSinceRestock' in w) || d.get('usesSinceRestock', null) == null || d.usesSinceRestock is number)
+        && (!('updatedAt' in w) || d.get('updatedAt', null) == null || d.updatedAt is number)
+        && (!('fraction' in w) || d.get('fraction', null) == null || d.fraction is number)
+        && (!('count' in w) || d.get('count', null) == null || d.count is number)
+        && (!('containers' in w) || d.get('containers', null) == null || (d.containers is list && d.containers.size() <= 200))
+        && (!('brand' in w) || d.get('brand', null) == null || (d.brand is string && d.brand.size() <= 500))
+        && (!('quantity' in w) || d.get('quantity', null) == null || (d.quantity is string && d.quantity.size() <= 500));
     }
 
     // users/{uid}/grocery/{id} and families/{fid}/grocery/{id}: core groceryItemToJson plus sortOrder.
@@ -194,11 +197,21 @@ service cloud.firestore {
       return keysOk(d, w, ['key', 'name', 'amount', 'unit', 'unitText', 'category', 'fromRecipes', 'checked', 'manual',
           'pantryNote', 'sources', 'store', 'brand', 'note', 'sortOrder', 'id', 'isDeleted', '_ts', '_m'])
         && syncMetaOk(d, w)
-        && wStr(d, w, 'key', 1000) && wStr(d, w, 'name', 1000) && wMap(d, w, 'amount', 10)
-        && wStr(d, w, 'unit', 100) && wStr(d, w, 'unitText', 200) && wStr(d, w, 'category', 100)
-        && wList(d, w, 'fromRecipes', 1000) && wBool(d, w, 'checked') && wBool(d, w, 'manual')
-        && wStr(d, w, 'pantryNote', 2000) && wList(d, w, 'sources', 1000) && wStr(d, w, 'store', 500)
-        && wStr(d, w, 'brand', 500) && wStr(d, w, 'note', 10000) && wNum(d, w, 'sortOrder');
+        && (!('key' in w) || d.get('key', null) == null || (d.key is string && d.key.size() <= 1000))
+        && (!('name' in w) || d.get('name', null) == null || (d.name is string && d.name.size() <= 1000))
+        && (!('amount' in w) || d.get('amount', null) == null || (d.amount is map && d.amount.size() <= 10))
+        && (!('unit' in w) || d.get('unit', null) == null || (d.unit is string && d.unit.size() <= 100))
+        && (!('unitText' in w) || d.get('unitText', null) == null || (d.unitText is string && d.unitText.size() <= 200))
+        && (!('category' in w) || d.get('category', null) == null || (d.category is string && d.category.size() <= 100))
+        && (!('fromRecipes' in w) || d.get('fromRecipes', null) == null || (d.fromRecipes is list && d.fromRecipes.size() <= 1000))
+        && (!('checked' in w) || d.get('checked', null) == null || d.checked is bool)
+        && (!('manual' in w) || d.get('manual', null) == null || d.manual is bool)
+        && (!('pantryNote' in w) || d.get('pantryNote', null) == null || (d.pantryNote is string && d.pantryNote.size() <= 2000))
+        && (!('sources' in w) || d.get('sources', null) == null || (d.sources is list && d.sources.size() <= 1000))
+        && (!('store' in w) || d.get('store', null) == null || (d.store is string && d.store.size() <= 500))
+        && (!('brand' in w) || d.get('brand', null) == null || (d.brand is string && d.brand.size() <= 500))
+        && (!('note' in w) || d.get('note', null) == null || (d.note is string && d.note.size() <= 10000))
+        && (!('sortOrder' in w) || d.get('sortOrder', null) == null || d.sortOrder is number);
     }
 
     // users/{uid}/plan/{id} and families/{fid}/plan/{id}: core planEntryToJson.
@@ -208,9 +221,14 @@ service cloud.firestore {
       return keysOk(d, w, ['epochDay', 'kind', 'title', 'recipeId', 'servings', 'note', 'makesExtra', 'course', 'id',
           'isDeleted', '_ts', '_m'])
         && syncMetaOk(d, w)
-        && wNum(d, w, 'epochDay') && wStr(d, w, 'kind', 50) && wStr(d, w, 'title', 1000) && wStr(d, w, 'recipeId', 200)
-        && wNum(d, w, 'servings') && wStr(d, w, 'note', 10000) && wBool(d, w, 'makesExtra')
-        && wStr(d, w, 'course', 50);
+        && (!('epochDay' in w) || d.get('epochDay', null) == null || d.epochDay is number)
+        && (!('kind' in w) || d.get('kind', null) == null || (d.kind is string && d.kind.size() <= 50))
+        && (!('title' in w) || d.get('title', null) == null || (d.title is string && d.title.size() <= 1000))
+        && (!('recipeId' in w) || d.get('recipeId', null) == null || (d.recipeId is string && d.recipeId.size() <= 200))
+        && (!('servings' in w) || d.get('servings', null) == null || d.servings is number)
+        && (!('note' in w) || d.get('note', null) == null || (d.note is string && d.note.size() <= 10000))
+        && (!('makesExtra' in w) || d.get('makesExtra', null) == null || d.makesExtra is bool)
+        && (!('course' in w) || d.get('course', null) == null || (d.course is string && d.course.size() <= 50));
     }
 
     // users/{uid}/cooks/{id}: the cook log entries photo backup writes (PhotoUpload.cookDocFields) and the recipe a
@@ -220,8 +238,11 @@ service cloud.firestore {
       let w = writtenKeys();
       return keysOk(d, w, ['recipeId', 'cookedAt', 'rating', 'note', 'photoRef', 'id', 'isDeleted', '_ts', '_m'])
         && syncMetaOk(d, w)
-        && wStr(d, w, 'recipeId', 200) && wNum(d, w, 'cookedAt') && wNum(d, w, 'rating')
-        && wStr(d, w, 'note', 10000) && wStr(d, w, 'photoRef', 1000);
+        && (!('recipeId' in w) || d.get('recipeId', null) == null || (d.recipeId is string && d.recipeId.size() <= 200))
+        && (!('cookedAt' in w) || d.get('cookedAt', null) == null || d.cookedAt is number)
+        && (!('rating' in w) || d.get('rating', null) == null || d.rating is number)
+        && (!('note' in w) || d.get('note', null) == null || (d.note is string && d.note.size() <= 10000))
+        && (!('photoRef' in w) || d.get('photoRef', null) == null || (d.photoRef is string && d.photoRef.size() <= 1000));
     }
 
     // ------------------------------------------------------------------ personal data
@@ -238,7 +259,8 @@ service cloud.firestore {
       let d = request.resource.data;
       let w = writtenKeys();
       return w.hasOnly(['aiConsentVersion', 'aiConsentAt', 'termsVersion', 'termsAcceptedAt'])
-        && (!('aiConsentVersion' in w) || (d.aiConsentVersion is int && d.aiConsentVersion >= 0 && d.aiConsentVersion <= 10000))
+
+          && (!('aiConsentVersion' in w) || (d.aiConsentVersion is int && d.aiConsentVersion >= 0 && d.aiConsentVersion <= 10000))
         && (!('termsVersion' in w) || (d.termsVersion is int && d.termsVersion >= 0 && d.termsVersion <= 10000))
         && (!('aiConsentAt' in w) || d.aiConsentAt == request.time)
         && (!('termsAcceptedAt' in w) || d.termsAcceptedAt == request.time);
@@ -309,10 +331,15 @@ service cloud.firestore {
       let w = writtenKeys();
       return (docId == 'advanced'
           && w.hasOnly(['enabled', 'off', 'experience', 'updatedAt'])
-          && wBool(d, w, 'enabled') && wStr(d, w, 'off', 2000) && wStr(d, w, 'experience', 2000) && wTime(d, w, 'updatedAt'))
+          && (!('enabled' in w) || d.get('enabled', null) == null || d.enabled is bool)
+          && (!('off' in w) || d.get('off', null) == null || (d.off is string && d.off.size() <= 2000))
+          && (!('experience' in w) || d.get('experience', null) == null || (d.experience is string && d.experience.size() <= 2000))
+          && (!('updatedAt' in w) || d.updatedAt is timestamp))
         || (docId == 'stores'
           && w.hasOnly(['v', 'stores', 'updatedAt'])
-          && wNum(d, w, 'v') && wMap(d, w, 'stores', 500) && wTime(d, w, 'updatedAt'));
+          && (!('v' in w) || d.get('v', null) == null || d.v is number)
+          && (!('stores' in w) || d.get('stores', null) == null || (d.stores is map && d.stores.size() <= 500))
+          && (!('updatedAt' in w) || d.updatedAt is timestamp));
     }
 
     // Your own marks on a family or group recipe: users/{uid}/sharedMarks/{f_<fid>_<id> | g_<gid>_<id>}
@@ -326,8 +353,11 @@ service cloud.firestore {
       let d = request.resource.data;
       let w = writtenKeys();
       return w.hasOnly(['rating', 'easeRating', 'favorite', 'notes', 'at'])
-        && wNum(d, w, 'rating') && wNum(d, w, 'easeRating') && wBool(d, w, 'favorite')
-        && wStr(d, w, 'notes', 100000) && wNum(d, w, 'at');
+        && (!('rating' in w) || d.get('rating', null) == null || d.rating is number)
+        && (!('easeRating' in w) || d.get('easeRating', null) == null || d.easeRating is number)
+        && (!('favorite' in w) || d.get('favorite', null) == null || d.favorite is bool)
+        && (!('notes' in w) || d.get('notes', null) == null || (d.notes is string && d.notes.size() <= 100000))
+        && (!('at' in w) || d.get('at', null) == null || d.at is number);
     }
 
     // People this person blocked: users/{uid}/blocked/{other} {name, at: serverTimestamp()} (safetyRemote.ts).
@@ -338,12 +368,17 @@ service cloud.firestore {
     }
 
     function blockedOk(d, w) {
-      return w.hasOnly(['name', 'at']) && wStr(d, w, 'name', 200) && wTime(d, w, 'at');
+      return w.hasOnly(['name', 'at'])
+        && (!('name' in w) || d.get('name', null) == null || (d.name is string && d.name.size() <= 200))
+        && (!('at' in w) || d.at is timestamp);
     }
 
     function deviceOk(d, w) {
       return w.hasOnly(['token', 'platform', 'familyNotify', 'updatedAt'])
-        && wStr(d, w, 'token', 4096) && wStr(d, w, 'platform', 40) && wBool(d, w, 'familyNotify') && wTime(d, w, 'updatedAt');
+        && (!('token' in w) || d.get('token', null) == null || (d.token is string && d.token.size() <= 4096))
+        && (!('platform' in w) || d.get('platform', null) == null || (d.platform is string && d.platform.size() <= 40))
+        && (!('familyNotify' in w) || d.get('familyNotify', null) == null || d.familyNotify is bool)
+        && (!('updatedAt' in w) || d.updatedAt is timestamp);
     }
 
     // This person's phones for family notifications: users/{uid}/devices/{id} {token, platform, familyNotify,
@@ -410,21 +445,24 @@ service cloud.firestore {
       return signedIn() && request.auth.uid in fam.memberUids && fam.get('kind', 'family') != 'friends';
     }
 
-    // families/{fid}/mealWishes/{id}: core family.ts MealWishes.fields + isDeleted + _ts (app putWish, website
-    // newWishFields). A new wish is always the writer's own (wishedBy) and keeps it; planning someone's wish changes
+    // families/{fid}/mealWishes/{id}: core family.ts MealWishes.fields + isDeleted + _ts, and `_m` from the builds and
+    // the website that stamp it (db review CP-4; not required, so store build 1012 still writes) (app putWish, website
+    // newWishFields). A removal clears every field to null, wishedBy too. A new wish is always the writer's own (wishedBy) and keeps it; planning someone's wish changes
     // only plannedFor / planEntryId, so nobody can put a wish in another member's name or take one over.
     function mealWishOk() {
       let d = request.resource.data;
       let w = writtenKeys();
-      return keysOk(d, w, ['recipeId', 'title', 'wishedBy', 'wishedByName', 'wishedAt', 'plannedFor', 'planEntryId', 'id',
+      return keysOk(d, w, ['recipeId', 'title', 'wishedByName', 'wishedAt', 'plannedFor', 'planEntryId', 'wishedBy', 'id',
           'isDeleted', '_ts', '_m'])
         && syncMetaOk(d, w)
-        && wStr(d, w, 'recipeId', 200) && wStr(d, w, 'title', 1000)
-        && (!('wishedBy' in w) || request.resource.data.wishedBy == null
-          || (request.resource.data.wishedBy == request.auth.uid
-            && (resource == null || resource.data.get('wishedBy', null) == null)))
-        && wStr(d, w, 'wishedByName', 200) && wNum(d, w, 'wishedAt') && wNum(d, w, 'plannedFor')
-        && wStr(d, w, 'planEntryId', 200);
+        && (!('recipeId' in w) || d.get('recipeId', null) == null || (d.recipeId is string && d.recipeId.size() <= 200))
+        && (!('title' in w) || d.get('title', null) == null || (d.title is string && d.title.size() <= 1000))
+        && (!('wishedByName' in w) || d.get('wishedByName', null) == null || (d.wishedByName is string && d.wishedByName.size() <= 200))
+        && (!('wishedAt' in w) || d.get('wishedAt', null) == null || d.wishedAt is number)
+        && (!('plannedFor' in w) || d.get('plannedFor', null) == null || d.plannedFor is number)
+        && (!('planEntryId' in w) || d.get('planEntryId', null) == null || (d.planEntryId is string && d.planEntryId.size() <= 200))
+        && (!('wishedBy' in w) || d.wishedBy == null
+          || (d.wishedBy == request.auth.uid && (resource == null || resource.data.get('wishedBy', null) == null)));
     }
 
     // families/{fid}/recipes/{recipeId}: the snapshot a plan entry or wish points at (core FamilyRecipes.toDoc,
@@ -433,14 +471,21 @@ service cloud.firestore {
     function familySnapshotOk() {
       let d = request.resource.data;
       let w = writtenKeys();
-      return keysOk(d, w, ['id', 'title', 'ingredients', 'steps', 'photoUrl', 'servings', 'sourceUrl', 'prepMinutes',
-          'cookMinutes', 'totalMinutes', 'sharedBy', 'sharedAt', 'copy', 'isDeleted', '_ts', '_m'])
+      return keysOk(d, w, ['title', 'ingredients', 'steps', 'photoUrl', 'servings', 'sourceUrl', 'prepMinutes', 'cookMinutes',
+          'totalMinutes', 'sharedAt', 'copy', 'id', 'sharedBy', 'isDeleted', '_ts', '_m'])
         && syncMetaOk(d, w)
-        && wStr(d, w, 'title', 1000) && wList(d, w, 'ingredients', 2000) && wList(d, w, 'steps', 2000)
-        && wStr(d, w, 'photoUrl', 100000) && wNum(d, w, 'servings') && wStr(d, w, 'sourceUrl', 10000)
-        && wNum(d, w, 'prepMinutes') && wNum(d, w, 'cookMinutes') && wNum(d, w, 'totalMinutes')
-        && (!('sharedBy' in w) || request.resource.data.sharedBy == request.auth.uid)
-        && wNum(d, w, 'sharedAt') && wStr(d, w, 'copy', 900000);
+        && (!('title' in w) || d.get('title', null) == null || (d.title is string && d.title.size() <= 1000))
+        && (!('ingredients' in w) || d.get('ingredients', null) == null || (d.ingredients is list && d.ingredients.size() <= 2000))
+        && (!('steps' in w) || d.get('steps', null) == null || (d.steps is list && d.steps.size() <= 2000))
+        && (!('photoUrl' in w) || d.get('photoUrl', null) == null || (d.photoUrl is string && d.photoUrl.size() <= 100000))
+        && (!('servings' in w) || d.get('servings', null) == null || d.servings is number)
+        && (!('sourceUrl' in w) || d.get('sourceUrl', null) == null || (d.sourceUrl is string && d.sourceUrl.size() <= 10000))
+        && (!('prepMinutes' in w) || d.get('prepMinutes', null) == null || d.prepMinutes is number)
+        && (!('cookMinutes' in w) || d.get('cookMinutes', null) == null || d.cookMinutes is number)
+        && (!('totalMinutes' in w) || d.get('totalMinutes', null) == null || d.totalMinutes is number)
+        && (!('sharedAt' in w) || d.get('sharedAt', null) == null || d.sharedAt is number)
+        && (!('copy' in w) || d.get('copy', null) == null || (d.copy is string && d.copy.size() <= 900000))
+        && (!('sharedBy' in w) || d.sharedBy == request.auth.uid);
     }
 
     function familyDocOk(collection) {
