@@ -659,7 +659,7 @@ describe('RevenueCat webhook (packs credit the ledger)', { skip: skip || (authEm
     const u = await createAuthUser(`buyer${Date.now()}@example.com`);
     const e = event(u.uid);
     const globalPath = `usage/${quota.globalUsageId()}`;
-    const packsBefore = (await total(globalPath))?.packActions ?? 0;
+    const packsBefore = (await read(globalPath))?.packActions ?? 0;
     const first = await postWebhook(e);
     assert.equal(first.status, 200);
     assert.equal(first.body.status, 'credit');
@@ -667,7 +667,7 @@ describe('RevenueCat webhook (packs credit the ledger)', { skip: skip || (authEm
     const acts = await read(`users/${u.uid}/entitlements/actions`);
     assert.deepEqual({ balance: acts.balance, bought: acts.bought, testBought: acts.testBought },
       { balance: 75, bought: 75, testBought: 75 }, 'a SANDBOX pack credits and is marked as a test pack');
-    assert.equal((await total(globalPath))?.packActions ?? 0, packsBefore, 'a test pack never raises the app-wide caps');
+    assert.equal((await read(globalPath))?.packActions ?? 0, packsBefore, 'a test pack never raises the app-wide caps');
     const p = await read(`purchases/PLAY_STORE_${e.transaction_id}`);
     assert.deepEqual({ uid: p.uid, actions: p.actions, refunded: p.refunded }, { uid: u.uid, actions: 75, refunded: false });
     // and the buyer can now use it
