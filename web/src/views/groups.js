@@ -332,7 +332,7 @@ export function renderGroupRecipes(main, gid) {
   // filter reads them as they are, with your own stars and heart laid over them.
   renderBoxFinder(main, {
     boxKey: gid, recipes: all, loaded: ui.recipesLoaded, loading: 'Loading…',
-    empty: 'Nothing shared yet. Recipes are shared to a group from the app.',
+    empty: 'Nothing shared yet. Use + to add a recipe here, or share one from the app.',
     card: (t) => {
       const r = t._doc;
       return h('div.card-wrap',

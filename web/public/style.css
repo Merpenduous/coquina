@@ -797,6 +797,25 @@ main.rate-page { flex: 1 1 auto; min-height: 0; width: 100%; padding-top: 12px; 
 .blocked-list li { padding: 6px 0; border-top: 1px solid var(--rule); }
 @media print { .made-it, .steps-head button, .tick-box { display: none !important; } .ing-list li.ing-tick.ticked .tick-text { color: inherit; text-decoration: none; } }
 
+/* The + on every recipe box (Todd, 2026-12-02: "I don't see a + button on recipes in the web"): round, bottom right,
+   as in the app; it says "Add a recipe" where there is room. Its menu lists the ways in (box_add.js). */
+.fab { position: fixed; right: 24px; bottom: 24px; z-index: 5; display: inline-flex; align-items: center; gap: 10px;
+  min-height: 60px; padding: 0 24px 0 18px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font: inherit; font-weight: 800; font-size: 17px; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.22); }
+.fab:hover { filter: brightness(1.06); }
+.fab:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.fab-plus { font-size: 34px; line-height: 1; font-weight: 400; margin-top: -3px; }
+@media (max-width: 700px) {
+  .fab { right: 16px; bottom: 16px; width: 60px; min-height: 60px; padding: 0; justify-content: center; }
+  .fab-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
+@media print { .fab { display: none !important; } }
+.page:has(.fab) .grid { padding-bottom: 88px; }
+.pick-list.add-ways { max-height: none; }
+.add-ways .pick { display: grid; gap: 2px; }
+.dest-row { margin: 0 0 16px; display: grid; gap: 6px; max-width: 760px; }
+.dest { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border: 1.5px solid var(--accent); border-radius: 12px; }
+.dest-pick { font: inherit; font-weight: 800; color: var(--accent); background: transparent; border: 1px solid var(--rule); border-radius: 8px; padding: 4px 8px; }
 /* Waiting for the family owner's approval (Todd, 2026-12-02: "top left of the family box ... lighter colored"): a faded
    tile with a badge first in the grid; its page has Accept and Reject in a bar that stays in view. */
 .card-wrap.waiting .card { background: var(--paper); border-style: dashed; }

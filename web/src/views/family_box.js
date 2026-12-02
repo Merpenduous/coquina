@@ -6,11 +6,12 @@
 import { renderBoxFinder } from './box_finder.js';
 import { h, add, letterTile, toast, confirmDialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
-import { call, createDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks, readSharedMarks } from '../firebase.js';
+import { call, createDoc, deleteDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks, readSharedMarks } from '../firebase.js';
 import { minutesText, familyOwner } from '../model.js';
 import {
   familyBoxItems, tileRecipe, boxCountsByAdder, copiedFields, recipeForFamily, fingerprint, familyMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom,
   simplifiedToBoxRequest, simplifiedToBoxMessage, simplifiedToBoxFailed,
+  settleMoves,
 } from '../family_box.js';
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
@@ -85,6 +86,7 @@ export async function refreshPending() {
     const d = await call('familyBoxPending', { familyId: fid });
     if (cur.fid !== fid) return;
     Object.assign(queue, { fid, owner: d?.owner === true, pending: Array.isArray(d?.pending) ? d.pending : [], loaded: true });
+    settleImports(fid);
     changed();
   } catch {
     // offline: next time
@@ -95,6 +97,79 @@ function errText(e) {
   const m = String(e?.message || '').replace(/^.*?:\s*/, '').replace(/\s*\[\d+\]\s*$/, '');
   if (/family|recipe|owner|sign in|send/i.test(m) && m.length < 140) return m;
   return "Couldn't reach Coquina right now. Check the connection and try again.";
+}
+
+// A member's imports waiting for the owner (Todd, 2026-12-02: the web as the app): kept in their own box meanwhile, and
+// remembered in this browser (as the app remembers them on the phone): family box id -> own recipe id.
+const movesKey = (fid) => `coquina.importMoves.${uid()}.${fid}`;
+function readMoves(fid) {
+  try { return JSON.parse(localStorage.getItem(movesKey(fid)) || '{}') || {}; } catch { return {}; }
+}
+function writeMoves(fid, m) {
+  try {
+    if (Object.keys(m).length) localStorage.setItem(movesKey(fid), JSON.stringify(m));
+    else localStorage.removeItem(movesKey(fid));
+  } catch { /* storage off: the copy just stays in My box */ }
+}
+
+/** Approved -> the own copy leaves My box; declined -> it stays (needs the box's index and the waiting list). */
+function settleImports(fid) {
+  const moves = readMoves(fid);
+  if (!Object.keys(moves).length || watching.fid !== fid || !watching.loaded || queue.fid !== fid || !queue.loaded) return;
+  const entries = (watching.parts || []).flatMap((p) => (Array.isArray(p && p.entries) ? p.entries : []));
+  const r = settleMoves(moves, { pendingIds: queue.pending.map((p) => p.id), entries, me: uid() });
+  for (const id of r.gone) if (state.recipes.has(id)) deleteDoc(uid(), 'recipes', id).catch(() => {});
+  writeMoves(fid, r.moves);
+}
+
+/**
+ * New recipes (fields) into the family box, or friend group [groupId]'s, the way the app does it (Todd, 2026-12-02):
+ * where nobody approves (the family's owner, a friend group) they go straight in and nothing stays in My box; a family
+ * member's are saved in My box first and sent as a move, so each waits there until the owner decides (approved: it
+ * leaves My box; declined: it stays). A sentence for a toast.
+ */
+export async function importToBox(fieldsList, onProgress, groupId = null) {
+  useBox(groupId);
+  if (!cur.fid) throw new Error("You're not in a family.");
+  if (!cur.friends && !(queue.loaded && queue.fid === cur.fid)) await refreshPending();
+  const waits = !cur.friends && !(queue.loaded && queue.fid === cur.fid && queue.owner);
+  if (!waits) return addFieldsToFamily(fieldsList, onProgress, groupId);
+  const fid = cur.fid;
+  const me = uid();
+  const mine = [];
+  for (const f of fieldsList) mine.push({ ...f, id: await createDoc(me, 'recipes', f) });
+  const moves = readMoves(fid);
+  let added = 0; let pending = 0; let failed = 0;
+  const dups = [];
+  for (let at = 0; at < mine.length; at += 40) {
+    const batch = mine.slice(at, at + 40);
+    let d;
+    try {
+      d = await call('addToFamilyBox', { familyId: fid, recipes: batch.map((r) => ({ ...recipeForFamily(r), move: true })) });
+    } catch {
+      failed += mine.length - at;
+      break;
+    }
+    (d?.results || []).forEach((x, k) => {
+      const own = batch[k].id;
+      if (x.outcome === 'pending' && x.id) { pending++; moves[x.id] = own; return; }
+      if (x.outcome === 'added' || x.outcome === 'updated') added++;
+      else if (x.outcome === 'duplicate') dups.push(batch[k].title);
+      else { failed++; return; }
+      // In the box now (or it already had it): no second copy in My box.
+      deleteDoc(me, 'recipes', own).catch(() => {});
+    });
+    onProgress?.(Math.min(at + 40, mine.length), mine.length);
+  }
+  writeMoves(fid, moves);
+  refreshPending();
+  const one = mine.length === 1;
+  const bits = [];
+  if (added) bits.push(one ? 'Added to the family box.' : `${added} added to the family box.`);
+  if (pending) bits.push(one ? "Sent to the family's owner for approval. It waits in My recipes until then." : `${pending} sent to the family's owner for approval; they wait in My recipes until then.`);
+  if (dups.length) bits.push(one ? 'The family box already has this recipe.' : `${dups.length} already in the family box.`);
+  if (failed) bits.push(one ? "It's in My recipes: the family box couldn't be reached. Add it to family later." : `${failed} didn't go; they're in My recipes.`);
+  return bits.join(' ') || 'Nothing to send.';
 }
 
 /** Import into the family box: recipe fields that are not in anyone's box yet (40 a call). A sentence for a toast. */
@@ -180,6 +255,9 @@ export function renderFamilyBox(main, id, groupId = null, after = null) {
       pendingPanel(),
     ],
     below: [after],
+    // The owner's + also offers what waits for approval, as in the app.
+    waiting: queue.owner && queue.fid === cur.fid ? queue.pending.length : 0,
+    onWaiting: () => document.getElementById('approvals')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
   });
 }
 
@@ -206,7 +284,7 @@ function pendingPanel() {
       onchange: (e) => { if (e.target.checked) ui.picked.add(p.id); else ui.picked.delete(p.id); changed(); } }),
     ' ', h('strong', p.title), h('span.muted', ` from ${p.submittedByName}${p.move ? ' (moving it out of their box)' : ''}`))));
   const n = ui.picked.size;
-  return h('section.panel',
+  return h('section.panel', { id: 'approvals' },
     h('h2', `${queue.pending.length} waiting for your approval`),
     h('ul.plain', rows),
     h('div.row',
