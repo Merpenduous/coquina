@@ -6,12 +6,16 @@
 //      for someone else), trains they organized (whole train incl. private/details, slots, claims) and the
 //      publicSummaries/{token} docs they wrote
 //   2. recipes they shared to groups: groups/*/recipes where ownerUid == uid
+//   2a. (2026-12-02) their votes (ratings/{uid}) on other people's shared recipes in the groups they are in
 //   2b. Cook Together: sessions they host (whole, with every progress doc under them) and their own progress/{uid}
 //      in other sessions of the groups they are in
 //   3. group membership: members.{uid} removed; a group left with no members is deleted outright (with its
 //      invites/{code} docs). When they owned a group others are still in, ownership passes to the earliest
 //      joinedAt and the invite is ROTATED: a new code (created by the heir) replaces the leaver's, so a code the
 //      leaver handed out stops working. Every other invites/{code} they created is deleted.
+//   3d. families: the last member out deletes the family and EVERYTHING under it (families.js deleteFamilyData); a
+//      member who is not the last takes their box list, their waiting family-box submissions and their notify burst
+//   3e. (2026-12-02) their marks on shared recipes, boxMarks/*/people/{uid}
 //   4. users/{uid} and everything under it (recipes, pantry, plan, grocery, entitlements, ...)
 //   5. AI counters usage/{uid}_YYYY-MM (the app-wide usage/_global_* count is not personal and stays), and (5c,
 //      2026-12-01) the other uid-keyed counters: usage/_paiduser_*, formats_*, tts_*, label_*, aiReplies/* and
@@ -92,7 +96,8 @@ async function deleteUserData(db, uid, { email = null } = {}) {
   if (!uid || typeof uid !== 'string') throw new Error('uid required');
   const counts = { claims: 0, slotsReleased: 0, trains: 0, publicSummaries: 0, groupRecipes: 0, groupsLeft: 0,
     groupsDeleted: 0, invites: 0, invitesRotated: 0, usage: 0, counters: 0, costMonths: 0, userDocs: 0, cookSessions: 0, cookProgress: 0,
-    ideas: 0, ideaVotes: 0, feedback: 0, reports: 0, reportsAbout: 0, formats: 0, purchases: 0 };
+    ideas: 0, ideaVotes: 0, feedback: 0, reports: 0, reportsAbout: 0, formats: 0, purchases: 0, groupRatings: 0, boxMarks: 0,
+    familyPending: 0 };
 
   // Groups this person is (still) in. Real groups (functions/groups.js) list members in `memberUids` and keep
   // `members.{uid}` = {name, photoUrl, role, joinedAt}; the older test shape `members.{uid} == true` is still found.
@@ -146,6 +151,19 @@ async function deleteUserData(db, uid, { email = null } = {}) {
   for (const r of shared.docs.filter((d) => isGroupChild(d.ref, 'recipes'))) {
     await db.recursiveDelete(r.ref);
     counts.groupRecipes += 1;
+  }
+
+  // 2a. (2026-12-02) their votes on other people's shared recipes in every group they are still in
+  //     (groups/{g}/recipes/{r}/ratings/{uid}; their own recipes' ratings went with step 2). A group they already
+  //     left is not found here (a rating doc holds no uid field to query on).
+  for (const g of groups.docs) {
+    const recipes = await g.ref.collection('recipes').listDocuments();
+    for (let i = 0; i < recipes.length; i += 100) {
+      const snaps = await db.getAll(...recipes.slice(i, i + 100).map((r) => r.collection('ratings').doc(uid)));
+      const mine = snaps.filter((x) => x.exists);
+      await commitInChunks(db, mine.map((x) => (b) => b.delete(x.ref)));
+      counts.groupRatings += mine.length;
+    }
   }
 
   // 2b. Cook Together, in every group they are still in: sessions they host go whole (recipe copy, hostName and
@@ -266,10 +284,9 @@ async function deleteUserData(db, uid, { email = null } = {}) {
       return false;
     });
     if (last) {
-      for (const c of ['plan', 'grocery', 'mealWishes', 'recipes', 'boxes', 'familyBox', 'familyBoxIndex', 'familyBoxPending']) {
-        const docs = await famRef.collection(c).listDocuments();
-        await commitInChunks(db, docs.map((d) => (bt) => bt.delete(d)));
-      }
+      // 2026-12-02: everything under the family (families.js deleteFamilyData, the same as leaveFamily's last one
+      // out): the pantry and the notify bursts were missed by the old list of collections.
+      await require('../families').deleteFamilyData(fid);
       counts.familyDeleted += 1;
       await require('../familyRecipes').deleteFamilyBoxPhotos(fid);
     } else {
@@ -277,8 +294,16 @@ async function deleteUserData(db, uid, { email = null } = {}) {
       // 2026-12-01: their family recipe box list goes with them (familyBox.js lists are keyed by owner).
       const lists = await famRef.collection('boxes').where('owner', '==', uid).get();
       await commitInChunks(db, lists.docs.map((d) => (bt) => bt.delete(d.ref)));
+      // 2026-12-02: recipes they sent to the family box that still wait for the owner (with their name), and their own
+      // "added to the list" burst if one is waiting.
+      counts.familyPending += await require('../familyRecipes').deletePendingOf(fid, uid);
+      await famRef.collection('notify').doc(uid).delete();
     }
   }
+
+  // 3e. (2026-12-02) their stars, face and heart on shared recipes (boxMarks/{key}/people/{uid}, boxMarks.js), in every
+  //     family and group, including ones they have left.
+  counts.boxMarks = await require('../boxMarks').deleteMarksOf(db, uid);
 
   // 4. their own tree
   const userRef = db.collection('users').doc(uid);

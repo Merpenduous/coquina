@@ -745,6 +745,79 @@ describe('family: rules and callables', { skip }, () => {
       assert.equal(await read(`${F}/plan/p1`), null);
     });
 
+    // Privacy review PR-2 (2026-12-02): what account deletion used to leave behind.
+    it('deleteAccount, not the last member: their marks, votes, waiting family-box recipes and notify burst go; the family\'s data stays', async () => {
+      await seedFamily(); // ann owns f1, bob is a member
+      const G = 'groups/g1';
+      await seed(async (f) => {
+        await setDoc(doc(f, `${F}/pantry/pa1`), { name: 'Flour', _ts: { name: 1 } });
+        await setDoc(doc(f, `${F}/notify/bob`), { names: ['Milk'], at: 1 });
+        await setDoc(doc(f, `${F}/notify/ann`), { names: ['Eggs'], at: 1 });
+        await setDoc(doc(f, `${F}/familyBoxPending/aaaaaaaaaaaaaaaaaaaaaaaa`), { submittedBy: 'bob', submittedByName: 'Bob', fields: { title: 'Pie' } });
+        await setDoc(doc(f, `${F}/familyBoxPending/bbbbbbbbbbbbbbbbbbbbbbbb`), { submittedBy: 'ann', submittedByName: 'Ann', fields: { title: 'Cake' } });
+        await setDoc(doc(f, `${F}/boxes/bob_0`), { owner: 'bob', part: 0, parts: 1, entries: [], at: 1 });
+        await setDoc(doc(f, 'boxMarks/f_f1_r1/people/bob'), { rating: 5, at: 1 });
+        await setDoc(doc(f, 'boxMarks/f_f1_r1/people/ann'), { rating: 3, at: 1 });
+        await setDoc(doc(f, 'boxMarks/g_gone_r9/people/bob'), { favorite: true, at: 1 }); // a group bob left long ago
+        await setDoc(doc(f, G), { name: 'Supper club', ownerUid: 'ann', members: { ann: member('Ann'), bob: member('Bob') }, memberUids: ['ann', 'bob'] });
+        await setDoc(doc(f, `${G}/recipes/r2`), { title: 'Stew', ownerUid: 'ann' });
+        await setDoc(doc(f, `${G}/recipes/r2/ratings/bob`), { stars: 4, at: 1 });
+        await setDoc(doc(f, `${G}/recipes/r2/ratings/ann`), { stars: 5, at: 1 });
+      });
+      const bob = await callCallable('deleteAccount', null, { uid: 'bob' });
+      assert.equal(bob.body.result?.ok, true, JSON.stringify(bob.body));
+      const d = bob.body.result.deleted;
+      assert.deepEqual([d.familyLeft, d.familyPending, d.boxMarks, d.groupRatings], [1, 1, 2, 1]);
+      assert.equal(await read(`${F}/notify/bob`), null);
+      assert.equal(await read(`${F}/familyBoxPending/aaaaaaaaaaaaaaaaaaaaaaaa`), null);
+      assert.equal(await read(`${F}/boxes/bob_0`), null);
+      assert.equal(await read('boxMarks/f_f1_r1/people/bob'), null);
+      assert.equal(await read('boxMarks/g_gone_r9/people/bob'), null);
+      assert.equal(await read(`${G}/recipes/r2/ratings/bob`), null);
+      // everyone else's, and the family's own data, stay
+      assert.ok(await read(`${F}/notify/ann`));
+      assert.ok(await read(`${F}/familyBoxPending/bbbbbbbbbbbbbbbbbbbbbbbb`));
+      assert.equal((await read('boxMarks/f_f1_r1/people/ann')).rating, 3);
+      assert.equal((await read(`${G}/recipes/r2/ratings/ann`)).stars, 5);
+      assert.ok(await read(`${F}/plan/p1`));
+      assert.ok(await read(`${F}/pantry/pa1`));
+    });
+
+    it('deleteAccount, the last member: the family and EVERYTHING under it go (pantry and notify included)', async () => {
+      await seedFamily();
+      await seed(async (f) => {
+        await updateDoc(doc(f, F), { memberUids: ['ann'], members: { ann: member('Ann') } });
+        await deleteDoc(doc(f, 'familyMembers/bob'));
+        await setDoc(doc(f, `${F}/pantry/pa1`), { name: 'Flour', _ts: { name: 1 } });
+        await setDoc(doc(f, `${F}/notify/ann`), { names: ['Eggs'], at: 1 });
+        await setDoc(doc(f, `${F}/grocery/g1`), { name: 'Milk', key: 'milk', _ts: { name: 1 } });
+        await setDoc(doc(f, `${F}/mealWishes/w1`), { title: 'Soup', recipeId: 'r', wishedBy: 'ann' });
+        await setDoc(doc(f, `${F}/familyBoxPending/cccccccccccccccccccccccc`), { submittedBy: 'ann', fields: { title: 'Cake' } });
+        await setDoc(doc(f, `${F}/someFutureCollection/x`), { a: 1 });
+      });
+      const ann = await callCallable('deleteAccount', null, { uid: 'ann' });
+      assert.equal(ann.body.result?.ok, true, JSON.stringify(ann.body));
+      assert.equal(ann.body.result.deleted.familyDeleted, 1);
+      for (const p of [F, `${F}/plan/p1`, `${F}/pantry/pa1`, `${F}/notify/ann`, `${F}/grocery/g1`, `${F}/mealWishes/w1`,
+        `${F}/familyBoxPending/cccccccccccccccccccccccc`, `${F}/someFutureCollection/x`, 'familyMembers/ann']) {
+        assert.equal(await read(p), null, p);
+      }
+    });
+
+    it('leaveFamily, the last one out: everything under the family goes too (pantry and notify included)', async () => {
+      await seedFamily();
+      await seed(async (f) => {
+        await setDoc(doc(f, `${F}/pantry/pa1`), { name: 'Flour' });
+        await setDoc(doc(f, `${F}/notify/ann`), { names: ['Eggs'], at: 1 });
+      });
+      await callCallable('leaveFamily', {}, { uid: 'bob' });
+      const last = await callCallable('leaveFamily', {}, { uid: 'ann' });
+      assert.equal(last.body.result.familyDeleted, true);
+      assert.equal(await read(`${F}/pantry/pa1`), null);
+      assert.equal(await read(`${F}/notify/ann`), null);
+      assert.equal(await read(`${F}/plan/p1`), null);
+    });
+
     it('familyStatus: entitled when ANY member bought a pack or is on the allowlist; stored on the family', async () => {
       await seedFamily();
       let r = await callCallable('familyStatus', {}, { uid: 'ann' });

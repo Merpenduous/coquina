@@ -151,3 +151,25 @@ test('ownerSwitchedOff: listed in any of their families, still a member, never t
   assert.equal(F.ownerSwitchedOff('b', []), false);
   assert.deepEqual(F.advancedOffUids({ advancedOffUids: ['b', 3, ''] }), ['b']);
 });
+
+// 2026-12-02 (privacy review PR-2): the last member out deletes everything under the family (deleteFamilyData is a
+// recursive delete). This list documents what is there; it must name every family subcollection the rules open and
+// every one the functions and apps write, so a new collection is a conscious addition.
+test('DATA_COLLECTIONS names every family subcollection in firestore.rules and in the functions', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const rules = fs.readFileSync(path.join(__dirname, '..', '..', 'firestore.rules'), 'utf8');
+  const start = rules.indexOf('match /families/{fid} {');
+  assert.ok(start > 0);
+  // the families block: up to the next top-level section comment
+  const block = rules.slice(start, rules.indexOf('// ----', start));
+  const named = new Set();
+  for (const m of block.matchAll(/match \/([A-Za-z]+)\//g)) if (m[1] !== 'families') named.add(m[1]);
+  for (const m of block.matchAll(/collection in \[([^\]]+)\]/g)) for (const n of m[1].match(/'([A-Za-z]+)'/g)) named.add(n.slice(1, -1));
+  const code = ['families.js', 'familyBox.js', 'familyRecipes.js', 'familyNotify.js', 'lib/deleteAccount.js']
+    .map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
+  for (const m of code.matchAll(/families\/\$\{[a-zA-Z]+\}\/([A-Za-z]+)/g)) named.add(m[1]);
+  for (const m of code.matchAll(/const (?:BOX|INDEX|PENDING|BOXES) = '([A-Za-z]+)'/g)) named.add(m[1]);
+  assert.ok(named.has('pantry') && named.has('notify') && named.has('familyBoxPending'), [...named].join(','));
+  for (const c of named) assert.ok(F.DATA_COLLECTIONS.includes(c), `${c} is missing from DATA_COLLECTIONS`);
+});
