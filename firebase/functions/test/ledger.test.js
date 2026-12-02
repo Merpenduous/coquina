@@ -214,9 +214,10 @@ describe('paid month cap scales with net pack revenue', () => {
     assert.equal(ledger.netRevenueMicros(null), 0);
   });
 
-  it('index.js: the paid transaction reads the month doc and passes the scaled cap to decidePaid and the 80% warning', () => {
+  it('index.js: the paid path reads the month doc and passes the scaled cap to decidePaid and the 80% warning', () => {
     const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.js'), 'utf8');
-    assert.match(src, /ledger\.paidCapMicros\(globalSnap\.exists/);
+    // DM-4 (#142): read as the shard total outside the transaction (the pack fields stay on the base doc it includes).
+    assert.match(src, /ledger\.paidCapMicros\(await counters\.total\(db, globalRef\)\)/);
     assert.match(src, /accountSpentMicros: [^\n]*monthCapMicros \}\)/);
     assert.match(src, /const month = Number\(refs\.monthCapMicros\) > 0/);
     assert.doesNotMatch(src, /PAID_LIMITS\.monthlyCapDollars/);
