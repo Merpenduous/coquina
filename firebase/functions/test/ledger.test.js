@@ -15,7 +15,7 @@ describe('ledger', () => {
   });
 
   it('costs: 1 per help, scan 2, organize 3 for every started 20 recipes', () => {
-    for (const k of ['simplify', 'tidy', 'learnformat']) {
+    for (const k of ['simplify', 'tidy', 'standardize', 'compare']) {
       assert.equal(ledger.actionCost(k, '{}'), 1, k);
     }
     assert.equal(ledger.actionCost('scan', '{}'), 2);
@@ -31,6 +31,45 @@ describe('ledger', () => {
     assert.equal(ledger.actionCost('tidybatch', 'not json'), 1);
   });
 
+  // AI economics review (Todd 2026-12-02, "your recommendations").
+  it('costs follow the model a request runs on: Adapt 2 on Opus, 1 on Sonnet or Haiku; learnformat free', () => {
+    const { AI_MODELS, ACTION_COSTS } = require('../config');
+    assert.equal(AI_MODELS.adapt, 'claude-opus-5-5', 'Adapt stays on Opus until its side-by-side passes');
+    assert.equal(ledger.actionCost('adapt', '{}'), 2, 'its default model (Opus) = 2 actions');
+    assert.equal(ledger.actionCost('adapt', '{}', 'claude-opus-5-5'), 2);
+    assert.equal(ledger.actionCost('adapt', '{}', 'claude-sonnet-5-5'), 1, 'config/ai models.adapt = Sonnet: 1 action');
+    assert.equal(ledger.actionCost('adapt', '{}', 'claude-haiku-5-5'), 1);
+    assert.equal(ledger.actionCost('learnformat', '{}'), 0);
+    assert.equal(ledger.actionCost('learnformat', '{}', 'claude-sonnet-5-5'), 0);
+    assert.equal(ledger.actionCost('scan', '{}', 'claude-sonnet-5-5'), 2);
+    // Packs-only economics (Todd 2026-12-02): Snap on Opus by photo count, 0-2 photos 2 actions, 3 photos 3.
+    const photos = (n) => JSON.stringify({ mode: 'handwritten', text: '', images: Array.from({ length: n }, () => ({ data: 'x' })) });
+    assert.deepEqual([0, 1, 2, 3].map((n) => ledger.actionCost('scan', photos(n))), [2, 2, 2, 3]);
+    assert.deepEqual([0, 1, 2, 3].map((n) => ledger.actionCost('scan', photos(n), 'claude-sonnet-5-5')), [2, 2, 2, 2]);
+    assert.equal(ledger.actionCost('scan', photos(5)), 3, 'more than 3 (refused later) prices as 3');
+    assert.equal(ledger.actionCost('scan', 'not json'), 2);
+    assert.deepEqual(ACTION_COSTS.scanOnOpusByPhotos, [2, 2, 2, 3]);
+    assert.equal(ledger.actionCost('simplify', '{}', 'claude-opus-5-5'), 1, 'only kinds in ACTION_COSTS.onOpus change');
+    assert.deepEqual(Object.keys(ACTION_COSTS.onOpus), ['adapt']);
+    assert.equal(ledger.actionCost('voice', ''), ACTION_COSTS.voice);
+    assert.equal(ACTION_COSTS.voice, 1, 'natural voice stays 1 action on WaveNet');
+    assert.equal(ledger.isOpus('claude-opus-5-5'), true);
+    assert.equal(ledger.isOpus('claude-sonnet-5-5'), false);
+    assert.equal(ledger.isOpus(null), false);
+  });
+
+  it('kindCosts (getQuota costs) follows config/ai: no override = today, an Adapt switch to Sonnet = 1', () => {
+    assert.deepEqual(ledger.kindCosts(null),
+      { simplify: 1, standardize: 1, compare: 1, tidy: 1, adapt: 2, scan: 2, learnformat: 0, scan3: 3 });
+    assert.deepEqual(ledger.kindCosts({ off: false, models: {} }), ledger.kindCosts(null));
+    const sonnet = ledger.kindCosts({ off: false, models: { adapt: 'claude-sonnet-5-5', scan: 'claude-sonnet-5-5' } });
+    assert.equal(sonnet.adapt, 1);
+    assert.equal(sonnet.scan, 2);
+    assert.equal(sonnet.scan3, 2, 'Snap on Sonnet: today\'s price whatever the photo count');
+    // and back: an incident that routes Adapt to Opus again prices it at 2 at once
+    assert.equal(ledger.kindCosts({ models: { adapt: 'claude-opus-5-5' } }).adapt, 2);
+  });
+
   it('decide: no actions = balance (no free tier); then the month caps, raised by packs sold', () => {
     assert.deepEqual(ledger.decideLedger({ balance: 0, cost: 1, globalCount: 0, spentMicros: 0 }),
       { allowed: false, reason: 'balance' });
@@ -39,8 +78,13 @@ describe('ledger', () => {
     assert.deepEqual(ledger.decideLedger({ balance: 3, cost: 3, globalCount: 0, spentMicros: 0 }), { allowed: true });
     const cap = Math.round(AI_LIMITS.monthlySpendDollars * 1e6);
     assert.equal(ledger.decideLedger({ balance: 9, cost: 1, globalCount: 0, spentMicros: cap }).reason, 'global');
+    // a month doc that holds bonusMicros (from before 2026-12-02) still raises the cap by it
     assert.equal(ledger.decideLedger({ balance: 9, cost: 1, globalCount: 0, spentMicros: cap,
-      globalData: { bonusMicros: ledger.bonusMicrosFor(75) } }).allowed, true);
+      globalData: { bonusMicros: 1575000 } }).allowed, true);
+    // Packs-only economics (Todd 2026-12-02): pack sales no longer grow the free/family ceiling.
+    assert.equal(AI_LIMITS.packSpendPerActionDollars, 0);
+    assert.equal(ledger.bonusMicrosFor(75), 0);
+    assert.equal(AI_LIMITS.monthlySpendDollars, 175);
     // Todd's change (2026-12-01): no app-wide count cap (globalPerMonth null), so any count passes; spend still stops.
     assert.equal(AI_LIMITS.globalPerMonth, null);
     assert.equal(ledger.caps({ packActions: 75 }).count, null);
@@ -50,6 +94,11 @@ describe('ledger', () => {
   it('messages', () => {
     assert.match(ledger.balanceMessage(0, 1), /See an example or get a pack/);
     assert.equal(ledger.balanceMessage(2, 6), 'This needs 6 actions and you have 2. Get a pack in Settings > Advanced features.');
+    // AI economics review (2026-12-02): an Adapt on Opus with 1 action left (what an older app that thinks it costs 1 sees)
+    assert.equal(ledger.balanceMessage(1, 2), 'This needs 2 actions and you have 1. Get a pack in Settings > Advanced features.');
+    // a free kind (learnformat) for someone holding actions that were never bought
+    assert.match(ledger.balanceMessage(5, 0), /comes with any pack/);
+    assert.match(ledger.balanceMessage(0, 0), /See an example or get a pack/);
   });
 
   it('who bought: the first non-anonymous id', () => {

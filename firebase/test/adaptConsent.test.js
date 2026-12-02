@@ -9,7 +9,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
-const { doc, setDoc, getDoc, updateDoc, deleteDoc, serverTimestamp, Timestamp, setLogLevel } = require('firebase/firestore');
+const { doc, setDoc, getDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, Timestamp, setLogLevel } = require('firebase/firestore');
 
 setLogLevel('silent');
 const { PROJECT_ID, RULES, firestoreEmulator, callCallable, functionsReachable, authEmulator, createAuthUser } =
@@ -126,7 +126,8 @@ describe('aiRequest adapt: disclaimer record and verdict', { skip }, () => {
   const save = (u, token) => callCallable('aiRequest', { kind: 'adaptsave', payload: JSON.stringify({ token }) }, u);
   const balance = async (u) => (await read(`users/${u.uid}/entitlements/actions`)).balance;
 
-  it('no record = refused with reason consent, nothing taken; with the record it runs (stub: 1 action)', async () => {
+  // AI economics review (Todd 2026-12-02): Adapt runs on Opus until its side-by-side passes, and costs 2 actions there.
+  it('no record = refused with reason consent, nothing taken; with the record it runs (stub: 2 actions on Opus)', async () => {
     const u = newUser();
     await giveActions(u, 3);
     const r = (await ask(u, ['No dairy'])).body.result;
@@ -138,7 +139,7 @@ describe('aiRequest adapt: disclaimer record and verdict', { skip }, () => {
     const ok = (await ask(u, ['No dairy'])).body.result;
     assert.equal(ok.ok, true);
     assert.equal(JSON.parse(ok.text).stub, true);
-    assert.equal(await balance(u), 2);
+    assert.equal(await balance(u), 1);
   });
 
   it('a record for another version does not count', async () => {
@@ -165,9 +166,9 @@ describe('aiRequest adapt: disclaimer record and verdict', { skip }, () => {
     assert.equal(await read(`users/${u.uid}/entitlements/adaptPending`), null);
   });
 
-  it('"adaptable": charged when asked, as before', async () => {
+  it('"adaptable": charged when asked, as before (2 actions on Opus)', async () => {
     const u = newUser();
-    await giveActions(u, 2);
+    await giveActions(u, 3);
     await accept(u);
     const r = (await ask(u, ['emulator:adaptable'])).body.result;
     assert.equal(r.ok, true);
@@ -176,22 +177,36 @@ describe('aiRequest adapt: disclaimer record and verdict', { skip }, () => {
     assert.equal(r.balance, 1);
   });
 
-  it('"partly": free to ask; Save pays one action once; a repeat or a wrong token takes nothing', async () => {
+  // Store build 1012 and its OTA updates say Adapt costs 1. The server decides: with 1 action left it is refused with
+  // words that say what it needs, nothing is taken, and the balance the app is told stays right.
+  it('1 action left (what an older app thinks is enough): refused with the real price, nothing taken', async () => {
     const u = newUser();
-    await giveActions(u, 2);
+    await giveActions(u, 1);
+    await accept(u);
+    const r = (await ask(u, ['emulator:adaptable'])).body.result;
+    assert.deepEqual({ ok: r.ok, reason: r.reason, balance: r.balance, cost: r.cost },
+      { ok: false, reason: 'balance', balance: 1, cost: 2 });
+    assert.equal(r.message, 'This needs 2 actions and you have 1. Get a pack in Settings > Advanced features.');
+    assert.equal(await balance(u), 1);
+  });
+
+  it('"partly": free to ask; Save pays the Adapt price (2 on Opus) once; a repeat or a wrong token takes nothing', async () => {
+    const u = newUser();
+    await giveActions(u, 3);
     await accept(u);
     const r = (await ask(u, ['emulator:partly'])).body.result;
     assert.equal(r.ok, true);
     assert.equal(r.counted, false);
-    assert.equal(r.balance, 2, 'nothing taken for a partly answer');
+    assert.equal(r.balance, 3, 'nothing taken for a partly answer');
     const body = JSON.parse(r.text);
     assert.equal(body.verdict, 'partly');
     assert.deepEqual(body.unmetPreferences, ['No nuts']);
     assert.match(body.saveToken, /^[0-9a-f-]{36}$/);
-    assert.equal((await read(`users/${u.uid}/entitlements/adaptPending`)).state, 'open');
+    const pending = await read(`users/${u.uid}/entitlements/adaptPending`);
+    assert.deepEqual({ state: pending.state, cost: pending.cost }, { state: 'open', cost: 2 }, 'priced on the model that answered');
 
     assert.equal((await save(u, 'ffffffff-ffff-4fff-bfff-ffffffffffff')).body.result.reason, 'expired');
-    assert.equal(await balance(u), 2);
+    assert.equal(await balance(u), 3);
 
     const s1 = (await save(u, body.saveToken)).body.result;
     assert.equal(s1.ok, true);
@@ -201,32 +216,47 @@ describe('aiRequest adapt: disclaimer record and verdict', { skip }, () => {
     assert.equal(s2.ok, true, 'saving again (a retry) answers ok');
     assert.equal(await balance(u), 1, '...and takes nothing');
     assert.equal((await read(`users/${u.uid}/entitlements/adaptPending`)).state, 'paid');
-    assert.equal((await read(`users/${u.uid}/entitlements/actions`)).used, 1);
+    assert.equal((await read(`users/${u.uid}/entitlements/actions`)).used, 2);
   });
 
-  it('"partly" Save with no actions left: refused (balance), the answer can still be saved later', async () => {
+  it('a "partly" answer saved at the price it was asked at; one from before the price was kept pays today\'s', async () => {
     const u = newUser();
-    await giveActions(u, 1);
+    await giveActions(u, 2);
+    await accept(u);
+    const one = JSON.parse((await ask(u, ['emulator:partly'])).body.result.text);
+    // as if it had been answered on Sonnet (config/ai models.adapt): Save takes 1
+    await seed((f) => updateDoc(doc(f, `users/${u.uid}/entitlements/adaptPending`), { cost: 1 }));
+    assert.equal((await save(u, one.saveToken)).body.result.balance, 1);
+    await giveActions(u, 2);
+    const two = JSON.parse((await ask(u, ['emulator:partly'])).body.result.text);
+    // a pending answer written before `cost` existed: today's Adapt price (2 on Opus)
+    await seed((f) => updateDoc(doc(f, `users/${u.uid}/entitlements/adaptPending`), { cost: deleteField() }));
+    assert.equal((await save(u, two.saveToken)).body.result.balance, 0);
+  });
+
+  it('"partly" Save without enough actions left: refused (balance), the answer can still be saved later', async () => {
+    const u = newUser();
+    await giveActions(u, 2);
     await accept(u);
     const body = JSON.parse((await ask(u, ['emulator:partly'])).body.result.text);
-    await giveActions(u, 0);
-    const s = (await save(u, body.saveToken)).body.result;
-    assert.deepEqual({ ok: s.ok, reason: s.reason }, { ok: false, reason: 'balance' });
-    assert.equal((await read(`users/${u.uid}/entitlements/adaptPending`)).state, 'open');
     await giveActions(u, 1);
+    const s = (await save(u, body.saveToken)).body.result;
+    assert.deepEqual({ ok: s.ok, reason: s.reason, cost: s.cost }, { ok: false, reason: 'balance', cost: 2 });
+    assert.equal((await read(`users/${u.uid}/entitlements/adaptPending`)).state, 'open');
+    await giveActions(u, 2);
     assert.equal((await save(u, body.saveToken)).body.result.ok, true);
     assert.equal(await balance(u), 0);
   });
 
   it('a "partly" answer older than a day can no longer be saved', async () => {
     const u = newUser();
-    await giveActions(u, 1);
+    await giveActions(u, 2);
     await accept(u);
     const body = JSON.parse((await ask(u, ['emulator:partly'])).body.result.text);
     await seed((f) => updateDoc(doc(f, `users/${u.uid}/entitlements/adaptPending`),
       { createdAt: Timestamp.fromMillis(Date.now() - 25 * 3600 * 1000) }));
     assert.equal((await save(u, body.saveToken)).body.result.reason, 'expired');
-    assert.equal(await balance(u), 1);
+    assert.equal(await balance(u), 2);
   });
 
   it('adaptsave needs sign-in', async () => {

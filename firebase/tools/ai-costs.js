@@ -112,6 +112,8 @@ function render({ month, monthDoc, people, ceiling, emails = new Map(), top = 25
     lines.push('');
   };
   table('By feature', d.byKind, true);
+  const adapt = adaptVerdicts(d.byKind && d.byKind.adapt);
+  if (adapt) lines.push('## Adapt verdicts', '', adapt, '');
   table('By who pays (family = on the allowlist, paid = pack actions)', d.bySource, false);
   if (d.byDay) {
     lines.push('## By day (UTC)', '', '| Day | Cost | Calls |', '|---|---:|---:|');
@@ -139,6 +141,28 @@ function render({ month, monthDoc, people, ceiling, emails = new Map(), top = 25
   }
   lines.push('');
   return lines.join('\n');
+}
+
+/** AI economics review (Todd 2026-12-02): above this share of "not" answers, each one is a free Opus call worth fixing. */
+const ADAPT_NOT_WARN = 0.15;
+
+/**
+ * Pure: the Adapt verdict line from aiCosts byKind.adapt (functions/lib/costLog.js verdicts / verdictMicros), or null
+ * when nothing was counted. "not" answers are given back to the person but still paid for.
+ */
+function adaptVerdicts(adapt) {
+  const v = (adapt && adapt.verdicts) || {};
+  const m = (adapt && adapt.verdictMicros) || {};
+  const n = (k) => Math.max(0, Number(v[k]) || 0);
+  const all = n('adaptable') + n('partly') + n('not') + n('none');
+  if (!all) return null;
+  const share = n('not') / all;
+  const pct = `${Math.round(share * 1000) / 10}%`;
+  return `- ${num(all)} answers: ${num(n('adaptable'))} adaptable, ${num(n('partly'))} partly, ${num(n('not'))} not, `
+    + `${num(n('none'))} without a verdict.\n- **"Not" share: ${pct}** (${dollars(m.not)} of model calls given back free). `
+    + (share > ADAPT_NOT_WARN
+      ? `**Above ${ADAPT_NOT_WARN * 100}%:** each "not" is a paid model call; screen recipes before asking, or improve the pre-check.`
+      : `Under the ${ADAPT_NOT_WARN * 100}% line.`);
 }
 
 async function main() {
@@ -192,4 +216,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { decideTarget, render, daysOf };
+module.exports = { decideTarget, render, daysOf, adaptVerdicts, ADAPT_NOT_WARN };

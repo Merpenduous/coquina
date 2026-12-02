@@ -136,8 +136,9 @@ for (const kind of AI_KINDS) {
 test('request shape follows the Opus 5.5 rules', () => {
   for (const kind of AI_KINDS) {
     const req = buildRequest(kind, '{"title":"Soup"}');
-    // Todd 2026-12-01: Clean up and Organize on Haiku, Simplify and Standardize on Sonnet, the rest on Opus 5.5.
-    assert.equal(req.model, AI_MODELS[kind] || 'claude-opus-5-5');
+    // Todd 2026-12-01: Clean up and Organize on Haiku, Simplify and Standardize on Sonnet; 2026-12-02: Adapt, Snap and
+    // learnformat on Opus by name, and anything unlisted on Sonnet.
+    assert.equal(req.model, AI_MODELS[kind] || 'claude-sonnet-5-5');
     assert.equal(req.thinking, undefined, 'no thinking field: adaptive is the default');
     assert.equal(req.temperature, undefined);
     assert.equal(req.top_p, undefined);
@@ -175,8 +176,17 @@ test('model routing (Todd 2026-12-01): the default per kind, an override, and ev
   assert.equal(model.modelFor('organize'), 'claude-haiku-5-5');
   assert.equal(model.modelFor('simplify'), 'claude-sonnet-5-5');
   assert.equal(model.modelFor('standardize'), 'claude-sonnet-5-5');
-  for (const k of ['scan', 'adapt', 'learnformat']) assert.equal(model.modelFor(k), ANTHROPIC.model);
+  // AI economics review (Todd 2026-12-02): these stay on Opus by name; anything unlisted gets Sonnet, never Opus.
+  for (const k of ['scan', 'adapt', 'learnformat']) assert.equal(model.modelFor(k), 'claude-opus-5-5');
+  assert.equal(ANTHROPIC.model, 'claude-sonnet-5-5');
+  assert.equal(model.modelFor('somenewkind'), 'claude-sonnet-5-5', 'a new kind cannot silently cost Opus prices');
+  for (const k of AI_KINDS) assert.ok(MODEL_PRICES[model.modelFor(k)], `${k} runs on a priced model`);
   for (const id of Object.values(AI_MODELS)) assert.ok(MODEL_PRICES[id], `${id} has a price row`);
+  // config/ai's override wins (lib/aiConfig.js modelFor with the settings)
+  const aiConfig = require('../lib/aiConfig');
+  assert.equal(aiConfig.modelFor('adapt', aiConfig.settingsFrom({ models: { adapt: 'claude-sonnet-5-5' } })), 'claude-sonnet-5-5');
+  assert.equal(aiConfig.modelFor('adapt', aiConfig.settingsFrom({ models: { adapt: 'gpt-x' } })), 'claude-opus-5-5', 'unpriced ids are ignored');
+  assert.equal(aiConfig.modelFor('adapt', null), 'claude-opus-5-5');
   assert.equal(buildRequest('simplify', '{"title":"Soup","steps":[]}', '', 'claude-opus-5-5').model, 'claude-opus-5-5');
 });
 
@@ -186,8 +196,8 @@ test('callModel sends the model it is given, and onUsage reports the one that an
   const m = createModel({ clientFactory: () => fake, forceReal: true });
   await m.callModel('learnformat', '{}', (u) => seen.push(u.model), { model: 'claude-sonnet-5-5' });
   await m.callModel('learnformat', '{}', (u) => seen.push(u.model));
-  assert.deepEqual(fake.calls.map((c) => c.model), ['claude-sonnet-5-5', ANTHROPIC.model]);
-  assert.deepEqual(seen, ['claude-sonnet-5-5', ANTHROPIC.model]);
+  assert.deepEqual(fake.calls.map((c) => c.model), ['claude-sonnet-5-5', 'claude-opus-5-5']);
+  assert.deepEqual(seen, ['claude-sonnet-5-5', 'claude-opus-5-5']);
 });
 
 test('every schema object is closed (additionalProperties false, all keys required)', () => {
@@ -655,12 +665,14 @@ test('tidy: units, temperatures and number words count wherever they stand in th
 
 // ---- adapt (Todd's change, 1.0.21): swaps allowed, diet / allergy claims refused ----
 
-test('adapt: a server kind costing one use, with a prompt that forbids claims', () => {
+test('adapt: a server kind priced by its model (2 actions on Opus, 1 on Sonnet), with a prompt that forbids claims', () => {
   const { AI_LIMITS } = require('../config');
   const ledger = require('../lib/ledger');
   assert.ok(AI_KINDS.includes('adapt'));
   assert.equal((AI_LIMITS.usesPerKind && AI_LIMITS.usesPerKind.adapt) || 1, 1);
-  assert.equal(ledger.actionCost('adapt', PAYLOADS.adapt), 1);
+  // AI economics review (Todd 2026-12-02): Adapt sold at or below cost on Opus.
+  assert.equal(ledger.actionCost('adapt', PAYLOADS.adapt), 2);
+  assert.equal(ledger.actionCost('adapt', PAYLOADS.adapt, 'claude-sonnet-5-5'), 1);
   // Todd's change (1.0.22): the verdict comes first.
   assert.deepEqual(Object.keys(KINDS.adapt.schema.properties),
     ['verdict', 'reason', 'unmetPreferences', 'title', 'ingredients', 'steps', 'changes']);

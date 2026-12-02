@@ -31,7 +31,8 @@ const AI_LIMITS = Object.freeze({
   /** Real-dollar ceiling for ALL AI (free + Plus/family) per calendar month (UTC), from each call's token usage x
    *  MODEL_PRICES (Todd, 2026-11-25: "make it so they add up to $50 a month"). Calls already running when it is
    *  reached can pass it by a few cents. Todd's change (2026-11-30): "cap coquina at 175 spend limit across the app",
-   *  raised from 50 the same day the family monthly cap went. Pack sales still add packSpendPerActionDollars each. */
+   *  raised from 50 the same day the family monthly cap went. Pack sales added packSpendPerActionDollars each until
+   *  2026-12-02 (now 0, below). */
   monthlySpendDollars: 175,
   /** Todd 2026-12-01 ("do your recommendations"): what ONE family or Plus account's AI may cost per calendar month
    *  (UTC), from the cost ledger (aiCosts/{YYYY-MM}/people/{uid}), so one huge Tidy everything cannot use up the whole
@@ -63,11 +64,20 @@ const AI_LIMITS = Object.freeze({
   learnFormatMaxPayloadChars: 40000,
   /** Uses one request counts as: a photo scan is about two (Phase 8 notes); everything else one. */
   usesPerKind: { scan: 2 },
+  /** AI economics review (Todd 2026-12-02, "your recommendations"): learning an import file's layout is free to the
+   *  person (ACTION_COSTS.learnformat 0) but still runs on Opus, so it stays rare: at most this many asks per account
+   *  per UTC day (counted with the day's format saves, usage/formats_<uid>_<YYYY-MM-DD> learnCount)... */
+  learnFormatPerDay: 2,
+  /** ...and at most this many for the whole app per UTC day (usage/_learnformat_<YYYY-MM-DD> count). Packs-only
+   *  economics (Todd 2026-12-02): about 12c each on Opus, so at most ~$2.40 a day. */
+  learnFormatGlobalPerDay: 20,
   /** saveImportFormat: at most this many learned formats saved per person per day. */
   formatSavesPerDay: 10,
   /** Phase 8 (app 1.0.13): every pack action sold this month raises the month's spend cap by this much (Opus 5.5
-   *  measured ~1.4c per tidied recipe; x1.5 so a busy month of paid use never hits the free cap). */
-  packSpendPerActionDollars: 0.021,
+   *  measured ~1.4c per tidied recipe; x1.5 so a busy month of paid use never hits the free cap). Packs-only economics
+   *  (Todd 2026-12-02): 0.021 -> 0. Paid use has its own backstop (PAID_LIMITS), so pack sales no longer grow the
+   *  free/family ceiling; monthlySpendDollars stays 175. A month doc that already holds bonusMicros keeps it. */
+  packSpendPerActionDollars: 0,
   /** Todd's change (2026-12-01, "start tracking all the costs in detail"): the cost ledger (lib/costLog.js) logs a
    *  warning once when one account's month passes this many dollars... */
   costWarnPersonDollars: 10,
@@ -129,8 +139,24 @@ const ACTION_PACKS = Object.freeze({
   coquina_pack_400: 400, // $19.99, "best value"
 });
 
-/** Actions per request: 1 = one tidied recipe or one small help; organize = 3 for every 20 recipes; scan = 2. */
-const ACTION_COSTS = Object.freeze({ default: 1, scan: 2, organizeBatch: 20, organizePerBatch: 3 });
+/**
+ * Actions per request: 1 = one tidied recipe or one small help; organize = 3 for every 20 recipes; scan = 2.
+ * AI economics review (Todd 2026-12-02, "your recommendations"):
+ *  - learnformat = 0: learning an import file's layout is free to the person (once per new layout, for everyone). It
+ *    still needs a bought pack (or family) and is capped per day (AI_LIMITS.learnFormatPerDay).
+ *  - onOpus: what a kind costs while the model it ACTUALLY runs on (config/ai models, else AI_MODELS) is an Opus model.
+ *    Adapt sold at or below cost on Opus 5.5, so it is 2 actions there and 1 (ACTION_COSTS.default) on Sonnet or Haiku.
+ *    Switching Adapt to Sonnet in config/ai therefore makes it 1 action with no deploy; getQuota tells the app and the
+ *    website the price (kindCosts in lib/ledger.js), so the cost shown before the tap follows too.
+ */
+const ACTION_COSTS = Object.freeze({ default: 1, scan: 2, learnformat: 0, organizeBatch: 20, organizePerBatch: 3,
+  /** Packs-only economics (Todd 2026-12-02): Snap on Opus is priced by photo count, [n photos] -> actions (0-2 photos
+   *  2 actions, 3 photos 3). On any other model it is `scan` (2) whatever the count. The app and the website show
+   *  "2 actions (3 for three photos)" from getQuota costs.scan / costs.scan3. */
+  scanOnOpusByPhotos: Object.freeze([2, 2, 2, 3]),
+  /** Cook mode's natural voice (speak): the first natural read of a recipe. WaveNet since 2026-12-02 (lib/speak.js). */
+  voice: 1,
+  onOpus: Object.freeze({ adapt: 2 }) });
 
 /**
  * US$ per million tokens, for the monthly spend cap (Anthropic list prices, 2026-11). A model not listed here (e.g.
@@ -149,9 +175,12 @@ const MODEL_PRICES = Object.freeze({
 /**
  * Todd 2026-12-01 ("do your recommendations", after the side-by-side test on 12 of his recipes): the model each kind
  * uses. Clean up and Organize gave the same answers on Haiku 5.5 at about a twentieth of the cost; Simplify and
- * Standardize matched Opus on Sonnet 5.5 at about half (Haiku lost numbers and added words there). A kind not listed
- * uses ANTHROPIC.model (Opus 5.5): Snap, Adapt, learnformat and the rest. config/ai {models: {kind: id}} overrides
- * this without a deploy (lib/aiConfig.js); only ids with a MODEL_PRICES row are accepted there.
+ * Standardize matched Opus on Sonnet 5.5 at about half (Haiku lost numbers and added words there). config/ai
+ * {models: {kind: id}} overrides this without a deploy (lib/aiConfig.js); only ids with a MODEL_PRICES row are accepted.
+ * AI economics review (Todd 2026-12-02, "your recommendations"): a kind NOT listed here uses ANTHROPIC.model, which is
+ * now Sonnet 5.5, so a new kind can never silently cost Opus prices. The kinds that stay on Opus are listed by name.
+ * Adapt and Snap move to Sonnet only after their side-by-side test (tools/model-side-by-side.js) passes: set
+ * config/ai {models: {adapt: 'claude-sonnet-5-5'}} (no deploy; Adapt then costs 1 action, ACTION_COSTS.onOpus).
  */
 const AI_MODELS = Object.freeze({
   tidy: 'claude-haiku-5-5',
@@ -165,6 +194,11 @@ const AI_MODELS = Object.freeze({
   // Todd 2026-12-01: the barcode scanner's label read (~0.014c a read): brand and product from one photo. Todd
   // 2026-12-02 ("stay on haiku"): it stays on Haiku (1 action per 50 reads).
   label: 'claude-haiku-5-5',
+  // AI economics review (Todd 2026-12-02): on Opus by name until a side-by-side on Sonnet passes (Adapt, Snap); learning
+  // an import layout stays on Opus (rare, and free to the person: ACTION_COSTS.learnformat).
+  adapt: 'claude-opus-5-5',
+  scan: 'claude-opus-5-5',
+  learnformat: 'claude-opus-5-5',
 });
 
 /** Models the server-side refusal fallback (ANTHROPIC.fallbackBeta) is not offered on: requests to them go without it. */
@@ -273,7 +307,8 @@ const APP_CHECK = Object.freeze({ mode: 'monitor', enforce: Object.freeze([]) })
  * under the federation rule below. These are identifiers, not secrets.
  */
 const ANTHROPIC = Object.freeze({
-  model: 'claude-opus-5-5',
+  /** The model for a kind AI_MODELS does not list (AI economics review, 2026-12-02: Sonnet 5.5, not Opus). */
+  model: 'claude-sonnet-5-5',
   organizationId: 'dc30f998-df6a-4c62-aba0-c19c9b959577',
   federationRuleId: 'fdrl_015tCcbpXoGkuqA5b4zFKCoU',
   serviceAccountId: 'svac_01PLpGePnaqMCd7fa9aQtuJ6',

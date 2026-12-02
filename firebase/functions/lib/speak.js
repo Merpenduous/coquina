@@ -18,13 +18,32 @@
 
 const { createHash } = require('node:crypto');
 
-/** Voices offered in the app (Neural2: natural, inside the free tier's voice family). */
+/**
+ * Voices offered in the app. AI economics review (Todd 2026-12-02, "your recommendations"): WaveNet, not Neural2.
+ * Google Cloud TTS lists WaveNet at US$4 per million characters after 4 million free a month, against Neural2's $16
+ * after 1 million (pricing page read 2026-12-02), so a natural first read of a recipe (~2,200 characters) costs about
+ * 0.9c instead of 3.5c: well inside what 1 action brings in, so it stays 1 action. Each voice keeps its name, language
+ * and voice (the same letter is the same gender in both families: en-US F, C female and D male; en-GB A female, B male).
+ */
 const VOICES = Object.freeze({
-  'en-US-Neural2-F': { languageCode: 'en-US', label: 'Ava (US)' },
-  'en-US-Neural2-D': { languageCode: 'en-US', label: 'Ben (US)' },
-  'en-US-Neural2-C': { languageCode: 'en-US', label: 'Cara (US)' },
-  'en-GB-Neural2-B': { languageCode: 'en-GB', label: 'Hugh (UK)' },
-  'en-GB-Neural2-A': { languageCode: 'en-GB', label: 'Rose (UK)' },
+  'en-US-Wavenet-F': { languageCode: 'en-US', label: 'Ava (US)' },
+  'en-US-Wavenet-D': { languageCode: 'en-US', label: 'Ben (US)' },
+  'en-US-Wavenet-C': { languageCode: 'en-US', label: 'Cara (US)' },
+  'en-GB-Wavenet-B': { languageCode: 'en-GB', label: 'Hugh (UK)' },
+  'en-GB-Wavenet-A': { languageCode: 'en-GB', label: 'Rose (UK)' },
+});
+
+/**
+ * The Neural2 ids app builds up to the WaveNet switch send (store build 1012 and its OTA updates): each is read in its
+ * WaveNet twin, so those phones keep their natural voice and every read costs the WaveNet price. Keep these for as long
+ * as such builds are installed.
+ */
+const LEGACY_VOICES = Object.freeze({
+  'en-US-Neural2-F': 'en-US-Wavenet-F',
+  'en-US-Neural2-D': 'en-US-Wavenet-D',
+  'en-US-Neural2-C': 'en-US-Wavenet-C',
+  'en-GB-Neural2-B': 'en-GB-Wavenet-B',
+  'en-GB-Neural2-A': 'en-GB-Wavenet-A',
 });
 
 const LIMITS = Object.freeze({
@@ -32,8 +51,9 @@ const LIMITS = Object.freeze({
   maxChars: 800,
   /** Characters synthesized (cache misses) per account per day. About 15 long recipes. */
   perUserDailyChars: 40000,
-  /** Characters synthesized per month for the whole app. Neural2 is free for the first 1M a month. */
-  globalMonthlyChars: 900000,
+  /** Characters synthesized per month for the whole app. Packs-only economics (Todd 2026-12-02): 900,000 (Neural2's
+   *  free 1M) -> 4,000,000, WaveNet's free tier, so it still costs nothing. */
+  globalMonthlyChars: 4000000,
 });
 
 const MESSAGES = Object.freeze({
@@ -52,8 +72,11 @@ function cleanText(text) {
   return t;
 }
 
+/** The voice to synthesize: a VOICES id, or the WaveNet twin of an older app's Neural2 id; null for anything else. */
 function voiceOf(voice) {
-  return typeof voice === 'string' && Object.prototype.hasOwnProperty.call(VOICES, voice) ? voice : null;
+  if (typeof voice !== 'string') return null;
+  if (Object.prototype.hasOwnProperty.call(VOICES, voice)) return voice;
+  return Object.prototype.hasOwnProperty.call(LEGACY_VOICES, voice) ? LEGACY_VOICES[voice] : null;
 }
 
 /** The phone's hash of its recipe id: 16-64 lowercase hex characters, or null. */
@@ -98,6 +121,6 @@ function synthesizeBody(voice, text) {
 }
 
 module.exports = {
-  VOICES, LIMITS, MESSAGES, cleanText, voiceOf, recipeKeyOf, cacheKey, cachePath, voiceReadId, userDayId,
+  VOICES, LEGACY_VOICES, LIMITS, MESSAGES, cleanText, voiceOf, recipeKeyOf, cacheKey, cachePath, voiceReadId, userDayId,
   globalMonthId, decideChars, synthesizeBody,
 };
