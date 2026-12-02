@@ -359,6 +359,16 @@ export function saveExperience(uid, { experience, enabled, off }) {
     { enabled: !!enabled, off: String(off || ''), experience: String(experience ?? ''), updatedAt: serverTimestamp() }, { merge: true });
 }
 
+/** The person's stores (users/{uid}/settings/stores; the app reads and writes the same doc; src/stores_sync.js). */
+export function watchStores(uid, onChange) {
+  return watchDoc(`users/${uid}/settings/stores`, (d) => onChange(d), () => onChange(null));
+}
+
+/** Writes some stores' fields with their stamps ({key: {name, _ts: {name}}}, from stores_sync.js), merged in. */
+export function saveStores(uid, stores) {
+  return setDoc(doc(db, `users/${uid}/settings/stores`), { v: 1, stores, updatedAt: serverTimestamp() }, { merge: true });
+}
+
 /** The person's action ledger (users/{uid}/entitlements/actions; readable by them, written only by the server). */
 export function watchEntitlement(uid, onChange) {
   return watchDoc(`users/${uid}/entitlements/actions`, (d) => onChange(d), () => onChange(null));

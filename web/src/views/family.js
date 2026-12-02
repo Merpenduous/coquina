@@ -8,7 +8,8 @@
 import { h, add, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
 import { renderGroups, inviteInAppSection } from './groups.js';
-import { copyAllFamilyRecipes, familyBoxCount } from './family_box.js';
+import { copyAllFamilyRecipes, familyBoxCount, boxMemberCounts } from './family_box.js';
+import { memberRecipeCountText } from '../family_box.js';
 import { call, renameFamily, createDoc, shareRecipe, photoUrlOf } from '../firebase.js';
 import { normalizeInviteCode, todayEpochDay, newPlanFields, newGroceryFields, recipeSnapshot, familyOwner, invitablePeople } from '../model.js';
 
@@ -77,6 +78,8 @@ export function renderFamily(main, codeFromLink) {
     .sort((a, b) => (a.joinedAt?.seconds ?? a.joinedAt ?? 0) - (b.joinedAt?.seconds ?? b.joinedAt ?? 0));
   const owner = familyOwner(f);
   const iOwn = owner === uid();
+  // Todd (2026-12-01): "show the number of recipes they added to the group" (the family box's titles, by who added each).
+  const counts = boxMemberCounts();
   const offUids = Array.isArray(f.advancedOffUids) ? f.advancedOffUids : [];
   const inviteBox = h('div.invite');
   const drawInvite = () => {
@@ -128,6 +131,7 @@ export function renderFamily(main, codeFromLink) {
         h('span.member-name', m.name || 'Member', m.id === uid() ? h('span.muted', ' (you)') : null,
           m.id === owner ? h('span.muted', ' · owner') : null,
           !iOwn && offUids.includes(m.id) && m.id !== owner ? h('span.muted', ' · advanced features off') : null),
+        counts ? h('span.muted.small', memberRecipeCountText(counts.get(m.id) || 0)) : null,
         iOwn && m.id !== uid() ? h('label.member-switch', { title: 'Advanced features for this person' },
           h('span.muted.small', 'Advanced'),
           h('input', { type: 'checkbox', role: 'switch', checked: !offUids.includes(m.id),

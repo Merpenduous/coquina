@@ -111,8 +111,10 @@ service cloud.firestore {
     }
 
     // Todd 2026-12-01 ("build all your recommendations", item 10): Rate's day docs, users/{uid}/foodCourt/{yyyy-mm-dd}
-    // {votes: {cardKey: 'up' | 'down'}, at}. At most 15 verdicts a day (the app's FOOD_COURT_DAILY_VOTES), only for a
-    // day within one day of now (time zones), and nothing else in the doc. Read through the rule above.
+    // {votes: {cardKey: 'up' | 'down'}, at}. Todd 2026-12-01 ("don't put a hard limit of 15... just something
+    // around there"): the app now deals about 15 a round and no longer stops you, so this is only a generous anti-abuse
+    // ceiling of 100 verdicts a day. Only for a day within one day of now (time zones), and nothing else in the doc.
+    // Read through the rule above.
     match /users/{uid}/foodCourt/{day} {
       function dayStart() {
         return timestamp.date(int(day[0:4]), int(day[5:7]), int(day[8:10]));
@@ -120,7 +122,7 @@ service cloud.firestore {
       function foodCourtOk(d) {
         return day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
           && d.keys().hasOnly(['votes', 'at'])
-          && d.votes is map && d.votes.size() <= 15
+          && d.votes is map && d.votes.size() <= 100
           && (!('at' in d) || d.at is number)
           && request.time > dayStart() - duration.value(1, 'd')
           && request.time < dayStart() + duration.value(2, 'd');
