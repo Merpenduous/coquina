@@ -61,3 +61,16 @@ test('Probably low: used three times since filling, still Full or Half, not draw
   assert.deepEqual(low.map((i) => i.name).sort(), ['Ketchup', 'Rice']);
   assert.equal(P.probablyLowLine([items[0], items[1]]), 'rice, ketchup. Add to list?');
 });
+
+test('a pasted list in Name adds one item per line, each on its own shelf unless picked; ones already there are left out (bug hunt p4)', { skip }, () => {
+  const have = [P.asPantryItem(doc('p1', 'Butter', { category: 'FRIDGE' }))];
+  let n = 0;
+  const got = P.addedPantryItems(() => `n${++n}`, ['Butter', 'Maple syrup', 'Cumin', 'maple syrup'], { category: null, bars: 4 }, 7, have);
+  assert.deepEqual(got.items.map((p) => p.name), ['Maple syrup', 'Cumin']);
+  assert.equal(got.already, 2);
+  assert.notEqual(got.items.find((p) => p.name === 'Cumin').category, 'OTHER');
+  const picked = P.addedPantryItems(() => `n${++n}`, ['Rice', 'Beans'], { category: 'PANTRY', bars: 4 }, 7, []);
+  assert.deepEqual(picked.items.map((p) => p.category), ['PANTRY', 'PANTRY']);
+  assert.equal(P.addedManyLine(2, 1), 'Added 2 to the pantry. 1 was already there.');
+  assert.equal(P.addedManyLine(3, 0), 'Added 3 to the pantry.');
+});

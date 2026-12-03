@@ -14,6 +14,7 @@ import { newId } from '../model.js';
 import { addItems, itemFields, itemFromPantry, pantryItemsToList } from '../grocery_core.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 import { chip, controlRow, countLine, filterPanel, filterSection, filtersButton, sortSelect } from './list_controls.js';
+import { PastedLines, pastedLinesOf } from '../pasted_lines.js';
 import {
   PANTRY_SORTS, PantryControlWords, filterPantryByCategory, pantryCategoriesOffered, togglePantryCategory,
 } from '@coquina/core-src/misc/listControls';
@@ -510,7 +511,28 @@ async function addDialog() {
     const note = h('textarea', { rows: 2, maxlength: 200, 'aria-label': W.note });
     const dupLine = h('p.small.dup-line', { role: 'status', hidden: true });
     const go = h('button.btn', { type: 'submit' }, W.add);
+    const pasteLine = h('p.muted.small.paste-line', { role: 'status', hidden: true });
+    // A pasted list (bug hunt p4): one item per line. The one-line box drops line breaks, so the lines are kept here
+    // from the clipboard and shown joined; typing in the box again makes it one name.
+    let pasted = null;
+    name.addEventListener('paste', (e) => {
+      const lines = pastedLinesOf(name, e.clipboardData?.getData('text/plain') ?? e.clipboardData?.getData('text'));
+      if (!lines) return;
+      e.preventDefault();
+      pasted = lines;
+      name.value = lines.join(', ');
+      check();
+    });
+    name.addEventListener('input', () => { pasted = null; });
     const check = () => {
+      pasteLine.textContent = pasted ? core.pastedHint(pasted.length, PastedLines.confirmBody(pasted)) : '';
+      pasteLine.hidden = !pasted;
+      if (pasted) {
+        dupLine.hidden = true;
+        go.textContent = PastedLines.confirmButton(pasted.length);
+        go.disabled = false;
+        return;
+      }
       const dup = name.value.trim() ? core.addDuplicateLine(have, name.value, core.addCategory(name.value, cat.value)) : null;
       dupLine.textContent = dup || '';
       dupLine.hidden = !dup;
@@ -528,6 +550,19 @@ async function addDialog() {
     return h('form.form.pantry-add', {
       onsubmit: async (e) => {
         e.preventDefault();
+        if (pasted) {
+          const got = core.addedPantryItems(newId, pasted, { category: cat.value || null, bars: Number(level.value) }, Date.now(), have);
+          go.disabled = true;
+          try {
+            await Promise.all(got.items.map((it) => pushFields(owner(), 'pantry', it.id, core.newPantryFields(it))));
+            close(true);
+            toast(core.addedManyLine(got.items.length, got.already));
+          } catch {
+            go.disabled = false;
+            toast("Couldn't add them. Check your connection.");
+          }
+          return;
+        }
         const item = core.addedPantryItem(newId(), {
           name: name.value, category: cat.value || null, bars: Number(level.value), size: size.value, brand: brand.value, note: note.value,
         }, Date.now());
@@ -543,7 +578,7 @@ async function addDialog() {
         }
       },
     },
-    h('label', 'Name', name), dupLine, h('div.row.wrap', h('label', 'Category', cat), h('label', 'How much', level)),
+    h('label', 'Name', name), dupLine, pasteLine, h('div.row.wrap', h('label', 'Category', cat), h('label', 'How much', level)),
     h('div.row.wrap', h('label', W.brand, brand), h('label', W.size, size)), sizeLine,
     h('label', W.note, note),
     h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), go));

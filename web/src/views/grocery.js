@@ -21,6 +21,8 @@ import {
 import { krogerStatus, krogerCart, stepShop, searchLink } from './shop.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 import { countLine, sortSelect } from './list_controls.js';
+import { PastedLines, pastedLinesOf } from '../pasted_lines.js';
+import { listPantryDocs } from '../list_pantry.js';
 import { StoreChoiceWords, storeChoices as storeChoiceList } from '@coquina/core-src/misc/listControls';
 
 const ui = { list: '', sel: new Set(), showAtHome: false, stores: false, adding: '' };
@@ -43,7 +45,8 @@ const MAX_STORES = 20;
 // 2026-12-01; multiselect.js). The row checkboxes pick too, as before.
 const sel = makeSelection('grocery', ui.sel, () => dispatchEvent(new HashChangeEvent('hashchange')));
 
-const pantryList = () => [...(state.pantry?.values() || [])];
+// "At home" is checked against the pantry of the list's own place (bug hunt p4; list_pantry.js).
+const pantryList = () => [...listPantryDocs(state).values()];
 
 export function storesOf(items) {
   return [...new Set(items.map(listOf).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -231,17 +234,31 @@ export function renderGrocery(main) {
   const input = h('input', {
     placeholder: ui.list ? `Add to ${ui.list}` : 'Add an item, e.g. 2 lemons', 'aria-label': 'Add an item', 'data-keep': 'g-add', maxlength: 200,
     oninput: () => drawOffers(),
+    // A one-line box drops the line breaks of a pasted list, so it is read from the clipboard: one item per line, and
+    // more than three ask first ("Add 19 items?"), as in the app.
+    onpaste: (e) => {
+      const lines = pastedLinesOf(input, e.clipboardData?.getData('text/plain') ?? e.clipboardData?.getData('text'));
+      if (!lines) return;
+      e.preventDefault();
+      const go = () => { input.value = ''; addLines(lines); drawOffers(); };
+      if (!PastedLines.needsConfirm(lines)) { go(); return; }
+      confirmDialog(PastedLines.confirmTitle(lines.length), PastedLines.confirmBody(lines), PastedLines.confirmButton(lines.length))
+        .then((ok) => { if (ok) go(); });
+    },
   });
   // The phone's add box: what is typed is read by the app's parser ("2 lb chicken" is 2 lb) and merged into the list
   // as its Add does; earlier names are offered as you type (this browser's, then the names on the list: the phone's
   // typed names stay on the phone).
-  const addTyped = (text) => {
-    const raw = String(text).trim();
-    if (!raw) return;
-    const line = itemFromTyped(raw, ui.list || null);
-    writeMem('typed', typedName(readMem('typed', []), line.name));
-    saveLines(addItems(items, [line]).writes).catch(() => toast("Couldn't add it. Check your connection."));
+  // A pasted list is one item per line (bug hunt p4: it became one item holding every line); PastedLines is the app's.
+  const addLines = (texts) => {
+    const lines = texts.map((t) => itemFromTyped(t, ui.list || null));
+    if (!lines.length) return;
+    let typed = readMem('typed', []);
+    for (const l of lines) typed = typedName(typed, l.name);
+    writeMem('typed', typed);
+    saveLines(addItems(items, lines).writes).catch(() => toast("Couldn't add it. Check your connection."));
   };
+  const addTyped = (text) => addLines(PastedLines.split(String(text)));
   const offers = h('div.chips.gsuggest', { 'aria-label': 'Earlier items' });
   const hint = h('p.muted.small.ghint');
   const known = () => {
