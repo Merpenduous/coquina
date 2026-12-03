@@ -162,5 +162,34 @@ export function addedPantryItem(id, { name, category, bars, size = '', brand = '
   return editedPantryItem(fresh, fresh.name, fresh.category, pack, String(brand || ''), String(note || '')) ?? fresh;
 }
 
+/**
+ * A pasted list in the Add dialog's name box (bug hunt p4, 2026-12-03; the app's newPantryItems): one item per line,
+ * each on the shelf its own name says unless a category was picked, at the amount chosen. Brand, size and note are for
+ * one item, so they aren't used. Lines already in the pantry (have, core PantryItems; the app's duplicate rule) are
+ * left out and counted.
+ */
+export function addedPantryItems(makeId, lines, { category, bars }, now, have) {
+  const items = [];
+  let already = 0;
+  const seen = new Set();
+  for (const line of lines) {
+    const c = addCategory(line, category || null);
+    const key = String(line).toLowerCase();
+    if (seen.has(key) || pantryDuplicateOf(have, line, c) !== null) { already++; continue; }
+    seen.add(key);
+    const it = makePantryItem(makeId(), line, c, bars, now);
+    if (it) items.push(it);
+  }
+  return { items, already };
+}
+
+/** After a pasted list: "Added 2 to the pantry. 1 was already there." (the app's words). */
+export const addedManyLine = (n, already) =>
+  `Added ${n} to the pantry${already > 0 ? `. ${already} ${already === 1 ? 'was' : 'were'} already there` : ''}.`;
+
+/** Under the name while it holds a pasted list (the app's words). */
+export const pastedHint = (n, first) =>
+  `${n} items, one per line: ${first}. Each goes on its own shelf unless you pick one; brand, size and note are left out.`;
+
 /** The Probably low card's line: "cumin, flour. Add to list?" (the app lower-cases the names). */
 export const probablyLowLine = (low) => `${low.map((it) => it.name.toLowerCase()).join(', ')}. Add to list?`;
