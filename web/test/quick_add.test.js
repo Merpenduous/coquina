@@ -1,7 +1,7 @@
 // Plan quick add (Todd, 2026-12-02): the same cases as the app's core test/plan/quickAdd.test.ts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quickAddRows, quickAddSlot, quickAddLabel, nameEntryBase } from '../src/quick_add.js';
+import { QUICK_ADD_SLOTS, quickAddRows, quickAddSlot, quickAddLabel, nameEntryBase } from '../src/quick_add.js';
 
 const box = [
   { id: 'a', title: 'Spaghetti Carbonara', from: 'mine' },
@@ -30,7 +30,9 @@ test('nothing typed: every recipe A-Z, no name row; the list is capped', () => {
 test('the meal: the one clicked, else Dinner; the name-only entry', () => {
   assert.equal(quickAddSlot(null), 'DINNER');
   assert.equal(quickAddSlot('BREAKFAST'), 'BREAKFAST');
-  assert.equal(quickAddSlot('SNACK'), 'DINNER');
+  // Bug hunt 2026-12-03 (#24): Snack is a chip too, in Add to a day's order.
+  assert.equal(quickAddSlot('SNACK'), 'SNACK');
+  assert.deepEqual(QUICK_ADD_SLOTS, ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']);
   assert.deepEqual(nameEntryBase(20000, '  grilled   cheese ', 'LUNCH'), { epochDay: 20000, kind: 'NOTE', title: 'grilled cheese', course: 'LUNCH' });
   assert.equal(quickAddLabel(' spaghetti ', 'Tuesday'), 'Add "spaghetti" to Tuesday');
 });

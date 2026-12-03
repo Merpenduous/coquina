@@ -1,10 +1,10 @@
 // Plan quick add (Todd, 2026-12-02), the app's core plan/quickAdd.ts on the website: double-click a day (or its
 // "+ Add") and a search box opens. Typing searches recipe names; the FIRST row is always `Add "<typed text>" to <day>`,
-// a meal with no recipe (kind NOTE with that name, as "Add note" was); Breakfast / Lunch / Dinner pick the meal (the
-// one clicked, else Dinner). Your own plan searches My box; the family's searches the family box and My box.
+// a meal with no recipe (kind NOTE with that name, as "Add note" was); Breakfast / Lunch / Dinner / Snack pick the meal
+// (the one clicked, else Dinner; Snack since bug hunt 2026-12-03, #24, as the app's Add to a day has it). Your own plan searches My box; the family's searches the family box and My box.
 // Written out here until coquina-core.ref moves past the app's plan/quickAdd.ts; the cases match its tests.
 
-export const QUICK_ADD_SLOTS = ['BREAKFAST', 'LUNCH', 'DINNER'];
+export const QUICK_ADD_SLOTS = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK'];
 export const QUICK_ADD_MAX_ROWS = 50;
 
 /** The app's SearchText.fold, near enough for names: accents, apostrophes and case dropped, anything else a space. */

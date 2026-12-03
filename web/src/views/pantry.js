@@ -139,9 +139,9 @@ function finder(items, shownCount, order) {
     }),
     items.length ? controlRow(filtersButton({ count: n, open: ui.filters, onToggle: () => { ui.filters = !ui.filters; rerender(); } })) : null,
     items.length && ui.filters ? filterPanel({
-      // As on Recipes: Clear all also empties the search box and closes the panel.
+      // As on Recipes: Clear all also empties the search box; the panel stays open (bug hunt 2026-12-03, #16).
       showClear: !!(n || ui.q),
-      onClear: () => { ui.cats = new Set(); ui.q = ''; ui.filters = false; rerender(); },
+      onClear: () => { ui.cats = new Set(); ui.q = ''; rerender(); },
       sections: [filterSection({
         title: PantryControlWords.category, chips: cats, empty: PantryControlWords.noCategories, folded: !!ui.folded.Category,
         onFold: () => { ui.folded = { ...ui.folded, Category: !ui.folded.Category }; rerender(); },

@@ -133,6 +133,45 @@ test('a recipe the app already put on the list with Add to a day is not added ag
   assert.deepEqual([twice.added, twice.skipped], [1, 1]);
 });
 
+// Bug hunt 2026-12-03 (verify p2, new issue 1): the check went by recipe, so the same recipe a week later added nothing
+// ("Already on your list."). Now by planned meal (the app's core WeekToList.covered): another week adds, merged into the
+// lines still to buy; the same meal again adds nothing; an older recipe:<id> tag stands for one meal, the earliest.
+test('the same recipe next week is added again; the same week again is not', () => {
+  const thu = { id: 'thu', epochDay: 20790, recipeId: 'soup' };
+  const tue = { id: 'tue', epochDay: 20795, recipeId: 'soup' };
+  const job = (e) => ({ recipe: F.recipes.soup, factor: 1, source: `plan:${e.id}`, entry: e });
+  let docs = apply([], web.addRecipes([], [job(thu)], undefined, [thu, tue]).writes);
+  const one = webList(docs).map((g) => [g.key, g.amount]);
+  const res = web.addRecipes(docs, [job(tue)], undefined, [thu, tue]);
+  assert.deepEqual([res.added, res.skipped], [1, 0], 'next week: added');
+  docs = apply(docs, res.writes);
+  const two = webList(docs).map((g) => [g.key, g.amount]);
+  assert.equal(two.length, one.length, 'merged into the same lines');
+  const amount = (list, key) => list.find(([k]) => k === key)?.[1];
+  const thighs = one.find(([k]) => /chicken thigh/.test(k))[0];
+  assert.deepEqual([amount(one, thighs), amount(two, thighs)], [[1, null], [2, null]], 'chicken thighs: 1 lb, then 2 lb');
+  const again = web.addRecipes(docs, [job(tue), job(thu)], undefined, [thu, tue]);
+  assert.deepEqual([again.added, again.skipped], [0, 2], 'each meal once');
+});
+
+test("an older list's recipe:<id> tag covers the earliest meal of that recipe, not next week's", () => {
+  const thu = { id: 'thu', epochDay: 20790, recipeId: 'soup' };
+  const tue = { id: 'tue', epochDay: 20795, recipeId: 'soup' };
+  const docs = apply([], web.addRecipes([], [{ recipe: F.recipes.soup, factor: 1, source: 'recipe:soup' }]).writes);
+  const items = web.listOrder(docs).map(web.itemOf);
+  assert.deepEqual([...web.coveredMeals(items, [tue, thu])], ['thu']);
+  const job = (e) => ({ recipe: F.recipes.soup, factor: 1, source: `plan:${e.id}`, entry: e });
+  const res = web.addRecipes(docs, [job(tue)], undefined, [thu, tue]);
+  assert.deepEqual([res.added, res.skipped], [1, 0], 'the reported case: next week adds');
+  const same = web.addRecipes(docs, [job(thu)], undefined, [thu, tue]);
+  assert.deepEqual([same.added, same.skipped], [0, 1], 'its own week: already there');
+  // Bought already: it covers nothing.
+  const bought = items.map((it) => ({ ...it, checked: true }));
+  assert.deepEqual([...web.coveredMeals(bought, [thu, tue])], []);
+  assert.deepEqual(web.aroundDays(20790), [20762, 20832]);
+  assert.deepEqual(web.aroundDays(20790, 20900, 20906), [20762, 20906]);
+});
+
 // ------------------------------------------------------------------------------------------------ bought = full in the pantry
 
 for (const c of F.restock) {

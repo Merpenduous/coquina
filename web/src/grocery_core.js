@@ -126,29 +126,49 @@ export const planFactor = (entry, recipe) => (entry?.servings != null && recipe?
 
 // ------------------------------------------------------------------------------------------------ adding to the list
 
+/** The plan days to read for [around] (the app's core WeekToList.aroundDays): four weeks before today to six after,
+ *  and the days asked about. */
+export const aroundDays = (today, from = today, to = from) => [Math.min(from, today - 28), Math.max(to, today + 42)];
+
+/**
+ * The planned meals (ids) whose ingredients are already on [list] (the app's core WeekToList.covered, bug hunt
+ * 2026-12-03; kept here until coquina-core.ref moves past it): their own tag plan:<id> is there, bought or not; or an
+ * older recipe:<id> tag still to buy (the app's Add to a day wrote those on 2026-12-02) stands for ONE meal, the
+ * earliest of that recipe in [meals] ({ id, epochDay, recipeId }) without a tag of its own.
+ */
+export function coveredMeals(list, meals) {
+  const seen = new Set();
+  const ms = meals.filter((e) => e && e.recipeId && !seen.has(e.id) && (seen.add(e.id), true));
+  const out = new Set(ms.filter((e) => GroceryLists.hasSource(list, `plan:${e.id}`)).map((e) => e.id));
+  const tags = new Set(list.filter((it) => !it.checked).flatMap((it) => it.sources.filter((x) => x.startsWith('recipe:'))));
+  const ordered = [...ms].sort((a, b) => (a.epochDay ?? 0) - (b.epochDay ?? 0));
+  for (const tag of tags) {
+    const first = ordered.find((e) => !out.has(e.id) && `recipe:${e.recipeId}` === tag);
+    if (first) out.add(first.id);
+  }
+  return out;
+}
+
 /**
  * The phone's "Add this week to the list" (PlanScreen addAll -> GroceryRepository.addRecipeOnce, one meal at a time):
- * jobs = [{ recipe, factor, source }]; a source already on the list is skipped. Returns { list, writes, added, skipped }.
+ * jobs = [{ recipe, factor, source, entry }] (entry: the planned meal, { id, epochDay, recipeId }); a meal already on
+ * the list (coveredMeals) is skipped. [around]: the plan near today, to place older recipe:<id> tags. Returns
+ * { list, writes, added, skipped }.
  */
-export function addRecipes(docs, jobs, ids) {
+export function addRecipes(docs, jobs, ids, around = []) {
   let list = listOrder(docs).map(itemOf);
   let added = 0;
   let skipped = 0;
-  // Bug hunt 2026-12-02 (the app's core plan/weekToList.ts WeekToList.toAdd): a planned meal whose recipe the app's Add
-  // to a day already put on the list ("Also add to grocery list", tagged recipe:<id>, still to buy) is not added again;
-  // that one add covers one meal of the recipe. [recipeId] on a job says which recipe its meal is.
-  const before = list;
-  const covered = new Set();
-  for (const { recipe, factor = 1, source, recipeId = null } of jobs) {
-    const incoming = GroceryLists.fromRecipe(recipeOf(recipe), factor, source, ids);
+  // Bug hunt 2026-12-02 / 2026-12-03 (the app's core plan/weekToList.ts): each planned meal once. Not once per recipe:
+  // the same recipe in another week is added again, merged into the lines still to buy.
+  const mealOf = (j) => j.entry ?? (j.recipeId ? { id: String(j.source).replace(/^plan:/, ''), epochDay: j.epochDay ?? 0, recipeId: j.recipeId } : null);
+  const covered = coveredMeals(list, [...jobs.map(mealOf), ...around]);
+  for (const job of jobs) {
+    const { recipe, factor = 1, source } = job;
     if (GroceryLists.hasSource(list, source)) { skipped++; continue; }
-    const tag = recipeId ? `recipe:${recipeId}` : null;
-    if (tag !== null && !covered.has(tag) && before.some((it) => !it.checked && it.sources.includes(tag))) {
-      covered.add(tag);
-      skipped++;
-      continue;
-    }
-    list = GroceryLists.merge(list, incoming);
+    const meal = mealOf(job);
+    if (meal && covered.has(meal.id)) { skipped++; continue; }
+    list = GroceryLists.merge(list, GroceryLists.fromRecipe(recipeOf(recipe), factor, source, ids));
     added++;
   }
   return { list, writes: listWrites(docs, list), added, skipped };

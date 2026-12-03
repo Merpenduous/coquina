@@ -116,11 +116,12 @@ function starRow(rating, onRate) {
     }, '★')));
 }
 
-/** Five faces; the picked one in colour, the others grey (all in colour until one is picked). Picking it again clears. */
+/** Five faces; the picked one in colour, the others grey. Not rated yet: all five grey (bug hunt 2026-12-03, #21: all
+ *  five in colour looked rated). Picking it again clears. */
 function easeRow(ease, onPick) {
   return h('div.ease', { role: 'radiogroup', 'aria-label': 'Ease of Cooking' },
     EASE_FACES.map((f, k) => h('button.face', {
-      class: ease == null || ease === k + 1 ? 'on' : '', role: 'radio', 'aria-checked': ease === k + 1 ? 'true' : 'false',
+      class: ease === k + 1 ? 'on' : '', role: 'radio', 'aria-checked': ease === k + 1 ? 'true' : 'false',
       'aria-label': `How easy: ${EASE_WORDS[k]}`, title: EASE_WORDS[k],
       onclick: () => onPick(ease === k + 1 ? null : k + 1),
     }, f)));

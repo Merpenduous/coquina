@@ -52,8 +52,10 @@ export function clear(el, ...children) {
   return el;
 }
 
-/** A small message at the bottom of the screen. */
-export function toast(text, { action, onAction, ms = 4000 } = {}) {
+/** A small message at the bottom of the screen: 4 s, or 8 s with an action (the app's Undo line, bug hunt 2026-12-03),
+ *  the countdown standing still while the pointer is on it or a finger is down on it. A new Undo replaces an Undo still
+ *  showing (never two at once, as on the phone). */
+export function toast(text, { action, onAction, ms = action ? 8000 : 4000 } = {}) {
   const host = document.getElementById('toasts');
   // Just refused by the server's "sync needs a pack" rule: one plain message instead of a connection error.
   if (Date.now() - (globalThis.__coquinaRefusedAt || 0) < 3000 && /^(Couldn't|Someone may)/.test(text)) {
@@ -64,8 +66,31 @@ export function toast(text, { action, onAction, ms = 4000 } = {}) {
   }
   const t = h('div.toast', { role: 'status' }, h('span', text),
     action && h('button.link', { onclick: () => { onAction?.(); t.remove(); } }, action));
+  if (action === 'Undo') for (const old of host.querySelectorAll('.toast[data-undo]')) old.remove();
+  if (action === 'Undo') t.dataset.undo = '1';
   host.append(t);
-  setTimeout(() => t.remove(), ms);
+  // The countdown: held while a mouse is over the toast or a finger / button is down on it.
+  let left = ms;
+  let since = Date.now();
+  let timer = setTimeout(() => t.remove(), left);
+  let over = false;
+  let down = false;
+  const update = () => {
+    if (over || down) {
+      if (since === null) return;
+      clearTimeout(timer);
+      left = Math.max(0, left - (Date.now() - since));
+      since = null;
+    } else if (since === null) {
+      left = Math.max(left, 1000);
+      since = Date.now();
+      timer = setTimeout(() => t.remove(), left);
+    }
+  };
+  t.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { over = true; update(); } });
+  t.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { over = false; update(); } });
+  t.addEventListener('pointerdown', () => { down = true; update(); });
+  for (const end of ['pointerup', 'pointercancel']) t.addEventListener(end, () => { down = false; update(); });
 }
 
 /** A modal dialog; resolves with what [build] passes to close(), or null when dismissed. */
