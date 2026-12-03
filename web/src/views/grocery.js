@@ -24,6 +24,8 @@ import { countLine, sortSelect } from './list_controls.js';
 import { PastedLines, pastedLinesOf } from '../pasted_lines.js';
 import { listPantryDocs } from '../list_pantry.js';
 import { StoreChoiceWords, storeChoices as storeChoiceList } from '@coquina/core-src/misc/listControls';
+import { shoppingOn, startShopping, endShopping, icon, ICON } from '../shopping_live.js';
+import { ShoppingWords } from '../shopping_mode.js';
 
 const ui = { list: '', sel: new Set(), showAtHome: false, stores: false, adding: '' };
 
@@ -311,12 +313,21 @@ export function renderGrocery(main) {
   const choices = storeChoiceList(stores, allLeft, leftOn);
   const showList = (v) => { ui.list = v || ''; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); };
   const entry = ui.list ? storeEntry(accountStores(), ui.list) : null;
+  // Shopping mode (Todd 2026-12-03; the app's, shopping_live.js): the bar on top, bigger rows, the family's adds popping up.
+  const shopping = shoppingOn();
+  main.classList.toggle('shopping', shopping);
+  if (shopping) queueMicrotask(() => document.documentElement.style.setProperty('--top-h', `${document.querySelector('header.top')?.offsetHeight ?? 0}px`));
   add(main,
+    shopping ? h('div.shopping-bar', { role: 'region', 'aria-label': ShoppingWords.bar },
+      icon(ICON.cart, 26), h('span.grow', ShoppingWords.bar),
+      h('button.btn', { type: 'button', 'aria-label': ShoppingWords.endLabel, onclick: () => endShopping() }, ShoppingWords.end)) : null,
     // Todd (2026-12-01): one row, not stacked: whose list, then Print list at the far right. Since 2026-12-02 whose
     // list is the place switcher Recipes, Plan and Pantry have (box_pills.js placePills: one choice for every page).
     h('div.pillbar.page-head.listbar',
       placePills('list'),
       h('div.tools',
+        // The app's cart (drawn like Cook mode's ladle): starts Shopping mode.
+        shopping ? null : h('button.cartbtn', { type: 'button', 'aria-label': ShoppingWords.start, title: `${ShoppingWords.start}: ${ShoppingWords.startHint}`, onclick: startShopping }, icon(ICON.cart, 24)),
         uid() ? h('button.btn.ghost', {
           'aria-expanded': ui.stores ? 'true' : 'false',
           onclick: () => { ui.stores = !ui.stores; main.replaceChildren(); renderGrocery(main); },

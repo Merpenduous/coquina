@@ -1003,3 +1003,27 @@ dialog.sheet.update-gate.required::backdrop { background: rgba(20,18,17,.92); }
 /* My collection: which box the numbers count, and the family box's count beside it (bug hunt p4). */
 .collection-scope { margin: 4px 0 10px; }
 .collection-scope p { margin: 2px 0 0; }
+/* Shopping mode (Todd 2026-12-03; the app's, src/shopping_live.js): the cart that starts it (the app's Cook mode ladle:
+   a filled rounded square), the bar pinned under the top bar, bigger rows for one hand, and the popup. */
+.cartbtn { width: 42px; height: 42px; min-height: 0; padding: 0; border: 0; border-radius: 12px; background: var(--accent);
+  color: var(--on-accent); display: inline-grid; place-items: center; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+.cartbtn:hover { filter: brightness(1.05); }
+.shopping-bar { position: sticky; top: var(--top-h, 0); z-index: 4; display: flex; align-items: center; gap: 12px;
+  max-width: 760px; padding: 8px 10px 8px 16px; margin: 0 0 14px; border-radius: var(--radius); background: var(--accent-soft);
+  color: var(--on-accent-soft); font-size: 18px; font-weight: 800; }
+.shopping-bar .grow { flex: 1; }
+.shopping-bar > svg.wobble { animation: cook-wobble 1300ms ease-in-out 3 both; }
+@media (prefers-reduced-motion: reduce) { .shopping-bar > svg.wobble { animation: none; } }
+.shopping-bar .btn { min-height: 44px; min-width: 76px; border-radius: 999px; font-size: 17px; font-weight: 800; }
+main.shopping .gitem { padding-top: 10px; padding-bottom: 10px; }
+main.shopping .gcheck { min-height: 56px; font-size: 20px; }
+main.shopping .gcheck input { width: 34px; height: 34px; }
+dialog.sheet.shop-pop { width: min(520px, calc(100% - 32px)); border-radius: 28px; }
+.shop-pop-body { display: grid; justify-items: center; gap: 16px; padding: 28px 24px 20px; text-align: center; }
+.shop-pop-badge { width: 88px; height: 88px; border-radius: 24px; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent); }
+.shop-pop-line { margin: 0; font-size: 30px; line-height: 1.25; font-weight: 800; }
+.shop-pop-store { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 6px 16px; border-radius: 999px;
+  background: var(--paper-3); font-size: 20px; font-weight: 700; max-width: 100%; }
+.shop-pop-ok { width: 100%; min-height: 64px; border-radius: 16px; font-size: 20px; font-weight: 800; }
+@media print { .shopping-bar, .cartbtn { display: none !important; } }

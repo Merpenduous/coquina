@@ -108,3 +108,85 @@ test('a token FCM says is gone is deleted; a non-member writer and an unknown fa
   assert.equal((await N.onFamilyGroceryAdded({ fid: 'f9', writer: 'ann', data: { name: 'x' } }, deps)).why, 'no family');
   assert.equal((await N.onFamilyGroceryAdded({ fid: 'f1', writer: 'ann', data: { name: 'x', checked: true } }, deps)).why, 'skip');
 });
+
+// ------------------------------------------------------------------------------------------------ Shopping mode
+// Todd 2026-12-03: a phone in Shopping mode (its device doc's shoppingUntil is ahead) hears a member's add at once,
+// at most one push per SHOP_GAP_MS, and is left out of the minute's burst.
+const ts = (ms) => ({ toMillis: () => ms });
+const shopFamily = (until) => ({
+  ...family,
+  'users/bob/devices/d1': { token: 'tok-bob', platform: 'android', shoppingUntil: ts(until) },
+});
+
+test('shoppingText: the app popup\'s words (core AddPopup.text)', () => {
+  assert.equal(N.shoppingText([{ who: 'Sarah', name: 'eggs', store: 'Kroger' }]), 'Sarah added eggs · Kroger');
+  assert.equal(N.shoppingText([{ who: 'Sarah', name: 'eggs', store: 'Kroger' }, { who: 'Sarah', name: 'milk', store: null }]), 'Sarah added eggs and milk');
+  assert.equal(N.shoppingText(['eggs', 'milk', 'bread', 'jam'].map((name) => ({ who: 'Sarah', name, store: null }))), 'Sarah added eggs, milk and 2 more');
+  assert.equal(N.shoppingText([{ who: 'Sarah', name: 'eggs' }, { who: 'Tom', name: 'milk' }]), 'Sarah and Tom added eggs and milk');
+  assert.equal(N.shoppingText([{ who: null, name: 'eggs' }]), 'Someone added eggs');
+  assert.equal(N.firstName('Ann Smith'), 'Ann');
+  assert.equal(N.millisOf(ts(5)), 5);
+  assert.equal(N.millisOf('x'), null);
+});
+
+test('joinShopper: sends at once, then gathers for the rest of the gap; a stale wait is taken over', () => {
+  const a = { who: 'Ann', name: 'milk', store: null };
+  const first = N.joinShopper(null, a, 1000);
+  assert.deepEqual(first.send, [a]);
+  const lead = N.joinShopper(first.write, { ...a, name: 'eggs' }, 5000);
+  assert.equal(lead.lead, true);
+  assert.equal(lead.waitMs, 1000 + N.SHOP_GAP_MS - 5000);
+  const joined = N.joinShopper(lead.write, { ...a, name: 'jam' }, 6000);
+  assert.equal(joined.joined, true);
+  assert.deepEqual(joined.write.adds.map((x) => x.name), ['eggs', 'jam']);
+  assert.equal(N.joinShopper(joined.write, a, 5000 + N.SHOP_STALE_MS + 1).send.length, 3, 'stale: sent with this one');
+  assert.ok(N.joinShopper(first.write, a, 1000 + N.SHOP_GAP_MS).send, 'after the gap: at once again');
+});
+
+test('a shopper hears an add at once, with the store; the writer and non-shoppers do not', async () => {
+  const db = fakeDb(shopFamily(10_000));
+  const messaging = fakeMessaging();
+  const r = await N.notifyShoppers({ fid: 'f1', writer: 'ann', data: { name: 'Eggs', store: 'Kroger' } }, { db, messaging, now: () => 1000, sleep: async () => {} });
+  assert.equal(r.sent, 1);
+  assert.deepEqual(messaging.sent[0].tokens, ['tok-bob']);
+  assert.equal(messaging.sent[0].notification.body, 'Ann added Eggs · Kroger');
+  assert.equal(messaging.sent[0].data.kind, 'shoppingAdd');
+  // Nobody shopping (the time has passed), or the writer is the only shopper: nothing.
+  assert.equal((await N.notifyShoppers({ fid: 'f1', writer: 'ann', data: { name: 'x' } }, { db, messaging, now: () => 20_000, sleep: async () => {} })).why, 'no shoppers');
+  assert.equal((await N.notifyShoppers({ fid: 'f1', writer: 'bob', data: { name: 'x' } }, { db, messaging, now: () => 1000, sleep: async () => {} })).why, 'no shoppers');
+  assert.equal((await N.notifyShoppers({ fid: 'f1', writer: 'zed', data: { name: 'x' } }, { db, messaging, now: () => 1000, sleep: async () => {} })).why, 'not a member');
+  assert.equal((await N.notifyShoppers({ fid: 'f1', writer: 'ann', data: { name: 'x', checked: true } }, { db, messaging, now: () => 1000, sleep: async () => {} })).why, 'skip');
+});
+
+test('quiet: one push per gap per shopper; the adds in between go together in the next', async () => {
+  const db = fakeDb(shopFamily(10 ** 9));
+  const messaging = fakeMessaging();
+  let t = 1000;
+  let wake;
+  const waiting = new Promise((r) => { wake = r; });
+  const deps = { db, messaging, now: () => t, sleep: () => waiting };
+  assert.equal((await N.notifyShoppers({ fid: 'f1', writer: 'ann', data: { name: 'milk' } }, deps)).sent, 1);
+  t = 3000;
+  const lead = N.notifyShoppers({ fid: 'f1', writer: 'ann', data: { name: 'eggs' } }, deps);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  t = 4000;
+  assert.equal((await N.notifyShoppers({ fid: 'f1', writer: 'ann', data: { name: 'bread' } }, deps)).sent, 0);
+  t = 5000;
+  assert.equal((await N.notifyShoppers({ fid: 'f1', writer: 'ann', data: { name: 'jam' } }, deps)).sent, 0);
+  assert.equal(messaging.sent.length, 1, 'nothing more inside the gap');
+  t = 1000 + N.SHOP_GAP_MS;
+  wake();
+  assert.equal((await lead).sent, 1);
+  assert.equal(messaging.sent.length, 2);
+  assert.equal(messaging.sent[1].notification.body, 'Ann added eggs, bread and 1 more');
+});
+
+test('a shopping phone is left out of the minute\'s burst (it heard each add already)', async () => {
+  const db = fakeDb({ ...shopFamily(10 ** 9), 'users/cy/devices/d2': { token: 'tok-cy', platform: 'ios' } });
+  const messaging = fakeMessaging();
+  const r = await N.onFamilyGroceryAdded({ fid: 'f1', writer: 'ann', data: { name: 'milk' } }, { db, messaging, now: () => 1, sleep: async () => {} });
+  assert.equal(r.sent, 1);
+  assert.deepEqual(messaging.sent[0].tokens, ['tok-cy']);
+  assert.deepEqual(N.recipientTokens(['ann', 'bob'], 'ann', { bob: [{ id: 'd1', token: 't', shoppingUntil: ts(5) }] }), [{ uid: 'bob', id: 'd1', token: 't' }], 'without now: as before');
+});

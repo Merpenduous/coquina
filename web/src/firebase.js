@@ -381,7 +381,13 @@ export function watchDoc(path, onChange, onError) {
  * Writes [fields] to {base}/{segment}/{id} the way the phone does: one transaction that reads the document, stamps
  * each changed field in `_ts`, and sets only those with merge (FirestoreFieldSync.push).
  */
-export async function pushFields(owner, segment, id, fieldsAsked) {
+/** Shopping mode (2026-12-03): the family's list lines this browser put there itself (their addedBy may be missing
+ * while the server doesn't take the field yet), so they never pop up as someone else's add (shopping_live.js). */
+export const ownListAdds = new Set();
+
+const FAMILY_GROCERY = /^families\/[^/]+\/grocery$/;
+
+export async function pushFields(owner, segment, id, fieldsAsked, { noAddedBy = false } = {}) {
   const colPath = `${basePath(owner)}/${segment}`;
   const path = `${colPath}/${id}`;
   // Undo right after a delete ({isDeleted: false}): the delete cleared the content, so it comes back with the flag.
@@ -395,6 +401,7 @@ export async function pushFields(owner, segment, id, fieldsAsked) {
   // A delete (privacy, 2026-12-02): the tombstone keeps no content (model.js tombstoneWrite), where the rules let it.
   const spec = fields[DELETED_FIELD] === true ? tombstoneSpecFor(colPath) : null;
   const sent = syncClock.wallNow();
+  let stamped = false;
   try {
     return await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
@@ -404,7 +411,13 @@ export async function pushFields(owner, segment, id, fieldsAsked) {
       if (m !== null) syncClock.sawServerTime(m, syncClock.wallNow());
       if (spec && remote) rememberCleared(path, contentOf(remote, spec));
       const now = syncClock.tick();
-      const write = spec ? tombstoneWrite(remote, spec, now) : stampedWrite(remote, fields, now);
+      // Shopping mode (2026-12-03): a NEW line on the family's list says who added it (addedBy, the app's core
+      // GroceryItem.addedBy), so the others' Shopping mode can say "Sarah added eggs".
+      const me = auth.currentUser?.uid;
+      const stamp = !noAddedBy && !spec && !remote && me && FAMILY_GROCERY.test(colPath) && typeof fields.name === 'string'
+        && fields.name && fields.isDeleted !== true && !('addedBy' in fields);
+      if (stamp) { stamped = true; ownListAdds.add(id); }
+      const write = spec ? tombstoneWrite(remote, spec, now) : stampedWrite(remote, stamp ? { ...fields, addedBy: me } : fields, now);
       // Delta sync (app 1.0.36): phones re-read only documents whose `_m` (server time of the last write) is newer than
       // their last sync, so every write to these collections stamps it in the same set. `_m` stays the server's
       // timestamp (serverTimestamp()), never this computer's time.
@@ -415,6 +428,9 @@ export async function pushFields(owner, segment, id, fieldsAsked) {
     });
   } catch (e) {
     ownWrites.delete(docPath);
+    // Until the server's rules take addedBy (their own PR), a line that carries it is refused whole: it goes again
+    // without it, so the list never stops saving (the others then see "Someone added").
+    if (e?.code === 'permission-denied' && stamped) return pushFields(owner, segment, id, fieldsAsked, { noAddedBy: true });
     // "Cloud sync needs a pack" (firestore.rules sync gate): the server refuses saves to the person's own recipes,
     // plan, pantry and grocery when no pack is on the account. Say so once, plainly, instead of a connection error.
     // With "Saved in this browser" the save is kept here instead, and saving switches to this browser from now on.
