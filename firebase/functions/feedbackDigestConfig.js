@@ -51,7 +51,7 @@ const FEEDBACK_DIGEST = Object.freeze({
   /** The log line the alert policy (tools/ops-setup.js alerts) emails. Only counts and the date: never feedback text. */
   alertMarker: 'coquina.feedback.digest',
   /** Where Todd reads it (the website's owner-only page). */
-  pageUrl: 'https://coquina.classical.coffee/#/digest',
+  pageUrl: 'https://coquina.cooking/#/digest',
   /** Longest text kept from the model, per field (longer = the answer is refused). */
   limits: Object.freeze({ summary: 240, replyDraft: 800, label: 120, message: 2000 }),
   /** The cost ledger's kind and source for these calls (lib/costLog.js). */

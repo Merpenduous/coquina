@@ -2,7 +2,7 @@
 //   /kroger/callback?code=...&state=...      (or ?error=access_denied when they said no)
 // This page does nothing with the code itself: it hands it straight back to the app as coquina://kroger/callback with
 // the same query, and the app swaps it for tokens through the krogerToken function (the secret stays on the server).
-// Served by both coquina.classical.coffee (web/) and recipe-14bb2.web.app (hosting/); no inline script, so the web's
+// Served by coquina.cooking (web/; coquina.classical.coffee hands it on from there, web/legacy/) and recipe-14bb2.web.app (hosting/); no inline script, so the web's
 // Content-Security-Policy (script-src 'self') allows it.
 (function () {
   var q = new URLSearchParams(location.search);
@@ -15,7 +15,7 @@
   var appLink = 'coquina://kroger/callback?' + out.toString();
   // The code is in this page's address: take it out of the history once read (a back press must not replay it).
   try { history.replaceState(null, '', location.pathname); } catch (e) { /* old browser */ }
-  // The website (2026-11-30) signs in from coquina.classical.coffee itself: its states start with "web-". Hand the answer
+  // The website (2026-11-30) signs in from its own address (coquina.cooking; a tab still on coquina.classical.coffee uses that): its states start with "web-". Hand the answer
   // to the website's tab on this same origin (BroadcastChannel; nothing leaves the browser) instead of the phone app.
   if (state.indexOf('web-') === 0) {
     var msg = ok ? { kroger: 'callback', code: code, state: state } : { kroger: 'callback', error: error || 'missing', state: state };

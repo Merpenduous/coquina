@@ -153,7 +153,7 @@ export function featuresBody() {
 </div>
 <section class="wrap band" aria-labelledby="where-h">
   <h2 id="where-h">Where to use it</h2>
-  <p>Coquina works in any modern web browser at <a href="${SITE.appHref}">coquina.classical.coffee</a>: sign in with Google or Apple and your recipes are there. The iPhone and Android apps are in testing and coming soon to the App Store and Google Play. Your account, recipes and plans are the same everywhere.</p>
+  <p>Coquina works in any modern web browser at <a href="${SITE.appHref}">${SITE.host}</a>: sign in with Google or Apple and your recipes are there. The iPhone and Android apps are in testing and coming soon to the App Store and Google Play. Your account, recipes and plans are the same everywhere.</p>
   <p class="cta-row"><a class="btn btn-solid" href="${SITE.appHref}">Open Coquina on the web</a></p>
 </section>`;
 }
@@ -181,7 +181,7 @@ export function aboutBody() {
   <p>The <a href="/recipes/">recipes</a> and <a href="/kitchen-notes/">kitchen notes</a> on this site are written by the Coquina team for home cooks. Food-safety temperatures and storage times follow guidance from the U.S. Department of Agriculture.</p>
 
   <h2>Where to find Coquina</h2>
-  <p>Use Coquina on the web today at <a href="${SITE.appHref}">coquina.classical.coffee</a>. The iPhone and Android apps are in testing and coming soon to the App Store and Google Play.</p>
+  <p>Use Coquina on the web today at <a href="${SITE.appHref}">${SITE.host}</a>. The iPhone and Android apps are in testing and coming soon to the App Store and Google Play.</p>
 
   <h2>Get in touch</h2>
   <p>Questions, ideas or problems: see <a href="/contact">contact and support</a>.</p>

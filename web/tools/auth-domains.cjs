@@ -1,7 +1,7 @@
 // Lists, or adds one domain to, Firebase Auth's authorized domains for recipe-14bb2 (Identity Toolkit admin API).
 // Run through ..\firebase\tools\with-deployer.ps1 so it authenticates as the coquina-deployer service account:
 //   with-deployer.ps1 node tools\auth-domains.cjs --project recipe-14bb2            (list)
-//   with-deployer.ps1 node tools\auth-domains.cjs --project recipe-14bb2 --add coquina.classical.coffee
+//   with-deployer.ps1 node tools\auth-domains.cjs --project recipe-14bb2 --add coquina.cooking
 // Adding keeps every existing domain (GET first, PATCH the whole list); it never removes one.
 const { GoogleAuth } = require('../../firebase/functions/node_modules/google-auth-library');
 

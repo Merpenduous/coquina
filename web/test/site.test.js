@@ -11,7 +11,7 @@ import { buildSite, buildSiteFromRepo, appShell, slotHtml, slotText } from '../s
 import { RECIPES } from '../site/content/recipes.js';
 import { NOTES } from '../site/content/notes.js';
 import { SITE, AFFILIATES } from '../site/config.js';
-import worker, { APP_PATH } from '../src/worker.js';
+import worker, { APP_PATH, SITE_HOST, REDIRECT_HOSTS, legacyRedirect } from '../src/worker.js';
 
 const built = (indexable = true) => {
   const out = mkdtempSync(join(tmpdir(), 'coquina-site-'));
@@ -240,9 +240,9 @@ const assets = () => {
     },
   };
 };
-const get = async (path, method = 'GET') => {
+const get = async (path, method = 'GET', host = 'coquina.cooking', vars = {}) => {
   const A = assets();
-  const res = await worker.fetch(new Request(`https://coquina.classical.coffee${path}`, { method }), { ASSETS: A });
+  const res = await worker.fetch(new Request(`https://${host}${path}`, { method }), { ASSETS: A, ...vars });
   return { res, seen: A.seen, body: method === 'HEAD' ? '' : await res.text() };
 };
 
@@ -271,7 +271,75 @@ test('Worker: public pages and files pass through with the CSP; unknown addresse
   assert.equal(b.res.headers.get('Content-Security-Policy'), null);
   const app = await get('/app');
   assert.equal(app.res.status, 302);
-  assert.equal(app.res.headers.get('Location'), 'https://coquina.classical.coffee/#/');
+  assert.equal(app.res.headers.get('Location'), 'https://coquina.cooking/#/');
+});
+
+test('domain move (2026-12-03): the site is coquina.cooking; canonical, og:url, sitemap and robots name it', () => {
+  assert.equal(SITE.origin, 'https://coquina.cooking');
+  assert.equal(SITE.host, 'coquina.cooking');
+  assert.equal(`https://${SITE_HOST}`, SITE.origin);
+  const home = read('index.html');
+  assert.match(home, /<link rel="canonical" href="https:\/\/coquina\.cooking\/">/);
+  assert.match(home, /<meta property="og:url" content="https:\/\/coquina\.cooking\/">/);
+  assert.match(read('sitemap.xml'), /<loc>https:\/\/coquina\.cooking\/features<\/loc>/);
+  assert.ok(read('robots.txt').includes('Sitemap: https://coquina.cooking/sitemap.xml'));
+  // No page names the old address any more (the legal pages included).
+  for (const f of htmlFiles) assert.doesNotMatch(readFileSync(f, 'utf8'), /classical\.coffee/, servedAt(f));
+  assert.doesNotMatch(read('sitemap.xml') + read('robots.txt'), /classical\.coffee/);
+});
+
+test('domain move: the old address 301s every page to the same path and query on coquina.cooking', async () => {
+  assert.deepEqual([...REDIRECT_HOSTS], ['coquina.classical.coffee', 'www.coquina.cooking']);
+  for (const host of REDIRECT_HOSTS) {
+    for (const p of ['/', '/features', '/recipes/', '/privacy', '/terms', '/delete-account', '/family/ABCD2345', '/join/ABCD-2345',
+      '/share?title=Soup&url=https%3A%2F%2Fexample.com%2Fsoup', '/app', '/sitemap.xml', '/no-such-page', '/index.html']) {
+      for (const method of ['GET', 'HEAD']) {
+        const { res, seen } = await get(p, method, host);
+        assert.equal(res.status, 301, `${host}${p} ${method}`);
+        assert.equal(res.headers.get('Location'), `https://coquina.cooking${p}`, `${host}${p}`);
+        assert.deepEqual(seen, [], `${host}${p}: never served`);
+      }
+    }
+  }
+});
+
+test('domain move: the old address still serves /kroger/callback (query kept), /api/*, /__/* and files', async () => {
+  const cb = await get('/kroger/callback?code=abc&state=web-x', 'GET', 'coquina.classical.coffee');
+  assert.notEqual(cb.res.status, 301);
+  assert.deepEqual(cb.seen, ['/kroger/callback'], 'served from dist, not redirected');
+  assert.equal(cb.res.headers.get('Referrer-Policy'), 'no-referrer');
+  const b = await get('/build.txt', 'GET', 'coquina.classical.coffee');
+  assert.equal(b.res.status, 200);
+  assert.equal(b.body, 'production build 1\n');
+  for (const p of ['/app.js', '/style.css', '/site/og-coquina.png', '/manifest.webmanifest', '/robots.txt', '/fonts/anton_regular.ttf']) {
+    assert.equal(legacyRedirect(new URL(`https://coquina.classical.coffee${p}`), 'GET'), null, p);
+  }
+  for (const p of ['/api/page?url=https://example.com', '/api/photo?url=https://example.com/a.jpg']) {
+    assert.equal((await get(p, 'GET', 'coquina.classical.coffee')).res.status, 401, p);
+  }
+  assert.equal(legacyRedirect(new URL('https://coquina.classical.coffee/__/auth/handler?x=1'), 'GET'), null);
+  assert.equal(legacyRedirect(new URL('https://coquina.classical.coffee/features'), 'POST'), null, 'only GET and HEAD');
+  // coquina.cooking itself, and any other host (local dev, staging on workers.dev), is never redirected.
+  for (const u of ['https://coquina.cooking/', 'https://coquina.cooking/features', 'http://127.0.0.1:8787/', 'https://coquina-web-staging.x.workers.dev/']) {
+    assert.equal(legacyRedirect(new URL(u), 'GET'), null, u);
+  }
+  const own = await get('/kroger/callback?code=abc&state=s');
+  assert.notEqual(own.res.status, 301, 'coquina.cooking serves its own');
+  assert.deepEqual(own.seen, ['/kroger/callback']);
+});
+
+test('domain move: the site\'s Worker is in the Bluegrass Digital account with coquina.cooking; staging stays put', () => {
+  const toml = readFileSync(join(web, 'wrangler.toml'), 'utf8');
+  const top = toml.slice(0, toml.indexOf('[env.staging]'));
+  assert.match(top, /^account_id = "8a039bb64ec10fe88cc4060f0251c548"$/m);
+  const routes = /^routes = \[([\s\S]*?)\]/m.exec(top)[1];
+  assert.match(routes, /\{ pattern = "coquina\.cooking", custom_domain = true \}/);
+  assert.doesNotMatch(routes, /classical\.coffee/, 'the old zone is in the other account (legacy/wrangler.toml)');
+  const staging = toml.slice(toml.indexOf('[env.staging]'));
+  assert.match(staging, /^account_id = "9666e7803710600332e9d5631c88b84e"$/m);
+  assert.match(staging, /^routes = \[\]$/m);
+  // The main Worker never needs the old address's switch; www (if attached) always moves.
+  assert.doesNotMatch(toml, /LEGACY_SERVE_HOME/);
 });
 
 test('Worker: /api/* is unchanged (still asks for sign-in, never reaches the files)', async () => {

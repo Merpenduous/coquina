@@ -197,20 +197,33 @@ jobs:
       - run: npm test
         env:
           COQUINA_CORE_REQUIRED: '1'
+      # The site's Worker is in the Bluegrass Digital Cloudflare account since the move to coquina.cooking (2026-12-03,
+      # web/wrangler.toml account_id). Its token is CLOUDFLARE_API_TOKEN_BLUEGRASS; CLOUDFLARE_API_TOKEN and
+      # CLOUDFLARE_ACCOUNT_ID stay the classical.coffee account's (staging, and old-host-redirect.yml). No
+      # CLOUDFLARE_ACCOUNT_ID here: the account comes from wrangler.toml.
+      - name: Cloudflare token for coquina.cooking is set
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_BLUEGRASS }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Secret CLOUDFLARE_API_TOKEN_BLUEGRASS is missing (Bluegrass Digital account token; see scratchpad launch/domain-switch.md). Nothing was deployed to Cloudflare."
+            exit 1
+          fi
       # wrangler is not a dependency of web/ (it is installed globally on Todd's PC), so the runner fetches a pinned one.
       - run: node build.mjs && npx --yes wrangler@4.131.0 deploy
         env:
           COQUINA_CORE_REQUIRED: '1'
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      # Smoke check: the live site answers after the deploy (rollback: npx wrangler rollback in web/).
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_BLUEGRASS }}
+      # Smoke check: the live site answers after the deploy (rollback: npx wrangler rollback in web/, Bluegrass Digital
+      # account). The old address is not checked here: old-host-redirect.yml switches it, by hand, after this is live.
       - name: Live site answers
         run: |
-          for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' https://coquina.classical.coffee/) || code=000
-            echo "attempt $i: HTTP $code"
-            [ "$code" = "200" ] && exit 0
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://coquina.cooking/) || code=000
+            cb=$(curl -s -o /dev/null -w '%{http_code}' 'https://coquina.cooking/kroger/callback') || cb=000
+            echo "attempt $i: coquina.cooking / HTTP $code, /kroger/callback HTTP $cb"
+            [ "$code" = "200" ] && [ "$cb" = "200" ] && exit 0
             sleep 10
           done
-          echo "::error::https://coquina.classical.coffee/ did not answer 200 after the deploy. Roll back with npx wrangler rollback in web/."
+          echo "::error::https://coquina.cooking/ did not answer 200 after the deploy (a new custom domain's certificate can take a few minutes: re-run this job before rolling back). Roll back with npx wrangler rollback in web/."
           exit 1

@@ -1,7 +1,11 @@
-// Cloudflare Worker for coquina.classical.coffee: serves dist\ and proxies Firebase Auth's helper pages.
+// Cloudflare Worker for coquina.cooking: serves dist\ and proxies Firebase Auth's helper pages. Since 2026-12-03 it
+// runs in the Bluegrass Digital Cloudflare account, where the coquina.cooking zone is (wrangler.toml). The site's
+// earlier address, coquina.classical.coffee, stays in the classical.coffee account and is answered there by a small
+// redirect-only Worker (legacy/worker.js): its pages 301 to coquina.cooking, its /kroger/callback, /api/* and files
+// are fetched from here.
 //
 // /__/auth/* and /__/firebase/* go to recipe-14bb2.firebaseapp.com, so sign-in can run on this domain
-// (authDomain = coquina.classical.coffee) instead of a third-party one, which browsers that block third-party storage
+// (authDomain = coquina.cooking) instead of a third-party one, which browsers that block third-party storage
 // (Safari, Firefox, Chrome with the setting on) need for signInWithRedirect. Firebase documents this as option 3 of
 // "best practices for signInWithRedirect".
 //
@@ -228,9 +232,16 @@ export async function recipePage(request, url, env, fetcher = fetch) {
   return new Response(all, { headers: head });
 }
 
+// The site's address and the old-address rules live in legacy_host.js, shared with the old address's redirect-only
+// Worker (legacy/worker.js). This Worker only ever gets coquina.cooking (and www, if attached), so it redirects www.
+import { legacyRedirect } from './legacy_host.js';
+export { SITE_HOST, REDIRECT_HOSTS, legacyRedirect } from './legacy_host.js';
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const moved = legacyRedirect(url, request.method);
+    if (moved) return moved;
     if (url.pathname === '/api/import' && request.method === 'GET') return importRecipe(request, url, env);
     if (url.pathname === '/api/page' && request.method === 'GET') return recipePage(request, url, env);
     if (url.pathname === '/api/photo' && request.method === 'GET') return recipePhoto(request, url, env);

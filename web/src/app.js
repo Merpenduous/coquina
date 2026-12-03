@@ -56,7 +56,7 @@ function rememberSignedIn(on) {
   } catch { /* storage blocked: "/" shows the home page, whose Open Coquina button starts the app */ }
 }
 
-// An invite link (https://coquina.classical.coffee/family/CODE) opens the Family page with the code filled in.
+// An invite link (https://coquina.cooking/family/CODE, or the same path on any address the Worker serves) opens the Family page with the code filled in.
 {
   const m = /^\/family\/([A-Za-z0-9-]{8,9})\/?$/.exec(location.pathname);
   if (m) history.replaceState(null, '', `/#/family/${m[1]}`);

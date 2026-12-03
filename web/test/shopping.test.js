@@ -5,7 +5,7 @@ import { coreTest as test, load, bundle } from './core.js';
 
 const {
   chainOf, SUGGESTED_STORES, storeChoices, searchQuery, searchUrl, StepShop, productFromJson, KrogerMatch, productLine,
-  krogerAuthorizeUrl, newWebState, WEB_STATE_PREFIX, krogerTerm, AzureSignIn, azureSignInUrl,
+  krogerAuthorizeUrl, newWebState, WEB_STATE_PREFIX, krogerTerm, AzureSignIn, azureSignInUrl, KROGER_REDIRECT, krogerRedirect,
 } = (await load('shopping.js')) ?? {};
 // The app's own step-through module, to hold the website to it.
 const coreStepShop = (await bundle("export * from '@coquina/core-src/grocery/stepShop';")) ?? {};
@@ -81,9 +81,22 @@ test('Kroger sign-in from the web: registered redirect, web- state', () => {
   assert.match(s, /^web-[A-Za-z0-9]{32}$/);
   const u = new URL(krogerAuthorizeUrl('cid', s));
   assert.equal(u.origin + u.pathname, 'https://api.kroger.com/v1/connect/oauth2/authorize');
-  assert.equal(u.searchParams.get('redirect_uri'), 'https://coquina.classical.coffee/kroger/callback');
+  assert.equal(u.searchParams.get('redirect_uri'), 'https://coquina.cooking/kroger/callback');
   assert.equal(u.searchParams.get('state'), s);
   assert.match(u.searchParams.get('scope'), /cart\.basic:write/);
+});
+
+test('Kroger sign-in from the web: the return page is on the address the tab runs on (2026-12-03 domain move)', () => {
+  assert.equal(KROGER_REDIRECT, 'https://coquina.cooking/kroger/callback');
+  assert.equal(krogerRedirect('https://coquina.cooking'), 'https://coquina.cooking/kroger/callback');
+  // A tab still open on the old address hears back on that address (same-origin BroadcastChannel); it stays registered.
+  assert.equal(krogerRedirect('https://coquina.classical.coffee'), 'https://coquina.classical.coffee/kroger/callback');
+  // Anything else (local, staging, no window) gets the site's own.
+  assert.equal(krogerRedirect('http://127.0.0.1:8787'), KROGER_REDIRECT);
+  assert.equal(krogerRedirect(undefined), KROGER_REDIRECT);
+  assert.equal(krogerRedirect('https://coquina.cooking.evil.example'), KROGER_REDIRECT);
+  const u = new URL(krogerAuthorizeUrl('cid', 'web-x', krogerRedirect('https://coquina.classical.coffee')));
+  assert.equal(u.searchParams.get('redirect_uri'), 'https://coquina.classical.coffee/kroger/callback');
 });
 
 test('Azure Standard: chain, path-segment search URL, offered as a default store', () => {

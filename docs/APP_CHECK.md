@@ -58,7 +58,7 @@ bundle id, so some of this may already be done: check each item rather than redo
 
 **d. Website (reCAPTCHA Enterprise)** — **ADDS COST past the free tier, see below**
 1. Google Cloud console (recipe-14bb2) > Security > **reCAPTCHA** > Create key: platform **Website**, domains
-   `coquina.classical.coffee` and `recipe-14bb2.web.app`, score-based (no checkbox challenge).
+   `coquina.cooking`, `coquina.classical.coffee` and `recipe-14bb2.web.app`, score-based (no checkbox challenge).
 2. Firebase console > App Check > Apps > the web app > **reCAPTCHA Enterprise** > paste the site key. Token TTL
    **1 day** (fewer assessments; see cost).
 3. In `web/config/firebase-web.json` add `"appCheckSiteKey": "<the site key>"` (public by design: every browser sees

@@ -1,0 +1,22 @@
+# The OLD address's Worker (2026-12-03): coquina.classical.coffee -> coquina.cooking. See worker.js.
+# It stays in the classical.coffee Cloudflare account (the classical.coffee zone is there) and takes over the name the
+# website had there, "coquina-web", so the existing custom domain coquina.classical.coffee carries over on deploy with no
+# gap: a deploy replaces the old site's code in one step, and `npx wrangler rollback --config legacy/wrangler.toml`
+# brings the old site back. Deployed ONLY by hand (.github/workflows/old-host-redirect.yml, Run workflow), with the
+# classical.coffee account's token, AFTER coquina.cooking is live (scratchpad launch/domain-switch.md).
+# The main site's Worker is ../wrangler.toml (Bluegrass Digital account, coquina.cooking).
+name = "coquina-web"
+account_id = "9666e7803710600332e9d5631c88b84e"
+main = "worker.js"
+compatibility_date = "2026-09-15"
+workers_dev = false
+
+routes = [
+  { pattern = "coquina.classical.coffee", custom_domain = true }
+]
+
+# LEGACY_SERVE_HOME = "1": https://coquina.classical.coffee/ answers 200 with coquina.cooking's home page (fetched from
+# there; its canonical and og:url name coquina.cooking, and the impact-site-verification tag is first in its <head>)
+# instead of a 301, for a site checker (Impact's) that will not follow a redirect. Every other page still moves.
+[vars]
+LEGACY_SERVE_HOME = "0"

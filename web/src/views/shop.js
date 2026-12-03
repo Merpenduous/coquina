@@ -10,7 +10,7 @@
 import { h, clear, toast, dialog } from '../dom.js';
 import { call } from '../firebase.js';
 import { uid, state } from '../store.js';
-import { AzureSignIn, KrogerMatch, SITES, StepShop, azureSignInUrl, krogerAuthorizeUrl, krogerTerm, newWebState, productFromJson, productLine, searchQuery, searchUrl,
+import { AzureSignIn, KrogerMatch, SITES, StepShop, azureSignInUrl, krogerAuthorizeUrl, krogerRedirect, krogerTerm, newWebState, productFromJson, productLine, searchQuery, searchUrl,
   searchLinkFor, partnerNote, setShopLinkContext, itemTouchesAlcohol } from '../shopping.js';
 import { partnerLinksOn } from '../partner_links.js';
 
@@ -47,8 +47,10 @@ export function krogerStatus(onChange) {
 /** Opens Kroger's sign-in in a new window and waits for the callback page (same origin) to hand the code back. */
 function connectKroger() {
   const state = newWebState();
+  // The return page on this tab's own address (the exchange must send Kroger the same redirect_uri).
+  const redirectUri = krogerRedirect();
   // Opened straight from the click, so pop-up blockers allow it.
-  const win = window.open(krogerAuthorizeUrl(status.clientId, state), 'coquina-kroger', 'popup,width=520,height=760');
+  const win = window.open(krogerAuthorizeUrl(status.clientId, state, redirectUri), 'coquina-kroger', 'popup,width=520,height=760');
   if (!win) return Promise.reject(new Error('Your browser blocked the Kroger window. Allow pop-ups for this site and try again.'));
   return new Promise((resolve, reject) => {
     const ch = new BroadcastChannel('coquina-kroger');
@@ -59,7 +61,7 @@ function connectKroger() {
       if (m.kroger !== 'callback' || m.state !== state) return;
       if (!m.code) { done(reject, new Error("Kroger didn't connect. Try again.")); return; }
       try {
-        const r = await kroger('exchange', { code: m.code, redirectUri: 'https://coquina.classical.coffee/kroger/callback' });
+        const r = await kroger('exchange', { code: m.code, redirectUri });
         if (!r.ok) throw new Error(r.message || "Kroger didn't connect. Try again.");
         status = { ...status, connected: true };
         done(resolve);

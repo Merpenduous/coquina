@@ -328,9 +328,11 @@ const TS_CLAMP = Object.freeze({ apply: false, aheadMs: 24 * 60 * 60 * 1000, loo
 
 /** Todd, 2026-11-27 17:40Z: the web app's origins, allowed on the family callables and deleteAccount. Todd, 2026-12-02 ("AI
  * features should come to the website"): aiRequest too, so the website's recipe page runs the same advanced features.
+ * Todd, 2026-12-03: the site moved to coquina.cooking; coquina.classical.coffee stays allowed (an old tab, the Worker
+ * still serves its files and /api) until it is retired.
  * A staging deploy adds its own site from functions/.env.staging (COQUINA_EXTRA_WEB_ORIGINS, comma-separated; the
  * Firebase CLI loads that file only for `--project staging`, docs/STAGING.md). Production never sets it. */
-const WEB_ORIGINS = ['https://coquina.classical.coffee', 'https://recipe-14bb2.web.app',
+const WEB_ORIGINS = ['https://coquina.cooking', 'https://coquina.classical.coffee', 'https://recipe-14bb2.web.app',
   ...String(process.env.COQUINA_EXTRA_WEB_ORIGINS || '').split(',').map((o) => o.trim()).filter((o) => /^https:\/\/[^/\s]+$/.test(o))];
 
 /**

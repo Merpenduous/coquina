@@ -1,15 +1,22 @@
 # Coquina web: static site + a small Worker on Cloudflare. Build first (node build.mjs), then deploy with wrangler.
-# CI deploys it from .github/workflows/deploy.yml using the production environment's Cloudflare secrets. The custom
-# domain needs its DNS zone in the same Cloudflare account. For a local deploy, use a login or CLOUDFLARE_API_TOKEN for
-# the account_id below (wrangler refuses a token for any other account).
+# CI deploys it from .github/workflows/deploy.yml with the CLOUDFLARE_API_TOKEN_BLUEGRASS secret. The custom domain
+# needs its DNS zone in the same Cloudflare account. For a local deploy, use a login or a CLOUDFLARE_API_TOKEN for the
+# account_id below (wrangler refuses a token for any other account), and do not set CLOUDFLARE_ACCOUNT_ID.
+# 2026-12-03 (Todd: "i want bluegrass digital to own coquina.cooking"): the account is Bluegrass Digital's
+# (Todd@bluegrass.digital's Account), where the coquina.cooking zone is. Until then it was the classical.coffee account
+# (9666e7803710600332e9d5631c88b84e), which keeps coquina.classical.coffee and its redirect-only Worker (legacy/).
 name = "coquina-web"
-account_id = "9666e7803710600332e9d5631c88b84e"
+account_id = "8a039bb64ec10fe88cc4060f0251c548"
 main = "src/worker.js"
 compatibility_date = "2026-09-15"
 workers_dev = false
 
+# coquina.cooking is the site (Todd, 2026-12-03); the zone has no record for it, so wrangler creates it when it attaches
+# the custom domain. coquina.classical.coffee is NOT here: it is in the other account, answered by legacy/wrangler.toml.
+# www.coquina.cooking is redirected to the apex by the Worker (src/legacy_host.js), but is not attached: add
+# { pattern = "www.coquina.cooking", custom_domain = true } if wanted (the zone has no www record).
 routes = [
-  { pattern = "coquina.classical.coffee", custom_domain = true }
+  { pattern = "coquina.cooking", custom_domain = true }
 ]
 
 [assets]
@@ -31,6 +38,8 @@ not_found_handling = "404-page"
 # without --var FIREBASE_PROJECT:<staging id>.
 [env.staging]
 name = "coquina-web-staging"
+# Staging stays in the classical.coffee account, which deploy-staging.yml's token (CLOUDFLARE_API_TOKEN) is for.
+account_id = "9666e7803710600332e9d5631c88b84e"
 workers_dev = true
 routes = []
 
