@@ -72,15 +72,16 @@ export function showRecipeMenu(r, x, y, from = null, owner = null) {
   showMenu(recipeActions(r), r.title || 'Recipe', x, y, from, owner);
 }
 
-/** The same menu with any [actions] ([label, icon, run]); the recipe page's More uses it. */
-export function showMenu(actions, label, x, y, from = null, owner = null) {
+/** The same menu with any [actions] ([label, icon, run]); the recipe page's More uses it, and the plan's hold menu,
+ *  which shows its [heading] ("Tuesday dinner: Chicken soup") above the rows, as the app's menu does. */
+export function showMenu(actions, label, x, y, from = null, owner = null, heading = null) {
   closeMenu(false);
   owner?.classList.add('menu-open');
   const items = actions.map(([text, icon, run]) => h('button.ctx-item', {
     type: 'button', role: 'menuitem', tabindex: '-1',
     onclick: () => { closeMenu(); run(); },
   }, h('span.ctx-icon', { 'aria-hidden': 'true' }, icon), text));
-  const el = h('div.ctx-menu', { role: 'menu', 'aria-label': label }, items);
+  const el = h('div.ctx-menu', { role: 'menu', 'aria-label': label }, heading ? h('div.ctx-title', { 'aria-hidden': 'true' }, heading) : null, items);
   document.body.append(el);
   // Keep it on screen.
   const { width, height } = el.getBoundingClientRect();

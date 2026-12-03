@@ -5,7 +5,7 @@
 // read for the list; a recipe comes through the server (firebase/functions/familyRecipes.js), which checks membership.
 import { renderBoxFinder } from './box_finder.js';
 import { h, add, letterTile, toast, confirmDialog } from '../dom.js';
-import { state, uid, changed, space } from '../store.js';
+import { state, uid, changed, space, inFamilyShare } from '../store.js';
 import { call, createDoc, deleteDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks, readSharedMarks, ownPlanIdsOn, shareRecipe, photoUrlOf } from '../firebase.js';
 import { minutesText, familyOwner, recipeSnapshot } from '../model.js';
 import { followMoves, followCopies } from '../plan_follow.js';
@@ -17,6 +17,7 @@ import {
 import { familyPhotoUrl } from '../family_photos.js';
 import { copyToGroup, inMyBox, pickDestination } from './copy_to.js';
 import { whenNearScreen } from './box.js';
+import { planOnHold } from './plan.js';
 import { recipePage, editRecipeDialog, recipeBody, metaLine } from './recipe.js';
 import { pendingTiles, matchingPending, pendingIdOf, pendingKey, pendingChanges } from '../pending_tiles.js';
 
@@ -344,14 +345,32 @@ function card(x) {
   const mins = x.entry.m ? minutesText(x.entry.m) : null;
   // Your own heart and stars on it, as on My box's cards and the app's tiles (2026-12-02).
   const m = marksFrom(sharedMarksNow().get(familyMarkKey(cur.fid, x.key)));
-  return h('div.card-wrap',
+  // Todd (2026-12-02): a long press (or right-click, the menu key, Shift+F10) is Add to day, as the app's long press on
+  // a tile; offered where its page offers Add to meal plan (recipe.js mayPlan: while in a family that shares a plan).
+  const wrap = (el) => (inFamilyShare() ? planOnHold(el, () => boxRecipeToPlan(x.key)) : el);
+  return wrap(h('div.card-wrap',
     h('a.card', { href: `${cur.base}/${encodeURIComponent(x.key)}` },
       x.entry.ph ? familyPhotoInto(h('div.card-photo'), x.key, x.entry.t) : h('div.card-photo.photo-box', letterTile(x.entry.t)),
       h('div.card-text',
         h('div.card-title', { title: x.entry.t }, x.entry.t),
         h('div.card-meta', m.favorite ? h('span.fav', { title: 'Favorite' }, '♥') : null,
           m.rating ? h('span.stars', { title: 'Your stars' }, '★'.repeat(m.rating)) : null,
-          h('span', x.addedByName), mins ? h('span', mins) : null))));
+          h('span', x.addedByName), mins ? h('span', mins) : null)))));
+}
+
+/** The whole recipe behind a card, as its page builds it (the copy read before when there is one), for Add to day. */
+async function boxRecipeToPlan(id) {
+  const fid = cur.fid;
+  let got = opened.get(id);
+  if (!got?.fields) {
+    const d = await call('familyBoxRecipe', { familyId: fid, id, photo: false });
+    got = { fields: d?.recipe || null, tidy: d?.tidy || null, addedBy: d?.addedBy || null, addedByName: d?.addedByName || 'a member' };
+    if (got.fields && fid === cur.fid) opened.set(id, got);
+  }
+  if (!got.fields) return null;
+  const base = got.fields;
+  return { ...base, id, photoRef: null, photo: typeof base.photo === 'string' && /^https?:\/\//.test(base.photo) ? base.photo : null,
+    ...(got.tidy ? { tidy: got.tidy } : {}) };
 }
 
 /** A recipe waiting for approval: a faded tile with a badge, at the start of the grid. A change keeps its recipe's photo. */

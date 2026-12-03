@@ -10,6 +10,10 @@ a small Cloudflare Worker, on Todd's Bluegrass Digital Cloudflare account.
   ingredients to the grocery list, print.
 - Meal plan: month calendar; drag a meal to another day to move it; drag a recipe from the side list onto a day; a
   day's + adds a recipe, a note or leftovers; a meal's menu changes day / meal or removes it. Undo on moves and removes.
+  A long press on a meal (touch), a right-click, the menu key or Shift+F10 opens the app's hold menu: Open recipe (not
+  for a meal planned by name), Move to another day, Remove ("Removed Tuesday dinner · Undo"); `src/hold.js`,
+  `src/plan_hold.js` (2026-12-02). A long press on a recipe card is Add to day, as the app's long press on a tile (the
+  family and group boxes' cards also on right-click / the menu key; My box's right-click keeps the recipe menu).
 - Grocery: All plus one list per store name found on items (`store`), picked with the Store choice; add (reads "2 lemons", "1/2 lb ham"), tick =
   bought (`checked`), move to a store, remove, clear bought.
 - Cookbook: the recipes planned between two dates, a contents page and one recipe a page, printed with the browser's
