@@ -78,7 +78,7 @@ const FEATURES = [
     title: 'Shared with your family',
     body: [
       'A family shares one recipe box, one meal plan, one pantry and one grocery list, so whoever is at the store sees what was added at home a minute ago. Anyone can mark the recipes that sound good to them for the weeks ahead.',
-      'Friend groups share recipes with people outside your home, and a Cooking Class lets a teacher share recipes with a class.',
+      'Friend groups share recipes with people outside your home, and a Cooking Class lets a teacher share recipes with a class. Starting a family or a friend group comes with any Advanced features pack.',
     ],
   },
   {
@@ -153,7 +153,7 @@ export function featuresBody() {
 </div>
 <section class="wrap band" aria-labelledby="where-h">
   <h2 id="where-h">Where to use it</h2>
-  <p>Coquina works in any modern web browser at <a href="${SITE.appHref}">${SITE.host}</a>: sign in with Google or Apple and your recipes are there. The iPhone and Android apps are in testing and coming soon to the App Store and Google Play. Your account, recipes and plans are the same everywhere.</p>
+  <p>Coquina works in any modern web browser at <a href="${SITE.appHref}">${SITE.host}</a>: sign in with Google or Apple to start. The iPhone and Android apps are in testing and coming soon to the App Store and Google Play. You sign in with the same account on each. Keeping your recipes, plans, pantry and grocery list in step between your phone and the web needs an Advanced features pack; without one, each phone or browser keeps its own.</p>
   <p class="cta-row"><a class="btn btn-solid" href="${SITE.appHref}">Open Coquina on the web</a></p>
 </section>`;
 }
