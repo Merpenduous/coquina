@@ -117,6 +117,22 @@ test('a week of meals: scaled by the planned servings, tsp + tbsp and lb + oz ad
   assert.ok(res.writes.filter((w) => w.create).every((w) => w.fields.sortOrder > 4 && w.fields.isDeleted === false));
 });
 
+// Bug hunt 2026-12-02: the app's Add to a day ("Also add to grocery list") tags its lines recipe:<id>; Add this week's
+// meals then added the recipe again (Milk 2 cups for 1). One such add covers one planned meal of that recipe.
+test('a recipe the app already put on the list with Add to a day is not added again by Add this week\'s meals', () => {
+  const viaAddToDay = web.addRecipes([], [{ recipe: F.recipes.soup, factor: 1, source: 'recipe:soup' }]);
+  const docs = apply([], viaAddToDay.writes);
+  const week = [{ id: 'p1', recipeId: 'soup' }, { id: 'p2', recipeId: 'tacos' }];
+  const jobs = (es) => es.map((e) => ({ recipe: F.recipes[e.recipeId], factor: 1, source: `plan:${e.id}`, recipeId: e.recipeId }));
+  const res = web.addRecipes(docs, jobs(week));
+  assert.deepEqual([res.added, res.skipped], [1, 1], 'tacos added; the soup was on the list already');
+  const again = web.addRecipes(apply(docs, res.writes), jobs(week));
+  assert.deepEqual([again.added, again.skipped], [0, 2], 'a second tap adds nothing');
+  // The soup twice in the week: the Add to a day covers one; the other is added.
+  const twice = web.addRecipes(docs, jobs([{ id: 'p1', recipeId: 'soup' }, { id: 'p3', recipeId: 'soup' }]));
+  assert.deepEqual([twice.added, twice.skipped], [1, 1]);
+});
+
 // ------------------------------------------------------------------------------------------------ bought = full in the pantry
 
 for (const c of F.restock) {

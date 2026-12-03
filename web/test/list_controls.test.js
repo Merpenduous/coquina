@@ -59,7 +59,9 @@ test("List (Todd 2026-12-02): the place switcher in the head, the store pills ba
   assert.ok(!page.includes('familyToggle'), 'the Me | Family toggle row went');
   assert.ok(!page.includes('choiceSelect'), 'one way to pick a store: the pills');
   assert.match(page, /h\('nav\.chips\.store-pills'/);
-  assert.match(page, /storeChoiceList\(stores, leftOn\(''\), leftOn\)/);
+  // The All pill counts everything still to buy, in a store or not (bug hunt 2026-12-02; the app's GroceryUi.allCount).
+  assert.match(page, /storeChoiceList\(stores, allLeft, leftOn\)/);
+  assert.match(page, /const allLeft = items\.filter\(\(g\) => !g\.checked && !atHomeIds\.has\(g\.id\)\)\.length;/);
   assert.match(page, /holdable\(pill, \(\) => storeMenu\(/, "a store's pill holds for rename / move / delete");
   assert.match(page, /W\.addPill/);
   assert.match(page, /sortSelect\(\{ options: STORE_SORTS/);

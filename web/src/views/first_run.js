@@ -16,7 +16,9 @@ export function sampleFields(r) {
   const { id, ...fields } = recipeToJson(r, true);
   void id;
   // Firestore takes no undefined values.
-  return JSON.parse(JSON.stringify({ ...fields, isDeleted: false }));
+  // Added now (bug hunt 2026-12-02: the samples' placeholder time, epoch millis 1, read "Added Dec 1969" in the Time
+  // machine); updatedAt stays the placeholder, as the app seeds them.
+  return JSON.parse(JSON.stringify({ ...fields, createdAt: Date.now(), isDeleted: false }));
 }
 
 let adding = false;

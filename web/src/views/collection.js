@@ -96,9 +96,14 @@ function dashboard(list, log) {
     h('ul', insights.map((line) => h('li', line))));
 }
 
-function timeMachine(list, log, draw) {
+function timeMachine(all, cookLog, draw) {
   const needsCooks = ui.kind !== 'added';
   if (needsCooks) loadCooks(draw);
+  // A date before 2000 is no real date in Coquina (the starters' placeholder, epoch millis 1, read "Added Dec 1969";
+  // bug hunt 2026-12-02): unknown, so out of the years and the rows. The app's core does the same from #208 on.
+  const known = (ms) => Number.isFinite(ms) && ms >= Date.UTC(2000, 0, 1);
+  const list = all.map((r) => (known(r.createdAt) ? r : { ...r, createdAt: 0 }));
+  const log = cookLog.filter((c) => known(c.cookedAt));
   const years = TimeMachine.years(list, log);
   const year = ui.year !== null && years.includes(ui.year) ? ui.year : (years[0] ?? new Date().getFullYear());
   const view = ui.kind === 'notMade' ? { kind: 'notMade', years: 5 } : { kind: ui.kind, year };
