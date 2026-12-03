@@ -117,6 +117,14 @@ export function confirmDialog(title, text, okLabel = 'OK', danger = false) {
 }
 
 export function letterTile(title) {
-  const t = (title || '?').trim();
-  return h('div.tile', { 'aria-hidden': 'true' }, (t[0] || '?').toUpperCase());
+  return h('div.tile', { 'aria-hidden': 'true' }, tileLetter(title));
+}
+
+/** The tile's letter: the title's first letter or digit, upper case ("[test] Toast" -> "T"; bug hunt p4, 2026-12-03:
+ *  it showed "["). The app's core tileLetter (misc/words.ts); the same here until coquina-core.ref reaches it. */
+export function tileLetter(title) {
+  const t = String(title || '').trim();
+  const m = /[\p{L}\p{N}]/u.exec(t);
+  if (m) return m[0].toLocaleUpperCase();
+  return Array.from(t)[0] || '?';
 }

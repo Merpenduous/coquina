@@ -647,7 +647,7 @@ a.group-card:hover { border-color: var(--accent); }
 
 /* "At home" on the grocery list (the phone's pantry check, 2026-11-30). */
 .athome-toggle { display: block; margin: 4px 0 8px; padding-left: 0; color: var(--muted); font-weight: 600; }
-.athome-item { grid-template-columns: 1fr auto auto; color: var(--muted); }
+.athome-item { grid-template-columns: 1fr auto auto auto; color: var(--muted); }
 /* Shopping a store's list: Kroger cart and step-through on meijer.com / walmart.com (2026-11-30). */
 .shopbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; max-width: 760px; }
 .searchat { text-decoration: none; font-size: 18px; line-height: 1; }
@@ -996,3 +996,10 @@ dialog.sheet.update-gate.required::backdrop { background: rgba(20,18,17,.92); }
   52% { transform: rotate(2deg); }
 }
 @media (prefers-reduced-motion: reduce) { .btn.cook-invite.wobble { animation: none; } }
+
+/* A family box recipe that couldn't be fetched (offline, say): the tile stays, with why and Try again (bug hunt p4). */
+.load-failed { display: grid; gap: 4px; justify-items: start; padding: 12px 14px; margin-top: 8px; border-radius: 10px; background: var(--paper-3); }
+.load-failed p { margin: 0; }
+/* My collection: which box the numbers count, and the family box's count beside it (bug hunt p4). */
+.collection-scope { margin: 4px 0 10px; }
+.collection-scope p { margin: 2px 0 0; }

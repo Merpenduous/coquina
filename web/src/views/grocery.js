@@ -36,8 +36,23 @@ const W = {
   allBought: (store) => `All done at ${store}. Everything here is bought.`,
   tooMany: (max) => `You have ${max} stores, the most a list keeps. Delete one to add another.`,
   notAll: '"All" is the whole list. Give the store another name.',
+  // Bug hunt p4 (2026-12-03; core allListNote, coquina-app): until coquina-core.ref reaches that core, the same words.
+  allAtHome: 'Nothing left to buy. Everything left is something you have at home.',
+  allChecked: 'Nothing left to buy. Everything on the list is bought.',
   ...StoreChoiceWords,
+  // Read out as "New store", no stray period (bug hunt p4; the core's word from the same change).
+  newStore: 'New store',
 };
+
+/** What All says with no rows of its own when the list isn't empty: everything left is in a store, at home, or bought
+ *  (the app's core allListNote; bug hunt p4: the phone said "Everything is in a store" when it was all at home). */
+function allListNote(n) {
+  if (n.onAll > 0) return null;
+  if (n.toBuy > 0) return W.allInStores;
+  if (n.skipped > 0) return W.allAtHome;
+  if (n.checked > 0) return W.allChecked;
+  return null;
+}
 const MAX_STORES = 20;
 // Ctrl/Shift-click rows to pick several, then drag them onto an aisle or a store, or use the bar's menus (Todd,
 // 2026-12-01; multiselect.js). The row checkboxes pick too, as before.
@@ -275,6 +290,7 @@ export function renderGrocery(main) {
   // The All pill counts everything still to buy, in a store or not (bug hunt 2026-12-02; the app's GroceryUi.allCount);
   // All's own list still shows the items in no store.
   const allLeft = items.filter((g) => !g.checked && !atHomeIds.has(g.id)).length;
+  const allNote = allListNote({ onAll: open.length, toBuy: allLeft, checked: items.filter((g) => g.checked).length, skipped: atHome.length });
   const choices = storeChoiceList(stores, allLeft, leftOn);
   const showList = (v) => { ui.list = v || ''; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); };
   const entry = ui.list ? storeEntry(accountStores(), ui.list) : null;
@@ -317,8 +333,9 @@ export function renderGrocery(main) {
       'aria-expanded': ui.showAtHome ? 'true' : 'false',
       onclick: () => { ui.showAtHome = !ui.showAtHome; main.replaceChildren(); renderGrocery(main); },
     }, `⌂ Skipped ${atHome.length} thing${atHome.length === 1 ? '' : 's'} you have at home · ${ui.showAtHome ? 'Hide' : 'Show'}`) : null,
-    state.loaded.grocery && !here.length && !atHome.length ? h('div.empty', ui.list
-      ? W.emptyStore(ui.list) : 'Your list is empty. Add something above, or add a recipe from its page.') : null,
+    state.loaded.grocery && ui.list && !here.length && !atHome.length ? h('div.empty', W.emptyStore(ui.list)) : null,
+    state.loaded.grocery && !ui.list && !items.length ? h('div.empty', 'Your list is empty. Add something above, or add a recipe from its page.') : null,
+    state.loaded.grocery && !ui.list && items.length && allNote ? h('div.empty', allNote) : null,
     state.loaded.grocery && ui.list && !open.length && done.length ? h('div.empty', W.allBought(ui.list)) : null,
     // The sort itself is on the count line; how far your usual path has got stays here.
     flat?.sort === 'path' && open.length ? h('p.muted.small.gsorted', flat.label) : null,
@@ -584,7 +601,8 @@ function selectionBar(here, picked, stores) {
       }, 'Remove')) : null);
 }
 
-/** A row the pantry covers: what it is, "You have this at home · <recipe>", and Add anyway (it stays on the list). */
+/** A row the pantry covers: what it is, "You have this at home · <recipe>", Add anyway (it stays on the list), and
+ *  Remove, as any row has (bug hunt p4, 2026-12-03: only Add anyway, so taking one off took two steps). */
 function atHomeRow(g) {
   const amt = amountText(g.amount, g.unit, g.unitText);
   return h('li.gitem.athome-item',
@@ -592,7 +610,13 @@ function atHomeRow(g) {
     h('span.gfrom', (g.fromRecipes || []).length ? `You have this at home · ${g.fromRecipes.join(', ')}` : 'You have this at home'),
     h('button.link.small', {
       onclick: () => pushFields(space(), 'grocery', g.id, { manual: true }).catch(() => toast("Couldn't save. Check your connection.")),
-    }, 'Add anyway'));
+    }, 'Add anyway'),
+    h('button.icon.small', {
+      'aria-label': `Remove ${g.name}`, title: 'Remove from the list',
+      onclick: () => deleteDoc(space(), 'grocery', g.id).then(() => toast(`Removed ${g.name}`, {
+        action: 'Undo', onAction: () => pushFields(space(), 'grocery', g.id, { isDeleted: false }),
+      })),
+    }, '×'));
 }
 
 /** Items leaving the list, plus (coquina-app PR #28) the at-home rows of a recipe whose shopping that finished. */
