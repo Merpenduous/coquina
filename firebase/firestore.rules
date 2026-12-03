@@ -320,8 +320,9 @@ service cloud.firestore {
       allow delete: if isUser(uid);
     }
 
-    // users/{uid}/settings/advanced {enabled, off, experience?, updatedAt} (app advancedAccount.ts, website
-    // saveAdvanced / saveExperience) and users/{uid}/settings/stores {v, stores: {key: {...}}, updatedAt} (core
+    // users/{uid}/settings/advanced {enabled, off, experience?, partnerLinks?, updatedAt} (app advancedAccount.ts, website
+    // saveAdvanced / saveExperience / savePartnerLinks; partnerLinks = the "Shopping partner links" switch, 2026-12-03,
+    // written on its own as {partnerLinks, updatedAt}) and users/{uid}/settings/stores {v, stores: {key: {...}}, updatedAt} (core
     // grocery/storeSync.ts, website stores_sync.js; at most 20 or so stores, never removed, so a generous 500).
     match /users/{uid}/settings/{docId} {
       allow create, update: if isUser(uid) && settingsOk(docId);
@@ -332,8 +333,9 @@ service cloud.firestore {
       let d = request.resource.data;
       let w = writtenKeys();
       return (docId == 'advanced'
-          && w.hasOnly(['enabled', 'off', 'experience', 'updatedAt'])
+          && w.hasOnly(['enabled', 'off', 'experience', 'partnerLinks', 'updatedAt'])
           && (!('enabled' in w) || d.get('enabled', null) == null || d.enabled is bool)
+          && (!('partnerLinks' in w) || d.get('partnerLinks', null) == null || d.partnerLinks is bool)
           && (!('off' in w) || d.get('off', null) == null || (d.off is string && d.off.size() <= 2000))
           && (!('experience' in w) || d.get('experience', null) == null || (d.experience is string && d.experience.size() <= 2000))
           && (!('updatedAt' in w) || d.updatedAt is timestamp))

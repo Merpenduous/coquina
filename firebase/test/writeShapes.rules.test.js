@@ -242,6 +242,12 @@ describe('write shapes: the app and website still write, everything else is refu
     // saveAdvanced / saveExperience / saveStores
     await assertSucceeds(setDoc(doc(db(), `users/${ME}/settings/advanced`), { enabled: true, off: 'snap', updatedAt: serverTimestamp() }, { merge: true }));
     await assertSucceeds(setDoc(doc(db(), `users/${ME}/settings/advanced`), { enabled: true, off: '', experience: '', updatedAt: serverTimestamp() }, { merge: true }));
+    // "Shopping partner links" (2026-12-03): the app's PartnerLinkSync and the website's savePartnerLinks write it on its
+    // own, and it stays when the other switches are saved after it.
+    await assertSucceeds(setDoc(doc(db(), `users/${ME}/settings/advanced`), { partnerLinks: false, updatedAt: serverTimestamp() }, { merge: true }));
+    await assertSucceeds(setDoc(doc(db(), `users/${ME}/settings/advanced`), { enabled: true, off: 'snap', updatedAt: serverTimestamp() }, { merge: true }));
+    assert.equal((await read(`users/${ME}/settings/advanced`)).partnerLinks, false);
+    await assertSucceeds(setDoc(doc(db(), `users/${ME}/settings/advanced`), { partnerLinks: true, updatedAt: serverTimestamp() }, { merge: true }));
     await assertSucceeds(setDoc(doc(db(), `users/${ME}/settings/stores`), { v: 1, stores: { kroger: { name: 'Kroger', _ts: { name: 5 } } }, updatedAt: serverTimestamp() }, { merge: true }));
     // saveSharedMarks (firebase.js) and taking them away
     await assertSucceeds(setDoc(doc(db(), `users/${ME}/sharedMarks/g_grp1_r1`), { rating: null, easeRating: 3, favorite: false, notes: '', at: Date.now() }));
@@ -419,6 +425,8 @@ describe('write shapes: the app and website still write, everything else is refu
       [`users/${ME}/cooks/x`, { cookedAt: 'today' }],
       [`users/${ME}/settings/advanced`, { enabled: true, plus: true }],
       [`users/${ME}/settings/advanced`, { enabled: 'yes' }],
+      [`users/${ME}/settings/advanced`, { partnerLinks: 'off' }],
+      [`users/${ME}/settings/advanced`, { partnerLinks: false, partnerId: 'x' }],
       [`users/${ME}/settings/stores`, { v: 1, stores: 'Kroger' }],
       [`users/${ME}/sharedMarks/k`, { rating: 5, owner: ME }],
       [`users/${ME}/blocked/b`, { name: 'B', at: serverTimestamp(), extra: 1 }],
