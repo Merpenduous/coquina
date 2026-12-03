@@ -16,7 +16,7 @@ export const SITE = Object.freeze({
   // Where the maker is (Todd's brief for the site, 2026-12-02). Only the city and state; no street address is published.
   makerPlace: 'Bowling Green, Kentucky',
   // The address the privacy policy, terms and delete-account page already give for questions and requests.
-  supportEmail: 'todd@bluegrass.digital',
+  supportEmail: 'app.support@coquina.cooking',
   // The phone apps are in testing (closed tracks), not publicly listed: no store badges until they are.
   appsListed: false,
   // Open the web app at its home (its own router picks the box; the boot script starts it for any "#/" address).
