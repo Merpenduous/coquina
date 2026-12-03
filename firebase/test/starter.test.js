@@ -175,4 +175,31 @@ describe('one-time starter actions', { skip }, () => {
     assert.equal(await read(`users/${u.uid}/entitlements/actions`), null);
     await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [] }));
   });
+
+  // 2026-12-03: an account given its starter (and maybe a pack) before it was allowlisted, like the App Review account.
+  // The app and website show "Covered by your family · N bought actions saved for later" with N = balance less
+  // starterBalance, and a "free actions to try" line whenever starterBalance > 0: so balance = bought, no starterBalance.
+  it('a family account that had a starter first: balance is the bought actions only, no starterBalance', async () => {
+    const u = verified();
+    assert.equal((await quotaOf(u)).starterBalance, STARTER.actions, 'the starter, before the allowlist');
+    await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [u.uid] }));
+    try {
+      let q = await quotaOf(u);
+      assert.deepEqual({ plus: q.plus, source: q.source, ledger: q.ledger, balance: q.balance, packBalance: q.packBalance,
+        hasStarter: 'starterBalance' in q }, { plus: true, source: 'family', ledger: true, balance: 0, packBalance: 0, hasStarter: false });
+      await seed((f) => setDoc(doc(f, `users/${u.uid}/entitlements/actions`), { balance: 75, bought: 75 }, { merge: true }));
+      q = await quotaOf(u);
+      assert.deepEqual({ balance: q.balance, packBalance: q.packBalance, hasStarter: 'starterBalance' in q },
+        { balance: 75, packBalance: 75, hasStarter: false });
+      q = (await callCallable('getQuota', { bulk: 'everything' }, u)).body.result;
+      assert.deepEqual({ bulk: q.bulk, balance: q.balance, hasStarter: 'starterBalance' in q }, { bulk: true, balance: 75, hasStarter: false });
+      assert.equal((await read(`users/${u.uid}/entitlements/actions`)).starterBalance, STARTER.actions, 'the starter is kept');
+    } finally {
+      await seed((f) => setDoc(doc(f, 'config/familyAllowlist'), { emails: [], uids: [] }));
+    }
+    // Off the allowlist again: the starter is back in balance, the split apart, as before.
+    const q = await quotaOf(u);
+    assert.deepEqual({ plus: q.plus, balance: q.balance, packBalance: q.packBalance, starterBalance: q.starterBalance },
+      { plus: false, balance: 75 + STARTER.actions, packBalance: 75, starterBalance: STARTER.actions });
+  });
 });

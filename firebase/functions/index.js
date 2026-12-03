@@ -719,12 +719,10 @@ async function quotaFor(request) {
   // AI economics review (2026-12-02): a verified account gets its one-time starter here if it never had one.
   if (!plus) await starterLib.ensureStarter(db, FieldValue, auth);
   const actionsSnap = await db.doc(PATHS.actions(auth.uid)).get();
-  const packBalance = Math.max(0, (actionsSnap.exists && Number(actionsSnap.get('balance'))) || 0);
-  const starterBalance = starterLib.starterBalanceOf(actionsSnap.exists ? actionsSnap.data() : null);
   // `balance` is every action the person can spend (pack + starter), what every app build gates on and shows; new
   // builds and the website also read packBalance / starterBalance / starterKinds to say which are the free ones and what
-  // they cover (worked out from today's models, lib/starter.js).
-  const balance = packBalance + starterBalance;
+  // they cover (worked out from today's models, lib/starter.js). A family account gets other numbers (below).
+  const { balance, packBalance, starterBalance } = starterLib.quotaActions(actionsSnap.exists ? actionsSnap.data() : null, false);
   const resetsOn = quota.isoDate(quota.resetDate(now));
   // Phase 8 (app 1.0.13): `ledger: true` + `balance` tell a new app the person's actions; used/limit stay for apps up
   // to 1.0.12, which show "N of M left this month" (for a pack buyer that reads "balance of balance").
@@ -753,6 +751,10 @@ async function quotaFor(request) {
     return { used: 0, limit: balance, remaining: balance, plus: false, source: null, resetsOn, ledger: true, balance,
       labelReadsLeftInBlock: labelLeft, ...starterFields };
   }
+  // 2026-12-03: the family spends nothing from the ledger, so `balance` is the bought actions kept for later (what the
+  // app and website show as "Covered by your family · N bought actions saved for later"), never a starter given before
+  // the account was allowlisted; why starterBalance is left out: lib/starter.js quotaActions.
+  const familyActions = starterLib.quotaActions(actionsSnap.exists ? actionsSnap.data() : null, true);
   const { userRef, identityRef, globalRef } = usageRefs(auth, now);
   const [userSnap, identitySnap, g, personSnap] = await Promise.all([userRef.get(),
     identityRef ? identityRef.get() : null, counters.total(db, globalRef), accountCostRef(auth.uid, now).get()]);
@@ -769,7 +771,7 @@ async function quotaFor(request) {
   if (quota.isBulk(request.data, 'tidy', plus, source)) {
     const left = Math.min(quota.bulkUsesLeft(g.spentMicros, ledger.caps(g).spendMicros), accountLeft);
     return { used, limit: used + left, remaining: left, plus, source: String(source).toLowerCase(), resetsOn,
-      ledger: true, balance, bulk: true };
+      ledger: true, ...familyActions, bulk: true };
   }
   let limit = quota.limitFor(plus, source);
   if (limit == null) {
@@ -783,7 +785,7 @@ async function quotaFor(request) {
   return { used, limit, remaining: Math.max(0, limit - used), plus,
     // "family" | "none": the app maps this to AiQuota.plusSource (no Play subscription since 2026-12-02).
     source: String(source).toLowerCase(),
-    resetsOn, usedToday: dailyLimit == null ? null : Math.max(u.day, id.day), dailyLimit, ledger: true, balance };
+    resetsOn, usedToday: dailyLimit == null ? null : Math.max(u.day, id.day), dailyLimit, ledger: true, ...familyActions };
 }
 
 /** The project's default bucket (FIREBASE_CONFIG storageBucket), or null when none is named. */

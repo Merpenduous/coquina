@@ -62,6 +62,34 @@ test('giveBackSplit: given-back actions go to the pack first, then the starter, 
   assert.deepEqual(starter.giveBackSplit(1, { fromStarter: 1, fromPack: 0 }), { toPack: 0, toStarter: 1 });
 });
 
+// 2026-12-03: getQuota's numbers. The app (PacksUi.bought, coquina-app #224) and the website (actionsLine) show a
+// family account "Covered by your family · N bought actions saved for later" with N = balance - starterBalance, and
+// every build since the starter shows "free actions to try" whenever starterBalance > 0 (no family check there).
+const bought = (q) => Math.max(0, (q.balance || 0) - Math.max(0, q.starterBalance || 0));
+
+test('quotaActions, family: balance is the bought actions only, no starterBalance (starter before allowlisting)', () => {
+  const q = starter.quotaActions({ balance: 75, starterBalance: 10, starterGranted: 10, starterAt: 1 }, true);
+  assert.deepEqual(q, { balance: 75, packBalance: 75 });
+  assert.equal('starterBalance' in q, false, 'no "free actions to try" line under "Covered by your family"');
+  assert.equal(bought(q), 75, 'the app and website say 75 bought actions saved for later, not 85');
+});
+
+test('quotaActions, family with only a starter: nothing bought, so just "Covered by your family"', () => {
+  const q = starter.quotaActions({ starterBalance: 10, starterGranted: 10, starterUsed: 0, starterAt: 1 }, true);
+  assert.deepEqual(q, { balance: 0, packBalance: 0 });
+  assert.equal(bought(q), 0, 'not "10 bought actions saved for later" (the App Review account)');
+  assert.deepEqual(starter.quotaActions(null, true), { balance: 0, packBalance: 0 });
+  assert.deepEqual(starter.quotaActions({ balance: -4, starterBalance: 3 }, true), { balance: 0, packBalance: 0 });
+});
+
+test('quotaActions, not family: unchanged (balance = pack + starter, the split apart)', () => {
+  assert.deepEqual(starter.quotaActions({ balance: 5, starterBalance: 10 }, false), { balance: 15, packBalance: 5, starterBalance: 10 });
+  assert.deepEqual(starter.quotaActions({ starterBalance: 10 }, false), { balance: 10, packBalance: 0, starterBalance: 10 });
+  assert.deepEqual(starter.quotaActions({ balance: 7 }, false), { balance: 7, packBalance: 7, starterBalance: 0 });
+  assert.deepEqual(starter.quotaActions(null, false), { balance: 0, packBalance: 0, starterBalance: 0 });
+  assert.deepEqual(starter.quotaActions({ balance: 'x', starterBalance: -2 }, false), { balance: 0, packBalance: 0, starterBalance: 0 });
+});
+
 test('a starter never counts as a pack: cloud sync, families and label reads still need one', () => {
   const starterOnly = { starterBalance: 10, starterGranted: 10, starterUsed: 0, starterAt: 1 };
   assert.equal(memberEntitled({ uid: 'x', actions: starterOnly, allowlist: null }), false);

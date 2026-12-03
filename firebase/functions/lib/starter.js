@@ -72,6 +72,31 @@ function starterBalanceOf(actionsData) {
   return Math.max(0, Math.floor(Number(actionsData && actionsData.starterBalance) || 0));
 }
 
+/**
+ * Pure (2026-12-03): the action numbers getQuota sends for a ledger doc's data (users/{uid}/entitlements/actions).
+ *
+ * Not family: `balance` is every action the person can spend (pack + starter), what every app build gates on and shows;
+ * `packBalance` and `starterBalance` say which are which.
+ *
+ * Family allowlist ([family] true): the family covers every request, so nothing on the ledger is spent while it lasts.
+ * `balance` is then the BOUGHT (pack) actions only, kept for later, with `packBalance` the same, and starterBalance is
+ * left out on purpose. The app (PacksUi.bought, packages/core billing/packs.ts, since coquina-app #224) and the website
+ * (web/src/model.js actionsLine) say "Covered by your family · N bought actions saved for later" from balance less
+ * starterBalance, so an account given starter actions before it was allowlisted (the App Review account) must not have
+ * them counted as bought. Sending starterBalance instead would also do that for those builds, but every build since
+ * the starter (store build 1013 onwards) and the website then add "These are free actions to try." under "Covered by
+ * your family" (StarterWords.line / starterLine have no family check), which is not true there. With starterBalance
+ * left out, every build and the website show the right words with no client change: builds before #224 never read
+ * balance for a family account, #224 and later read it as the bought actions, and no starter line shows. The starter
+ * stays on the ledger untouched and comes back in balance if the account leaves the allowlist.
+ */
+function quotaActions(actionsData, family) {
+  const packBalance = Math.max(0, Number(actionsData && actionsData.balance) || 0);
+  if (family) return { balance: packBalance, packBalance };
+  const starterBalance = starterBalanceOf(actionsData);
+  return { balance: packBalance + starterBalance, packBalance, starterBalance };
+}
+
 /** Pure: has this ledger had its starter decided (granted, or refused because the identity had one)? */
 function decided(actionsData) {
   return !!(actionsData && actionsData.starterAt != null);
@@ -143,5 +168,5 @@ async function ensureStarter(db, FieldValue, auth) {
   }
 }
 
-module.exports = { modelTier, modelOf, covers, coversModel, coveredKinds, claimId, starterBalanceOf, decided, split, giveBackSplit,
+module.exports = { modelTier, modelOf, covers, coversModel, coveredKinds, claimId, starterBalanceOf, quotaActions, decided, split, giveBackSplit,
   ensureStarter, NOT_COVERED_MESSAGE, PACK_ONLY_KINDS, poolMessage };
