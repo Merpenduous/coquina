@@ -22,8 +22,15 @@ test('actionsLine words getQuota the way the app does', () => {
   assert.equal(actionsLine(null), 'Checking…');
   assert.equal(actionsLine(null, true), "Couldn't check just now");
   assert.equal(actionsLine({ plus: true, source: 'family', balance: 0 }), 'Covered by your family');
+  assert.equal(actionsLine({ plus: true, source: 'family' }), 'Covered by your family');
+  assert.equal(actionsLine({ plus: true, source: 'family', balance: 75 }), 'Covered by your family · 75 bought actions saved for later');
+  assert.equal(actionsLine({ plus: true, source: 'family', balance: 1 }), 'Covered by your family · 1 bought action saved for later');
+  assert.equal(actionsLine({ plus: true, source: 'family', balance: 1240 }), 'Covered by your family · 1,240 bought actions saved for later');
+  assert.equal(actionsLine({ plus: true, source: 'family', balance: 10, starterBalance: 10 }), 'Covered by your family');
+  assert.equal(actionsLine({ plus: true, source: 'family', balance: 85, starterBalance: 10 }), 'Covered by your family · 75 bought actions saved for later');
   assert.equal(actionsLine({ plus: false, source: null, balance: 1 }), '1 action left');
   assert.equal(actionsLine({ plus: false, source: null, balance: 175 }), '175 actions left');
+  assert.equal(actionsLine({ plus: false, source: null, balance: 75 }), '75 actions left');
   assert.equal(actionsLine({ plus: false, source: null, balance: 0 }), '0 actions left');
   assert.equal(actionsLine({ plus: true, source: 'play', balance: 3 }), '3 actions left');
   assert.equal(actionsLine({ plus: false }), 'Not on sale yet');
