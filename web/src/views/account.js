@@ -18,6 +18,7 @@ import { yourFeedbackPanel } from './your_feedback.js';
 import { Mealtime, mealtimeOn, setMealtimeOn } from '../mealtime.js';
 import { partnerLinksOn, setPartnerLinks } from '../partner_links.js';
 import { PartnerLinkWords } from '../shopping.js';
+import { supportMailto } from '../about_links.js';
 
 // getQuota's answer for the signed-in person (Todd, 2026-11-30: the same count as the app's Settings > Your actions).
 const quota = { uid: null, value: null, failed: false, at: 0, busy: false };
@@ -193,11 +194,13 @@ export function renderAccount(main) {
     blockedPeoplePanel(),
     yourFeedbackPanel(u.uid),
     ownerPanel(u),
+    // The app's Settings > About (launch audit S2): Privacy policy, Terms of Use, Delete my account, Contact support.
     h('section.panel',
-      h('h2', 'Privacy'),
+      h('h2', 'About'),
       h('p', h('a', { href: LEGAL.privacy, target: '_blank', rel: 'noopener' }, 'Privacy policy'), ' · ',
-        h('a', { href: LEGAL.terms, target: '_blank', rel: 'noopener' }, 'Terms of use'), ' · ',
-        h('a', { href: LEGAL.deleteAccount, target: '_blank', rel: 'noopener' }, 'What deleting your account removes')),
+        h('a', { href: LEGAL.terms, target: '_blank', rel: 'noopener' }, 'Terms of Use'), ' · ',
+        h('a', { href: LEGAL.deleteAccount, target: '_blank', rel: 'noopener' }, 'What deleting your account removes'), ' · ',
+        h('a', { href: supportMailto(webBuild ? `Coquina website, build ${webBuild}` : '') }, 'Contact support')),
       // What is running, as the app's Settings shows its version (and the number config/app minWeb compares with).
       webBuild ? h('p.muted.small', `Coquina website, build ${webBuild}`) : null),
     h('section.panel.danger-zone',
