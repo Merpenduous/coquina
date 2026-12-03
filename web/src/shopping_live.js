@@ -42,8 +42,7 @@ export function icon(path, size) {
 
 const onList = () => /^#\/grocery(\/|\?|$)/.test(location.hash);
 const inSight = () => onList() && document.visibilityState !== 'hidden';
-// (Old and new URL given: views/tidy.js reads oldURL on every hashchange.)
-const redraw = () => dispatchEvent(new HashChangeEvent('hashchange', { oldURL: location.href, newURL: location.href }));
+const redraw = () => dispatchEvent(new HashChangeEvent('hashchange'));
 
 export const shoppingOn = () => shopping !== null;
 /** The List shows the family's list (others' adds pop up), not the person's own. */
