@@ -22,7 +22,7 @@ import { krogerStatus, krogerCart, stepShop, searchLink } from './shop.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 import { countLine, sortSelect } from './list_controls.js';
 import { PastedLines, pastedLinesOf } from '../pasted_lines.js';
-import { listPantryDocs } from '../list_pantry.js';
+import { boughtPantryWrite, listPantryDocs } from '../list_pantry.js';
 import { StoreChoiceWords, storeChoices as storeChoiceList } from '@coquina/core-src/misc/listControls';
 import { shoppingOn, startShopping, endShopping, icon, ICON } from '../shopping_live.js';
 import { ShoppingWords } from '../shopping_mode.js';
@@ -105,13 +105,14 @@ const keepBook = (b) => writeMem('book', localBookJson(b));
 /** Writes a list change worked out by grocery_core.js (only the fields that changed; new lines whole). */
 const saveLines = (writes) => Promise.all(writes.map((w) => pushFields(space(), 'grocery', w.id, w.fields)));
 
-/** The pantry changes a check-off made this visit (grocery id -> what checking it back on writes). */
+/** The pantry changes a check-off made this visit (grocery id -> { owner: whose pantry, undo: what checking it back on
+ * writes there }). */
 const restocked = new Map();
 
 /**
  * Checks an item off (or back), as the phone's GroceryController.setChecked: in a store's list a check-off teaches that
- * store's walking order (synced as the store's path once the trip is over), and (app 1.0.44) bought = full in your
- * pantry; checking it back on puts the pantry back.
+ * store's walking order (synced as the store's path once the trip is over), and (app 1.0.44) bought = full in the
+ * pantry (the family's for the family's list); checking it back on puts the pantry back.
  */
 function setChecked(g, checked) {
   pushFields(space(), 'grocery', g.id, { checked }).catch(() => toast("Couldn't save. Check your connection."));
@@ -123,17 +124,11 @@ function setChecked(g, checked) {
       keepBook(r.local);
       saveStoreChange(r.writes);
     }
-    if (!me) return;
-    const r = restockFor([...state.pantry.values()], g, Date.now(), newId);
-    if (r === null) return;
-    restocked.set(g.id, r.undo);
-    pushFields(me, 'pantry', r.write.id, r.write.fields).catch(() => {});
-  } else {
-    const undo = restocked.get(g.id);
-    if (!undo || !me) return;
-    restocked.delete(g.id);
-    pushFields(me, 'pantry', undo.id, undo.fields).catch(() => {});
   }
+  // Todd (2026-12-03): "groceries bought from family list go to family pantry": the pantry of the list's own place
+  // (list_pantry.js, the app's listPantry); the check-back undoes in the pantry the check-off filled.
+  const w = boughtPantryWrite(state, me, g, checked, restocked, restockFor, Date.now(), newId);
+  if (w !== null) pushFields(w.owner, 'pantry', w.id, w.fields).catch(() => {});
 }
 
 /** One item bought (its row's tick): "Bought Milk" with Undo, as on the phone. */
