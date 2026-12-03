@@ -2,7 +2,7 @@
 //   /kroger/callback?code=...&state=...      (or ?error=access_denied when they said no)
 // This page does nothing with the code itself: it hands it straight back to the app as coquina://kroger/callback with
 // the same query, and the app swaps it for tokens through the krogerToken function (the secret stays on the server).
-// Served by coquina.cooking and coquina.classical.coffee (web/, one Worker) and recipe-14bb2.web.app (hosting/); no inline script, so the web's
+// Served by coquina.cooking (web/; coquina.classical.coffee hands it on from there, web/legacy/) and recipe-14bb2.web.app (hosting/); no inline script, so the web's
 // Content-Security-Policy (script-src 'self') allows it.
 (function () {
   var q = new URLSearchParams(location.search);

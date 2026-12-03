@@ -5,7 +5,7 @@
 export const SITE = Object.freeze({
   // The site's address (Todd, 2026-12-03: coquina.cooking; the app's core misc/siteHosts.ts SITE_ORIGIN): canonical,
   // og:url, sitemap, robots, structured data. The earlier address, coquina.classical.coffee, answers its pages with a
-  // 301 to the same path here (src/worker.js legacyRedirect, SITE_HOST).
+  // 301 to the same path here (legacy/worker.js, src/legacy_host.js SITE_HOST).
   origin: 'https://coquina.cooking',
   // The address as the pages write it in sentences ("Coquina works in any modern web browser at coquina.cooking").
   host: 'coquina.cooking',

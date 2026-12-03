@@ -197,24 +197,33 @@ jobs:
       - run: npm test
         env:
           COQUINA_CORE_REQUIRED: '1'
+      # The site's Worker is in the Bluegrass Digital Cloudflare account since the move to coquina.cooking (2026-12-03,
+      # web/wrangler.toml account_id). Its token is CLOUDFLARE_API_TOKEN_BLUEGRASS; CLOUDFLARE_API_TOKEN and
+      # CLOUDFLARE_ACCOUNT_ID stay the classical.coffee account's (staging, and old-host-redirect.yml). No
+      # CLOUDFLARE_ACCOUNT_ID here: the account comes from wrangler.toml.
+      - name: Cloudflare token for coquina.cooking is set
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_BLUEGRASS }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Secret CLOUDFLARE_API_TOKEN_BLUEGRASS is missing (Bluegrass Digital account token; see scratchpad launch/domain-switch.md). Nothing was deployed to Cloudflare."
+            exit 1
+          fi
       # wrangler is not a dependency of web/ (it is installed globally on Todd's PC), so the runner fetches a pinned one.
       - run: node build.mjs && npx --yes wrangler@4.131.0 deploy
         env:
           COQUINA_CORE_REQUIRED: '1'
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      # Smoke check: the live site answers after the deploy (rollback: npx wrangler rollback in web/). coquina.cooking
-      # (2026-12-03) answers 200; the old address answers its pages with a 301 to coquina.cooking (src/worker.js
-      # legacyRedirect; 200 only with LEGACY_SERVE_HOME = "1") and still serves /kroger/callback.
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_BLUEGRASS }}
+      # Smoke check: the live site answers after the deploy (rollback: npx wrangler rollback in web/, Bluegrass Digital
+      # account). The old address is not checked here: old-host-redirect.yml switches it, by hand, after this is live.
       - name: Live site answers
         run: |
-          for i in 1 2 3 4 5 6; do
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
             code=$(curl -s -o /dev/null -w '%{http_code}' https://coquina.cooking/) || code=000
-            old=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' https://coquina.classical.coffee/features) || old=000
-            cb=$(curl -s -o /dev/null -w '%{http_code}' 'https://coquina.classical.coffee/kroger/callback') || cb=000
-            echo "attempt $i: coquina.cooking HTTP $code; old address /features: $old; old /kroger/callback: $cb"
-            [ "$code" = "200" ] && [ "$old" = "301 https://coquina.cooking/features" ] && [ "$cb" = "200" ] && exit 0
+            cb=$(curl -s -o /dev/null -w '%{http_code}' 'https://coquina.cooking/kroger/callback') || cb=000
+            echo "attempt $i: coquina.cooking / HTTP $code, /kroger/callback HTTP $cb"
+            [ "$code" = "200" ] && [ "$cb" = "200" ] && exit 0
             sleep 10
           done
-          echo "::error::https://coquina.cooking/ did not answer 200, or coquina.classical.coffee did not 301 to it / serve /kroger/callback, after the deploy. Roll back with npx wrangler rollback in web/."
+          echo "::error::https://coquina.cooking/ did not answer 200 after the deploy (a new custom domain's certificate can take a few minutes: re-run this job before rolling back). Roll back with npx wrangler rollback in web/."
           exit 1

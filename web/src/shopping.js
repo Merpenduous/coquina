@@ -120,7 +120,7 @@ export function productLine(p) {
 export const KROGER_AUTHORIZE = 'https://api.kroger.com/v1/connect/oauth2/authorize';
 export const KROGER_REDIRECT = 'https://coquina.cooking/kroger/callback';
 /** Every return address registered at Kroger for the website (functions/lib/kroger.js KROGER.redirectUris): the site's
- *  own and its earlier address, which the Worker still serves (src/worker.js legacyRedirect). */
+ *  own and its earlier address, which still answers /kroger/callback (legacy/worker.js, src/legacy_host.js). */
 export const KROGER_WEB_REDIRECTS = Object.freeze([KROGER_REDIRECT, 'https://coquina.classical.coffee/kroger/callback']);
 /** The return page on the address this tab runs on, so the callback reaches it over a same-origin BroadcastChannel; any
  *  other origin (a local or staging build) gets KROGER_REDIRECT. */

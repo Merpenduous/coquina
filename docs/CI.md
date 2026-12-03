@@ -121,8 +121,9 @@ which run in that environment on `main`, can read them):
 
 | Name | What |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | a token with Workers Scripts:Edit on the Cloudflare account that holds the classical.coffee and coquina.cooking zones (and Zone read for both custom domains) |
-| `CLOUDFLARE_ACCOUNT_ID` | `9666e7803710600332e9d5631c88b84e` (also in web/wrangler.toml) |
+| `CLOUDFLARE_API_TOKEN_BLUEGRASS` | (2026-12-03) the website's Worker, coquina.cooking: a token on the Bluegrass Digital Cloudflare account (`8a039bb64ec10fe88cc4060f0251c548`, in web/wrangler.toml), "Edit Cloudflare Workers" template plus Zone: Read and Workers Routes: Edit (and DNS: Edit) on the coquina.cooking zone. Used by deploy.yml's web job |
+| `CLOUDFLARE_API_TOKEN` | the classical.coffee Cloudflare account (`9666e7803710600332e9d5631c88b84e`): Workers Scripts:Edit, Zone read for classical.coffee. Since 2026-12-03 used only by old-host-redirect.yml (web/legacy/, coquina.classical.coffee) and the staging deploy |
+| `CLOUDFLARE_ACCOUNT_ID` | `9666e7803710600332e9d5631c88b84e` (the classical.coffee account; staging). The production web deploy takes its account from web/wrangler.toml instead |
 
 **Environment** `production` (Settings > Environments): deployment branches: `main` only. Required reviewers is
 deliberately NOT used: deploys are full auto (2026-11-29).

@@ -328,19 +328,18 @@ test('domain move: the old address still serves /kroger/callback (query kept), /
   assert.deepEqual(own.seen, ['/kroger/callback']);
 });
 
-test('domain move: LEGACY_SERVE_HOME = "1" serves the old address\'s home page (200) for a checker that will not follow a 301', async () => {
-  const off = await get('/', 'GET', 'coquina.classical.coffee', { LEGACY_SERVE_HOME: '0' });
-  assert.equal(off.res.status, 301);
-  const on = await get('/', 'GET', 'coquina.classical.coffee', { LEGACY_SERVE_HOME: '1' });
-  assert.equal(on.res.status, 200);
-  assert.deepEqual(on.seen, ['/']);
-  assert.match(on.res.headers.get('Content-Security-Policy'), /default-src 'self'/);
-  // Only the home page: every other page still moves.
-  assert.equal((await get('/features', 'GET', 'coquina.classical.coffee', { LEGACY_SERVE_HOME: '1' })).res.status, 301);
-  assert.match(readFileSync(join(web, 'wrangler.toml'), 'utf8'), /^LEGACY_SERVE_HOME = "0"$/m);
-  const routes = /^routes = \[([\s\S]*?)\]/m.exec(readFileSync(join(web, 'wrangler.toml'), 'utf8'))[1];
+test('domain move: the site\'s Worker is in the Bluegrass Digital account with coquina.cooking; staging stays put', () => {
+  const toml = readFileSync(join(web, 'wrangler.toml'), 'utf8');
+  const top = toml.slice(0, toml.indexOf('[env.staging]'));
+  assert.match(top, /^account_id = "8a039bb64ec10fe88cc4060f0251c548"$/m);
+  const routes = /^routes = \[([\s\S]*?)\]/m.exec(top)[1];
   assert.match(routes, /\{ pattern = "coquina\.cooking", custom_domain = true \}/);
-  assert.match(routes, /\{ pattern = "coquina\.classical\.coffee", custom_domain = true \}/, 'the old address stays attached');
+  assert.doesNotMatch(routes, /classical\.coffee/, 'the old zone is in the other account (legacy/wrangler.toml)');
+  const staging = toml.slice(toml.indexOf('[env.staging]'));
+  assert.match(staging, /^account_id = "9666e7803710600332e9d5631c88b84e"$/m);
+  assert.match(staging, /^routes = \[\]$/m);
+  // The main Worker never needs the old address's switch; www (if attached) always moves.
+  assert.doesNotMatch(toml, /LEGACY_SERVE_HOME/);
 });
 
 test('Worker: /api/* is unchanged (still asks for sign-in, never reaches the files)', async () => {

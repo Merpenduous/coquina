@@ -1,0 +1,61 @@
+# The OLD address, coquina.classical.coffee -> coquina.cooking (Todd, 2026-12-03). Run by hand ONLY (Actions >
+# old-host-redirect > Run workflow), once https://coquina.cooking is live from deploy.yml. It deploys web/legacy/ (a
+# redirect-only Worker) over the "coquina-web" Worker in the classical.coffee Cloudflare account, which keeps that
+# account's custom domain coquina.classical.coffee: pages 301 to the same path and query on coquina.cooking;
+# /kroger/callback, /api/*, /__/* and files are fetched from coquina.cooking. Uses the classical.coffee account's
+# token (CLOUDFLARE_API_TOKEN), never the Bluegrass Digital one. Rollback: Cloudflare (classical.coffee account) >
+# Workers > coquina-web > Deployments > the version before, or `npx wrangler rollback --config legacy/wrangler.toml`.
+# Checklist: scratchpad launch/domain-switch.md.
+name: old-host-redirect
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: old-host-redirect
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  redirect:
+    name: coquina.classical.coffee redirects to coquina.cooking
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      # Never point the old address at a site that is not up.
+      - name: coquina.cooking is live
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://coquina.cooking/) || code=000
+          cb=$(curl -s -o /dev/null -w '%{http_code}' 'https://coquina.cooking/kroger/callback') || cb=000
+          echo "coquina.cooking / HTTP $code, /kroger/callback HTTP $cb"
+          if [ "$code" != "200" ] || [ "$cb" != "200" ]; then
+            echo "::error::https://coquina.cooking is not live yet; the old address was left as it is."
+            exit 1
+          fi
+      - name: Tests for the redirect Worker
+        run: node --test test/legacy_worker.test.js
+      - run: npx --yes wrangler@4.131.0 deploy --config legacy/wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: The old address redirects, and still answers /kroger/callback
+        run: |
+          for i in 1 2 3 4 5 6; do
+            page=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' 'https://coquina.classical.coffee/features?x=1') || page=000
+            home=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' https://coquina.classical.coffee/) || home=000
+            cb=$(curl -s -o /dev/null -w '%{http_code}' 'https://coquina.classical.coffee/kroger/callback?code=x&state=y') || cb=000
+            echo "attempt $i: /features?x=1 $page; / $home; /kroger/callback $cb"
+            [ "$page" = "301 https://coquina.cooking/features?x=1" ] && [ "$cb" = "200" ] && exit 0
+            sleep 10
+          done
+          echo "::error::coquina.classical.coffee did not redirect as expected. Roll back: npx wrangler rollback --config legacy/wrangler.toml (classical.coffee account)."
+          exit 1

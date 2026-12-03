@@ -155,17 +155,20 @@ node build.mjs --emulator                  # local build against the emulators
 wrangler dev --port 8787 --ip 127.0.0.1 --var LOCAL_DEV:1    # http://127.0.0.1:8787
 node tools\seed-emulator.mjs <uid>         # sample recipes / plan / list in the EMULATOR only
 node build.mjs                             # production build: needs config\firebase-web.json (gitignored)
-wrangler deploy                            # OAuth login todd@bluegrass.digital, CLOUDFLARE_API_TOKEN unset
+wrangler deploy                            # OAuth login todd@bluegrass.digital, CLOUDFLARE_API_TOKEN unset (Bluegrass Digital account)
 ```
 
 ## Live setup (Todd's steps / OKs)
 1. A web app registered in recipe-14bb2; its config saved as `config\firebase-web.json`.
 2. `coquina.cooking` (and, while it is attached, `coquina.classical.coffee`) in Firebase Auth > Settings > Authorized
    domains.
-3. The `coquina.cooking` and `classical.coffee` zones on the same Cloudflare account as the Worker (custom domains).
-   Since 2026-12-03 the site is coquina.cooking; the old address answers pages with a 301 there and still serves
-   `/kroger/callback`, `/api/*` and files (`src/worker.js` `legacyRedirect`; `LEGACY_SERVE_HOME = "1"` in
-   `wrangler.toml` serves its home page with a 200 instead).
+3. Since 2026-12-03 the site is coquina.cooking, a custom domain of this Worker in the Bluegrass Digital Cloudflare
+   account (`wrangler.toml` `account_id`, where the coquina.cooking zone is; CI token `CLOUDFLARE_API_TOKEN_BLUEGRASS`).
+   The Worker has no secrets: its only binding is ASSETS (and FIREBASE_PROJECT on staging). The old address,
+   coquina.classical.coffee, stays in the classical.coffee account: `legacy/` is a redirect-only Worker deployed there
+   over the old "coquina-web" by hand (`.github/workflows/old-host-redirect.yml`). Its pages 301 to coquina.cooking, and
+   `/kroger/callback`, `/api/*`, `/__/*` and files are fetched from coquina.cooking (`src/legacy_host.js`;
+   `LEGACY_SERVE_HOME = "1"` in `legacy/wrangler.toml` serves the old home page with a 200 instead).
 4. Apple on the web: a Services ID with return URL `https://recipe-14bb2.firebaseapp.com/__/auth/handler` at
    developer.apple.com, filled into Firebase Auth > Apple; then `"appleEnabled": true` in the config file.
 5. Optional, for Safari / blocked third-party storage: set `authDomain` to `coquina.cooking` (the Worker
