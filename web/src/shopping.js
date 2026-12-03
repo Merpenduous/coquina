@@ -8,10 +8,11 @@
 // (the krogerToken function).
 import { storeChainOf, SUGGESTED_STORES as CORE_SUGGESTED } from '@coquina/core-src/grocery/storeBook';
 import { MeijerSearch } from '@coquina/core-src/grocery/meijerSearch';
-import { stepShopUrl, StepShop as CoreStepShop, AzureSignIn as CoreAzureSignIn } from '@coquina/core-src/grocery/stepShop';
+import { storeSearchLink, StepShop as CoreStepShop, AzureSignIn as CoreAzureSignIn } from '@coquina/core-src/grocery/stepShop';
+import { plainLink, partnerNote as corePartnerNote, PartnerLinkWords as CorePartnerLinkWords, itemFromAlcoholRecipe } from '@coquina/core-src/shop/partnerLinks';
+import { PartnerLinkAccount } from '@coquina/core-src/shop/partnerLinkSync';
 import { KrogerMatch as CoreKrogerMatch, KrogerProducts } from '@coquina/core-src/grocery/krogerMatch';
 import { brandedQuery as coreBrandedQuery } from '@coquina/core-src/grocery/brandQuery';
-import { KrogerSearch } from '@coquina/core-src/grocery/groceryList';
 
 // The rules are the app's (coquina-app packages/core/src/grocery through coquina-core.ref): store chains, the search
 // words (MeijerSearch.query, the brand in front), every retailer's search link, the step-through trip and the Kroger
@@ -53,11 +54,40 @@ export const productQuery = (item) => MeijerSearch.productQuery(asItem(item));
 /** The Kroger product search's words (the cart guesses), as the phone's KrogerCart.searchTermOf. */
 export const krogerTerm = (item) => coreBrandedQuery(item?.brand ?? null, CoreKrogerMatch.searchTerm(String(item?.name ?? '')));
 
-/** The retailer's public search page for one item (%20 for spaces, as the sites themselves use). */
-export function searchUrl(chain, item) {
-  if (chain === 'kroger') return KrogerSearch.urlForItem(asItem(item));
-  if (chain === 'meijer' || chain === 'walmart' || chain === 'azure') return stepShopUrl(chain, asItem(item));
-  return null;
+// ---- Shopping partner links (Todd 2026-12-03; the app's Settings > Experience > Advanced features) ----
+// Every store link the website builds goes through the app's partner-link wrapper (core shop/partnerLinks.ts): with the
+// switch off it is plain (no partner tags, no partner redirects); on, it goes out as built (no store has a partner tag
+// today). Walmart links for items from a recipe that mentions alcohol are always plain (Walmart's affiliate terms).
+
+export const PartnerLinkWords = CorePartnerLinkWords;
+/** "Partner link" for the links shown together, or null (always null today: no link carries a partner tag). */
+export const partnerNote = (links) => corePartnerNote(links);
+
+/** The switch: the account's choice while signed in (users/{uid}/settings/advanced `partnerLinks`, the same field the
+ *  app writes), else this browser's ([local], default on). */
+export function partnerLinksFrom(advancedDoc, signedIn, local) {
+  const v = signedIn ? PartnerLinkAccount.fromDoc(advancedDoc) : null;
+  return v ?? local !== false;
+}
+
+/** Is a list item alcohol itself, or from one of [recipes] (matched by title) that mentions alcohol? */
+export const itemTouchesAlcohol = (item, recipes = []) => itemFromAlcoholRecipe(asItem(item), recipes);
+
+// What searchUrl and searchLinkFor use when not given one: views/shop.js sets it to the live switch and recipes.
+let currentLinks = () => ({ enabled: true });
+/** [fn] returns {enabled, alcohol(item)} for the links built from now on. */
+export function setShopLinkContext(fn) { currentLinks = fn; }
+
+/** The retailer's public search page for one item (%20 for spaces, as the sites themselves use), through the
+ *  partner-link wrapper: {url, tagged}; null for a store that isn't a chain. */
+export function searchLinkFor(chain, item, ctx = currentLinks()) {
+  if (chain !== 'kroger' && chain !== 'meijer' && chain !== 'walmart' && chain !== 'azure') return null;
+  return storeSearchLink(chain, asItem(item), { enabled: ctx.enabled !== false, alcohol: ctx.alcohol ? (g) => ctx.alcohol(g) : undefined });
+}
+
+/** The address of searchLinkFor, or null. */
+export function searchUrl(chain, item, ctx = currentLinks()) {
+  return searchLinkFor(chain, item, ctx)?.url ?? null;
 }
 
 /** Step-through shopping: a trip through the stops ([{item}]) on Meijer, Walmart or Azure Standard (the phone's
@@ -69,8 +99,8 @@ export const StepShop = CoreStepShop;
 // page that goes on to item 1's search: the phone's AzureSignIn (coquina-app#178), the same address and words.
 export const AzureSignIn = CoreAzureSignIn;
 
-/** Azure's sign-in page, going on to the first item's search once signed in. */
-export const azureSignInUrl = (firstItem) => AzureSignIn.signInUrl(firstItem ? searchUrl('azure', firstItem) : undefined);
+/** Azure's sign-in page, going on to the first item's search once signed in. An account page: always plain. */
+export const azureSignInUrl = (firstItem) => plainLink(AzureSignIn.signInUrl(firstItem ? searchUrl('azure', firstItem) : undefined), { store: 'azure' });
 
 // ---- Kroger: products and best guesses (the phone's krogerMatch.ts) ----
 

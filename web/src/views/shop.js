@@ -9,8 +9,16 @@
 //    first step says to sign in first, with a link to Azure's sign-in page (the phone checks; a browser tab can't).
 import { h, clear, toast, dialog } from '../dom.js';
 import { call } from '../firebase.js';
-import { uid } from '../store.js';
-import { AzureSignIn, KrogerMatch, SITES, StepShop, azureSignInUrl, krogerAuthorizeUrl, krogerTerm, newWebState, productFromJson, productLine, searchQuery, searchUrl } from '../shopping.js';
+import { uid, state } from '../store.js';
+import { AzureSignIn, KrogerMatch, SITES, StepShop, azureSignInUrl, krogerAuthorizeUrl, krogerTerm, newWebState, productFromJson, productLine, searchQuery, searchUrl,
+  searchLinkFor, partnerNote, setShopLinkContext, itemTouchesAlcohol } from '../shopping.js';
+import { partnerLinksOn } from '../partner_links.js';
+
+// Todd (2026-12-03): every store link here goes through the partner-link wrapper with the "Shopping partner links"
+// switch (Account > Advanced features; the account's choice, as the app's) and Walmart's alcohol rule, which reads the
+// person's recipes and the family's shared ones.
+const recipesForRule = () => [...(state.recipes?.values?.() ?? []), ...(state.familyRecipes?.values?.() ?? [])];
+setShopLinkContext(() => ({ enabled: partnerLinksOn(), alcohol: (item) => itemTouchesAlcohol(item, recipesForRule()) }));
 
 // ---------- Kroger ----------
 
@@ -244,6 +252,8 @@ export function stepShop(chain, items) {
               added.length ? `Check off ${added.length} on my list` : 'Done')));
         return;
       }
+      const link = searchLinkFor(chain, stop);
+      const note = partnerNote([link]); // "Partner link", only for a link that carries a partner tag (none today)
       clear(body,
         // Azure Standard: sign in first, so the items go into their cart (Todd 2026-12-02). Before the first item only.
         chain === 'azure' && !started && trip.index === 0
@@ -256,8 +266,9 @@ export function stepShop(chain, items) {
           ? `Add it to your cart in the ${site.name} tab, then come back here.`
           : `Each item opens ${site.site}'s own search in a new tab. Add it to your cart there, then come back for the next one.`),
         h('div.row',
-          h('a.btn.ghost', { href: searchUrl(chain, stop), target: '_blank', rel: 'noopener noreferrer', onclick: () => { started = true; setTimeout(draw, 0); } },
-            started ? `Open again on ${site.site}` : `Start on ${site.site}`)),
+          h('a.btn.ghost', { href: link.url, target: '_blank', rel: link.tagged ? 'sponsored noopener noreferrer' : 'noopener noreferrer', onclick: () => { started = true; setTimeout(draw, 0); } },
+            started ? `Open again on ${site.site}` : `Start on ${site.site}`),
+          note ? h('span.muted.small.partner-note', note) : null),
         h('div.row.end',
           trip.index > 0 ? h('button.btn.ghost', { onclick: () => { trip = StepShop.back(trip); draw(); } }, 'Back') : null,
           h('button.btn.ghost', {
@@ -275,10 +286,13 @@ export function stepShop(chain, items) {
 /** A small "Search at Walmart" link for one item on a chain store's list. */
 export function searchLink(chain, item) {
   const site = SITES[chain];
-  if (!site) return null;
-  return h('a.icon.small.searchat', {
-    href: searchUrl(chain, item), target: '_blank', rel: 'noopener noreferrer',
-    title: `Search at ${site.name}`, 'aria-label': `Search for ${item.name} at ${site.name}`,
+  const link = site ? searchLinkFor(chain, item) : null;
+  if (!link) return null;
+  const note = partnerNote([link]);
+  const a = h('a.icon.small.searchat', {
+    href: link.url, target: '_blank', rel: link.tagged ? 'sponsored noopener noreferrer' : 'noopener noreferrer',
+    title: `Search at ${site.name}${note ? ` (${note})` : ''}`, 'aria-label': `Search for ${item.name} at ${site.name}${note ? `, ${note}` : ''}`,
   }, '⌕');
+  return note ? h('span.searchat-wrap', a, h('span.muted.small.partner-note', note)) : a;
 }
 

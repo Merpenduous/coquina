@@ -16,6 +16,8 @@ import { unitSystem, setUnitSystem } from '../recipe_page.js';
 import { blockedPeoplePanel } from '../safety.js';
 import { yourFeedbackPanel } from './your_feedback.js';
 import { Mealtime, mealtimeOn, setMealtimeOn } from '../mealtime.js';
+import { partnerLinksOn, setPartnerLinks } from '../partner_links.js';
+import { PartnerLinkWords } from '../shopping.js';
 
 // getQuota's answer for the signed-in person (Todd, 2026-11-30: the same count as the app's Settings > Your actions).
 const quota = { uid: null, value: null, failed: false, at: 0, busy: false };
@@ -60,7 +62,17 @@ function advancedPanel(u) {
       const off = new Set(s.off);
       if (v) off.delete(f.name); else off.add(f.name);
       save({ ...s, off });
-    }))) : null);
+    }))) : null,
+    // Todd (2026-12-03): "another 'Advanced Features' option that turns all the affiliate stuff off". Not an AI feature:
+    // always shown, whatever the switches above say. The app's Settings > Experience > Advanced features has the same.
+    h('div.switch-list.partner-links', switchRow(PartnerLinkWords.label, PartnerLinkWords.note, partnerLinksOn(), (v) => {
+      const saving = setPartnerLinks(v); // this browser and the page at once; the account after
+      changed();
+      void saving.then((saved) => {
+        changed();
+        if (!saved) toast("Saved in this browser. Couldn't save it to your account just now.");
+      });
+    })));
 }
 
 /** Settings > Experience (Todd, 2026-12-01: "ensure parity between the app and the website. website needs to turn
