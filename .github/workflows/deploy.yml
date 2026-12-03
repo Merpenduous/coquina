@@ -13,10 +13,6 @@ on:
       - 'firebase/**'
       - 'hosting/**'
       - 'web/**'
-      # The design preview at fresh.coquina.cooking has its own workflow (deploy-fresh.yml); a change to it alone
-      # never redeploys the site.
-      - '!web/fresh/**'
-      - '!web/test/fresh_site.test.js'
   workflow_dispatch:
 
 concurrency:
