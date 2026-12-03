@@ -1,6 +1,6 @@
 # Coquina CI and deploys
 
-The server (Firebase functions and rules, hosting, the coquina.classical.coffee web app) deploys from GitHub (repo
+The server (Firebase functions and rules, hosting, the coquina.cooking web app) deploys from GitHub (repo
 `Merpenduous/coquina`). **The repo is public** (see "Public repo" below): every job runs on GitHub-hosted
 `ubuntu-latest`, never on a self-hosted runner.
 
@@ -121,7 +121,7 @@ which run in that environment on `main`, can read them):
 
 | Name | What |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | a token with Workers Scripts:Edit on the classical.coffee account (and Zone read for the custom domain) |
+| `CLOUDFLARE_API_TOKEN` | a token with Workers Scripts:Edit on the Cloudflare account that holds the classical.coffee and coquina.cooking zones (and Zone read for both custom domains) |
 | `CLOUDFLARE_ACCOUNT_ID` | `9666e7803710600332e9d5631c88b84e` (also in web/wrangler.toml) |
 
 **Environment** `production` (Settings > Environments): deployment branches: `main` only. Required reviewers is

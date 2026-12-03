@@ -1,7 +1,9 @@
-// Cloudflare Worker for coquina.classical.coffee: serves dist\ and proxies Firebase Auth's helper pages.
+// Cloudflare Worker for coquina.cooking: serves dist\ and proxies Firebase Auth's helper pages. The site's earlier
+// address, coquina.classical.coffee, is still routed here and answers its pages with a 301 to the same address on
+// coquina.cooking (legacyRedirect below; Todd, 2026-12-03).
 //
 // /__/auth/* and /__/firebase/* go to recipe-14bb2.firebaseapp.com, so sign-in can run on this domain
-// (authDomain = coquina.classical.coffee) instead of a third-party one, which browsers that block third-party storage
+// (authDomain = coquina.cooking) instead of a third-party one, which browsers that block third-party storage
 // (Safari, Firefox, Chrome with the setting on) need for signInWithRedirect. Firebase documents this as option 3 of
 // "best practices for signInWithRedirect".
 //
@@ -228,9 +230,48 @@ export async function recipePage(request, url, env, fetcher = fetch) {
   return new Response(all, { headers: head });
 }
 
+/** The site's address (site/config.js SITE.origin; the app's core misc/siteHosts.ts SITE_ORIGIN). */
+export const SITE_HOST = 'coquina.cooking';
+/** Hosts routed to this Worker that are not the site's address: the earlier address (wrangler.toml keeps its custom
+ *  domain so old links, bookmarks, invites and store listings keep working) and www. */
+export const REDIRECT_HOSTS = Object.freeze(['coquina.classical.coffee', 'www.coquina.cooking']);
+
+/**
+ * Pure: the 301 for a request to a REDIRECT_HOSTS address, or null to serve it as it is. Pages (and the app's paths:
+ * /, /family/CODE, /join/CODE, /share, /app, sitemap.xml) move to the same path and query on SITE_HOST; the browser
+ * carries a #/... fragment over a redirect, so /#/plan lands on https://coquina.cooking/#/plan.
+ * Still served on the old host, never redirected:
+ *  - /kroger/callback: Kroger returns there for builds that still send the old redirect_uri (it is registered at
+ *    Kroger character for character) and hands the code to the app as coquina://; a website tab that started sign-in
+ *    on the old host hears back over a same-origin BroadcastChannel.
+ *  - /api/* and /__/*: an old tab's fetches (a cross-origin redirect would drop the sign-in header and fail CORS) and
+ *    Firebase Auth's helper pages.
+ *  - files (scripts, styles, images, fonts, the manifest, build.txt, robots.txt): an open tab of the old address keeps
+ *    working; when build.txt shows a new build it reloads, and the reload is a page, which is redirected.
+ *  - anything but GET and HEAD.
+ * [serveHome] (the Worker variable LEGACY_SERVE_HOME = "1"): the old host's "/" answers 200 with the home page (its
+ *  canonical and og:url name coquina.cooking; the impact-site-verification tag is in its <head> as on every page), for a
+ *  site checker that will not follow a redirect. Off by default.
+ */
+export function legacyRedirect(url, method, serveHome = false) {
+  const host = url.hostname.toLowerCase();
+  if (!REDIRECT_HOSTS.includes(host) || (method !== 'GET' && method !== 'HEAD')) return null;
+  const path = url.pathname;
+  if (/^\/(api|__|kroger)\//.test(path)) return null;
+  if (serveHome && path === '/') return null;
+  const file = /\.([a-z0-9]+)$/i.exec(path);
+  if (file && !/^(html|xml)$/i.test(file[1])) return null;
+  return new Response(null, {
+    status: 301,
+    headers: { Location: `https://${SITE_HOST}${path}${url.search}`, 'Cache-Control': 'public, max-age=3600' },
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const moved = legacyRedirect(url, request.method, env?.LEGACY_SERVE_HOME === '1');
+    if (moved) return moved;
     if (url.pathname === '/api/import' && request.method === 'GET') return importRecipe(request, url, env);
     if (url.pathname === '/api/page' && request.method === 'GET') return recipePage(request, url, env);
     if (url.pathname === '/api/photo' && request.method === 'GET') return recipePhoto(request, url, env);

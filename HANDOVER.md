@@ -606,8 +606,9 @@ Later on 2026-11-26: `saveImportFormat` redeployed with App Check off (aiCallabl
 
 ### Kroger: LIVE for Todd only since 1.0.45 (2026-11-29)
 - developer.kroger.com app "Coquina", Production, products Cart, Products, Profile, Locations. Registered redirect URIs
-  (exact match): `https://coquina.classical.coffee/kroger/callback` (the one the app uses),
-  `https://recipe-14bb2.web.app/kroger/callback`, `coquina://kroger/callback`.
+  (exact match): `https://coquina.classical.coffee/kroger/callback` (the one the app used until the domain move),
+  `https://recipe-14bb2.web.app/kroger/callback`, `coquina://kroger/callback`. 2026-12-03 domain move: add
+  `https://coquina.cooking/kroger/callback` (the app's and the website's from then on) before merging the move.
 - Keys: PC DPAPI store `kroger-client` (client id) and `kroger-client-secret`; Firebase Functions secrets
   `KROGER_CLIENT_ID` / `KROGER_CLIENT_SECRET` on recipe-14bb2 (Todd piped them in from DPAPI; Claude never sees the
   secret). Re-set: `[Net.NetworkCredential]::new('', (Get-Content -Raw "$env:USERPROFILE\.claude\secrets\kroger-client-secret.dpapi" | ConvertTo-SecureString)).Password | firebase functions:secrets:set KROGER_CLIENT_SECRET --project recipe-14bb2 --data-file -`

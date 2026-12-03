@@ -78,8 +78,9 @@ test('email-list mode (everyone off): only Todd, verified', () => {
   assert.equal(k.allowed(undefined, listOnly), false);
 });
 
-test('the redirect addresses are exactly the three registered with Kroger', () => {
+test('the redirect addresses are exactly the four registered with Kroger (coquina.cooking added 2026-12-03)', () => {
   assert.deepEqual([...k.KROGER.redirectUris], [
+    'https://coquina.cooking/kroger/callback',
     'https://coquina.classical.coffee/kroger/callback',
     'https://recipe-14bb2.web.app/kroger/callback',
     'coquina://kroger/callback',
@@ -233,7 +234,7 @@ test('web addToCart: needs a connected account, uses the caller\'s own token, se
   const { handler, fetchFn } = webSetup();
   const before = await handler({ auth: other, data: { action: 'addToCart', items: [{ upc: '0001111041700', quantity: 1 }] } });
   assert.deepEqual([before.ok, before.needsSignIn], [false, true]);
-  await handler({ auth: other, data: { action: 'exchange', code: 'C', redirectUri: 'https://coquina.classical.coffee/kroger/callback' } });
+  await handler({ auth: other, data: { action: 'exchange', code: 'C', redirectUri: 'https://coquina.cooking/kroger/callback' } });
   const r = await handler({ auth: other, data: { action: 'addToCart', items: [{ upc: '0001111041700', quantity: 2 }, { upc: 'bad', quantity: 1 }] } });
   assert.deepEqual(r, { ok: true, sent: 1 });
   const put = fetchFn.calls.find((c) => c.url.endsWith('/cart/add'));

@@ -4,7 +4,7 @@ A hidden page on the website where the owner and the reviewers he names look at 
 app screens) on their phones and leave feedback on each one until the screen is approved (locked). It replaces a
 separate review app. It is not in the nav.
 
-Open it at **https://coquina.classical.coffee/#/mockups** (one screen: `#/mockups/<screen-id>`, e.g.
+Open it at **https://coquina.cooking/#/mockups** (one screen: `#/mockups/<screen-id>`, e.g.
 `#/mockups/recipes-tab`).
 
 ## Who can use it

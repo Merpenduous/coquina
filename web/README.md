@@ -1,4 +1,4 @@
-# Coquina web (coquina.classical.coffee)
+# Coquina web (coquina.cooking)
 
 The Coquina recipe box, meal plan and grocery list in a browser, signed in with the same Google / Apple accounts as
 the app and reading and writing the **same Firestore documents** (`users/{uid}/recipes|plan|grocery`). Static site +
@@ -160,12 +160,16 @@ wrangler deploy                            # OAuth login todd@bluegrass.digital,
 
 ## Live setup (Todd's steps / OKs)
 1. A web app registered in recipe-14bb2; its config saved as `config\firebase-web.json`.
-2. `coquina.classical.coffee` in Firebase Auth > Settings > Authorized domains.
-3. The `classical.coffee` zone on the same Cloudflare account as the Worker (for the custom domain).
+2. `coquina.cooking` (and, while it is attached, `coquina.classical.coffee`) in Firebase Auth > Settings > Authorized
+   domains.
+3. The `coquina.cooking` and `classical.coffee` zones on the same Cloudflare account as the Worker (custom domains).
+   Since 2026-12-03 the site is coquina.cooking; the old address answers pages with a 301 there and still serves
+   `/kroger/callback`, `/api/*` and files (`src/worker.js` `legacyRedirect`; `LEGACY_SERVE_HOME = "1"` in
+   `wrangler.toml` serves its home page with a 200 instead).
 4. Apple on the web: a Services ID with return URL `https://recipe-14bb2.firebaseapp.com/__/auth/handler` at
    developer.apple.com, filled into Firebase Auth > Apple; then `"appleEnabled": true` in the config file.
-5. Optional, for Safari / blocked third-party storage: set `authDomain` to `coquina.classical.coffee` (the Worker
-   proxies `/__/auth/*`) and add `https://coquina.classical.coffee/__/auth/handler` to the Google OAuth web client's
+5. Optional, for Safari / blocked third-party storage: set `authDomain` to `coquina.cooking` (the Worker
+   proxies `/__/auth/*`) and add `https://coquina.cooking/__/auth/handler` to the Google OAuth web client's
    redirect URIs (and the Apple Services ID's return URLs).
 6. Web account deletion needs `deleteAccount` deployed without App Check enforcement (owned by the app thread).
 

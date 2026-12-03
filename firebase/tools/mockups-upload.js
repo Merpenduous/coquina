@@ -153,7 +153,7 @@ async function main() {
     const r = await saveMockup(a, it.entry, it.bytes, { by: 'Owner' });
     console.log(`  ${r.replaced ? 'replaced' : 'added'} ${r.id}${r.reopened ? ' (the screen was approved; it is open again)' : ''}`);
   }
-  console.log(`Done. Open https://coquina.classical.coffee/#/mockups (${items.length} uploaded${problems.length ? `, ${problems.length} skipped` : ''}).`);
+  console.log(`Done. Open https://coquina.cooking/#/mockups (${items.length} uploaded${problems.length ? `, ${problems.length} skipped` : ''}).`);
   if (problems.length) process.exitCode = 1;
 }
 

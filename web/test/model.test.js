@@ -130,6 +130,7 @@ test('the code box puts the hyphen in as you type', () => {
   assert.equal(formatCodeInput('ushhb'), 'USHH-B');
   assert.equal(formatCodeInput('ushh bms3'), 'USHH-BMS3');
   assert.equal(formatCodeInput('USHH-BMS3X'), 'USHH-BMS3');
+  assert.equal(formatCodeInput('https://coquina.cooking/join/USHHBMS3'), 'https://coquina.cooking/join/USHHBMS3');
   assert.equal(formatCodeInput('https://coquina.classical.coffee/join/USHHBMS3'), 'https://coquina.classical.coffee/join/USHHBMS3');
 });
 

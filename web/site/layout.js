@@ -6,7 +6,7 @@ import { SITE } from './config.js';
 /** HTML-escapes text for element content and attribute values. */
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/** The absolute address of a site path ("/features" -> "https://coquina.classical.coffee/features"). */
+/** The absolute address of a site path ("/features" -> "https://coquina.cooking/features"). */
 export const abs = (path) => `${SITE.origin}${path}`;
 
 const NAV = [

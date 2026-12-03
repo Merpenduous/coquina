@@ -118,13 +118,21 @@ export function productLine(p) {
 // ---- Kroger sign-in on the web ----
 
 export const KROGER_AUTHORIZE = 'https://api.kroger.com/v1/connect/oauth2/authorize';
-export const KROGER_REDIRECT = 'https://coquina.classical.coffee/kroger/callback';
+export const KROGER_REDIRECT = 'https://coquina.cooking/kroger/callback';
+/** Every return address registered at Kroger for the website (functions/lib/kroger.js KROGER.redirectUris): the site's
+ *  own and its earlier address, which the Worker still serves (src/worker.js legacyRedirect). */
+export const KROGER_WEB_REDIRECTS = Object.freeze([KROGER_REDIRECT, 'https://coquina.classical.coffee/kroger/callback']);
+/** The return page on the address this tab runs on, so the callback reaches it over a same-origin BroadcastChannel; any
+ *  other origin (a local or staging build) gets KROGER_REDIRECT. */
+export function krogerRedirect(origin = globalThis.location?.origin) {
+  return KROGER_WEB_REDIRECTS.find((u) => u.startsWith(`${origin}/`)) || KROGER_REDIRECT;
+}
 export const KROGER_SCOPE = 'cart.basic:write product.compact profile.compact';
 /** States the website makes start with this, so the callback page answers the website instead of the phone app. */
 export const WEB_STATE_PREFIX = 'web-';
 
-export function krogerAuthorizeUrl(clientId, state) {
-  const q = new URLSearchParams({ scope: KROGER_SCOPE, response_type: 'code', client_id: clientId, redirect_uri: KROGER_REDIRECT, state });
+export function krogerAuthorizeUrl(clientId, state, redirectUri = krogerRedirect()) {
+  const q = new URLSearchParams({ scope: KROGER_SCOPE, response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state });
   return `${KROGER_AUTHORIZE}?${q.toString()}`;
 }
 

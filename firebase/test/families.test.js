@@ -351,7 +351,7 @@ describe('family: rules and callables', { skip }, () => {
       const r = await callCallable('familyInvite', {}, { uid: 'bob' });
       const { code, expiresAt, link } = r.body.result;
       assert.match(code, /^[A-HJKMNP-Z2-9]{8}$/);
-      assert.equal(link, `https://coquina.classical.coffee/family/${code}`);
+      assert.equal(link, `https://coquina.cooking/family/${code}`);
       assert.ok(Math.abs(expiresAt - (Date.now() + 14 * DAY)) < 60 * 1000);
       assert.equal((await read(`familyInvites/${code}`)).familyId, 'f1');
       const no = await callCallable('familyInvite', {}, { uid: 'cat' });

@@ -1,9 +1,14 @@
-// The public website's facts in one place (coquina.classical.coffee: home, features, recipes, kitchen notes, legal).
+// The public website's facts in one place (coquina.cooking: home, features, recipes, kitchen notes, legal).
 // Everything here is public already (the privacy policy and terms on recipe-14bb2.web.app name the same maker and
 // email). Change a fact here and every page that shows it follows.
 
 export const SITE = Object.freeze({
-  origin: 'https://coquina.classical.coffee',
+  // The site's address (Todd, 2026-12-03: coquina.cooking; the app's core misc/siteHosts.ts SITE_ORIGIN): canonical,
+  // og:url, sitemap, robots, structured data. The earlier address, coquina.classical.coffee, answers its pages with a
+  // 301 to the same path here (src/worker.js legacyRedirect, SITE_HOST).
+  origin: 'https://coquina.cooking',
+  // The address as the pages write it in sentences ("Coquina works in any modern web browser at coquina.cooking").
+  host: 'coquina.cooking',
   name: 'Coquina',
   tagline: 'Recipe box, meal planner, pantry and grocery list',
   // The maker, as the privacy policy, terms and store listings name it.

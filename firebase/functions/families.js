@@ -51,7 +51,9 @@ const MAX_FAMILIES_PER_PERSON = 5;
 const INVITE_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Todd (18:36Z): invite links point at the web app; the old recipe-14bb2.web.app/family/ links still open the app.
-const LINK_BASE = 'https://coquina.classical.coffee/family/';
+// Todd, 2026-12-03: the site moved to coquina.cooking. coquina.classical.coffee/family/CODE links already sent 301 there
+// (web/src/worker.js) and the app still reads them (core FamilyLinks.LEGACY_LINK_BASES).
+const LINK_BASE = 'https://coquina.cooking/family/';
 // 'boxes' (2026-12-01): each member's family recipe box list (familyBox.js). 'pantry' (2026-12-01): the family pantry.
 // 'notify' (familyNotify.js): a member's waiting "added to the list" burst. The last one out deletes ALL of them
 // (deleteFamilyData deletes everything under the family, so a collection added later can't be missed); this list is

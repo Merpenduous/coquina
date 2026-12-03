@@ -29,8 +29,10 @@ const COLLECTION = 'krogerTokens';
 const KROGER = Object.freeze({
   everyone: true,
   emails: Object.freeze(['todd@bluegrass.digital']),
-  /** Exactly the addresses registered for the app on developer.kroger.com (Kroger compares them character for character). */
+  /** Exactly the addresses registered for the app on developer.kroger.com (Kroger compares them character for character).
+   * coquina.cooking (2026-12-03) must be registered there BEFORE this deploys; the old ones stay for builds that send them. */
   redirectUris: Object.freeze([
+    'https://coquina.cooking/kroger/callback',
     'https://coquina.classical.coffee/kroger/callback',
     'https://recipe-14bb2.web.app/kroger/callback',
     'coquina://kroger/callback',

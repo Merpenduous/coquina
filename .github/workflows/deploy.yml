@@ -203,14 +203,18 @@ jobs:
           COQUINA_CORE_REQUIRED: '1'
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      # Smoke check: the live site answers after the deploy (rollback: npx wrangler rollback in web/).
+      # Smoke check: the live site answers after the deploy (rollback: npx wrangler rollback in web/). coquina.cooking
+      # (2026-12-03) answers 200; the old address answers its pages with a 301 to coquina.cooking (src/worker.js
+      # legacyRedirect; 200 only with LEGACY_SERVE_HOME = "1") and still serves /kroger/callback.
       - name: Live site answers
         run: |
           for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' https://coquina.classical.coffee/) || code=000
-            echo "attempt $i: HTTP $code"
-            [ "$code" = "200" ] && exit 0
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://coquina.cooking/) || code=000
+            old=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' https://coquina.classical.coffee/features) || old=000
+            cb=$(curl -s -o /dev/null -w '%{http_code}' 'https://coquina.classical.coffee/kroger/callback') || cb=000
+            echo "attempt $i: coquina.cooking HTTP $code; old address /features: $old; old /kroger/callback: $cb"
+            [ "$code" = "200" ] && [ "$old" = "301 https://coquina.cooking/features" ] && [ "$cb" = "200" ] && exit 0
             sleep 10
           done
-          echo "::error::https://coquina.classical.coffee/ did not answer 200 after the deploy. Roll back with npx wrangler rollback in web/."
+          echo "::error::https://coquina.cooking/ did not answer 200, or coquina.classical.coffee did not 301 to it / serve /kroger/callback, after the deploy. Roll back with npx wrangler rollback in web/."
           exit 1
