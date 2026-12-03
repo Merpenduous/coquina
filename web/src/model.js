@@ -668,8 +668,13 @@ export function advancedSettings(doc) {
 export function actionsLine(quota, failed = false) {
   if (failed) return "Couldn't check just now";
   if (!quota) return 'Checking…';
-  // Never "unlimited" (AI economics review, 2026-12-02): the app's PackWords.family.
-  if (quota.plus === true && String(quota.source || '').toLowerCase() === 'family') return 'Covered by your family';
+  // Never "unlimited" (AI economics review, 2026-12-02): the app's PackWords.family. 2026-12-03: a family account that
+  // bought a pack (App Review's sandbox purchase on the reviewer account) sees those actions kept (PackWords.familyBought).
+  if (quota.plus === true && String(quota.source || '').toLowerCase() === 'family') {
+    const bought = Math.max(0, (Number(quota.balance) || 0) - Math.max(0, Number(quota.starterBalance) || 0));
+    if (bought <= 0) return 'Covered by your family';
+    return `Covered by your family · ${bought.toLocaleString('en-US')} ${bought === 1 ? 'bought action' : 'bought actions'} saved for later`;
+  }
   if (quota.balance == null) return 'Not on sale yet';
   const n = Math.max(0, Number(quota.balance) || 0);
   return n === 1 ? '1 action left' : `${n} actions left`;
