@@ -684,10 +684,24 @@ function homeView(main, c, sess, t, back, q) {
 
 // Opening Tidy up from anywhere else (not coming back from one of its own tools) reads the box again, as the app's
 // tidyOpening does; a run that is going or waiting in its review keeps its box.
+// Views redraw by firing their own hashchange (new HashChangeEvent('hashchange'), or a bare Event), which has an empty
+// or no oldURL: the hash before is then the one this last saw, so a redraw is never taken for opening Tidy up.
+/** The hash of [url], or null when it isn't a URL (a redraw's empty or missing oldURL). */
+export function hashOfUrl(url) {
+  if (typeof url !== 'string' || url === '') return null;
+  try {
+    return new URL(url).hash;
+  } catch {
+    return null;
+  }
+}
 if (typeof addEventListener === 'function') {
+  let lastHash = typeof location === 'object' && location ? String(location.hash || '') : '';
   addEventListener('hashchange', (e) => {
-    const was = new URL(e.oldURL).hash;
-    if (location.hash.startsWith('#/tidy') && !was.startsWith('#/tidy')) {
+    const now = String(location.hash || '');
+    const was = hashOfUrl(e?.oldURL) ?? lastHash;
+    lastHash = now;
+    if (now.startsWith('#/tidy') && !was.startsWith('#/tidy')) {
       opened();
       homeUndone = null;
       homePantry = null;
