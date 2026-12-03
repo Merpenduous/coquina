@@ -8,10 +8,10 @@ import { h, add, clear, toast, confirmDialog, dialog } from '../dom.js';
 import { state, uid, space, hiddenFeatures } from '../store.js';
 import { entryRecipe } from './plan.js';
 import { pushFields, deleteDoc, saveStores, syncClock } from '../firebase.js';
-import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, listOf, newId } from '../model.js';
+import { AISLES, AISLE_LABEL, AISLE_ORDER, amountText, listOf, newId, todayEpochDay } from '../model.js';
 import { placePills, placeNote } from './box_pills.js';
 import {
-  addItems, addRecipes, atHomeLeftovers, checkedOffIn, groceryDetailLine, itemFromTyped, lastStoreOf, localBook, localBookJson,
+  addItems, addRecipes, aroundDays, atHomeLeftovers, checkedOffIn, groceryDetailLine, itemFromTyped, lastStoreOf, localBook, localBookJson,
   movedInStore, nameSuggestions, orderedIn, planFactor, pushedTo, restockFor, settled, shareText, splitAtHome, typedName,
 } from '../grocery_core.js';
 import { chainOf, SITES, storeChoices, SUGGESTED_STORES } from '../shopping.js';
@@ -690,10 +690,16 @@ export async function addPlanToGrocery(entries) {
   // The phone's "Add this week to the list" (PlanScreen addAll): each planned meal's recipe, scaled by its servings,
   // merged in once (source plan:<entry id>), with the app's keys, units and aisles (grocery_core.js addRecipes).
   const jobs = entries.filter((e) => e.recipeId).map((e) => ({ e, recipe: entryRecipe(e) })).filter((j) => j.recipe)
-    .map(({ e, recipe }) => ({ recipe, factor: planFactor(e, recipe), source: `plan:${e.id}`, recipeId: e.recipeId }));
+    .map(({ e, recipe }) => ({ recipe, factor: planFactor(e, recipe), source: `plan:${e.id}`, entry: { id: e.id, epochDay: e.epochDay, recipeId: e.recipeId } }));
   if (!jobs.length) { toast('No recipes are planned on those days.'); return; }
   try {
-    const res = addRecipes([...state.grocery.values()], jobs);
+    // Each planned meal once, not each recipe once (bug hunt 2026-12-03): the plan near today places older lists'
+    // recipe:<id> tags from the app's Add to a day.
+    const days = entries.map((e) => e.epochDay).filter(Number.isInteger);
+    const [from, to] = aroundDays(todayEpochDay(), Math.min(...days), Math.max(...days));
+    const around = [...state.plan.values()].filter((e) => !e.isDeleted && e.recipeId && Number.isInteger(e.epochDay) && e.epochDay >= from && e.epochDay <= to)
+      .map((e) => ({ id: e.id, epochDay: e.epochDay, recipeId: e.recipeId }));
+    const res = addRecipes([...state.grocery.values()], jobs, undefined, around);
     await saveLines(res.writes);
     const meals = res.added;
     toast(meals ? `Added ${meals} meal${meals === 1 ? '' : 's'} to your list${res.skipped ? ` (${res.skipped} already there)` : ''}`

@@ -83,7 +83,6 @@ export function moveEntry(e, toDay, toSlot, text = null) {
   if (toDay === e.epochDay && !fields.course) return Promise.resolve();
   return pushFields(space(), 'plan', e.id, fields).then(() => {
     toast(text || `Moved to ${dayLabel(toDay)}`, {
-      ms: 5000,
       action: 'Undo',
       onAction: () => pushFields(space(), 'plan', e.id, { epochDay: e.epochDay, ...(fields.course ? { course: e.course ?? null } : {}) }),
     });
@@ -170,7 +169,7 @@ export async function planRecipeDialog(r) {
 /**
  * Quick add (Todd, 2026-12-02; the app's double-tap a day): double-click a day, or its "+ Add". A search box: typing
  * searches recipe names; the FIRST row is always `Add "<typed text>" to <day>` (a meal with no recipe, just its name);
- * Breakfast / Lunch / Dinner pick the meal (the one double-clicked, else Dinner). Your own plan searches My box; the
+ * Breakfast / Lunch / Dinner / Snack pick the meal (the one double-clicked, else Dinner). Your own plan searches My box; the
  * family's searches the family box and My box (quick_add.js). Leftovers stays at the bottom, as the old day's + had it.
  */
 async function quickAdd(day, clicked = null) {
@@ -525,7 +524,7 @@ function coursePopover(e, anchor) {
 function removeEntry(e) {
   const text = removedText(e.epochDay, slotOf(e, entryRecipe(e)));
   return deleteDoc(space(), 'plan', e.id).then(() => toast(text, {
-    action: 'Undo', ms: 5000, onAction: () => pushFields(space(), 'plan', e.id, { isDeleted: false }).catch(() => toast("Couldn't put it back.")),
+    action: 'Undo', onAction: () => pushFields(space(), 'plan', e.id, { isDeleted: false }).catch(() => toast("Couldn't put it back.")),
   })).catch(() => toast("Couldn't remove it."));
 }
 

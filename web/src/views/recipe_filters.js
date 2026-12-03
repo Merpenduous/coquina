@@ -77,9 +77,10 @@ function controls(fs, recipes, changed, opts = {}) {
   const row = controlRow(
     filtersButton({ count, open: fs.open, onToggle: () => { fs.open = !fs.open; changed(); } }),
     ...(opts.extra || []),
-    // The ticks and the heart stay together at the right; on a narrow screen they wrap to their own line as one.
+    // The ticks and the heart stay together at the right; on a narrow screen they wrap to their own line as one. The
+    // ticks show only while the search box has text (bug hunt 2026-12-03, #17, as on the phone).
     h('span.finder-end',
-      tick('INGREDIENTS', 'Ingredients'), tick('NAME', 'Meal name'),
+      ...(q.text.trim() ? [tick('INGREDIENTS', 'Ingredients'), tick('NAME', 'Meal name')] : []),
       h('button.icon.heart', {
         type: 'button', class: q.favorites ? 'on' : '', 'aria-pressed': q.favorites ? 'true' : 'false',
         'aria-label': q.favorites ? 'Showing favorites only. Click to show all.' : 'Show favorites only',
@@ -139,9 +140,10 @@ function panel(fs, recipes, set, toggleIn, changed, sg = null) {
   ];
 
   return filterPanel({
-    // Todd (2026-12-01): Clear all also empties the search box and closes the panel (Favorites, the heart, stays).
+    // Todd (2026-12-01): Clear all also empties the search box (Favorites, the heart, stays). The panel stays open, so
+    // something else can be picked straight away (bug hunt 2026-12-03, #16, as on the phone).
     showClear: !!(filterCount(q) || q.text),
-    onClear: () => { fs.q = { ...clearFilters(q), text: '' }; fs.open = false; changed(); },
+    onClear: () => { fs.q = { ...clearFilters(q), text: '' }; changed(); },
     sections: [
     section('Course', courses),
     sg ? section('Sounds good', peopleChips, sg.loading() ? 'Checking…' : 'Nobody has said Sounds good on these yet. Thumbs up in Rate adds yours.') : null,
