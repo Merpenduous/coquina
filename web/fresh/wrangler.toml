@@ -1,0 +1,25 @@
+# fresh.coquina.cooking: a design preview of coquina.cooking in Bluegrass Digital's "fresh tech" template, with Coquina's
+# colours (Todd, 2026-12-03). Its own Worker, separate from the site's (web/wrangler.toml, "coquina-web"), so it can be
+# changed or deleted without touching coquina.cooking. Static files only: no build step, no Firebase, no secrets.
+# CI deploys it from .github/workflows/deploy-fresh.yml with the CLOUDFLARE_API_TOKEN_BLUEGRASS secret. By hand, from
+# web/: npx wrangler deploy --config fresh/wrangler.toml (a login or token for the account below; no CLOUDFLARE_ACCOUNT_ID).
+# Remove it: Cloudflare (Bluegrass Digital account) > Workers > coquina-fresh > Settings > Delete, then delete web/fresh/
+# and the workflow.
+name = "coquina-fresh"
+# Bluegrass Digital's account, which holds the coquina.cooking zone (same as web/wrangler.toml).
+account_id = "8a039bb64ec10fe88cc4060f0251c548"
+main = "worker.js"
+compatibility_date = "2026-09-15"
+workers_dev = false
+
+# The zone has no record for fresh.coquina.cooking; wrangler creates it when it attaches the custom domain.
+routes = [
+  { pattern = "fresh.coquina.cooking", custom_domain = true }
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+# Every request goes through worker.js, so files get the noindex and security headers too.
+run_worker_first = true
+not_found_handling = "404-page"

@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="impact-site-verification" value="e4f7bf3f-2882-4676-9ec5-56aff5219215">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Design preview of coquina.cooking in Bluegrass Digital's "fresh tech" template. Not for search: the real site is coquina.cooking. -->
+<meta name="robots" content="noindex">
+<title>Coquina: recipe box, meal planner, pantry and grocery list</title>
+<meta name="description" content="Coquina keeps your family’s recipes, the week’s meal plan, the pantry and the grocery list in one place, on your phone and on the web.">
+<link rel="canonical" href="https://coquina.cooking/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#2A2624">
+<meta property="og:site_name" content="Coquina">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Coquina: recipe box, meal planner, pantry and grocery list">
+<meta property="og:description" content="Coquina keeps your family’s recipes, the week’s meal plan, the pantry and the grocery list in one place, on your phone and on the web.">
+<meta property="og:url" content="https://coquina.cooking/">
+<meta property="og:image" content="https://coquina.cooking/site/og-coquina.png">
+<meta property="og:image:alt" content="The Coquina chef hat icon on tomato red, with the words: What's for dinner this week?">
+<link rel="icon" href="/img/icon-96.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/montserrat-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" as="image" type="image/webp" imagesrcset="/img/hero-chili-660.webp 660w, /img/hero-chili.webp 1320w" imagesizes="100vw">
+<link rel="stylesheet" href="/assets/fresh-tech.css">
+<link rel="stylesheet" href="/assets/coquina.css">
+<script src="/assets/fresh-tech.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+
+<svg class="cq-sprite" width="0" height="0" aria-hidden="true">
+  <symbol id="i-ne" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<header class="ft-header">
+  <div class="ft-container">
+    <a class="ft-logo" href="#top" aria-label="Coquina, top of the page">
+      <span class="logo-color cq-mark"><img src="/img/icon-96.png" width="40" height="40" alt=""><b>Coquina</b></span>
+      <span class="logo-reversed cq-mark"><img src="/img/icon-96.png" width="40" height="40" alt=""><b>Coquina</b></span>
+    </a>
+    <nav class="ft-nav" aria-label="Primary">
+      <button class="ft-nav-item" type="button" data-mega="mega-features">Features <svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      <a class="ft-nav-item" href="#packs">Packs</a>
+      <a class="ft-nav-item" href="https://coquina.cooking/recipes/">Recipes</a>
+      <a class="ft-nav-item" href="https://coquina.cooking/kitchen-notes/">Kitchen notes</a>
+      <a class="ft-nav-item" href="#contact">Contact</a>
+    </nav>
+    <div class="ft-actions">
+      <a class="btn ft-cta-head ft-desk" href="https://coquina.cooking/#/">Open Coquina</a>
+      <a class="ft-login-text ft-mob" href="https://coquina.cooking/#/">Open</a>
+      <button class="ft-burger ft-mob" type="button" aria-label="Menu" aria-controls="ft-sheet"><span></span><span></span><span></span></button>
+    </div>
+  </div>
+</header>
+
+<!-- mega menu (>= 1200) -->
+<div class="ft-mega" id="mega-features">
+  <div class="ft-container">
+    <div class="ft-mega-side"><h3 class="t-h4">What Coquina does</h3><p>Recipes, the week’s plan, the pantry and the shopping, shared with the people you cook for.</p><a class="btn btn--primary btn--sm" href="#features">All features</a></div>
+    <div class="ft-mega-cards">
+      <a class="ft-mega-card ft-zoom" href="#features"><div class="ft-media cq-peek"><img src="/img/screen-recipe.webp" width="600" height="1304" alt="" loading="lazy" decoding="async"></div><span>Recipe box <svg width="18" height="18" aria-hidden="true"><use href="#i-ne"/></svg></span></a>
+      <a class="ft-mega-card ft-zoom" href="#features"><div class="ft-media cq-peek"><img src="/img/screen-plan.webp" width="600" height="1304" alt="" loading="lazy" decoding="async"></div><span>Meal plan <svg width="18" height="18" aria-hidden="true"><use href="#i-ne"/></svg></span></a>
+      <a class="ft-mega-card ft-zoom" href="#features"><div class="ft-media cq-peek"><img src="/img/screen-list.webp" width="600" height="1304" alt="" loading="lazy" decoding="async"></div><span>Grocery list <svg width="18" height="18" aria-hidden="true"><use href="#i-ne"/></svg></span></a>
+    </div>
+  </div>
+</div>
+
+<!-- mobile drill-down sheet (< 1200) -->
+<div class="ft-sheet" id="ft-sheet">
+  <div class="ft-panel is-root" id="p-root">
+    <button class="ft-row" type="button" data-panel="p-features">Features <svg aria-hidden="true"><use href="#i-chev"/></svg></button>
+    <a class="ft-row" href="#packs">Packs <svg aria-hidden="true"><use href="#i-chev"/></svg></a>
+    <a class="ft-row" href="https://coquina.cooking/recipes/">Recipes <svg aria-hidden="true"><use href="#i-ne"/></svg></a>
+    <a class="ft-row" href="https://coquina.cooking/kitchen-notes/">Kitchen notes <svg aria-hidden="true"><use href="#i-ne"/></svg></a>
+    <a class="ft-row" href="#contact">Contact <svg aria-hidden="true"><use href="#i-chev"/></svg></a>
+    <a class="btn" href="https://coquina.cooking/#/">Open Coquina on the web</a>
+  </div>
+  <div class="ft-panel" id="p-features">
+    <button class="ft-row ft-row--back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg> Back</button>
+    <a class="ft-row" href="#features">Everything Coquina does</a>
+    <a class="ft-row" href="#steps">From recipe to table</a>
+    <a class="ft-row" href="#screens">See it on a phone</a>
+    <a class="ft-row" href="#family">Shared with your family</a>
+  </div>
+</div>
+
+<main id="top">
+
+  <section class="ft-hero" aria-labelledby="hero-h">
+    <div class="ft-media"><img src="/img/hero-chili.webp" srcset="/img/hero-chili-660.webp 660w, /img/hero-chili.webp 1320w" sizes="100vw" width="1320" height="540" alt="A pot of turkey, kidney bean and sweet corn chili" fetchpriority="high" decoding="async"></div>
+    <div class="ft-container" id="content">
+      <div class="ft-hero-copy">
+        <p class="t-eyebrow">Recipe box · Meal plan · Pantry · Grocery list</p>
+        <h1 class="t-h1" id="hero-h">What’s for dinner this week?</h1>
+        <p class="lede">Coquina keeps your family’s recipes, the week’s meal plan, the pantry and the grocery list in one place, on your phone and on the web.</p>
+        <div class="cq-cta-row"><a class="btn btn--primary" href="https://coquina.cooking/#/">Open Coquina on the web</a><a class="btn btn--outline-light" href="#features">See what it does</a></div>
+        <p class="cq-soon">Coming soon to iPhone and Android.</p>
+      </div>
+    </div>
+  </section>
+  <span class="ft-band ft-band--accent" aria-hidden="true"></span>
+
+  <!-- METHOD: three numbered steps -->
+  <section class="bg-paper sec-xl ft-animate" id="steps" aria-labelledby="steps-h">
+    <div class="ft-container">
+      <div class="ft-head reveal"><div><span class="cq-index">01 · How it works</span><h2 class="t-h2" id="steps-h">From recipe to table</h2></div><a class="ft-more" href="#features">Everything it does <span class="ft-arrow ft-arrow--sm"><svg aria-hidden="true"><use href="#i-ne"/></svg></span></a></div>
+      <div class="ft-steps">
+        <article class="ft-step reveal d-1"><div class="ft-media cq-peek"><img src="/img/screen-recipe.webp" width="600" height="1304" alt="A recipe in Coquina on a phone: weeknight chili with its rating, prep and cook times" loading="lazy" decoding="async"></div><span class="t-step">Save</span><h3 class="t-h5">A recipe box that holds everything</h3><p>Save a recipe from almost any recipe website by sharing its link, type in your own, or bring your collection over from another app.</p></article>
+        <article class="ft-step reveal d-2"><div class="ft-media cq-peek"><img src="/img/screen-plan.webp" width="600" height="1304" alt="The Coquina meal plan on a phone, with a dinner planned for each day of the week" loading="lazy" decoding="async"></div><span class="t-step">Plan</span><h3 class="t-h5">A meal plan for the week ahead</h3><p>Put recipes on the days of the week, drag a meal to another day when plans change, and add a note or leftovers to any day.</p></article>
+        <article class="ft-step reveal d-3"><div class="ft-media cq-peek"><img src="/img/screen-list.webp" width="600" height="1304" alt="The Coquina grocery list on a phone, grouped by aisle with items to tick off" loading="lazy" decoding="async"></div><span class="t-step">Shop</span><h3 class="t-h5">A grocery list for every store</h3><p>When the week is set, send all of its ingredients to the grocery list in one step. The same item from two recipes is combined.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURES ACCORDION on paper -->
+  <section class="bg-paper sec-l ft-animate" id="features" aria-labelledby="features-h">
+    <div class="ft-container ft-split cq-top">
+      <div class="reveal"><span class="cq-index">02 · Features</span><h2 class="t-h2" id="features-h">What Coquina does</h2><p class="cq-lede">Everything between “what should we eat?” and a clean kitchen: recipes, the week’s plan, the pantry and the shopping, shared with the people you cook for.</p></div>
+      <div class="ft-accordion reveal d-1">
+        <div class="ft-acc is-open"><button class="ft-acc-btn" type="button">A recipe box that holds everything <span class="ft-acc-ico" aria-hidden="true"></span></button><div class="ft-acc-body"><div>
+          <p>Save a recipe from almost any recipe website by sharing its link, type in your own, or bring your collection over from apps like Paprika, Recipe Keeper and Plan to Eat. On the phone, snap a page of a cookbook and Coquina reads it into a recipe.</p>
+          <p>Search by title, tag or ingredient, mark favorites, rate what you make, keep notes, and scale servings up or down. A filter shows only the recipes you have everything for.</p>
+        </div></div></div>
+        <div class="ft-acc"><button class="ft-acc-btn" type="button">A meal plan for the week ahead <span class="ft-acc-ico" aria-hidden="true"></span></button><div class="ft-acc-body"><div>
+          <p>Put recipes on the days of the week or a month at a time, drag a meal to another day when plans change, and add a note or leftovers to any day.</p>
+          <p>When the week is set, send all of its ingredients to the grocery list in one step.</p>
+        </div></div></div>
+        <div class="ft-acc"><button class="ft-acc-btn" type="button">A pantry that knows what you have <span class="ft-acc-ico" aria-hidden="true"></span></button><div class="ft-acc-body"><div>
+          <p>Keep what is in your cupboards on shelves you choose, with a brand and size for each item. When you cook a recipe and tap “I made this”, Coquina takes what you used out of the pantry.</p>
+          <p>The pantry points out what is probably running low, and adds it to your grocery list when you say so.</p>
+        </div></div></div>
+        <div class="ft-acc"><button class="ft-acc-btn" type="button">A grocery list for every store <span class="ft-acc-ico" aria-hidden="true"></span></button><div class="ft-acc-body"><div>
+          <p>Write items the way you would on paper (“2 lemons”, “1/2 lb ham”) and Coquina understands the amount. The same item from two recipes is combined. Keep a list for each store you shop at, tick things off as you go, and scan a barcode on the phone to add it.</p>
+          <p>Connect a Kroger account to send your list to your Kroger cart for pickup or delivery.</p>
+        </div></div></div>
+        <div class="ft-acc"><button class="ft-acc-btn" type="button">Shared with your family <span class="ft-acc-ico" aria-hidden="true"></span></button><div class="ft-acc-body"><div>
+          <p>A family shares one recipe box, one meal plan, one pantry and one grocery list, so whoever is at the store sees what was added at home a minute ago. Anyone can mark the recipes that sound good to them for the weeks ahead.</p>
+          <p>Friend groups share recipes with people outside your home, and a Cooking Class lets a teacher share recipes with a class. Starting a family or a friend group comes with any Advanced features pack.</p>
+        </div></div></div>
+        <div class="ft-acc"><button class="ft-acc-btn" type="button">Cook step by step <span class="ft-acc-ico" aria-hidden="true"></span></button><div class="ft-acc-body"><div>
+          <p>On the phone, cook mode shows one step at a time in large type, with timers, and can read the steps aloud. Hands-free mode listens for “next step” while your hands are covered in flour.</p>
+          <p>On the website, print a cookbook of your recipes or of the meals you planned, with a cover you design.</p>
+        </div></div></div>
+        <div class="ft-acc"><button class="ft-acc-btn" type="button">Tidy-up tools when you want them <span class="ft-acc-ico" aria-hidden="true"></span></button><div class="ft-acc-body"><div>
+          <p>Advanced features use AI to clean up messy recipes, fill in missing details, simplify long steps, standardize measurements, adapt a copy of a recipe to a preference such as “no dairy”, and read a handwritten recipe card. You review the changes before they are saved, and you can undo them.</p>
+          <p>Advanced features use actions, which come in packs bought in the app. Finding duplicate recipes and tidying your pantry are free.</p>
+          <a class="cq-link" href="#packs">How packs work</a>
+        </div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- STORE SCREENSHOTS: the template's feature carousel, portrait, on ink -->
+  <section class="bg-ink sec-xl cq-shots" id="screens" data-feature aria-labelledby="screens-h">
+    <div class="ft-container"><div class="ft-head"><div><span class="cq-index">03 · On your phone</span><h2 class="t-h2" id="screens-h">See it on a phone</h2><p class="cq-note">Screens from the Coquina app with sample recipes.</p></div><div class="ft-controls"><button type="button" data-feature-prev aria-label="Previous screen"><svg aria-hidden="true"><use href="#i-back"/></svg></button><button type="button" data-feature-next aria-label="Next screen"><svg aria-hidden="true"><use href="#i-chev"/></svg></button></div></div></div>
+    <div class="ft-feature-viewport"><div class="ft-feature-track">
+      <div class="ft-feature-slide"><div class="ft-media"><img src="/img/shot-recipe.webp" width="540" height="960" alt="Every family recipe in one box: a weeknight chili recipe in the Coquina app" loading="lazy" decoding="async"></div></div>
+      <div class="ft-feature-slide"><div class="ft-media"><img src="/img/shot-plan.webp" width="540" height="960" alt="Plan the week in minutes: the Coquina meal plan with a dinner each day" loading="lazy" decoding="async"></div></div>
+      <div class="ft-feature-slide"><div class="ft-media"><img src="/img/shot-list.webp" width="540" height="960" alt="One grocery list, sorted by aisle: the Coquina list with produce items to tick off" loading="lazy" decoding="async"></div></div>
+      <div class="ft-feature-slide"><div class="ft-media"><img src="/img/shot-family.webp" width="540" height="960" alt="Share recipes, plan and list with your family. Starting a family comes with any pack." loading="lazy" decoding="async"></div></div>
+      <div class="ft-feature-slide"><div class="ft-media"><img src="/img/shot-cook.webp" width="540" height="960" alt="Cook step by step, with timers: step 3 of the chili in cook mode with a running timer" loading="lazy" decoding="async"></div></div>
+      <div class="ft-feature-slide"><div class="ft-media"><img src="/img/shot-pantry.webp" width="540" height="960" alt="Know what's in your pantry: the spices shelf with how full each one is" loading="lazy" decoding="async"></div></div>
+    </div></div>
+  </section>
+
+  <!-- THE WEEK: the template's card slider on ink -->
+  <section class="bg-ink sec-xl" aria-labelledby="week-h">
+    <div class="ft-container">
+      <div class="ft-head"><div><span class="cq-index">04 · This week</span><h2 class="t-h2" id="week-h">This week’s dinners</h2><p class="cq-lede">Seven family dinners from our kitchen, planned the way Coquina plans them. Open any night for the full recipe.</p></div><div class="ft-controls"><button type="button" data-slider-prev="week" aria-label="Previous dinner"><svg aria-hidden="true"><use href="#i-back"/></svg></button><button type="button" data-slider-next="week" aria-label="Next dinner"><svg aria-hidden="true"><use href="#i-chev"/></svg></button></div></div>
+      <div class="ft-slider" id="week">
+        <a class="ft-slide-card" href="https://coquina.cooking/recipes/sheet-pan-chicken-thighs"><div><p class="cq-day"><span class="ft-tag">Monday</span><span class="cq-time">55 min</span></p><h3>Sheet-pan chicken thighs with potatoes and green beans</h3><p>One pan, one hot oven, and dinner for four.</p></div><span class="ft-arrow"><svg aria-hidden="true"><use href="#i-ne"/></svg></span></a>
+        <a class="ft-slide-card" href="https://coquina.cooking/recipes/black-bean-sweet-potato-tacos"><div><p class="cq-day"><span class="ft-tag">Tuesday</span><span class="cq-time">45 min</span></p><h3>Black bean and sweet potato tacos</h3><p>Roasted, spiced sweet potatoes and quick creamy black beans, with a build-your-own toppings board.</p></div><span class="ft-arrow"><svg aria-hidden="true"><use href="#i-ne"/></svg></span></a>
+        <a class="ft-slide-card" href="https://coquina.cooking/recipes/lemony-pea-pasta"><div><p class="cq-day"><span class="ft-tag">Wednesday</span><span class="cq-time">20 min</span></p><h3>Lemony pasta with peas and Parmesan</h3><p>A twenty-minute pantry pasta with a glossy lemon sauce.</p></div><span class="ft-arrow"><svg aria-hidden="true"><use href="#i-ne"/></svg></span></a>
+        <a class="ft-slide-card" href="https://coquina.cooking/recipes/turkey-bean-chili"><div><p class="cq-day"><span class="ft-tag">Thursday</span><span class="cq-time">55 min</span></p><h3>Weeknight turkey and bean chili</h3><p>Simmers in half an hour, freezes beautifully and makes the next day’s lunch.</p></div><span class="ft-arrow"><svg aria-hidden="true"><use href="#i-ne"/></svg></span></a>
+        <a class="ft-slide-card" href="https://coquina.cooking/recipes/friday-pizza-night"><div><p class="cq-day"><span class="ft-tag">Friday</span><span class="cq-time">2 hr 20 min</span></p><h3>Friday pizza night, from the dough up</h3><p>A simple, reliable dough for two 12-inch pizzas, with a make-ahead option for busy weeks.</p></div><span class="ft-arrow"><svg aria-hidden="true"><use href="#i-ne"/></svg></span></a>
+        <a class="ft-slide-card" href="https://coquina.cooking/recipes/saturday-pancakes"><div><p class="cq-day"><span class="ft-tag">Saturday</span><span class="cq-time">35 min</span></p><h3>Saturday pancakes (or breakfast for dinner)</h3><p>Fluffy, tender pancakes made with soured milk, so you never need to buy buttermilk.</p></div><span class="ft-arrow"><svg aria-hidden="true"><use href="#i-ne"/></svg></span></a>
+        <a class="ft-slide-card" href="https://coquina.cooking/recipes/sunday-pot-roast"><div><p class="cq-day"><span class="ft-tag">Sunday</span><span class="cq-time">3 hr 40 min</span></p><h3>Sunday pot roast with carrots and potatoes</h3><p>Beef chuck browned and braised until it falls apart, with the vegetables in the same pot.</p></div><span class="ft-arrow"><svg aria-hidden="true"><use href="#i-ne"/></svg></span></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- MARQUEE on sand -->
+  <span class="ft-band ft-band--sand" aria-hidden="true"></span>
+  <section class="bg-sand sec-m" aria-labelledby="from-h">
+    <div class="ft-container"><p class="t-h6 cq-center" id="from-h">Bring your recipes from</p></div>
+    <div class="ft-marquee"><div class="ft-marquee-track"><span>Recipe websites</span><span>Paprika</span><span>Recipe Keeper</span><span>Plan to Eat</span><span>Your own typing</span><span>Cookbook pages, with a pack</span><span>Handwritten cards, with a pack</span></div></div>
+  </section>
+
+  <!-- PACKS: the template's stat bars, one per pack -->
+  <section class="bg-wash sec-xl ft-animate" id="packs" aria-labelledby="packs-h">
+    <div class="ft-container">
+      <div class="ft-head reveal"><div><span class="cq-index">05 · Packs</span><h2 class="t-h2" id="packs-h">Advanced features packs</h2><p class="cq-lede">The recipe box, meal plan, pantry and grocery list need no pack. Advanced features use actions, which come in packs bought in the Coquina app.</p></div></div>
+      <div class="ft-stats">
+        <div class="ft-stat v-75 reveal d-1"><div class="ft-stat-top"><span class="ft-stat-value">75 actions</span><span class="cq-pack-name">Small pack · $4.99</span></div><div class="ft-stat-bar"><i></i></div></div>
+        <div class="ft-stat v-175 reveal d-2"><div class="ft-stat-top"><span class="ft-stat-value">175 actions</span><span class="cq-pack-name">Medium pack · $9.99</span></div><div class="ft-stat-bar"><i></i></div></div>
+        <div class="ft-stat v-400 reveal d-3"><div class="ft-stat-top"><span class="ft-stat-value">400 actions</span><span class="cq-pack-name">Large pack · $19.99</span><span class="cq-best">Best value</span></div><div class="ft-stat-bar"><i></i></div></div>
+      </div>
+      <ul class="cq-facts reveal d-2">
+        <li><b>10 free actions to try</b>Each person gets 10 free starter actions, one time, after signing in, for the advanced features we include.</li>
+        <li><b>Actions never expire</b>They belong to your Coquina account, not to one phone. If something fails, no action is taken.</li>
+        <li><b>Sync needs a pack</b>Keeping your recipes, plans, pantry and list in step between your phone and the web needs a pack. Without one, each phone or browser keeps its own.</li>
+        <li><b>Bought in the app</b>Prices shown are US prices. The App Store or Google Play sets the price where you live and charges you.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- WHERE TO USE IT: tabs + counters on the page accent -->
+  <section class="bg-page-accent sec-xl" aria-labelledby="where-h">
+    <div class="ft-container">
+      <div class="ft-head"><div><span class="cq-index">06 · Where</span><h2 class="t-h2" id="where-h">Where to use it</h2></div>
+        <div class="ft-tabs" role="tablist" aria-label="Where to use Coquina"><button role="tab" aria-selected="true" aria-controls="tab-web" id="t-web" type="button">Web</button><button role="tab" aria-selected="false" aria-controls="tab-iphone" id="t-iphone" type="button" tabindex="-1">iPhone</button><button role="tab" aria-selected="false" aria-controls="tab-android" id="t-android" type="button" tabindex="-1">Android</button></div>
+      </div>
+      <div class="ft-tabpanel" id="tab-web" role="tabpanel" aria-labelledby="t-web"><p class="cq-tabtext">Coquina works in any modern web browser at <a href="https://coquina.cooking/#/">coquina.cooking</a>: sign in with Google or Apple to start.</p></div>
+      <div class="ft-tabpanel" id="tab-iphone" role="tabpanel" aria-labelledby="t-iphone" hidden><p class="cq-tabtext">The iPhone app is in testing and coming soon to the App Store. You sign in with the same account as on the web.</p></div>
+      <div class="ft-tabpanel" id="tab-android" role="tabpanel" aria-labelledby="t-android" hidden><p class="cq-tabtext">The Android app is in testing and coming soon to Google Play. You sign in with the same account as on the web.</p></div>
+      <div class="ft-counters"><div class="ft-counter"><b>4</b><span>Recipes, plan, pantry and list in one place</span></div><div class="ft-counter"><b>10</b><span>Free starter actions, one time</span></div><div class="ft-counter"><b>0</b><span>Ads. We never sell your information.</span></div></div>
+    </div>
+  </section>
+
+  <!-- WHAT WE BELIEVE (the template's quote) -->
+  <section class="bg-paper sec-xl ft-animate" aria-label="What we believe">
+    <div class="ft-container">
+      <div class="ft-quote reveal"><blockquote class="t-quote">Your recipes are yours. Export them, print them as a cookbook, or delete your account and everything with it at any time.</blockquote><div><b>What we believe</b><small>No ads, and we never sell your information. <a href="https://coquina.cooking/privacy">Our privacy policy</a> explains what we keep and why.</small></div></div>
+    </div>
+  </section>
+
+  <!-- FAMILY (the template's careers split) -->
+  <section class="bg-paper sec-l ft-animate" id="family" aria-labelledby="family-h">
+    <div class="ft-container">
+      <div class="ft-careers reveal"><div class="ft-media cq-peek"><img src="/img/screen-family.webp" width="600" height="1304" alt="A family recipe box in Coquina: taco night added by Sam and berry pancakes added by Alex" loading="lazy" decoding="async"></div><div class="ft-careers-panel"><span class="cq-index">07 · Family and groups</span><h2 class="t-h3" id="family-h">One recipe box, one plan and one list for the whole family</h2><p>Whoever is at the store sees what was added at home a minute ago, and anyone can mark the recipes that sound good to them for the weeks ahead. Friend groups and Cooking Classes share recipes beyond your home.</p><p class="cq-small">Starting a family or a friend group comes with any pack.</p><a class="btn btn--on-dark" href="https://coquina.cooking/features#family">How sharing works</a></div></div>
+    </div>
+  </section>
+
+  <!-- KITCHEN NOTES (the template's news grid) -->
+  <section class="bg-paper sec-xl ft-animate" aria-labelledby="notes-h">
+    <div class="ft-container">
+      <div class="ft-head reveal"><div><span class="cq-index">08 · Kitchen notes</span><h2 class="t-h2" id="notes-h">Kitchen notes</h2><p class="cq-lede">Short, practical guides to planning and cooking at home.</p></div><a class="btn btn--outline-dark" href="https://coquina.cooking/kitchen-notes/">Every kitchen note</a></div>
+      <div class="ft-grid ft-grid--3">
+        <a class="ft-news reveal d-1" href="https://coquina.cooking/kitchen-notes/plan-a-week-of-dinners"><span class="ft-tag">Planning</span><h3>How to plan a week of dinners in twenty minutes</h3><p>A simple, repeatable way to plan seven dinners: check the calendar, give each night a job, reuse ingredients and shop once.</p><span class="btn btn--primary btn--sm">Read the note</span></a>
+        <a class="ft-news reveal d-2" href="https://coquina.cooking/kitchen-notes/build-a-pantry-list"><span class="ft-tag">Pantry</span><h3>Build a pantry list you will actually use</h3><p>What to keep on hand, how to organize it by shelf, and how a simple “running low” habit means you can always make dinner.</p><span class="btn btn--primary btn--sm">Read the note</span></a>
+        <a class="ft-news reveal d-3" href="https://coquina.cooking/kitchen-notes/meal-prep-basics"><span class="ft-tag">Meal prep</span><h3>Meal prep basics: cook parts, not whole meals</h3><p>Why preparing a few building blocks on Sunday beats a fridge full of identical containers, with storage times to keep it safe.</p><span class="btn btn--primary btn--sm">Read the note</span></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTACT on sand -->
+  <section class="bg-sand sec-xl ft-animate" id="contact" aria-labelledby="contact-h">
+    <div class="ft-container ft-split cq-top">
+      <div class="reveal"><span class="cq-index">09 · Contact</span><h2 class="t-h2" id="contact-h">Contact and support</h2><p class="cq-lede">Questions, problems and ideas are all welcome.</p></div>
+      <div class="cq-contact reveal d-1">
+        <h3>From the app</h3>
+        <p>The quickest way to reach us is the <strong>Feedback</strong> button: at the top right of the website once you are signed in, or in the phone app’s Settings. It tells us which screen you were on and which version you use, so we can help faster.</p>
+        <h3>By email</h3>
+        <p>Write to <a href="mailto:todd@bluegrass.digital">todd@bluegrass.digital</a> for questions, privacy requests, or to report something on Coquina. Please never send a password.</p>
+        <h3>Deleting your account</h3>
+        <p>You can delete your account in the app at any time (Settings, then Delete account), or ask by email without the app. See <a href="https://coquina.cooking/delete-account">how to delete your Coquina account</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- CTA band + footer read as one ink block -->
+  <section class="ft-cta-band" aria-labelledby="cta-h">
+    <div class="ft-container"><h2 class="t-quote" id="cta-h">What’s for dinner this week?</h2><a class="btn btn--on-dark" href="https://coquina.cooking/#/">Open Coquina on the web</a></div>
+  </section>
+</main>
+
+<footer class="ft-footer">
+  <div class="ft-container">
+    <div class="ft-footer-top"><a class="cq-mark" href="#top" aria-label="Coquina, top of the page"><img src="/img/icon-96.png" width="40" height="40" alt=""><b>Coquina</b></a><p class="cq-preview">Made by Bluegrass Digital Strategies in Bowling Green, Kentucky. This page is a design preview; the Coquina website is <a href="https://coquina.cooking/">coquina.cooking</a>.</p></div>
+    <div class="ft-footer-cols">
+      <div><p class="ft-footer-title">Coquina</p><a href="https://coquina.cooking/#/">Open Coquina</a><a href="https://coquina.cooking/features">Features</a><a href="#packs">Packs</a></div>
+      <div><p class="ft-footer-title">Cook</p><a href="https://coquina.cooking/recipes/">Recipes</a><a href="https://coquina.cooking/kitchen-notes/">Kitchen notes</a></div>
+      <div><p class="ft-footer-title">Company</p><a href="https://coquina.cooking/about">About</a><a href="https://coquina.cooking/contact">Contact and support</a><a href="https://coquina.cooking/disclosure">Affiliate disclosure</a></div>
+    </div>
+    <div class="ft-legal"><nav aria-label="Legal"><a href="https://coquina.cooking/privacy">Privacy policy</a><a href="https://coquina.cooking/terms">Terms of use</a><a href="https://coquina.cooking/delete-account">Delete your account</a></nav><small>&copy; 2026 Bluegrass Digital Strategies</small></div>
+  </div>
+</footer>
+</body>
+</html>
