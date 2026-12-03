@@ -193,11 +193,13 @@ service cloud.firestore {
     }
 
     // users/{uid}/grocery/{id} and families/{fid}/grocery/{id}: core groceryItemToJson plus sortOrder.
+    // Shopping mode (2026-12-03): addedBy = who first put the line on a shared list (core grocery/shoppingMode.ts):
+    // set only by that person, to their own uid, on a line that has none yet; cleared (null) by a delete.
     function groceryOk() {
       let d = request.resource.data;
       let w = writtenKeys();
       return keysOk(d, w, ['key', 'name', 'amount', 'unit', 'unitText', 'category', 'fromRecipes', 'checked', 'manual',
-          'pantryNote', 'sources', 'store', 'brand', 'note', 'sortOrder', 'id', 'isDeleted', '_ts', '_m'])
+          'pantryNote', 'sources', 'store', 'brand', 'note', 'sortOrder', 'addedBy', 'id', 'isDeleted', '_ts', '_m'])
         && syncMetaOk(d, w)
         && (!('key' in w) || d.get('key', null) == null || (d.key is string && d.key.size() <= 1000))
         && (!('name' in w) || d.get('name', null) == null || (d.name is string && d.name.size() <= 1000))
@@ -213,7 +215,9 @@ service cloud.firestore {
         && (!('store' in w) || d.get('store', null) == null || (d.store is string && d.store.size() <= 500))
         && (!('brand' in w) || d.get('brand', null) == null || (d.brand is string && d.brand.size() <= 500))
         && (!('note' in w) || d.get('note', null) == null || (d.note is string && d.note.size() <= 10000))
-        && (!('sortOrder' in w) || d.get('sortOrder', null) == null || d.sortOrder is number);
+        && (!('sortOrder' in w) || d.get('sortOrder', null) == null || d.sortOrder is number)
+        && (!('addedBy' in w) || d.get('addedBy', null) == null
+          || (d.addedBy == request.auth.uid && (resource == null || resource.data.get('addedBy', null) == null)));
     }
 
     // users/{uid}/plan/{id} and families/{fid}/plan/{id}: core planEntryToJson.
@@ -377,16 +381,20 @@ service cloud.firestore {
         && (!('at' in w) || d.at is timestamp);
     }
 
+    // shoppingUntil (Shopping mode, 2026-12-03): until when this phone is shopping (a timestamp, at most a few hours on;
+    // null = stopped). functions/familyNotify.js notifyShoppers pushes a member's adds to it at once.
     function deviceOk(d, w) {
-      return w.hasOnly(['token', 'platform', 'familyNotify', 'updatedAt'])
+      return w.hasOnly(['token', 'platform', 'familyNotify', 'shoppingUntil', 'updatedAt'])
         && (!('token' in w) || d.get('token', null) == null || (d.token is string && d.token.size() <= 4096))
         && (!('platform' in w) || d.get('platform', null) == null || (d.platform is string && d.platform.size() <= 40))
         && (!('familyNotify' in w) || d.get('familyNotify', null) == null || d.familyNotify is bool)
+        && (!('shoppingUntil' in w) || d.get('shoppingUntil', null) == null
+          || (d.shoppingUntil is timestamp && d.shoppingUntil < request.time + duration.value(3, 'h')))
         && (!('updatedAt' in w) || d.updatedAt is timestamp);
     }
 
     // This person's phones for family notifications: users/{uid}/devices/{id} {token, platform, familyNotify,
-    // updatedAt: serverTimestamp()} (familyNotify.ts). functions/familyNotify.js reads them to send.
+    // shoppingUntil?, updatedAt: serverTimestamp()} (familyNotify.ts). functions/familyNotify.js reads them to send.
     match /users/{uid}/devices/{id} {
       allow create, update: if isUser(uid) && id.size() <= 200
         && deviceOk(request.resource.data, writtenKeys());
