@@ -1,9 +1,12 @@
 // Shopping mode on the website (src/shopping_mode.js): the app's popup rules (coquina-app core grocery/shoppingMode.ts),
 // the same cases as the app's core test: who and what pops up, stacking, the person's own adds (this browser, or
 // another of their devices), Me vs the family's list, the auto-end.
-import test from 'node:test';
+// It is the core's own module now (bundled as build.mjs bundles it; test/core.js).
 import assert from 'node:assert/strict';
-import { AddPopup, AddWatch, firstName, itemsText, Shopping, SHOPPING_AWAY_MS, SHOPPING_MAX_MS, SHOPPING_SETTLE_MS, ShoppingWords } from '../src/shopping_mode.js';
+import { coreTest as test, load } from './core.js';
+
+const { AddPopup, AddWatch, firstName, itemsText, Shopping, SHOPPING_AWAY_MS, SHOPPING_MAX_MS, SHOPPING_SETTLE_MS, ShoppingWords } =
+  (await load('shopping_mode.js')) ?? {};
 
 const MIN = 60_000;
 const line = (id, name, f = {}) => ({ id, name, checked: false, store: null, addedBy: null, ...f });
