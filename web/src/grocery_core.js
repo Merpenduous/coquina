@@ -134,9 +134,20 @@ export function addRecipes(docs, jobs, ids) {
   let list = listOrder(docs).map(itemOf);
   let added = 0;
   let skipped = 0;
-  for (const { recipe, factor = 1, source } of jobs) {
+  // Bug hunt 2026-12-02 (the app's core plan/weekToList.ts WeekToList.toAdd): a planned meal whose recipe the app's Add
+  // to a day already put on the list ("Also add to grocery list", tagged recipe:<id>, still to buy) is not added again;
+  // that one add covers one meal of the recipe. [recipeId] on a job says which recipe its meal is.
+  const before = list;
+  const covered = new Set();
+  for (const { recipe, factor = 1, source, recipeId = null } of jobs) {
     const incoming = GroceryLists.fromRecipe(recipeOf(recipe), factor, source, ids);
     if (GroceryLists.hasSource(list, source)) { skipped++; continue; }
+    const tag = recipeId ? `recipe:${recipeId}` : null;
+    if (tag !== null && !covered.has(tag) && before.some((it) => !it.checked && it.sources.includes(tag))) {
+      covered.add(tag);
+      skipped++;
+      continue;
+    }
     list = GroceryLists.merge(list, incoming);
     added++;
   }

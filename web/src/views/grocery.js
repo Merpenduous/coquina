@@ -272,7 +272,10 @@ export function renderGrocery(main) {
   // line has what is left to buy and, on a store's list, its Sort. Send to Kroger cart, Shop on <site> and the rest follow
   // the store picked exactly as they followed the pills.
   const leftOn = (v) => items.filter((g) => onList(g, v) && !g.checked && !atHomeIds.has(g.id)).length;
-  const choices = storeChoiceList(stores, leftOn(''), leftOn);
+  // The All pill counts everything still to buy, in a store or not (bug hunt 2026-12-02; the app's GroceryUi.allCount);
+  // All's own list still shows the items in no store.
+  const allLeft = items.filter((g) => !g.checked && !atHomeIds.has(g.id)).length;
+  const choices = storeChoiceList(stores, allLeft, leftOn);
   const showList = (v) => { ui.list = v || ''; ui.sel.clear(); main.replaceChildren(); renderGrocery(main); };
   const entry = ui.list ? storeEntry(accountStores(), ui.list) : null;
   add(main,
@@ -687,7 +690,7 @@ export async function addPlanToGrocery(entries) {
   // The phone's "Add this week to the list" (PlanScreen addAll): each planned meal's recipe, scaled by its servings,
   // merged in once (source plan:<entry id>), with the app's keys, units and aisles (grocery_core.js addRecipes).
   const jobs = entries.filter((e) => e.recipeId).map((e) => ({ e, recipe: entryRecipe(e) })).filter((j) => j.recipe)
-    .map(({ e, recipe }) => ({ recipe, factor: planFactor(e, recipe), source: `plan:${e.id}` }));
+    .map(({ e, recipe }) => ({ recipe, factor: planFactor(e, recipe), source: `plan:${e.id}`, recipeId: e.recipeId }));
   if (!jobs.length) { toast('No recipes are planned on those days.'); return; }
   try {
     const res = addRecipes([...state.grocery.values()], jobs);
