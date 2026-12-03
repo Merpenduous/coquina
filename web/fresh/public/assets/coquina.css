@@ -1,0 +1,87 @@
+/* Coquina's pieces on top of fresh-tech.css: the wordmark, phone screens in the template's photo slots, the pack bars,
+   and a portrait version of the feature carousel for the store screenshots. Colours come from fresh-tech.css tokens. */
+@font-face { font-family: "Coquina Wordmark"; src: url(/fonts/anton-wordmark.woff) format("woff"); font-display: block; }
+
+.skip { position: absolute; left: 12px; top: -80px; z-index: 2000; background: var(--ft-cta); color: var(--ft-on-cta); padding: 12px 16px; border-radius: var(--ft-r-pill); font-weight: 600; text-decoration: none; }
+.skip:focus { top: 12px; }
+
+/* wordmark: the app icon and COQUINA in the app's display face */
+.cq-mark { align-items: center; gap: 10px; }
+.cq-mark img { width: 36px; height: 36px; border-radius: 9px; }
+.cq-mark b { font: 400 26px/1 "Coquina Wordmark", Impact, "Arial Narrow", sans-serif; letter-spacing: .02em; text-transform: uppercase; }
+.logo-color b { color: var(--ft-wordmark); }
+.logo-reversed b { color: #fff; }
+@media (min-width: 768px) { .cq-mark img { width: 40px; height: 40px; border-radius: 10px; } .cq-mark b { font-size: 30px; } }
+.ft-footer .cq-mark { display: flex; text-decoration: none; }
+.ft-footer .cq-mark b { color: var(--ft-on-block); }
+
+.ft-hero > .ft-media img { object-position: 50% 45%; }
+.ft-hero .t-eyebrow { text-transform: uppercase; letter-spacing: .04em; font-weight: 600; font-size: 13px; }
+.ft-hero .lede { font-size: 18px; line-height: 1.45; max-width: 560px; }
+@media (min-width: 768px) { .ft-hero .lede { font-size: 20px; } }
+.cq-cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.cq-soon { font-size: 14px; font-weight: 500; opacity: .85; }
+
+/* a phone screen rising out of a tile: fills the template's landscape photo slots without cropping the UI sideways */
+.ft-media.cq-peek { display: flex; justify-content: center; background: var(--ft-sand); }
+.ft-media.cq-peek img { width: 54%; height: auto; align-self: flex-start; margin-top: 8%; object-fit: initial; border-radius: 14px 14px 0 0; }
+.bg-ink .ft-media.cq-peek, .ft-mega-card .ft-media.cq-peek { background: #3A3431; }
+.ft-mega-card .ft-media.cq-peek img { width: 52%; margin-top: 10%; border-radius: 10px 10px 0 0; }
+.ft-careers > .ft-media.cq-peek { background: var(--ft-charcoal); align-items: flex-start; min-height: 0; height: 380px; }
+.ft-careers > .ft-media.cq-peek img { width: min(62%, 300px); margin-top: 40px; }
+@media (min-width: 992px) { .ft-careers > .ft-media.cq-peek { height: auto; min-height: 560px; max-height: 620px; } .ft-careers > .ft-media.cq-peek img { width: min(66%, 340px); margin-top: 56px; } }
+a:hover .ft-media.cq-peek img, .ft-zoom:hover .ft-media.cq-peek img { transform: translateY(-6px); }
+
+.cq-index { display: block; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ft-ink-soft); margin-bottom: 16px; }
+.bg-ink .cq-index, .bg-page-accent .cq-index, .ft-careers-panel .cq-index { color: inherit; opacity: .75; }
+.cq-lede { font-size: 18px; line-height: 1.45; opacity: .85; margin-top: 16px; max-width: 640px; }
+.ft-acc-body p + p { margin-top: 12px; }
+.ft-acc-body .cq-link { display: inline-block; margin-top: 14px; font-weight: 600; }
+
+/* the store screenshots: a portrait version of the feature carousel (the centre slide grows) */
+.cq-shots .ft-feature-slide { flex-basis: min(300px, 64vw); aspect-ratio: 9 / 16; }
+.cq-shots .ft-feature-slide > .ft-media { background: var(--ft-charcoal); }
+.cq-shots .ft-feature-slide.is-active { transform: scale(1.06); }
+@media (max-width: 991px) { .cq-shots .ft-feature-slide.is-active { transform: none; } }
+.cq-shots .ft-feature-viewport { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
+.cq-note { font-size: 14px; line-height: 1.45; opacity: .75; margin-top: 8px; }
+
+/* the week of dinners in the card slider */
+.cq-day { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; font-size: 14px; font-weight: 600; }
+.cq-day .ft-tag { border-color: var(--ft-accent); color: var(--ft-ink); }
+.cq-time { opacity: .7; font-weight: 500; }
+
+/* packs: the template's stat bars, one per pack size (width = actions / 400) */
+.v-75 { --v: 18.75%; } .v-175 { --v: 43.75%; } .v-400 { --v: 100%; }
+.cq-pack-name { font-size: 16px; font-weight: 600; }
+.cq-best { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: var(--ft-r-pill); background: var(--ft-cta); color: var(--ft-on-cta); font-size: 12px; font-weight: 600; letter-spacing: 0; }
+.cq-facts { display: grid; gap: 16px; margin-top: var(--s6); grid-template-columns: 1fr; }
+@media (min-width: 768px) { .cq-facts { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1200px) { .cq-facts { grid-template-columns: repeat(4, 1fr); } }
+.cq-facts li { background: var(--ft-sand); border-radius: var(--ft-r-card); padding: 24px; font-size: 16px; line-height: 1.45; }
+.cq-facts b { display: block; font-size: 18px; font-weight: 600; letter-spacing: -.03em; margin-bottom: 8px; }
+
+/* where to use it, on the page accent */
+.bg-page-accent .ft-tabs { border-color: rgba(255,255,255,.8); }
+.cq-tabtext { font-size: 18px; line-height: 1.5; max-width: 760px; }
+@media (min-width: 768px) { .cq-tabtext { font-size: 20px; } }
+
+.ft-quote .t-quote { max-width: 980px; }
+.ft-careers-panel p { font-size: 17px; line-height: 1.5; max-width: 560px; }
+.ft-careers-panel .cq-small { font-size: 15px; opacity: .9; }
+
+.cq-contact p { font-size: 17px; line-height: 1.55; }
+.cq-contact p + p { margin-top: 16px; }
+.cq-contact h3 { font-size: 20px; font-weight: 600; letter-spacing: -.03em; margin: 24px 0 8px; }
+.cq-contact h3:first-child { margin-top: 0; }
+.cq-contact a { color: inherit; font-weight: 600; }
+
+.cq-ext { display: inline-block; width: 12px; height: 12px; margin-left: 4px; vertical-align: 1px; opacity: .7; }
+.ft-footer-cols a .cq-ext { display: inline-block; }
+.cq-preview { font-size: 14px; opacity: .7; line-height: 1.5; max-width: 520px; }
+
+.cq-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.cq-top { align-items: start; }
+.cq-center { text-align: center; margin-bottom: 24px; }
+.cq-gap { margin-top: 32px; }
+@media (max-width: 399px) { .ft-tabs button { padding: 0 14px; } }
