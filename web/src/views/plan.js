@@ -1,7 +1,7 @@
 // Meal plan: a month calendar. Drag a meal to another day to move it, drag a recipe from the side list onto a day
 // to plan it, or use a day's + and a meal's menu (which also work by touch and keyboard).
 import { h, add, clear, toast, dialog, confirmDialog, letterTile } from '../dom.js';
-import { state, uid, recipeList, space, inFamilySpace, familySpaceId, familyShare } from '../store.js';
+import { state, uid, recipeList, space, inFamilySpace, familySpaceId, familyShare, hiddenFeatures } from '../store.js';
 import { pushFields, createDoc, deleteDoc, photoUrlOf, shareRecipe, watchFoodCourt, readLastCooked } from '../firebase.js';
 import {
   SLOTS, epochDayOf, dateOfEpochDay, todayEpochDay, weekdayOf, isoOfEpochDay, epochDayOfIso, newPlanFields, slotOf,
@@ -14,7 +14,9 @@ import { copiedFields } from '../family_box.js';
 import { recipeBody, metaLine } from './recipe.js';
 import { QUICK_ADD_SLOTS, quickAddRows, quickAddSlot, quickAddLabel, nameEntryBase } from '../quick_add.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
-import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
+import { withRecipeMenu, recipeMoreButton, showMenu } from './recipe_menu.js';
+import { onHold } from '../hold.js';
+import { holdChoices, holdTitle, movedText, removedText } from '../plan_hold.js';
 import {
   FILL_SLOTS, FILL_STEPS, draftWeek, mixLabel, swapPick, removePick, pickKey, whereFree,
 } from '../weekfill.js';
@@ -73,13 +75,15 @@ export async function planFields(base, recipe) {
   }
   return newPlanFields(base);
 }
-/** Moves a plan entry to another day (and slot): only epochDay / course change, as the phone's swap does. */
-export function moveEntry(e, toDay, toSlot) {
+/** Moves a plan entry to another day (and slot): only epochDay / course change, as the phone's swap does. [text]: what
+ *  the Undo line says (the hold menu's "Moved to Thursday lunch"; a drag says the day). */
+export function moveEntry(e, toDay, toSlot, text = null) {
   const fields = { epochDay: toDay };
   if (toSlot && toSlot !== e.course) fields.course = toSlot;
   if (toDay === e.epochDay && !fields.course) return Promise.resolve();
   return pushFields(space(), 'plan', e.id, fields).then(() => {
-    toast(`Moved to ${dayLabel(toDay)}`, {
+    toast(text || `Moved to ${dayLabel(toDay)}`, {
+      ms: 5000,
       action: 'Undo',
       onAction: () => pushFields(space(), 'plan', e.id, { epochDay: e.epochDay, ...(fields.course ? { course: e.course ?? null } : {}) }),
     });
@@ -136,6 +140,18 @@ function defaultSlot(r) {
 function slotSelect(value) {
   return h('select', { 'aria-label': 'Meal' }, SLOTS.map((s) =>
     h('option', { value: s.wire, selected: s.wire === value ? true : null }, s.label)));
+}
+
+/** A held recipe card (Todd, 2026-12-02: the app's long press on a Recipes tile): Add to day for the recipe
+ *  [load] gives (it may have to be read first, as a family box recipe), unless Experience hides the plan. [touchOnly]:
+ *  a card whose right-click already opens the recipe menu (Add to day is its first row). */
+export function planOnHold(el, load, { touchOnly = false } = {}) {
+  return onHold(el, async () => {
+    if (hiddenFeatures().has('plan')) return;
+    const r = await Promise.resolve(load()).catch(() => null);
+    if (r) planRecipeDialog(r);
+    else toast("Couldn't open that recipe. Check your connection.");
+  }, { touchOnly });
 }
 
 /** "Add to meal plan" from a recipe page. */
@@ -489,9 +505,7 @@ function coursePopover(e, anchor) {
       'aria-label': `Remove ${e.title} from the plan`, title: 'Remove',
       onclick: () => {
         closePop();
-        deleteDoc(space(), 'plan', e.id).then(() => toast('Removed from the plan', {
-          action: 'Undo', onAction: () => pushFields(space(), 'plan', e.id, { isDeleted: false }),
-        })).catch(() => toast("Couldn't remove it."));
+        removeEntry(e);
       },
     }, '×'));
   document.body.append(pop);
@@ -506,6 +520,49 @@ function coursePopover(e, anchor) {
     document.addEventListener('keydown', onKey, true);
   });
 }
+/** Takes a meal off the plan, with "Removed Tuesday dinner · Undo" (Undo brings back the same entry: the document
+ *  keeps its fields, only isDeleted goes back, so the family's plan gets it back too). */
+function removeEntry(e) {
+  const text = removedText(e.epochDay, slotOf(e, entryRecipe(e)));
+  return deleteDoc(space(), 'plan', e.id).then(() => toast(text, {
+    action: 'Undo', ms: 5000, onAction: () => pushFields(space(), 'plan', e.id, { isDeleted: false }).catch(() => toast("Couldn't put it back.")),
+  })).catch(() => toast("Couldn't remove it."));
+}
+
+/** The hold menu's Move to another day: Add to day's picker for this meal; only its day and meal change. */
+async function moveEntryDialog(e) {
+  const current = slotOf(e, entryRecipe(e));
+  const res = await dialog('Move to another day', (close) => {
+    const date = h('input', { type: 'date', value: isoOfEpochDay(e.epochDay), required: true });
+    const slot = slotSelect(current);
+    return h('form.form', {
+      onsubmit: (ev) => { ev.preventDefault(); close({ day: epochDayOfIso(date.value), slot: slot.value }); },
+    }, h('p.muted', e.title || 'Untitled'), h('label', 'Day', date), h('label', 'Meal', slot),
+    h('div.row.end', h('button.btn', { type: 'submit' }, 'Move')));
+  });
+  if (!res || res.day == null || (res.day === e.epochDay && res.slot === current)) return;
+  moveEntry({ ...e, course: current }, res.day, res.slot, movedText(res.day, res.slot));
+}
+
+/**
+ * The hold menu (Todd, 2026-12-02, the app's long press on a planned meal): a long press on a touch screen, a
+ * right-click, the menu key or Shift+F10 on a meal. Open recipe (not for a meal planned by name only), Move to another
+ * day, Remove (with Undo). A click still opens the meal buttons, as before.
+ */
+function entryMenu(e, { x, y }, from) {
+  closePop();
+  const href = entryRecipeHref(e);
+  const run = {
+    open: () => { if (href) location.hash = href.replace(/^#/, ''); },
+    move: () => moveEntryDialog(e),
+    remove: () => removeEntry(e),
+  };
+  const icons = { open: '📖', move: '📅', remove: '✕' };
+  const rows = holdChoices({ recipeId: href ? e.recipeId : null }).map(([a, label]) => [label, icons[a], run[a]]);
+  const title = holdTitle(e.epochDay, slotOf(e, entryRecipe(e)), e.title || 'Untitled');
+  showMenu(rows, title, x, y, from, from, title);
+}
+
 /**
  * Ctrl-click (Cmd on a Mac) selection (Todd, 2026-11-30): Ctrl-click a day to select all its meals, more days to add
  * them; Ctrl-click a meal to select just it, or to take it out when its day is selected. Then "Add to grocery list".
@@ -549,7 +606,7 @@ document.addEventListener('keydown', (ev) => {
 function chip(e) {
   const r = entryRecipe(e);
   const s = SLOT_BY[slotOf(e, r)];
-  return h('button.meal', {
+  const el = h('button.meal', {
     class: `slot-${s.wire.toLowerCase()} kind-${(e.kind || 'RECIPE').toLowerCase()}${isSelected(e) ? ' selected' : ''}`,
     'aria-pressed': isSelected(e) ? 'true' : null,
     draggable: 'true', title: `${s.label}: ${e.title}`,
@@ -569,7 +626,10 @@ function chip(e) {
       }
       coursePopover(e, ev.currentTarget);
     },
+    'aria-haspopup': 'menu',
+    'aria-description': 'Menu key or Shift+F10 for Open recipe, Move to another day and Remove',
   }, h('span.slot', s.short), h('span.meal-title', e.title || 'Untitled'));
+  return onHold(el, (at) => entryMenu(e, at, el));
 }
 
 function dropTarget(cell, day) {

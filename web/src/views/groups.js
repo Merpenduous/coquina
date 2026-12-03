@@ -5,7 +5,7 @@
 // the existing rules; joining one uses the joinGroup callable). Meal Train arrives with app 1.0.33.
 import { h, add, toast, dialog, confirmDialog } from '../dom.js';
 import { pickPlace } from '../places.js';
-import { state, uid, friendGroupList, recipeList } from '../store.js';
+import { state, uid, friendGroupList, recipeList, inFamilyShare } from '../store.js';
 import { canAddToClass, classTile, notYetShared, TEACHER_ONLY } from '../class_share.js';
 import { myClassVotes, removeClassMember, shareToClass } from '../group_writes.js';
 import {
@@ -15,6 +15,7 @@ import {
 import { normalizeInviteCode, formatCodeInput, looksLikeEmail, emailInviteSent, invitablePeople, familySyncsNow, syncUntilMs } from '../model.js';
 import { offerMerge } from './family.js';
 import { photoInto } from './box.js';
+import { planOnHold } from './plan.js';
 import { boxPills } from './box_pills.js';
 import { renderGroupRecipe } from './group_recipe.js';
 import { groupTrainsSection, createTrainDialog, renderTrain } from './mealtrain.js';
@@ -349,7 +350,11 @@ export function renderGroupRecipes(main, gid) {
     empty: canAddToClass(g, uid()) ? 'Nothing shared yet. Use + to add a recipe here, or share one from the app.' : `Nothing here yet. ${TEACHER_ONLY}`,
     card: (t) => {
       const r = t._doc;
-      return h('div.card-wrap',
+      // Todd (2026-12-02): a long press (or right-click, the menu key, Shift+F10) is Add to day, as the app's long press
+      // on a tile; offered where its page offers Add to meal plan (your own shared recipe, or while in a family).
+      const mayPlan = (r.ownerUid === uid() && state.recipes.has(r.id)) || inFamilyShare();
+      const wrap = (el) => (mayPlan ? planOnHold(el, () => ({ ...r, id: r.id })) : el);
+      return wrap(h('div.card-wrap',
         h('a.card', { href: `#/groups/${encodeURIComponent(gid)}/recipe/${encodeURIComponent(r.id)}` },
           photoInto(h('div.card-photo'), r),
           h('div.card-text',
@@ -358,7 +363,7 @@ export function renderGroupRecipes(main, gid) {
             h('div.card-meta', t.favorite ? h('span.fav', { title: 'Favorite' }, '♥') : null,
               t.rating ? h('span.stars', { title: 'Your vote' }, '★'.repeat(t.rating)) : null,
               h('span', r.ownerUid === uid() ? 'yours' : (r.ownerName || '')),
-              h('button.btn.ghost.small', { type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); copyShared(gid, r); } }, 'Copy to…')))));
+              h('button.btn.ghost.small', { type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); copyShared(gid, r); } }, 'Copy to…'))))));
     },
     // Groups make cookbooks too (Todd, 2026-12-01): any member, from the whole box or one tag.
     tools: [all.length ? h('a.btn.ghost.small', { href: `#/cookbook?box=${encodeURIComponent(`group:${gid}`)}` }, 'Make a cookbook') : null],

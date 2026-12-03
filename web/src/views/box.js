@@ -4,6 +4,7 @@ import { state, recipeList, uid, friendGroupList, hiddenFeatures } from '../stor
 import { photoSourcesOf, pushFields, deleteDoc } from '../firebase.js';
 import { minutesText, totalMinutes, averageMakeMinutes } from '../model.js';
 import { withRecipeMenu, recipeMoreButton } from './recipe_menu.js';
+import { planOnHold } from './plan.js';
 import { makeSelection, selectable, inChunks, MOD_KEY } from '../multiselect.js';
 import { sendToBox } from './family_box.js';
 import { sendTargets, moveQuestion, sendSummary, photoOnlyHere } from '../box_send.js';
@@ -112,7 +113,9 @@ export function recipeCard(r, { draggable = false, compact = false } = {}) {
       // Todd (2026-11-30): the average time to make it, when the app has timed a cook ("Your Avg" in the app).
       avg ? h('span.avg', { title: `Your average time to make it: ${minutesText(avg)} (${r.makeTimedCount === 1 ? 'once' : `${r.makeTimedCount} times`})` },
         `Avg ${minutesText(avg)}`) : null)));
-  // Right-click (or the menu key) on the card, or its ⋯, for Add to day, Sounds good and favorites.
+  // Right-click (or the menu key) on the card, or its ⋯, for Add to day, Sounds good and favorites. A long press on a
+  // touch screen goes straight to Add to day, as the app's long press on a Recipes tile (Todd, 2026-12-02).
+  planOnHold(a, () => state.recipes.get(r.id) || r, { touchOnly: true });
   return withRecipeMenu(h('div.card-wrap', a, recipeMoreButton(r, 'card-more')), r);
 }
 
