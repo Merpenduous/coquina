@@ -11,6 +11,7 @@ import { h, add, clear, dialog, confirmDialog, toast } from '../dom.js';
 import { state, recipeList, uid } from '../store.js';
 import { db, localModeUid, pushFields } from '../firebase.js';
 import { inChunks } from '../multiselect.js';
+import { boxMemberCounts, familyBoxCount } from './family_box.js';
 
 const ui = { view: 'dashboard', kind: 'added', year: null, path: '', smart: null, dish: null, picked: null };
 let cooks = null; // [{recipeId, cookedAt}] once read; per signed-in person
@@ -18,6 +19,12 @@ let cooksOf = null;
 let loadingCooks = false;
 
 const n = (x) => x.toLocaleString('en-US');
+// "1 recipe", "953 recipes" (bug hunt p4: "(1 recipes)"); the app's core countNoun, here until coquina-core.ref has it.
+const countNoun = (x, one, many = `${one}s`) => `${n(x)} ${x === 1 ? one : many}`;
+/** The app's core CollectionScope (bug hunt p4): the numbers are My box's, and the family box's count is named beside. */
+const scopeLine = (mine, shared) => (shared.length === 0 ? null
+  : [`My box: ${countNoun(mine, 'recipe')}`, ...shared.map((b) => `${b.name}: ${countNoun(b.count, 'recipe')}`)].join(' · '));
+const SCOPE_NOTE = 'Everything here is from My box.';
 const pct = (share) => `${Math.round(share * 100)}%`;
 
 function recipes() {
@@ -57,12 +64,16 @@ export function renderCollection(main) {
   const draw = () => {
     const list = recipes();
     const log = cooksOf === (state.user?.uid ?? null) && cooks !== null ? cooks : [];
+    // The family box's count beside My box's (null until its titles have loaded, then the page draws again).
+    const familyCounts = state.familyId ? boxMemberCounts(null) : null;
+    const scope = state.loaded.recipes && familyCounts ? scopeLine(list.length, [{ name: 'Family box', count: familyBoxCount(null) }]) : null;
     clear(body,
       h('div.chips',
         h('button.chip', { class: ui.view === 'dashboard' ? 'on' : null, onclick: () => { ui.view = 'dashboard'; draw(); } }, 'Dashboard'),
         h('button.chip', { class: ui.view === 'time' ? 'on' : null, onclick: () => { ui.view = 'time'; draw(); } }, 'Time machine'),
         h('button.chip', { class: ui.view === 'folders' ? 'on' : null, onclick: () => { ui.view = 'folders'; draw(); } }, 'Collections'),
         h('button.chip', { class: ui.view === 'compare' ? 'on' : null, onclick: () => { ui.view = 'compare'; draw(); } }, 'Compare')),
+      scope ? h('div.collection-scope', h('strong', scope), h('p.muted.small', SCOPE_NOTE)) : null,
       !state.loaded.recipes ? h('div.empty', 'Loading your recipes…')
         : list.length === 0 ? h('div.empty', 'Nothing to count yet. Recipes you add show up here.')
           : ui.view === 'dashboard' ? dashboard(list, log) : ui.view === 'folders' ? folders(list, draw)
@@ -82,13 +93,13 @@ function dashboard(list, log) {
     s.addedThisYear > 0 ? `${n(s.addedThisYear)} added this year.` : null,
     s.sameTitleGroups > 0 ? `${n(s.sameTitleGroups)} ${s.sameTitleGroups === 1 ? 'title appears' : 'titles appear'} more than once.` : null,
     s.noSource > 0 ? `${n(s.noSource)} ${s.noSource === 1 ? 'recipe has' : 'recipes have'} no source.` : null,
-    s.topIngredient ? `Your most collected ingredient is ${s.topIngredient.name} (${n(s.topIngredient.count)} recipes).` : null,
+    s.topIngredient ? `Your most collected ingredient is ${s.topIngredient.name} (${countNoun(s.topIngredient.count, 'recipe')}).` : null,
   ].filter(Boolean);
   return h('div.stack',
     h('div.stat-grid', cards.map(([v, l]) => h('div.stat', h('strong', v), h('span.muted', l)))),
     h('h2', 'Cuisines'),
     h('div.bars', CollectionStatsOf.bars(s).map((b) =>
-      h('div.bar-row', { 'aria-label': `${b.name}: ${n(b.count)} recipes, ${pct(b.share)}` },
+      h('div.bar-row', { 'aria-label': `${b.name}: ${countNoun(b.count, 'recipe')}, ${pct(b.share)}` },
         h('div.bar-label', h('span', b.name), h('span.muted', `${n(b.count)} · ${pct(b.share)}`)),
         h('div.bar-track', h('div.bar-fill', { class: b.name === 'Not sorted yet' ? 'unsorted' : null, style: { width: `${Math.max(1, Math.round(b.share * 100))}%` } }))))),
     s.noCuisine > 0 ? h('p.muted.small', 'Cuisines come from your tags. Organize in the app (an advanced feature) can fill in the rest.') : null,

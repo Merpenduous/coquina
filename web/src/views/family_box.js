@@ -539,10 +539,13 @@ function renderOne(main, id) {
     call('familyBoxRecipe', { familyId: cur.fid, id, photo: false })
       // Its Tidy up flags too (2026-12-02), so a copy carries them.
       .then((d) => opened.set(id, { fields: d?.recipe || null, tidy: d?.tidy || null, addedBy: d?.addedBy || null, addedByName: d?.addedByName || 'a member' }),
-        (e) => opened.set(id, { error: errText(e) }))
+        // Bug hunt p4 (2026-12-03, the app's FamilyBoxRecipeScreen): only the server saying it is gone (not found, or
+        // not yours to read) makes it "not available"; out of reach, the tile stays with why and Try again.
+        (e) => opened.set(id, recipeGone(e) ? { error: errText(e) } : { unreached: navigator.onLine === false ? 'offline' : 'failed' }))
       .finally(changed);
   }
   if (!got || got.loading) { add(main, head, openingPage(id)); return; }
+  if (got.unreached) { add(main, head, openingPage(id, got.unreached)); retryWhenOnline(id, got.unreached); return; }
   if (got.error || !got.fields) { add(main, head, h('div.empty', got.error || 'This recipe is not available.')); return; }
   const base = got.fields;
   const key = familyMarkKey(cur.fid, id);
@@ -582,18 +585,51 @@ function renderOne(main, id) {
  * while the recipe comes from the server, the page already shows what the box's titles know, its photo (asked for now,
  * not after the recipe), title, time, servings and who added it, instead of a bare "Loading…". Nothing more is read.
  */
-function openingPage(id) {
+function openingPage(id, unreached = null) {
   const item = familyBoxItems(watching.parts, cur.doc).find((x) => x.key === id);
-  if (!item) return h('div.empty', 'Loading…');
+  const why = unreached ? UNREACHED_WORDS[unreached] : null;
+  const failed = why ? h('div.load-failed', { role: 'status' },
+    h('strong', why.title), h('p.muted', why.body),
+    h('button.btn.ghost', { type: 'button', onclick: () => tryAgain(id) }, 'Try again')) : null;
+  if (!item) return failed || h('div.empty', 'Loading…');
   const r = tileRecipe(item);
-  return h('article.recipe', { 'aria-busy': 'true' },
+  return h('article.recipe', { 'aria-busy': why ? null : 'true' },
     h('header.recipe-head',
       item.entry.ph ? familyPhotoInto(h('div.hero-photo'), id, r.title, { lazy: false, size: 'medium' }) : h('div.hero-photo', letterTile(r.title)),
       h('div.recipe-title',
         h('h1', r.title),
         h('p.meta', metaLine(r).join(' · ')),
         h('p.muted', openingByline(item, cur.friends ? (cur.doc?.name || 'the group box') : 'the family box')),
-        h('p.muted', { role: 'status' }, 'Loading the recipe…'))));
+        failed || h('p.muted', { role: 'status' }, 'Loading the recipe…'))));
+}
+
+/** What the page says when only the tile could be shown (the app's UNREACHED_WORDS, FamilyParts.tsx). */
+const UNREACHED_WORDS = {
+  offline: { title: "You're offline.", body: "This recipe hasn't been loaded yet. It opens once you're back online." },
+  failed: { title: "Couldn't load the rest of this recipe.", body: "Can't reach Coquina right now. Check the connection and try again." },
+};
+
+/** Not found, or not yours to read (the app's familyRecipeGone). */
+function recipeGone(e) {
+  const code = String(e?.code || '').replace(/^functions\//, '');
+  return code === 'not-found' || code === 'permission-denied';
+}
+
+function tryAgain(id) {
+  opened.delete(id);
+  changed();
+}
+
+/** Offline: asks again by itself once the browser is back online (once per recipe shown). */
+let onlineFor = null;
+function retryWhenOnline(id, unreached) {
+  if (unreached !== 'offline' || onlineFor === id) return;
+  onlineFor = id;
+  addEventListener('online', () => {
+    if (onlineFor !== id) return;
+    onlineFor = null;
+    if (opened.get(id)?.unreached) tryAgain(id);
+  }, { once: true });
 }
 
 /** Edit in place (the adder or the owner): the owner's change goes straight in, the adder's waits for the owner. */
