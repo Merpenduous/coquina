@@ -463,6 +463,12 @@ export function saveExperience(uid, { experience, enabled, off }) {
     { enabled: !!enabled, off: String(off || ''), experience: String(experience ?? ''), updatedAt: serverTimestamp() }, { merge: true });
 }
 
+/** "Shopping partner links" (2026-12-03): {partnerLinks: bool} in the same doc, written on its own (the app's
+ *  PartnerLinkSync writes the same), so it never holds up the other switches. */
+export function savePartnerLinks(uid, on) {
+  return setDoc(doc(db, `users/${uid}/settings/advanced`), { partnerLinks: !!on, updatedAt: serverTimestamp() }, { merge: true });
+}
+
 /** The person's stores (users/{uid}/settings/stores; the app reads and writes the same doc; src/stores_sync.js). */
 export function watchStores(uid, onChange) {
   return watchDoc(`users/${uid}/settings/stores`, (d) => onChange(d), () => onChange(null));
