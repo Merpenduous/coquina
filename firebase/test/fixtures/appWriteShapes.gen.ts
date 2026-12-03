@@ -181,6 +181,9 @@ it('writes the app write shapes', async () => {
     data: { enabled: true, off: 'cleanUp,snap', experience: 'herbStarter', updatedAt: SERVER_TS } });
   out.push({ name: 'settings/advanced, never chose Experience', path: 'users/{uid}/settings/advanced', op: 'setMerge',
     data: { enabled: false, off: '', updatedAt: SERVER_TS } });
+  // advancedAccount.ts PartnerLinkSync (core shop/partnerLinkSync.ts; 2026-12-03): the "Shopping partner links" switch
+  out.push({ name: 'settings/advanced: partnerLinks', path: 'users/{uid}/settings/advanced', op: 'setMerge',
+    data: { partnerLinks: false, updatedAt: SERVER_TS } });
   // storeSync.ts (core grocery/storeSync.ts entryDoc; after 1012)
   out.push({ name: 'settings/stores', path: 'users/{uid}/settings/stores', op: 'setMerge', data: { v: 1, stores: {
     'azure standard': { name: 'Azure Standard', order: 0, sort: 'AISLE', path: null, deleted: false, _ts: { name: AT, order: AT, sort: AT, path: 0, deleted: 0 } },
