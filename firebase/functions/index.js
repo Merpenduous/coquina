@@ -1308,3 +1308,5 @@ if (revenueCatWebhook) module.exports.revenueCatWebhook = revenueCatWebhook;
 module.exports.scaleWatch = require('./scaleWatch').scaleWatch;
 // The nightly feedback digest (Todd 2026-12-02): the scheduled job and Todd's owner-only callable, in their own file.
 Object.assign(module.exports, require('./feedbackDigest').deployed());
+// The mockup gallery (2026-12-03): owner + named reviewers only, server-only storage (mockups.js, lib/mockups.js).
+Object.assign(module.exports, require('./mockups').deployed());

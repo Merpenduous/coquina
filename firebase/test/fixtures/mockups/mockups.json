@@ -1,0 +1,7 @@
+{
+  "mockups": [
+    { "screen": "Sample list", "version": "v1", "title": "Sample list, first try", "notes": "Sample placeholder for tests. Never uploaded.", "file": "sample-list-v1.png" },
+    { "screen": "Sample list", "version": "v2", "title": "Sample list, bigger cards", "notes": "Sample placeholder for tests.\nCards are taller.", "file": "sample-list-v2.png" },
+    { "screen": "Sample form", "version": "v1", "title": "Sample form", "notes": "Sample placeholder for tests.", "file": "sample-form-v1.png" }
+  ]
+}

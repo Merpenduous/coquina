@@ -24,6 +24,7 @@ import { renderCollection } from './views/collection.js';
 import { renderRate } from './views/rate.js';
 import { renderTidy } from './views/tidy.js';
 import { renderDigest } from './views/digest.js';
+import { renderMockups } from './views/mockups.js';
 import { boxHome } from './views/box_pills.js';
 import { openFeedback } from './views/feedback.js';
 import { shareHref } from './share_in.js';
@@ -205,6 +206,9 @@ function render(fromData = false) {
     tidy: () => renderTidy(main, r.arg, r.params),
     // The nightly feedback digest: owner-only (the server answers only the owner's verified account).
     digest: () => renderDigest(main, r.arg),
+    // The mockup gallery (2026-12-03): not in the nav; the server answers only the owner and his named reviewers, and
+    // everyone else sees "Not found" (views/mockups.js).
+    mockups: () => renderMockups(main, r.arg),
   };
   (views[r.name] || views.box)();
   const here = location.hash;
