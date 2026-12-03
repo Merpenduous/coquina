@@ -409,7 +409,8 @@ export async function pushFields(owner, segment, id, fieldsAsked) {
       // their last sync, so every write to these collections stamps it in the same set. `_m` stays the server's
       // timestamp (serverTimestamp()), never this computer's time.
       if (write) tx.set(ref, delta ? { ...write, _m: serverTimestamp() } : write, { merge: true });
-      if (write && delta) ownWrites.set(docPath, { sent, ts: write._ts });
+      // prior: the `_m` this write replaces, its token (only a copy with a later `_m` is its echo; sync_clock.js).
+      if (write && delta) ownWrites.set(docPath, { sent, ts: write._ts, prior: m });
       return write;
     });
   } catch (e) {

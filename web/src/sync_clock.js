@@ -12,6 +12,11 @@
 // 2. tick(): max(estimate, last tick + 1), strictly increasing; starts again from the estimate if that moved far back.
 // 3. observe(stamp): a server stamp moves the clock forward only when it is at most two minutes ahead.
 // 4. stampAfter(now, floor): max(now, floor + 1), the rule stampedWrite has always used per field.
+// 5. Evidence must agree before it moves the clock far (bug hunt p4, 2026-12-03: a phone with an exact clock was told
+//    "about 29 hours ahead" after sign-in, an old server copy taken for its own write's echo). Grouped by reading (what
+//    is received at one moment; its tightest value counts): forward up to SKEW_WARN_MS on one reading, further on
+//    CONFIRM_SAMPLES that agree; back (this computer ahead) only on CONFIRM_SAMPLES agreeing echoes; a reading beyond
+//    MAX_OFFSET_MS (12 h) is ignored until IMPLAUSIBLE_CONFIRM_SAMPLES say so.
 
 export const SyncClockLimits = Object.freeze({
   MAX_FUTURE_MS: 24 * 60 * 60 * 1000,
@@ -21,6 +26,9 @@ export const SyncClockLimits = Object.freeze({
   WALL_JUMP_MS: 2000,
   ECHO_WINDOW_MS: 2 * 60 * 1000,
   FRESH_MS: 60 * 1000,
+  CONFIRM_SAMPLES: 3,
+  MAX_OFFSET_MS: 12 * 60 * 60 * 1000,
+  IMPLAUSIBLE_CONFIRM_SAMPLES: 5,
 });
 
 const finite = (n) => typeof n === 'number' && Number.isFinite(n);
@@ -29,6 +37,39 @@ const finite = (n) => typeof n === 'number' && Number.isFinite(n);
 export function stampAfter(now, floor) {
   if (!finite(floor)) return now;
   return Math.max(now, Math.floor(floor) + 1);
+}
+
+/** Rule 5: the lower bound the readings support. values = each reading's tightest lower bound; single = how far ONE
+ * reading may move it past 0 (SKEW_WARN_MS forward, 0 back). Beyond MAX_OFFSET_MS counts only when
+ * IMPLAUSIBLE_CONFIRM_SAMPLES readings say so; past single, the CONFIRM_SAMPLES-th largest. null = no readings. */
+export function confirmedLowerBound(values, single) {
+  const L = SyncClockLimits;
+  let v = values.filter(finite);
+  const implausible = v.filter((x) => x > L.MAX_OFFSET_MS).length;
+  if (implausible > 0 && implausible < L.IMPLAUSIBLE_CONFIRM_SAMPLES) v = v.filter((x) => x <= L.MAX_OFFSET_MS);
+  if (v.length === 0) return null;
+  v = [...v].sort((a, b) => b - a);
+  let best = Number.NEGATIVE_INFINITY;
+  v.forEach((x, i) => {
+    best = Math.max(best, i + 1 >= L.CONFIRM_SAMPLES ? x : Math.min(x, single));
+  });
+  return best;
+}
+
+/** Rule 5 for upper bounds (the mirror): one reading never moves the clock back. */
+export function confirmedUpperBound(values) {
+  const low = confirmedLowerBound(values.filter(finite).map((x) => -x), 0);
+  return low === null ? null : 0 - low; // 0 - low: never -0
+}
+
+/** Rule 5: one value per reading (samples received at the same moment), its tightest (sign 1 = largest). */
+function readings(samples, sign) {
+  const by = new Map();
+  for (const s of samples) {
+    const had = by.get(s.at);
+    by.set(s.at, had === undefined ? s.value : sign > 0 ? Math.max(had, s.value) : Math.min(had, s.value));
+  }
+  return [...by.values()];
 }
 
 /** Rule 1: the offset closest to 0 within [lower, upper] (null = no bound); conflicting bounds give their midpoint. */
@@ -64,8 +105,8 @@ export class SyncClock {
   offsetMs() {
     const now = this.wallNow();
     this.expire(now);
-    const lower = this.lows.length === 0 ? null : Math.max(...this.lows.map((s) => s.value));
-    const upper = this.highs.length === 0 ? null : Math.min(...this.highs.map((s) => s.value));
+    const lower = confirmedLowerBound(readings(this.lows, 1), SyncClockLimits.SKEW_WARN_MS);
+    const upper = confirmedUpperBound(readings(this.highs, -1));
     return offsetWithin(lower, upper);
   }
 
@@ -150,9 +191,11 @@ export function modifiedMillis(m) {
 
 /**
  * Feeds the clock from documents read from the server: data._m of each, seen now. A document this site wrote itself
- * a moment ago (ownWrites: full doc path -> {sent: wall time the write was sent, ts: the stamps it carried}) also
- * bounds the offset from above, but only a copy holding those stamps or newer is that write's echo (an older copy
- * delivered late is not). Callers pass only snapshots from the server, not the browser cache.
+ * a moment ago (ownWrites: full doc path -> {sent: wall time the write was sent, ts: the stamps it carried, prior: the
+ * `_m` (millis) of the copy the write replaced, null = none}) also bounds the offset from above, but only its echo: a
+ * copy with an `_m` past prior (the write's token) holding those stamps or newer. An older copy delivered late is
+ * not, even with the same stamps (bug hunt p4: a re-upload carries stamps the server already has); without a prior
+ * nothing is. Callers pass only snapshots from the server, not the browser cache.
  */
 export function feedClock(clock, path, docs, ownWrites) {
   const received = clock.wallNow();
@@ -162,7 +205,8 @@ export function feedClock(clock, path, docs, ownWrites) {
     const key = `${path}/${id}`;
     const own = ownWrites?.get(key);
     const ts = data?._ts || {};
-    if (own !== undefined && Object.entries(own.ts || {}).every(([f, t]) => Number(ts[f] ?? 0) >= t)) {
+    const after = own !== undefined && own.prior !== undefined && (own.prior === null || m > own.prior);
+    if (after && Object.entries(own.ts || {}).every(([f, t]) => Number(ts[f] ?? 0) >= t)) {
       ownWrites.delete(key);
       clock.sawOwnWrite(m, own.sent, received);
     } else {

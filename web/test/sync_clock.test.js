@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SyncClock, SyncClockLimits, feedClock, modifiedMillis, offsetWithin, stampAfter } from '../src/sync_clock.js';
+import { SyncClock, SyncClockLimits, confirmedLowerBound, confirmedUpperBound, feedClock, modifiedMillis, offsetWithin, stampAfter } from '../src/sync_clock.js';
 import { stampedWrite } from '../src/model.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -34,6 +34,11 @@ test('golden: stampAfter', () => {
 
 test('golden: offsetWithin', () => {
   for (const c of golden.offsetWithin) assert.equal(offsetWithin(c.lower, c.upper), c.expect, JSON.stringify(c));
+});
+
+test('golden: confirmedLowerBound / confirmedUpperBound (rule 5: readings must agree)', () => {
+  for (const c of golden.confirmedLowerBound) assert.equal(confirmedLowerBound(c.values, c.single), c.expect, JSON.stringify(c));
+  for (const c of golden.confirmedUpperBound) assert.equal(confirmedUpperBound(c.values), c.expect, JSON.stringify(c));
 });
 
 test('golden: clock scenarios', () => {
@@ -78,25 +83,36 @@ test('a computer a day behind still wins over the edit it saw (stamp after the s
   assert.equal(serverApply(server, w).checked, false);
 });
 
-test('a computer a day behind learns the time from its own write and stops stamping in the past', () => {
-  let wall = W - DAY;
-  const clock = new SyncClock({ wall: () => wall });
-  const sent = clock.wallNow();
-  wall += 80;
-  clock.sawOwnWrite(W + 40, sent, clock.wallNow()); // the server stamped _m at its time, W + 40
+/** n readings of this computer's own writes coming back, 80 ms each; the server stamps _m 40 ms after the send, at
+ * its own time (this computer's minus at.ahead). */
+function echoes(clock, at, n) {
+  for (let k = 0; k < n; k++) {
+    const sent = clock.wallNow();
+    at.wall += 80;
+    clock.sawOwnWrite(sent - at.ahead + 40, sent, clock.wallNow());
+  }
+}
+
+test('a computer a day behind learns the time from its own writes (five that agree) and stops stamping in the past', () => {
+  const at = { wall: W - DAY, ahead: -DAY };
+  const clock = new SyncClock({ wall: () => at.wall });
+  echoes(clock, at, 1);
+  assert.equal(clock.offsetMs(), 0); // rule 5: a day off on one reading is not believed
+  echoes(clock, at, SyncClockLimits.IMPLAUSIBLE_CONFIRM_SAMPLES - 1);
+  const wall = at.wall;
   const t = clock.tick();
-  assert.ok(Math.abs(t - (W + 80)) <= 80, `${t} vs ${W + 80}`);
+  assert.ok(Math.abs(t - (wall + DAY)) <= 80, `${t} vs ${wall + DAY}`);
   assert.ok(clock.skewToReport() > DAY - 1000);
 });
 
-test('a computer a day ahead is pulled back, so it no longer pins fields for a day', () => {
-  let wall = W + DAY;
-  const clock = new SyncClock({ wall: () => wall });
-  const sent = clock.wallNow();
-  wall += 80;
-  clock.sawOwnWrite(W + 40, sent, clock.wallNow());
+test('a computer a day ahead is pulled back (five echoes that agree), so it no longer pins fields for a day', () => {
+  const at = { wall: W + DAY, ahead: DAY };
+  const clock = new SyncClock({ wall: () => at.wall });
+  echoes(clock, at, 1);
+  assert.equal(clock.offsetMs(), 0); // rule 5: one echo never moves the clock back
+  echoes(clock, at, SyncClockLimits.IMPLAUSIBLE_CONFIRM_SAMPLES - 1);
   const t = clock.tick();
-  assert.ok(Math.abs(t - (W + 80)) <= 80, `${t} vs ${W + 80}`); // off by at most the round trip
+  assert.ok(Math.abs(t - (at.wall - DAY)) <= 80, `${t} vs ${at.wall - DAY}`); // off by at most the round trip
   // A phone with a good clock edits a minute later and wins.
   const server = { checked: true, _ts: { checked: t } };
   assert.equal(serverApply(server, stampedWrite(server, { checked: false }, W + 60_000)).checked, false);
@@ -124,7 +140,7 @@ test('stamps stay plain integers in _ts and never repeat', () => {
 test('feedClock: own writes bound from above, other documents from below, cache-only docs carry no _m', () => {
   let wall = W + DAY;
   const clock = new SyncClock({ wall: () => wall });
-  const own = new Map([['users/u/grocery/a', { sent: W + DAY - 50, ts: { checked: W + DAY - 40 } }]]);
+  const own = new Map([['users/u/grocery/a', { sent: W + DAY - 50, ts: { checked: W + DAY - 40 }, prior: W - 5000 }]]);
   const ts = (ms) => ({ toMillis: () => ms });
   // A copy from before this site's write (an older stamp) came late: only a lower bound, the write stays pending.
   feedClock(clock, 'users/u/grocery', [{ id: 'a', data: { _m: ts(W - 5000), _ts: { checked: 1 } } }], own);
@@ -132,9 +148,37 @@ test('feedClock: own writes bound from above, other documents from below, cache-
   assert.equal(clock.offsetMs(), 0);
   feedClock(clock, 'users/u/grocery', [{ id: 'a', data: { _m: ts(W), _ts: { checked: W + DAY - 40 } } }, { id: 'b', data: { x: 1 } }], own);
   assert.equal(own.size, 0);
+  assert.equal(clock.offsetMs(), 0); // rule 5: one echo alone never moves the clock back
+  // A day is implausible: four more writes' echoes (separate readings) agree, and now it is pulled back.
+  for (const id of ['c', 'd', 'e', 'f']) {
+    wall += 100;
+    own.set(`users/u/grocery/${id}`, { sent: wall - 50, ts: { checked: wall - 40 }, prior: null });
+    feedClock(clock, 'users/u/grocery', [{ id, data: { _m: ts(wall - DAY), _ts: { checked: wall - 40 } } }], own);
+  }
   assert.equal(clock.offsetMs(), -DAY + 50);
   assert.equal(modifiedMillis({ seconds: 2, nanoseconds: 5_000_000 }), 2005);
   assert.equal(modifiedMillis(null), null);
+});
+
+test('bug hunt p4: the copy from before a write, holding the same (old) stamps, is not its echo', () => {
+  const wall = W;
+  const clock = new SyncClock({ wall: () => wall });
+  const ts = (ms) => ({ toMillis: () => ms });
+  const OLD = W - 29 * 3_600_000;
+  // A write that carried stamps the server already had (a re-upload at their old time); it replaced the copy of OLD.
+  const own = new Map([['users/u/grocery/a', { sent: W - 100, ts: { note: OLD }, prior: OLD }]]);
+  feedClock(clock, 'users/u/grocery', [{ id: 'a', data: { _m: ts(OLD), _ts: { note: OLD } } }], own);
+  assert.equal(own.size, 1); // still waiting for the real echo
+  assert.equal(clock.offsetMs(), 0);
+  assert.equal(clock.skewToReport(), null);
+  // The real echo (a later _m) counts.
+  feedClock(clock, 'users/u/grocery', [{ id: 'a', data: { _m: ts(W + 20), _ts: { note: OLD } } }], own);
+  assert.equal(own.size, 0);
+  assert.equal(clock.offsetMs(), 20);
+  // A write with no token (an older caller) is never taken for an echo.
+  const noToken = new Map([['users/u/grocery/b', { sent: W - 100, ts: { note: OLD } }]]);
+  feedClock(clock, 'users/u/grocery', [{ id: 'b', data: { _m: ts(OLD), _ts: { note: OLD } } }], noToken);
+  assert.equal(noToken.size, 1);
 });
 
 test('a changed wall clock drops the evidence', () => {
@@ -142,8 +186,8 @@ test('a changed wall clock drops the evidence', () => {
   let mono = 0;
   const clock = new SyncClock({ wall: () => wall, mono: () => mono });
   clock.wallNow();
-  clock.sawServerTime(W + 600_000, W);
-  assert.equal(clock.offsetMs(), 600_000);
+  clock.sawServerTime(W + 60_000, W);
+  assert.equal(clock.offsetMs(), 60_000);
   wall += 600_000; // the person set the clock right; the monotonic clock did not move
   assert.equal(clock.offsetMs(), 0);
 });
