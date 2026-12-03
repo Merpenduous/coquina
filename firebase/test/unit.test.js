@@ -217,7 +217,7 @@ test('hosting has a delete-account page (in-app path, email route, 30 days) and 
   const pub = path.join(__dirname, '..', '..', 'hosting', 'public');
   const page = fs.readFileSync(path.join(pub, 'delete-account', 'index.html'), 'utf8');
   assert.match(page, /Settings &gt; Delete account/);
-  assert.match(page, /mailto:todd@bluegrass\.digital\?subject=Delete%20my%20Coquina%20account/);
+  assert.match(page, /mailto:app\.support@coquina\.cooking\?subject=Delete%20my%20Coquina%20account/);
   assert.match(page, /Delete my Coquina account/);
   assert.match(page, /within 30 days/);
   assert.match(page, /Google account/);
