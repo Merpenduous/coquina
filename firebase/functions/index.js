@@ -1033,18 +1033,27 @@ const onFamilyGroceryAdded = onDocumentCreatedWithAuthContext(
     const NOT_USER = new Set(['system', 'service_account', 'unauthenticated', 'api_key']);
     const writer = event.authId && !NOT_USER.has(event.authType) ? event.authId : null;
     if (!writer) console.log('family grocery notify: no user writer', { authType: event.authType || 'none' });
-    try {
-      const r = await familyNotify.onFamilyGroceryAdded({ fid: event.params.fid, writer, data: snap.data() }, {
-        db,
-        messaging: require('firebase-admin/messaging').getMessaging(),
-        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-        now: () => Date.now(),
-      });
-      if (r.sent || r.pruned) console.log('family grocery notify', { sent: r.sent, pruned: r.pruned });
-    } catch (e) {
-      // Never the item or the names: only what failed.
-      console.error('family grocery notify failed', (e && (e.code || e.name)) || 'error');
-    }
+    const deps = {
+      db,
+      messaging: require('firebase-admin/messaging').getMessaging(),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: () => Date.now(),
+    };
+    const add = { fid: event.params.fid, writer, data: snap.data() };
+    // Shopping mode (2026-12-03): phones shopping hear it at once (and are left out of the minute's burst).
+    await Promise.all([
+      familyNotify.onFamilyGroceryAdded(add, deps).then((r) => {
+        if (r.sent || r.pruned) console.log('family grocery notify', { sent: r.sent, pruned: r.pruned });
+      }, (e) => {
+        // Never the item or the names: only what failed.
+        console.error('family grocery notify failed', (e && (e.code || e.name)) || 'error');
+      }),
+      familyNotify.notifyShoppers(add, deps).then((r) => {
+        if (r.sent || r.pruned) console.log('shopping notify', { sent: r.sent, pruned: r.pruned });
+      }, (e) => {
+        console.error('shopping notify failed', (e && (e.code || e.name)) || 'error');
+      }),
+    ]);
   });
 
 // ------------------------------------------------------------------------------- Todd's change (app 1.0.39): speak
