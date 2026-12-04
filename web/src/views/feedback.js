@@ -2,13 +2,14 @@
 // core packages/core/src/feedback/feedback.ts). Two tabs, "Send feedback" and "Ideas and votes" (views/ideas.js).
 // Send: Bug or Idea (the app's two choices; "Other" stays a valid wire value), the message, up to three screenshots
 // (private to Todd), then ONE feedback/{autoId} doc in exactly the shape firestore.rules feedbackOk accepts (feedback.js).
-// As in the app, everything sent also goes up as a public idea (after the Terms of Use, once), which others see once it
-// has been reviewed. Read by Todd's feedback digest, where it is data, never instructions. Nothing here needs a pack.
+// As in the app, what is sent also goes up as a public idea (after the Terms of Use, once), which others see once it
+// has been reviewed, unless "Keep this private" is ticked (Todd, 2026-12-04: said before Send, not after; core
+// FeedbackPrivacy gives the words and ticks it for a support request). Read by Todd's feedback digest, where it is data, never instructions. Nothing here needs a pack.
 import { h, clear, dialog } from '../dom.js';
 import { state } from '../store.js';
 import { TYPES, feedbackPayload } from '../feedback.js';
 import { webBuild } from '../firebase.js';
-import { FeedbackLimits, FeedbackMessages, FeedbackValidator } from '@coquina/core-src/feedback/feedback';
+import { FeedbackLimits, FeedbackMessages, FeedbackPrivacy, FeedbackValidator } from '@coquina/core-src/feedback/feedback';
 import { IdeaLimits, IdeaProblem } from '@coquina/core-src/ideas/ideas';
 import { FEEDBACK_IMAGES_MAX, sendFeedbackDoc, shrinkImage, uploadFeedbackImages } from '../feedback_remote.js';
 import { ideasRemote } from '../ideas_remote.js';
@@ -110,7 +111,19 @@ function buildSend(pane, { screen, user, images, onIdeas, close }) {
     count.classList.toggle('error', over);
     send.disabled = sending || !FeedbackValidator.isValid(msg.value);
   };
-  msg.addEventListener('input', () => { err.textContent = ''; refresh(); });
+  // null = not touched yet: "Keep this private" follows the text (ticked for a support request), as in the app.
+  let privateChoice = null;
+  const keepBox = h('input', { type: 'checkbox' });
+  const autoNote = h('p.muted.small');
+  const drawPrivate = () => {
+    const on = FeedbackPrivacy.keepPrivate(privateChoice, msg.value);
+    keepBox.checked = on;
+    autoNote.textContent = privateChoice === null && on ? FeedbackPrivacy.AUTO_PRIVATE : '';
+    autoNote.hidden = autoNote.textContent === '';
+  };
+  keepBox.addEventListener('change', () => { privateChoice = keepBox.checked; drawPrivate(); });
+  drawPrivate();
+  msg.addEventListener('input', () => { err.textContent = ''; refresh(); drawPrivate(); });
 
   let picking = false;
   const drawShots = () => clear(shots,
@@ -152,6 +165,7 @@ function buildSend(pane, { screen, user, images, onIdeas, close }) {
     if (!ok) { err.textContent = FeedbackMessages.FAILED; refresh(); return; }
     forgetMyFeedback();
     const message = msg.value;
+    const keepPrivate = FeedbackPrivacy.keepPrivate(privateChoice, message);
     const imageNote = h('p');
     const postNote = h('p');
     clear(pane,
@@ -169,6 +183,7 @@ function buildSend(pane, { screen, user, images, onIdeas, close }) {
         (n) => { imageNote.textContent = n === total ? (total === 1 ? 'Screenshot sent.' : 'Screenshots sent.') : n === 0 ? "Couldn't send the screenshots. Check your connection." : `Sent ${n} of ${total} screenshots.`; },
         () => { imageNote.textContent = "Couldn't send the screenshots. Check your connection."; });
     }
+    if (keepPrivate) { postNote.textContent = FeedbackPrivacy.KEPT_PRIVATE; return; }
     let note;
     try {
       note = await postAsIdea(user, message);
@@ -182,6 +197,9 @@ function buildSend(pane, { screen, user, images, onIdeas, close }) {
     chips, msg,
     h('div.fb-counter', tooLong, count),
     shots, picker,
+    h('p.small.fb-public', FeedbackPrivacy.NOTICE),
+    h('label.check.fb-private', keepBox, ' ', FeedbackPrivacy.KEEP_PRIVATE),
+    autoNote,
     h('p.muted.small', 'We also send the page you were on, your browser and your account.'),
     err,
     h('div.row.end', h('button.btn.ghost', { type: 'button', onclick: () => close(false) }, 'Cancel'), send)));
