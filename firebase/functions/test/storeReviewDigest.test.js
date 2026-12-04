@@ -304,7 +304,8 @@ describe('store reviews: the daily job', () => {
     assert.deepEqual(d.attention, ['play_p1', 'appstore_a1'], 'escalated: 1 star, then billing');
     const [b] = h.briefs();
     assert.equal(h.briefs().length, 1);
-    assert.equal(b.headline, 'Coquina morning brief, Dec 4: 3 need you · 4 new reviews (avg 3.8★)');
+    assert.equal(b.summary, 'Coquina morning brief, Dec 4: 3 need you · 4 new reviews (avg 3.8★)');
+    assert.equal(b.headline, 'Coquina morning brief: 3 need you, 0 auto-replied — https://coquina.cooking/admin/brief');
     assert.match(b.needs, /^1\) Google Play 1★, escalated \(1 star.*\): "It crashes on open"/);
     assert.match(b.needs, /App Store 4★, escalated \(billing/);
     assert.match(b.needs, /1 draft waiting for your OK \(automatic replies are off\): Google Play 5★/);
@@ -332,7 +333,8 @@ describe('store reviews: the daily job', () => {
     assert.equal(r.step, 'none');
     assert.equal(h.fake.calls.length, calls, 'no model call');
     assert.equal(h.briefs().length, 2, 'a brief every day');
-    assert.equal(h.briefs()[1].headline, 'Coquina morning brief, Dec 5: all quiet');
+    assert.equal(h.briefs()[1].summary, 'Coquina morning brief, Dec 5: all quiet');
+    assert.match(h.briefs()[1].headline, /^Coquina morning brief: 2 need you, 0 auto-replied — /, "yesterday's two drafts still wait for an OK on the page");
     assert.equal(h.digests().length, 1);
   });
 
@@ -341,7 +343,8 @@ describe('store reviews: the daily job', () => {
     assert.equal((await h.job.run()).step, 'none');
     assert.equal(h.digests().length, 0);
     assert.equal(h.briefs().length, 1, 'the all-quiet brief still goes out');
-    assert.equal(h.briefs()[0].headline, 'Coquina morning brief, Dec 4: all quiet');
+    assert.equal(h.briefs()[0].summary, 'Coquina morning brief, Dec 4: all quiet');
+    assert.equal(h.briefs()[0].headline, 'Coquina morning brief: 0 need you, 0 auto-replied — https://coquina.cooking/admin/brief');
     assert.equal(h.fake.calls.length, 0);
   });
 
@@ -502,7 +505,7 @@ describe('store reviews: the daily job', () => {
     assert.equal(seen.autoReply ?? null, null);
     assert.ok(!h.http.posts.some((x) => /old\d/.test(JSON.stringify(x.body)) || /old\d/.test(x.url)), 'no backlog review is ever replied to');
     const [b] = h.briefs();
-    assert.match(b.headline, /: .*2 new reviews/, 'the brief counts only the recent ones');
+    assert.match(b.summary, /: .*2 new reviews/, 'the brief counts only the recent ones');
     assert.match(b.setup, /First run for App Store: 40 older reviews recorded as seen/);
     const state = h.db.docs.get(C0.stateDoc);
     assert.ok(state.seeded.appstore && state.seeded.play, 'both stores are marked seeded');
@@ -525,7 +528,7 @@ describe('store reviews: the daily job', () => {
     assert.equal(r.backlog, 2);
     assert.equal(h.digests().length, 0);
     assert.equal(h.briefs().length, 1, 'the daily brief still goes out');
-    assert.match(h.briefs()[0].headline, /all quiet/);
+    assert.match(h.briefs()[0].summary, /all quiet/);
     assert.match(h.briefs()[0].setup, /First run for App Store: 2 older reviews/);
     assert.equal(h.fake.calls.length, 0);
     assert.ok(h.review('appstore', 'o1').contentHash);
@@ -737,7 +740,8 @@ describe('auto-reply: the job (kill switch, cap, posting)', () => {
     assert.equal(h.review('appstore', 'a2').autoReply.status, 'escalated');
     // The brief: the two escalations under NEEDS YOU, both replies with excerpt and reply.
     const [b] = h.briefs();
-    assert.match(b.headline, /2 need you · 4 new reviews .* · 2 auto-replies$/);
+    assert.match(b.summary, /2 need you · 4 new reviews .* · 2 auto-replies$/);
+    assert.equal(b.headline, 'Coquina morning brief: 2 need you, 2 auto-replied — https://coquina.cooking/admin/brief');
     assert.match(b.replies, /^1\) Google Play 5★ "Lovely app for our whole family" → our reply: "Thank you for the kind review!/);
     assert.match(b.replies, /2\) App Store 5★/);
     // 23 hours later they are still in the last 24 hours; nothing is posted twice.
@@ -811,7 +815,8 @@ describe('the morning brief (pure)', () => {
   it('a quiet day is one line: all quiet', () => {
     const b = mb.buildBrief(base);
     assert.equal(b.quiet, true);
-    assert.equal(b.headline, 'Coquina morning brief, Dec 4: all quiet');
+    assert.equal(b.summary, 'Coquina morning brief, Dec 4: all quiet');
+    assert.equal(b.headline, 'Coquina morning brief: 0 need you, 0 auto-replied — https://coquina.cooking/admin/brief');
     assert.equal(b.fields.needs, 'Nothing today.');
     assert.equal(b.fields.stars, 'No new reviews.');
     assert.match(b.fields.spend, /^AI spend this month \(UTC\): \$12\.35 of the \$175 AI spend ceiling \(7%\)\. The \$100 Google Cloud billing stop/);

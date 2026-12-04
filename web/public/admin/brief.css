@@ -1,0 +1,39 @@
+/* The morning brief page (/admin/brief, admin_brief_view.js): phone first, plain, the site's tokens (style.css :root),
+   so dark mode follows them. */
+.ab { max-width: 720px; margin: 0 auto; padding: 16px 16px 48px; }
+.ab-loading { font-family: var(--head); font-size: 32px; color: var(--brand); text-transform: uppercase; text-align: center; margin: 30vh 0 0; }
+.ab h1 { font-size: 34px; margin: 4px 0 4px; }
+.ab h2 { font-size: 20px; margin: 0 0 10px; }
+.ab-na { text-align: center; margin-top: 24vh; }
+.ab-na h1 { margin-bottom: 12px; }
+.ab-head { margin-bottom: 14px; }
+.ab-headline { font-weight: 800; margin: 6px 0 0; }
+.ab-section { border-top: 1px solid var(--rule); padding: 16px 0 4px; }
+.ab-alert { background: var(--accent-soft); color: var(--on-accent-soft); border-radius: 10px; padding: 10px 12px; }
+.ab-alert a { color: inherit; font-weight: 700; }
+.ab-card { border: 1px solid var(--rule); border-radius: var(--radius); padding: 12px; margin: 0 0 12px; background: var(--paper); }
+.ab-card.escalated, .ab-card.failed { border-left: 5px solid var(--accent); }
+.ab-card.done { background: var(--paper-2); padding: 8px 12px; }
+.ab-meta { font-size: 13px; color: var(--muted); margin: 0 0 4px; overflow-wrap: anywhere; }
+.ab-why { font-size: 14px; margin: 0 0 8px; overflow-wrap: anywhere; }
+.ab-title { font-weight: 800; margin: 0 0 2px; overflow-wrap: anywhere; }
+.ab-text, .ab-quote { white-space: pre-line; overflow-wrap: anywhere; }
+.ab-quote { color: var(--muted); margin: 0 0 4px; }
+.ab-reply { white-space: pre-line; background: var(--paper-2); border-radius: 10px; padding: 8px 12px; overflow-wrap: anywhere; }
+.ab-label { display: block; font-weight: 700; font-size: 14px; margin: 10px 0 4px; }
+.ab-draft { min-height: 120px; font-size: 16px; }
+.ab-count { font-size: 13px; color: var(--muted); text-align: right; margin: 2px 0 6px; }
+.ab-count.over { color: var(--danger); font-weight: 800; }
+.ab-problems, .ab-message { font-size: 14px; color: var(--danger); }
+.ab-result { font-weight: 700; margin: 0; }
+.ab-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ab-actions .btn { flex: 1 1 90px; }
+.ab-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.ab-stars { list-style: none; padding: 0; margin: 0 0 6px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.ab-stars li { background: var(--paper-2); border-radius: 10px; padding: 6px; text-align: center; display: grid; }
+.ab-stars strong { font-size: 22px; }
+.ab-bar { height: 10px; border-radius: 999px; background: var(--paper-3); overflow: hidden; margin: 4px 0 8px; }
+.ab-bar span { display: block; height: 100%; background: var(--muted); }
+.ab-bar.warn span { background: var(--accent); }
+.ab-confirm { background: var(--paper-2); border-radius: var(--radius); padding: 12px; }
+.ab-toggle[aria-pressed="false"] { background: var(--paper-3); color: var(--ink); }

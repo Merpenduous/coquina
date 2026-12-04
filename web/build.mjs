@@ -139,10 +139,27 @@ const opts = {
   logLevel: 'info',
 };
 
+// The morning brief page (public/admin/brief.html, Todd 2026-12-04): its own small bundle (Firebase App, Auth, App
+// Check and Functions; no Firestore, no app code), so it opens fast on a phone. Owner only: the server decides.
+const adminOpts = {
+  entryPoints: { 'admin/brief': join(here, 'src', 'admin_brief.js') },
+  bundle: true,
+  format: 'esm',
+  target: ['es2022'],
+  minify: !emulator,
+  sourcemap: emulator ? 'inline' : false,
+  outdir: out,
+  define: { __COQUINA_CONFIG__: JSON.stringify(config) },
+  legalComments: 'linked',
+  logLevel: 'info',
+};
+
 if (watch) {
   const ctx = await esbuild.context(opts);
   await ctx.watch();
+  await (await esbuild.context(adminOpts)).watch();
   console.log('watching src\\ ...');
 } else {
   await esbuild.build(opts);
+  await esbuild.build(adminOpts);
 }

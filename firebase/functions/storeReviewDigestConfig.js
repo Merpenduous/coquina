@@ -7,7 +7,7 @@
 // as every other model call, stores one digest under ops/storeReviewDigest (server only) and logs one line that the
 // alert policy from `node firebase/tools/ops-setup.js alerts --apply` emails to the same channel as the feedback digest.
 // A reply is posted only as autoReply below allows (off until Todd turns the Firestore switch on); everything else
-// waits for Todd's OK in chat. The daily email is the Coquina morning brief (lib/morningBrief.js).
+// waits for Todd on the morning brief page (reviewAdmin.js, /admin/brief). The daily email is the Coquina morning brief (lib/morningBrief.js).
 'use strict';
 
 const { HAIKU_MODEL } = require('./feedbackDigestConfig');
@@ -88,7 +88,7 @@ const STORE_REVIEW_DIGEST = Object.freeze({
    * Firestore switch config/reviewAutoReply has enabled == true (missing or anything else = off; server only, Todd flips
    * it in the Firebase console), the review is not escalated (lib/storeReviews.js escalationReasons), the draft passes
    * validateReply, and fewer than maxPerDay replies were posted today (timeZone above, America/Chicago). Everything else waits for
-   * Todd's OK in chat.
+   * Todd on the morning brief page (reviewAdmin.js).
    */
   autoReply: Object.freeze({
     switchDoc: 'config/reviewAutoReply',
@@ -120,6 +120,29 @@ const STORE_REVIEW_DIGEST = Object.freeze({
     excerptChars: 90,
     /** A NEEDS YOU line once the month's AI spend passes this share of the AI spend ceiling. */
     spendWarnShare: 0.8,
+    /** Where Todd reads and acts on the brief (web/public/admin/brief.html; owner only, through the callables in
+     *  reviewAdmin.js). The email's subject ends with it. */
+    pageUrl: 'https://coquina.cooking/admin/brief',
+  }),
+
+  /**
+   * The morning brief page (reviewAdmin.js: adminMorningBrief, adminReviewAction, adminSetAutoReply; owner only, the
+   * same verified address as every owner-only feature, FEEDBACK_DIGEST.adminEmails). Every number it uses.
+   */
+  admin: Object.freeze({
+    /** A review stays on the page until it is answered or skipped, for this many days after the digest that found it. */
+    openDays: 30,
+    /** Most digests read for one page load (one a day, plus manual runs). */
+    maxDigests: 60,
+    /** Most review cards one page load returns (the rest are counted, worst first kept). */
+    maxCards: 100,
+    /** Redrafts a day (America/Chicago), on top of the month's AI spend ceiling every model call already obeys. */
+    maxRedraftsPerDay: 30,
+    /** A post in progress holds the review this long (longer than the callable's timeout), so a second tap or a second
+     *  device cannot post it twice. */
+    claimSeconds: 120,
+    /** Longest reply text accepted from the page (the validator still holds it to draftMaxChars). */
+    maxTextChars: 2000,
   }),
   /** The cost ledger's kind and source for these calls (lib/costLog.js). */
   ledgerKind: 'storereviews',

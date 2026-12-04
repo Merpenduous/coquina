@@ -1323,3 +1323,5 @@ Object.assign(module.exports, require('./feedbackDigest').deployed());
 Object.assign(module.exports, require('./mockups').deployed());
 // The daily store-review digest (Todd 2026-12-04): reads Play + App Store reviews, drafts replies, posts nothing.
 Object.assign(module.exports, require('./storeReviewDigest').deployed());
+// The morning brief page (Todd 2026-12-04, https://coquina.cooking/admin/brief): owner-only callables (reviewAdmin.js).
+Object.assign(module.exports, require('./reviewAdmin').deployed());
