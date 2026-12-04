@@ -82,3 +82,20 @@ test("Manage offers exactly the app's choices, in its order, and nothing else", 
   assert.deepEqual(live.at(-1), ['Hide from the board', ['hidden', true]]);
   assert.ok(live.every(([, [act]]) => ['moderate', 'status', 'hidden'].includes(act)));
 });
+
+test('names: first name from the sign-in, never any part of an email; stored email labels show the neutral label', { skip }, async () => {
+  const { posterName, Ideas } = await load();
+  // The website posts with the app's rule (core IdeaLimits.firstName).
+  assert.equal(posterName({ displayName: 'Sam Example', email: 'sam.example@example.com' }), 'Sam');
+  assert.equal(posterName({ displayName: null, email: 'sam.example@example.com' }), 'A Coquina cook');
+  assert.equal(posterName({ displayName: 'sam.example@example.com', email: 'sam.example@example.com' }), 'A Coquina cook');
+  assert.equal(posterName(null), 'A Coquina cook');
+  // Ideas already stored with the retired email-derived label read as the neutral label (core Ideas.fromFields).
+  const shown = (firstName) => Ideas.fromFields('i', { title: 'T', uid: 'u', firstName, up: 0, down: 0, score: 0, hidden: false }, null).firstName;
+  assert.equal(shown('sa...le'), 'A Coquina cook');
+  assert.equal(shown('Anon'), 'A Coquina cook');
+  assert.equal(shown('sam.example@example.com'), 'A Coquina cook');
+  assert.equal(shown(undefined), 'A Coquina cook');
+  assert.equal(shown('Sam'), 'Sam');
+  assert.equal(shown('Coquina team'), 'Coquina team');
+});
