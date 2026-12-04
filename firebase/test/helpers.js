@@ -27,13 +27,14 @@ function b64url(obj) {
 }
 
 /** Unsigned id token; the functions emulator decodes it without verifying (skipTokenVerification). */
-function fakeIdToken({ uid, email, emailVerified = true }) {
+function fakeIdToken({ uid, email, emailVerified = true, name }) {
   const now = Math.floor(Date.now() / 1000);
   const payload = {
     iss: `https://securetoken.google.com/${PROJECT_ID}`, aud: PROJECT_ID, sub: uid, user_id: uid,
     iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: 'google.com' },
   };
   if (email) { payload.email = email; payload.email_verified = emailVerified; }
+  if (name) payload.name = name;
   return `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url(payload)}.`;
 }
 

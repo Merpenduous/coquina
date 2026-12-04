@@ -18,6 +18,7 @@ import {
   newTrainFields, newSlotFields, slotId, trainDays, todayEpochDay, isoOfEpochDay, epochDayOfIso, dateOfEpochDay,
   weekdayOf, newId,
 } from '../model.js';
+import { nameForOthers } from '../person_name.js';
 
 const subs = new Map(); // path -> {unsub, data}
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -48,7 +49,8 @@ const dayLong = (d) => {
   const { y, m, d: dd } = dateOfEpochDay(d);
   return `${DOW[weekdayOf(d)]}, ${MONTHS[m - 1]} ${dd}${y !== dateOfEpochDay(todayEpochDay()).y ? `, ${y}` : ''}`;
 };
-const myName = () => state.user?.displayName?.split(' ')[0] || 'Me';
+/** The volunteer name the group sees on a day I take (core PersonNames, as the app's MealTrainRepository). */
+const myName = () => nameForOthers(state.user);
 
 /** The trains of one group, for its page. */
 export function groupTrainsSection(g) {

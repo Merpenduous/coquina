@@ -18,6 +18,7 @@
 
 const { HttpsError } = require('firebase-functions/v2/https');
 const { onCall } = require('./lib/appCheck'); // App Check monitor in front of every callable
+const { nameOfToken } = require('./lib/personName');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { REGION, AI_ENFORCE_APP_CHECK, WEB_ORIGINS } = require('./config');
 
@@ -71,10 +72,9 @@ function decideJoin({ code, invite, group, uid, now }) {
 /** The member entry written for the joiner (never trusts names sent by the client). */
 function memberEntry(auth) {
   const token = auth.token || {};
-  const email = typeof token.email === 'string' ? token.email : '';
-  const name = (typeof token.name === 'string' && token.name.trim()) || email.split('@')[0] || 'Member';
   return {
-    name: name.slice(0, 60),
+    // First name from the sign-in, or "A Coquina cook": never any part of the email (lib/personName.js, the app's rule).
+    name: nameOfToken(token),
     photoUrl: typeof token.picture === 'string' ? token.picture : null,
     role: 'member',
     joinedAt: FieldValue.serverTimestamp(),

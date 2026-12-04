@@ -12,6 +12,7 @@ import { shareToClass } from '../group_writes.js';
 import { canAddToClass } from '../class_share.js';
 import { renderBoxFinder } from './box_finder.js';
 import { emptyBoxStart } from './first_run.js';
+import { nameForOthers } from '../person_name.js';
 
 const ui = { sel: new Set() };
 
@@ -220,8 +221,9 @@ async function send(list, move) {
   }
 }
 
+/** The name the group sees (core PersonNames: first name or "A Coquina cook", never part of the email). */
 function myName() {
-  return state.user?.displayName?.split(' ')[0] || state.user?.email?.split('@')[0] || 'Me';
+  return nameForOthers(state.user);
 }
 
 async function massDelete(list) {
