@@ -1,0 +1,402 @@
+[
+ {
+  "id": "R01",
+  "scenario": "General love for the app, no specific feature named",
+  "typicalStars": "5",
+  "category": "praise",
+  "autoPost": true,
+  "reply": "This made our day! Coquina is built for families who cook at home, so hearing it has earned a spot in your kitchen means a lot. If anything ever trips you up, the Feedback button at the top of the screen comes straight to us. — Todd, Coquina"
+ },
+ {
+  "id": "R02",
+  "scenario": "Praises using Coquina with family or a partner (shared plan or list)",
+  "typicalStars": "5",
+  "category": "praise",
+  "autoPost": true,
+  "reply": "Love hearing the whole household is in on it. One meal plan and one grocery list that everyone can see is exactly what we hoped families would get out of Coquina. Happy cooking to all of you! — Todd, Coquina"
+ },
+ {
+  "id": "R03",
+  "scenario": "Praises the grocery list",
+  "typicalStars": "4-5",
+  "category": "praise",
+  "autoPost": true,
+  "reply": "So glad the List is pulling its weight! Writing items the way you would on paper, combining the same item from two recipes, and keeping a list for each store were all built for real grocery runs. Happy shopping! — Todd, Coquina"
+ },
+ {
+  "id": "R04",
+  "scenario": "Praises Shopping mode",
+  "typicalStars": "5",
+  "category": "praise",
+  "autoPost": true,
+  "reply": "Shopping mode is a favorite of ours too: bigger rows, the screen stays on, and anything your family adds while you're in the store pops right up. Really glad it's making the trip easier! — Todd, Coquina"
+ },
+ {
+  "id": "R05",
+  "scenario": "Praises recipe importing from websites",
+  "typicalStars": "4-5",
+  "category": "praise",
+  "autoPost": true,
+  "reply": "Glad importing is working so well for you! Sharing a recipe link to Coquina works for most recipe sites, and the built-in browser lets you look around a long list of favorite sites before you add one. Happy collecting! — Todd, Coquina"
+ },
+ {
+  "id": "R06",
+  "scenario": "Praises the clean, simple design",
+  "typicalStars": "5",
+  "category": "praise",
+  "autoPost": true,
+  "reply": "Thank you for noticing! We work hard to keep Coquina calm and uncluttered. If you ever want it even simpler, Settings > Experience lets you hide the parts you don't use. Enjoy! — Todd, Coquina"
+ },
+ {
+  "id": "R07",
+  "scenario": "Praises that the app is free or has no ads",
+  "typicalStars": "5",
+  "category": "praise",
+  "autoPost": true,
+  "reply": "Glad you found us! Your recipes, the meal plan, pantry, grocery list and Cook mode are free, with no ads. The optional packs pay for the AI features and also turn on cloud backup and sync. Happy cooking! — Todd, Coquina"
+ },
+ {
+  "id": "R08",
+  "scenario": "Says they switched from another recipe app and like Coquina better",
+  "typicalStars": "5",
+  "category": "praise",
+  "autoPost": true,
+  "reply": "Welcome aboard, and glad the move went smoothly! If you still have recipes in your old app, tap + on the Recipes tab, then Import from another app; Coquina reads export files from many recipe apps. Happy cooking! — Todd, Coquina"
+ },
+ {
+  "id": "R09",
+  "scenario": "Praises the meal plan",
+  "typicalStars": "5",
+  "category": "praise",
+  "autoPost": true,
+  "reply": "Love that the Plan tab is taking care of the 'what's for dinner?' question. Plan my meals can fill empty days from your own recipes, and Add this week to the list sends the ingredients over in one tap. — Todd, Coquina"
+ },
+ {
+  "id": "R10",
+  "scenario": "Short praise, e.g. 'Great app!' with no detail",
+  "typicalStars": "5",
+  "category": "praise",
+  "autoPost": true,
+  "reply": "Thank you! A kind word like this helps other home cooks find Coquina. Happy cooking! — Todd, Coquina"
+ },
+ {
+  "id": "R11",
+  "scenario": "Asks for an iPad version (App Store)",
+  "typicalStars": "3-5",
+  "category": "feature-request",
+  "autoPost": true,
+  "reply": "Thanks for asking about iPad. Coquina is designed for iPhone and isn't optimized for iPad. You can also use Coquina in any web browser at coquina.cooking. We've noted the request. — Todd, Coquina"
+ },
+ {
+  "id": "R12",
+  "scenario": "Asks for a web, desktop or computer version",
+  "typicalStars": "3-5",
+  "category": "feature-request",
+  "autoPost": true,
+  "reply": "Good news: Coquina also works in any web browser at coquina.cooking, where you sign in with Google or Apple. Keeping your phone and the web in step needs any Advanced features pack; without one, each keeps its own recipes. — Todd, Coquina"
+ },
+ {
+  "id": "R13",
+  "scenario": "Asks for nutrition facts or calorie counts",
+  "typicalStars": "3-5",
+  "category": "feature-request",
+  "autoPost": true,
+  "reply": "Appreciate the suggestion! Coquina doesn't calculate nutrition today. We've noted the request, and it helps to hear what you'd use it for. — Todd, Coquina"
+ },
+ {
+  "id": "R14",
+  "scenario": "Asks for more grocery stores or delivery services",
+  "typicalStars": "3-5",
+  "category": "feature-request",
+  "autoPost": true,
+  "reply": "Great idea. Today the List can send items to a Kroger cart and search a few other stores' websites item by item. We've noted your request for more stores and delivery services. — Todd, Coquina"
+ },
+ {
+  "id": "R15",
+  "scenario": "Asks for the app in another language",
+  "typicalStars": "3-5",
+  "category": "feature-request",
+  "autoPost": true,
+  "reply": "Thank you for the request. Coquina is in English only right now. We've noted that you'd like it in your language. — Todd, Coquina"
+ },
+ {
+  "id": "R16",
+  "scenario": "Asks for smart speaker, voice assistant or smartwatch support",
+  "typicalStars": "3-5",
+  "category": "feature-request",
+  "autoPost": true,
+  "reply": "Love this idea. Coquina doesn't work with smart speakers or watches today, but in Cook mode the hands-free option listens for 'next step', so your hands can stay in the dough. We've noted the request. — Todd, Coquina"
+ },
+ {
+  "id": "R17",
+  "scenario": "Generic feature request not covered by another template",
+  "typicalStars": "3-5",
+  "category": "feature-request",
+  "autoPost": true,
+  "reply": "Thanks for the suggestion! We read every one, and we've noted it. If you're signed in, the Feedback button at the top of any screen also lets you see other cooks' ideas and vote for the ones you want most. — Todd, Coquina"
+ },
+ {
+  "id": "R18",
+  "scenario": "Asks how to import or save a recipe from a website",
+  "typicalStars": "3-5",
+  "category": "how-to",
+  "autoPost": true,
+  "reply": "Two easy ways: share a recipe page's link to Coquina from your browser, or tap + on the Recipes tab, then Import from a recipe site and paste the link (or tap Browse). If a site won't import, Write my own lets you paste the whole recipe. — Todd, Coquina"
+ },
+ {
+  "id": "R19",
+  "scenario": "Asks how to share recipes or the list with family / join a family",
+  "typicalStars": "3-5",
+  "category": "how-to",
+  "autoPost": true,
+  "reply": "One person starts a family and taps Invite someone on the family card to send a code. Everyone else signs in and enters it under Groups > Join with a code. Joining is free; starting a family comes with any Advanced features pack. — Todd, Coquina"
+ },
+ {
+  "id": "R20",
+  "scenario": "Asks how to start a family",
+  "typicalStars": "3-5",
+  "category": "how-to",
+  "autoPost": true,
+  "reply": "Open Settings (the gear on the Recipes tab), sign in, then tap Family > Start a family. Starting one comes with any Advanced features pack; anyone you invite can join with the code for free. — Todd, Coquina"
+ },
+ {
+  "id": "R21",
+  "scenario": "Asks how Shopping mode works or how to turn it on/off",
+  "typicalStars": "3-5",
+  "category": "how-to",
+  "autoPost": true,
+  "reply": "On the List tab, tap the cart button at the bottom right to start Shopping mode: rows get bigger, the screen stays on, and your family's adds pop up. Tap End on the Shopping bar when you're done, or it ends on its own after 2 hours. — Todd, Coquina"
+ },
+ {
+  "id": "R22",
+  "scenario": "Can't find the cooking timer",
+  "typicalStars": "3-5",
+  "category": "how-to",
+  "autoPost": true,
+  "reply": "Timers live in Cook mode: open a recipe and tap the cooking-pot button (Start cooking). When a step mentions a time, like 'bake 20 minutes', a timer button shows on that step. Timers keep running if you leave Cook mode. — Todd, Coquina"
+ },
+ {
+  "id": "R23",
+  "scenario": "Asks how to delete their account",
+  "typicalStars": "any",
+  "category": "how-to",
+  "autoPost": false,
+  "reply": "You can delete your account any time: while signed in, open Settings (the gear on the Recipes tab) > Delete account. Without the app, see coquina.cooking/delete-account, or email app.support@coquina.cooking from the address you sign in with. — Todd, Coquina"
+ },
+ {
+  "id": "R24",
+  "scenario": "Asks how to restore recipes or purchases on a new phone",
+  "typicalStars": "any",
+  "category": "how-to",
+  "autoPost": false,
+  "reply": "Sign in the same way on the new phone and your actions come with your account. Recipes sync if you have a pack; if not, use Settings > Back up my recipes on the old phone, then open that file in Coquina on the new one. — Todd, Coquina"
+ },
+ {
+  "id": "R25",
+  "scenario": "Asks how to turn off affiliate / partner links",
+  "typicalStars": "3-5",
+  "category": "how-to",
+  "autoPost": true,
+  "reply": "Open Settings > Experience and turn off Shopping partner links. Every store link then stays plain, with no partner tags or partner cookies, and nothing else changes. — Todd, Coquina"
+ },
+ {
+  "id": "R26",
+  "scenario": "App crashes or closes unexpectedly",
+  "typicalStars": "1-3",
+  "category": "bug",
+  "autoPost": false,
+  "reply": "I'm sorry Coquina crashed on you. The app sends us a crash report without your recipes or personal details, but your steps help most: please email app.support@coquina.cooking with what you were doing. Getting the latest update can help too. — Todd, Coquina"
+ },
+ {
+  "id": "R27",
+  "scenario": "Sync is slow or changes don't show on another device / family member's phone",
+  "typicalStars": "1-3",
+  "category": "sync-family",
+  "autoPost": false,
+  "reply": "Sorry the sync is lagging. Settings shows when it last synced and has a Sync now button. Cloud sync comes with any Advanced features pack, and Settings says so if that's what's holding it up. Still stuck? Email app.support@coquina.cooking. — Todd, Coquina"
+ },
+ {
+  "id": "R28",
+  "scenario": "A recipe from a particular website wouldn't import",
+  "typicalStars": "2-3",
+  "category": "import",
+  "autoPost": false,
+  "reply": "Sorry that recipe wouldn't come in. Some sites put recipes behind a login, or don't mark them in a way Coquina can read. You can still paste the whole recipe with + > Write my own. If it's a site you use a lot, email us which one at app.support@coquina.cooking. — Todd, Coquina"
+ },
+ {
+  "id": "R29",
+  "scenario": "Can't sign in / sign-in fails",
+  "typicalStars": "1-3",
+  "category": "sign-in",
+  "autoPost": false,
+  "reply": "Sorry sign-in is giving you trouble. Recipes, the plan, pantry, list and Cook mode all work without an account meanwhile. If it keeps failing, Settings shows a short 'Last try' note under the sign-in buttons; please email it to app.support@coquina.cooking. — Todd, Coquina"
+ },
+ {
+  "id": "R30",
+  "scenario": "A cooking timer didn't ring or rang late",
+  "typicalStars": "1-3",
+  "category": "bug",
+  "autoPost": false,
+  "reply": "Sorry a timer let you down. Please check that notifications are allowed for Coquina, and on Android also allow Alarms & reminders for Coquina so timers ring on time. If it still misses, email app.support@coquina.cooking with your phone model. — Todd, Coquina"
+ },
+ {
+  "id": "R31",
+  "scenario": "App is slow or laggy",
+  "typicalStars": "2-3",
+  "category": "performance",
+  "autoPost": false,
+  "reply": "Sorry it's feeling slow. Updating to the latest version and restarting the app often helps. If it's one screen in particular, tap Feedback at the top of that screen and tell us what you were doing; it sends your app version and phone model so we can dig in. — Todd, Coquina"
+ },
+ {
+  "id": "R32",
+  "scenario": "Lost recipes or data",
+  "typicalStars": "1-2",
+  "category": "bug",
+  "autoPost": false,
+  "reply": "I'm so sorry; losing recipes is awful. Please email app.support@coquina.cooking right away and we'll help look for them. Until then, please don't delete the app or clear its data, since anything saved only on the phone lives there. — Todd, Coquina"
+ },
+ {
+  "id": "R33",
+  "scenario": "Kroger cart / Kroger connection isn't working",
+  "typicalStars": "1-3",
+  "category": "bug",
+  "autoPost": false,
+  "reply": "Sorry the Kroger cart gave you trouble. It needs you signed in to Coquina and your Kroger account connected; if Kroger asks you to sign in again, reconnecting usually fixes it. Still stuck? Email app.support@coquina.cooking and we'll look into it. — Todd, Coquina"
+ },
+ {
+  "id": "R34",
+  "scenario": "Asks what packs or actions are",
+  "typicalStars": "3-5",
+  "category": "AI-packs",
+  "autoPost": false,
+  "reply": "Packs are optional one-time purchases of actions for the AI features, like cleaning up or adapting a recipe. Actions never expire and there's no subscription. Any pack also turns on cloud backup. Recipes, the plan, pantry, list and Cook mode are free. — Todd, Coquina"
+ },
+ {
+  "id": "R35",
+  "scenario": "Complains about paying for AI / 'why should I pay?'",
+  "typicalStars": "1-3",
+  "category": "AI-packs",
+  "autoPost": false,
+  "reply": "Fair question. The core of Coquina is free with no ads. AI features cost us money every time they run, so they come in packs of actions that never expire, with no subscription. You can switch them off entirely in Settings > Advanced features for me. — Todd, Coquina"
+ },
+ {
+  "id": "R36",
+  "scenario": "Ran out of AI actions / free actions",
+  "typicalStars": "2-4",
+  "category": "AI-packs",
+  "autoPost": false,
+  "reply": "Glad you've been putting them to use! The free starter actions are once per person, and they can also rest until the next month if that month's free allowance runs out. More come with a pack and never expire. Everything that doesn't use actions keeps working. — Todd, Coquina"
+ },
+ {
+  "id": "R37",
+  "scenario": "Bought a pack but the actions didn't show up",
+  "typicalStars": "1-2",
+  "category": "billing",
+  "autoPost": false,
+  "reply": "Sorry about that! Actions go to the account you were signed in with when you bought, usually within moments. Please check Settings > Your actions while signed in to that account. If they're still missing, email app.support@coquina.cooking and we'll look into it. — Todd, Coquina"
+ },
+ {
+  "id": "R38",
+  "scenario": "Wants a refund for a pack",
+  "typicalStars": "1-2",
+  "category": "billing",
+  "autoPost": false,
+  "reply": "Sorry it wasn't what you hoped for. Packs are bought through the App Store or Google Play, so refunds are handled by them; you can request one from Apple or Google for that purchase. If something went wrong with the pack itself, email app.support@coquina.cooking. — Todd, Coquina"
+ },
+ {
+  "id": "R39",
+  "scenario": "Complains that cloud sync or family sharing needs a pack",
+  "typicalStars": "1-3",
+  "category": "billing",
+  "autoPost": false,
+  "reply": "I hear you. Recipes, the plan, pantry, list and Cook mode stay free on your phone, and Settings > Back up my recipes is always free. Cloud sync and family sharing come with any pack, a one-time purchase rather than a subscription. — Todd, Coquina"
+ },
+ {
+  "id": "R40",
+  "scenario": "Asks what data the app collects",
+  "typicalStars": "any",
+  "category": "privacy",
+  "autoPost": false,
+  "reply": "Good question. Signed out, your recipes and lists stay on your phone. With an account, we keep your account details and what you choose to sync or share. We don't show ads, sell your information or track you across apps. Full details: coquina.cooking/privacy. — Todd, Coquina"
+ },
+ {
+  "id": "R41",
+  "scenario": "Concerned about ads, tracking or affiliate links",
+  "typicalStars": "1-3",
+  "category": "privacy",
+  "autoPost": false,
+  "reply": "Coquina has no ads, and we don't sell your information. Some store links can carry a partner tag that doesn't change your price; turn off Settings > Experience > Shopping partner links and every store link stays plain. Details: coquina.cooking/privacy. — Todd, Coquina"
+ },
+ {
+  "id": "R42",
+  "scenario": "Wants their data deleted",
+  "typicalStars": "any",
+  "category": "privacy",
+  "autoPost": false,
+  "reply": "You're in control of your data. Signed in, Settings > Delete account removes your account and cloud data right away. Without the app, email app.support@coquina.cooking from your sign-in address, or see coquina.cooking/delete-account. — Todd, Coquina"
+ },
+ {
+  "id": "R43",
+  "scenario": "Asks whether the app can be used without an account",
+  "typicalStars": "3-5",
+  "category": "privacy",
+  "autoPost": false,
+  "reply": "Yes! Recipes, the meal plan, pantry, grocery list, Cook mode and timers all work without an account, and what you save stays on your phone. Signing in is only needed for things like backup, sharing and the AI features. — Todd, Coquina"
+ },
+ {
+  "id": "R44",
+  "scenario": "Spam, abusive or off-topic review",
+  "typicalStars": "1",
+  "category": "other",
+  "autoPost": false,
+  "reply": "Thank you for your review. If there's anything we can help with, app.support@coquina.cooking reaches us directly. — Todd, Coquina"
+ },
+ {
+  "id": "R45",
+  "scenario": "A recipe site or author asks for their content to be removed (copyright claim)",
+  "typicalStars": "1",
+  "category": "other",
+  "autoPost": false,
+  "reply": "Thank you for raising this. Coquina saves a recipe only when a person imports it into their own box, with a link back to the original site, and we don't publish imported recipes. Please email app.support@coquina.cooking with the details so we can look into it. — Todd, Coquina"
+ },
+ {
+  "id": "R46",
+  "scenario": "Compares Coquina unfavourably or favourably with another app",
+  "typicalStars": "2-4",
+  "category": "comparison",
+  "autoPost": false,
+  "reply": "Appreciate the honest comparison. Every app has its own strengths, and we'd love to know which features you miss most at app.support@coquina.cooking. If you're moving recipes over, + on the Recipes tab > Import from another app reads many export files. — Todd, Coquina"
+ },
+ {
+  "id": "R47",
+  "scenario": "Review written in a language other than English",
+  "typicalStars": "any",
+  "category": "other",
+  "autoPost": false,
+  "reply": "Thank you for your review of Coquina! Gracias · Merci · Danke · Grazie · Obrigado. If you need help, write to app.support@coquina.cooking. — Todd, Coquina"
+ },
+ {
+  "id": "R48",
+  "scenario": "3★: likes it but a feature is missing",
+  "typicalStars": "3",
+  "category": "feature-request",
+  "autoPost": true,
+  "reply": "Glad Coquina is mostly hitting the mark, and thanks for telling us what's missing; we've noted it. Signed in, you can also post and vote on ideas from the Feedback button at the top of any screen, which helps us see what matters most. — Todd, Coquina"
+ },
+ {
+  "id": "R49",
+  "scenario": "3★: likes it but has run into bugs",
+  "typicalStars": "3",
+  "category": "bug",
+  "autoPost": false,
+  "reply": "Thanks for sticking with it through the rough edges. Please tell us exactly what goes wrong at app.support@coquina.cooking, or with Feedback at the top of the screen, which includes your app version and phone model. Updates often include fixes, too. — Todd, Coquina"
+ },
+ {
+  "id": "R50",
+  "scenario": "3★: likes it but finds it confusing",
+  "typicalStars": "3",
+  "category": "how-to",
+  "autoPost": true,
+  "reply": "Thank you for the honest feedback. Coquina does a lot, so Settings > Experience lets you pick how you use it and hide the parts you don't need. If one screen in particular is confusing, tap Feedback there and tell us; it really helps. — Todd, Coquina"
+ }
+]
