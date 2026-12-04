@@ -206,7 +206,7 @@ copied from the review, no vendor names), at most 25 a day. Everything else wait
    firebase functions:secrets:set ASC_ISSUER_ID --project recipe-14bb2     # paste the Issuer ID
    firebase functions:secrets:set ASC_PRIVATE_KEY --project recipe-14bb2 --data-file path\to\AuthKey_XXXX.p8
    ```
-   Then set `appStoreSecretsSet: true` in `functions/storeReviewDigestConfig.js` (a one-line PR). It is false until the
+   Then set `appStoreSecretsSet: true` in `functions/storeReviewDigestConfig.js` (a one-line PR; done 2026-12-04). It is false until the
    secrets exist because a function that binds a missing secret fails every deploy of this codebase. Keep the .p8 out of
    the repo; delete the downloaded copy once it is stored. With the dedicated account (step 2), grant it access to the
    three secrets as shown there.

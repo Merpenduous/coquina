@@ -402,8 +402,8 @@ describe('store reviews: the daily job', () => {
     assert.ok(!h.http.calls.some((c) => c.url.startsWith(C0.appStore.apiBase)), 'Apple is never called without a key');
   });
 
-  it('App Store not set up yet (appStoreSecretsSet false, the default): skipped, saying how to turn it on', async () => {
-    assert.equal(C0.appStoreSecretsSet, false, 'ships off until Todd sets the secrets');
+  it('App Store not set up (appStoreSecretsSet false): skipped, saying how to turn it on', async () => {
+    assert.equal(C0.appStoreSecretsSet, true, 'on since 2026-12-04, when Todd set the three secrets');
     const h = harness({ appstore: [ascReview('a1')], config: { appStoreSecretsSet: false }, creds: null });
     assert.equal((await h.job.run()).step, 'none');
     assert.match(h.warnings().find((m) => /App Store skipped/.test(m)), /appStoreSecretsSet to true/);

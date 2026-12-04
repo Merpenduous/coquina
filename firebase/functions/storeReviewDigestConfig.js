@@ -64,7 +64,7 @@ const STORE_REVIEW_DIGEST = Object.freeze({
    * bound and the App Store is skipped with a log line saying what to do. Flip to true (a one-line PR) once
    * `firebase functions:secrets:set` has stored all three.
    */
-  appStoreSecretsSet: false,
+  appStoreSecretsSet: true, // 2026-12-04: all three set in recipe-14bb2 (Secret Manager v1, enabled)
   secretNames: Object.freeze({ keyId: 'ASC_KEY_ID', issuerId: 'ASC_ISSUER_ID', privateKey: 'ASC_PRIVATE_KEY' }),
 
   /** The model that drafts the replies (the cheapest one the functions use) and its answer size. */
