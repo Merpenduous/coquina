@@ -4,21 +4,25 @@
 //   storeReviewDigest   every day at 07:13 America/New_York. Reads Google Play and App Store reviews, keeps each in
 //                       storeReviews/{store}_{reviewId} (server only), drafts a reply for each NEW or EDITED review
 //                       without a developer reply (Haiku, at most STORE_REVIEW_DIGEST.maxDraftsPerRun a run), stores one
-//                       digest under ops/storeReviewDigest/digests and logs the `coquina.store.reviews` line the alert
-//                       policy emails. No new or edited reviews: nothing is stored or sent. Manual run: Cloud Scheduler
-//                       > Force run (project owners only; firebase/README.md). It posts NOTHING to either store.
+//                       digest under ops/storeReviewDigest/digests, posts a draft AUTOMATICALLY only when the Firestore
+//                       switch config/reviewAutoReply is on, the review is not escalated and the draft passes every
+//                       check (at most 25 a day; everything else waits for Todd's OK in chat), and logs the
+//                       `coquina.morning.brief` line the alert policy emails, every day (lib/morningBrief.js). Manual
+//                       run: Cloud Scheduler > Force run (project owners only; firebase/README.md).
 //
 // Before Todd's one-time setup it deploys and runs safely: Play answering 403 (the API is off or the service account is
 // not invited in Play Console) or missing App Store secrets only skip that store, with a warning that says what to do.
 // The job never throws out of the scheduler handler, so one bad run cannot affect any other function or the deploy.
 //
 // Cost: Cloud Scheduler $0.10 a month beyond the free three jobs; one short invocation a day; Haiku drafts at about
-// $0.0004 each, booked on the same month counter (usage/_global_YYYY-MM spentMicros, so the monthly ceiling covers it)
+// $0.001 each, booked on the same month counter (usage/_global_YYYY-MM spentMicros, so the monthly ceiling covers it)
 // and cost ledger (aiCosts, kind storereviews) as every other model call.
 'use strict';
 
 const { STORE_REVIEW_DIGEST } = require('./storeReviewDigestConfig');
 const lib = require('./lib/storeReviews');
+const brief = require('./lib/morningBrief');
+const { FEEDBACK_DIGEST } = require('./feedbackDigestConfig');
 const quota = require('./lib/quota');
 const costLog = require('./lib/costLog');
 const counters = require('./lib/shardedCounter');
@@ -75,6 +79,8 @@ function makeStoreReviewDigest(d) {
   let client = null;
   const anthropic = () => (client ??= d.clientFactory());
   const stateRef = () => db.doc(C.stateDoc);
+  // What this run may post with: the Play token and the App Store token it read with (null = that store was skipped).
+  const posting = { play: null, appstore: null };
   const reviews = () => db.collection(C.collection);
 
   async function commitChunks(ops) {
@@ -107,6 +113,7 @@ function makeStoreReviewDigest(d) {
       return skip('play', 'no Google credentials here (this only works on Cloud Functions)', errorInfo(e));
     }
     const who = access.email || "the functions' runtime service account";
+    posting.play = null;
     const out = [];
     let page = '';
     for (let p = 0; p < C.play.maxPages; p++) {
@@ -144,6 +151,7 @@ function makeStoreReviewDigest(d) {
       page = body.tokenPagination && body.tokenPagination.nextPageToken;
       if (!page) break;
     }
+    posting.play = access.token;
     return { store: 'play', ok: true, reviews: out };
   }
 
@@ -200,6 +208,7 @@ function makeStoreReviewDigest(d) {
       // Only ever follow Apple's own next page.
       url = typeof next === 'string' && next.startsWith(`${C.appStore.apiBase}/`) ? next : null;
     }
+    posting.appstore = token;
     return { store: 'appstore', ok: true, reviews: out };
   }
 
@@ -263,6 +272,9 @@ function makeStoreReviewDigest(d) {
       try {
         const a = lib.checkDraftAnswer(r.parsed, C);
         it.category = a.category;
+        it.confidence = a.confidence;
+        it.topics = a.topics;
+        it.answer = { category: a.category, confidence: a.confidence, topics: a.topics };
         it.draftReply = a.draft || null;
         if (!a.draft) it.draftNote = 'sorted as abuse or spam: no reply';
       } catch (e) {
@@ -283,6 +295,112 @@ function makeStoreReviewDigest(d) {
       costLog.recordCost(db, FieldValue, { uid: null, kind: C.ledgerKind, source: C.ledgerSource, micros: spent.micros,
         usages: spent.usages, units: spent.units, now }),
     ]);
+  }
+
+  // ------------------------------------------------------------------------------------------- automatic replies
+
+  /** The switch: Firestore config/reviewAutoReply {enabled: true}. Missing, unreadable or anything else = off. */
+  async function autoReplyOn() {
+    try {
+      const snap = await db.doc(C.autoReply.switchDoc).get();
+      return snap.exists && snap.get('enabled') === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Posts one reply to its store. Answers {ok, why?}. Never throws. */
+  async function postReply(it, text) {
+    try {
+      let res;
+      if (it.store === 'play') {
+        if (!posting.play) return { ok: false, why: 'Google Play was not read this run' };
+        res = await http(`${C.play.apiBase}/applications/${encodeURIComponent(C.play.packageName)}/reviews/`
+          + `${encodeURIComponent(it.reviewId)}:reply`, { method: 'POST', signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+          headers: { Authorization: `Bearer ${posting.play}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ replyText: text }) });
+      } else {
+        if (!posting.appstore) return { ok: false, why: 'the App Store was not read this run' };
+        res = await http(`${C.appStore.apiBase}/customerReviewResponses`, { method: 'POST', signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+          headers: { Authorization: `Bearer ${posting.appstore}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ data: { type: 'customerReviewResponses', attributes: { responseBody: text },
+            relationships: { review: { data: { type: 'customerReviews', id: it.reviewId } } } } }) });
+      }
+      if (res.ok) return { ok: true };
+      return { ok: false, why: `HTTP ${res.status}${res.status === 403 ? ': the account may not reply to reviews' : ''}` };
+    } catch (e) {
+      return { ok: false, why: (e && (e.name || e.code)) || 'network error' };
+    }
+  }
+
+  /**
+   * Every new or edited review without a developer reply gets its escalation reasons; a draft is posted only when the
+   * switch is on, nothing escalates it, it passes validateReply and today's cap has room. Sets it.escalations and
+   * it.autoReply {status: 'posted' | 'waiting' | 'failed' | 'escalated' | 'none', why?, at?, problems?}.
+   */
+  async function autoReplyAll(list, now) {
+    const on = await autoReplyOn();
+    const { day } = lib.zonedStamp(now, C.timeZone);
+    const st = (await stateRef().get()).data() || {};
+    let count = st.autoReply && st.autoReply.day === day ? Number(st.autoReply.count) || 0 : 0;
+    let posted = 0;
+    for (const it of list) {
+      it.escalations = lib.escalationReasons(it, it.answer || null);
+      if (it.escalations.length) {
+        it.autoReply = { status: 'escalated', why: it.escalations.join(', ') };
+        continue;
+      }
+      if (!it.draftReply) {
+        it.autoReply = { status: 'none', why: it.draftNote || 'no draft' };
+        continue;
+      }
+      const problems = lib.validateReply(it.draftReply, it, C);
+      if (problems.length) {
+        it.autoReply = { status: 'waiting', why: `held by the checks: ${problems.join(', ')}`, problems };
+        continue;
+      }
+      if (!on) {
+        it.autoReply = { status: 'waiting', why: 'automatic replies are off' };
+        continue;
+      }
+      if (count >= C.autoReply.maxPerDay) {
+        it.autoReply = { status: 'waiting', why: `today's ${C.autoReply.maxPerDay} automatic replies are used` };
+        continue;
+      }
+      const r = await postReply(it, it.draftReply);
+      if (r.ok) {
+        count += 1;
+        posted += 1;
+        it.autoReply = { status: 'posted', at: now.toISOString() };
+        it.hasReply = true;
+        it.replyText = it.draftReply;
+        log.info('store review digest: reply posted automatically', { review: it.id, store: it.store });
+      } else {
+        it.autoReply = { status: 'failed', why: r.why };
+        log.warn('store review digest: posting a reply failed', { review: it.id, store: it.store, why: r.why });
+      }
+    }
+    if (posted) await stateRef().set({ autoReply: { day, count } }, { merge: true });
+    return { on, posted };
+  }
+
+  // ------------------------------------------------------------------------------------------- the morning brief
+
+  /** Gathers the brief's inputs (each read on its own; one failing leaves its line saying so) and logs the line. */
+  async function sendBrief({ now, items, sources, notes, autoOn }) {
+    const since = new Date(now.getTime() - 24 * 3600 * 1000);
+    const [posted, feedback, spend] = await Promise.all([
+      reviews().where('autoRepliedAt', '>=', since).limit(60).get()
+        .then((q) => q.docs.map((x) => x.data())).catch(() => []),
+      db.collection(FEEDBACK_DIGEST.digests).orderBy('day', 'desc').limit(1).get()
+        .then((q) => (q.empty ? null : q.docs[0].data())).catch(() => null),
+      counters.total(db, db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now)))
+        .then((g) => ({ micros: Number(g.spentMicros) || 0, capMicros: quota.spendCapMicros() })).catch(() => null),
+    ]);
+    const b = brief.buildBrief({ now, items, posted, sources, feedback, feedbackUrl: FEEDBACK_DIGEST.pageUrl, spend,
+      autoReplyOn: autoOn, notes, C });
+    log.line(brief.briefEntry(b, C));
+    return b;
   }
 
   // ------------------------------------------------------------------------------------------------- the run
@@ -340,26 +458,30 @@ function makeStoreReviewDigest(d) {
     await commitChunks(replyOnly.map((x) => (b) => b.set(reviews().doc(x.id), { hasReply: x.hasReply, replyText: x.replyText,
       lastSeenAt: now }, { merge: true })));
     if (!fresh.length) {
-      log.info('store review digest: no new or edited reviews; nothing sent', runFields);
+      log.info('store review digest: no new or edited reviews', runFields);
       await stateRef().set({ lastRunAt: now }, { merge: true });
-      return { step: 'none', ...runFields };
+      const b = await sendBrief({ now, items: [], sources, notes: [], autoOn: await autoReplyOn() });
+      return { step: 'none', brief: b.headline, ...runFields };
     }
 
     // Newest first, so the caps leave the oldest undrafted.
     fresh.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     const { spent, notes } = await draftAll(fresh.filter((it) => !it.hasReply), now);
     await book(spent, now);
+    const auto = await autoReplyAll(fresh.filter((it) => !it.hasReply), now);
     for (const src of sources) if (!src.ok) notes.push(`${lib.STORES[src.store]} skipped: ${src.reason}`);
 
     const stamp = lib.zonedStamp(now, C.timeZone);
     const digestId = `${stamp.day}T${stamp.time.replace(':', '')}`;
     const digest = lib.buildDigest({ id: digestId, now, notes, model: spent.units ? C.model : null, cost: spent.micros,
-      stores: storesLine, items: fresh.map((it) => { const rest = { ...it }; delete rest.hash; return rest; }) });
+      stores: storesLine, items: fresh.map((it) => { const rest = { ...it }; delete rest.hash; delete rest.answer; return rest; }) });
     await commitChunks(fresh.map((it) => (b) => b.set(reviews().doc(it.id), {
       store: it.store, reviewId: it.reviewId, rating: it.rating, title: it.title, text: it.text, author: it.author,
       territory: it.territory, language: it.language, appVersion: it.appVersion,
       createdAt: it.createdAt ? new Date(it.createdAt) : null, hasReply: it.hasReply, replyText: it.replyText || null,
       link: it.link, contentHash: it.hash, category: it.category, draftReply: it.draftReply, draftNote: it.draftNote,
+      confidence: it.confidence || null, topics: it.topics || [], escalations: it.escalations || [], autoReply: it.autoReply || null,
+      ...(it.autoReply && it.autoReply.status === 'posted' ? { autoRepliedAt: now } : {}),
       flags: it.flags, lastSeenAt: now, digestId,
       ...(it.edited ? { editedAt: now } : { firstSeenAt: now }),
     }, { merge: true })));
@@ -369,8 +491,8 @@ function makeStoreReviewDigest(d) {
     const cutoff = new Date(now.getTime() - C.keepDays * 24 * 3600 * 1000).toISOString().slice(0, 10);
     const old = await db.collection(C.digests).where('day', '<', cutoff).limit(100).get();
     await commitChunks(old.docs.map((x) => (b) => b.delete(x.ref)));
-    log.line(lib.alertEntry(digest));
-    return { step: 'digest', id: digestId, counts: digest.counts, ...runFields };
+    const b = await sendBrief({ now, items: fresh, sources, notes, autoOn: auto.on });
+    return { step: 'digest', id: digestId, counts: digest.counts, posted: auto.posted, brief: b.headline, ...runFields };
   }
 
   return { run, readPlay, readAppStore };

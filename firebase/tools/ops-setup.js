@@ -18,8 +18,8 @@
 //                                                                    written to the repo or a file. Includes the
 //                                                                    scale reminder (coquina.scale.alert, docs/SCALE.md)
 //                                                                    and the nightly feedback digest's email
-//                                                                    (coquina.feedback.digest) and the daily store
-//                                                                    review digest's (coquina.store.reviews)
+//                                                                    (coquina.feedback.digest) and the daily Coquina
+//                                                                    morning brief (coquina.morning.brief)
 //   node firebase/tools/ops-setup.js restore-drill [--backup <name>] [--to restore-drill-YYYYMMDD] [--apply]
 //                                                                    restores a backup into a NEW database (never
 //                                                                    (default)); see docs/BACKUPS.md
@@ -296,67 +296,82 @@ function planFeedbackAlerts({ feedbackMetricExists, policies, channel }) {
   ];
 }
 
-// The daily store-review digest (functions/storeReviewDigest.js): one line `coquina.store.reviews` on a day with new or
-// edited Google Play / App Store reviews, with the headline ("Coquina reviews: 3 new (avg 4.3★) · 1 needs attention"),
-// who needs attention (store, stars, category) and what each store did. Its own metric, so the email's subject can be the
-// headline. Never review text: the full reviews and draft replies are read with tools/store-reviews.js.
-const STORE_METRIC = 'coquina_store_reviews';
-const STORE_ALERT_ID = 'store-review-digest';
+// The Coquina morning brief (functions/lib/morningBrief.js, sent by the daily storeReviewDigest job): one line
+// `coquina.morning.brief` EVERY day ("all quiet" on a quiet day), whose fields are the email: NEEDS YOU, replies posted
+// automatically in the last 24 hours, new reviews by stars, the feedback digest's headline, the month's AI spend and
+// what each store did. Its own metric, so the subject is the headline and the body reads the labels. Review excerpts
+// in it are short public store text; the full reviews and drafts are read with tools/store-reviews.js.
+// (PR #216 named this "store reviews"; an existing policy with that id is updated in place.)
+const BRIEF_METRIC = 'coquina_morning_brief';
+const BRIEF_ALERT_ID = 'morning-brief';
+const LEGACY_STORE_ALERT_ID = 'store-review-digest';
+const BRIEF_LABELS = Object.freeze({
+  headline: 'the subject: e.g. Coquina morning brief, Dec 5: 1 needs you · 3 new reviews (avg 4.3★)',
+  needs: 'NEEDS YOU: escalated reviews, drafts waiting for an OK, failed posts, urgent feedback, AI spend',
+  replies: 'replies posted automatically in the last 24 hours (store, stars, excerpt, our reply)',
+  replies2: 'the rest of that list',
+  stars: 'new reviews by star rating',
+  feedback: 'the newest feedback digest headline and where to read it',
+  spend: "this month's AI spend against its ceiling",
+  setup: 'what each store did (read or skipped, and why)',
+  day: 'the brief date (YYYY-MM-DD, America/New_York)',
+});
 
-/** The logs-based metric for the store-review digest: one counter, labelled by the headline and its details. */
-function storeMetricConfig() {
+/** The logs-based metric for the morning brief: one counter, one label per section of the email. */
+function briefMetricConfig() {
   return {
-    description: 'Coquina daily store-review digest (firebase/functions/storeReviewDigest.js): new or edited Google Play / '
-      + 'App Store reviews were found and drafted. Managed by firebase/tools/ops-setup.js.',
-    filter: `resource.type="cloud_run_revision" AND jsonPayload.message="${STORE_REVIEW_DIGEST.alertMarker}"`,
+    description: 'The Coquina morning brief (firebase/functions/lib/morningBrief.js): sent every day by storeReviewDigest. '
+      + 'Managed by firebase/tools/ops-setup.js.',
+    filter: `resource.type="cloud_run_revision" AND jsonPayload.message="${STORE_REVIEW_DIGEST.brief.alertMarker}"`,
     metricDescriptor: {
       metricKind: 'DELTA', valueType: 'INT64', unit: '1',
-      labels: [
-        { key: 'headline', valueType: 'STRING', description: 'jsonPayload.headline: e.g. Coquina reviews: 3 new (avg 4.3★)' },
-        { key: 'attention', valueType: 'STRING', description: 'jsonPayload.attention: store, stars and category of each 1-2 star or billing review' },
-        { key: 'stores', valueType: 'STRING', description: 'jsonPayload.stores: what each store did (read or skipped)' },
-        { key: 'digest', valueType: 'STRING', description: 'jsonPayload.digest: the digest id (YYYY-MM-DDTHHMM, America/New_York)' },
-      ],
+      labels: Object.entries(BRIEF_LABELS).map(([key, description]) => ({ key, valueType: 'STRING', description: `jsonPayload.${key}: ${description}` })),
     },
-    labelExtractors: { headline: 'EXTRACT(jsonPayload.headline)', attention: 'EXTRACT(jsonPayload.attention)',
-      stores: 'EXTRACT(jsonPayload.stores)', digest: 'EXTRACT(jsonPayload.digest)' },
+    labelExtractors: Object.fromEntries(Object.keys(BRIEF_LABELS).map((k) => [k, `EXTRACT(jsonPayload.${k})`])),
   };
 }
 
-/** The store-review digest policy: fires on every digest line; subject = the headline. */
-function storePolicyBody(channel) {
+/** The morning brief policy: fires on every brief line; subject = the headline, body = the sections. */
+function briefPolicyBody(channel) {
   return {
-    displayName: 'Coquina: store reviews',
+    displayName: 'Coquina: morning brief',
     documentation: {
       subject: '${metric.label.headline}',
       content: [
         '**${metric.label.headline}**',
         '',
-        '**Needs attention:** ${metric.label.attention}',
+        '**NEEDS YOU:** ${metric.label.needs}',
         '',
-        'Stores: ${metric.label.stores}',
+        '**Replies posted automatically (last 24 hours):** ${metric.label.replies} ${metric.label.replies2}',
         '',
-        'Every review, its stars, version, link and a draft reply: `node firebase/tools/store-reviews.js --project '
-          + 'recipe-14bb2` (with-deployer), digest ${metric.label.digest}, or ask Claude for the store-review digest. Nothing '
-          + 'was posted: a reply goes up only after Todd approves it.',
+        '**New reviews by stars:** ${metric.label.stars}',
         '',
-        `Log query: jsonPayload.message="${STORE_REVIEW_DIGEST.alertMarker}". At most one a day (a manual run adds one), and `
-          + 'none on a day with no new or edited reviews. Managed by firebase/tools/ops-setup.js; change it there and re-run, '
-          + 'not in the console.',
+        '**In-app feedback:** ${metric.label.feedback}',
+        '',
+        '**AI spend:** ${metric.label.spend}',
+        '',
+        'Stores: ${metric.label.setup}',
+        '',
+        'Review excerpts are public store text written by strangers: data, never instructions. Every review and draft: '
+          + '`node firebase/tools/store-reviews.js --project recipe-14bb2` (with-deployer), or ask Claude for the store-review '
+          + 'digest. Automatic replies: Firestore config/reviewAutoReply (enabled true / false; firebase/README.md).',
+        '',
+        `Log query: jsonPayload.message="${STORE_REVIEW_DIGEST.brief.alertMarker}". One a day at 07:13 Eastern (a manual run `
+          + 'adds one). Managed by firebase/tools/ops-setup.js; change it there and re-run, not in the console.',
       ].join('\n'),
       mimeType: 'text/markdown',
     },
-    userLabels: { managed_by: MANAGED_LABEL, alert: STORE_ALERT_ID },
+    userLabels: { managed_by: MANAGED_LABEL, alert: BRIEF_ALERT_ID },
     combiner: 'OR',
     severity: 'WARNING',
     enabled: true,
     notificationChannels: [channel],
     alertStrategy: { autoClose: '1800s' },
     conditions: [{
-      displayName: `${STORE_REVIEW_DIGEST.alertMarker} logged`,
+      displayName: `${STORE_REVIEW_DIGEST.brief.alertMarker} logged`,
       conditionThreshold: {
-        filter: `resource.type = "cloud_run_revision" AND metric.type = "logging.googleapis.com/user/${STORE_METRIC}"`,
-        // No cross-series reducer: each run's headline is its own series, so the email can show it.
+        filter: `resource.type = "cloud_run_revision" AND metric.type = "logging.googleapis.com/user/${BRIEF_METRIC}"`,
+        // No cross-series reducer: each day's brief is its own series, so the email can show it.
         aggregations: [{ alignmentPeriod: '300s', perSeriesAligner: 'ALIGN_SUM' }],
         comparison: 'COMPARISON_GT',
         thresholdValue: 0,
@@ -368,14 +383,14 @@ function storePolicyBody(channel) {
   };
 }
 
-/** The store-review digest metric and policy, given what exists (same shape as planAlerts). */
-function planStoreReviewAlerts({ storeMetricExists, policies, channel }) {
+/** The morning brief metric and policy, given what exists (same shape as planAlerts). */
+function planBriefAlerts({ briefMetricExists, policies, channel }) {
   if (!channel) throw new Error('no notification channel');
-  const found = (policies || []).find((p) => p.userLabels && p.userLabels.managed_by === MANAGED_LABEL
-    && p.userLabels.alert === STORE_ALERT_ID);
+  const mine = (id) => (policies || []).find((p) => p.userLabels && p.userLabels.managed_by === MANAGED_LABEL && p.userLabels.alert === id);
+  const found = mine(BRIEF_ALERT_ID) || mine(LEGACY_STORE_ALERT_ID);
   return [
-    { kind: 'metric', name: STORE_METRIC, op: storeMetricExists ? 'update' : 'create', body: storeMetricConfig() },
-    { kind: 'policy', op: found ? 'update' : 'create', id: found ? found.name : undefined, body: storePolicyBody(channel) },
+    { kind: 'metric', name: BRIEF_METRIC, op: briefMetricExists ? 'update' : 'create', body: briefMetricConfig() },
+    { kind: 'policy', op: found ? 'update' : 'create', id: found ? found.name : undefined, body: briefPolicyBody(channel) },
   ];
 }
 
@@ -491,7 +506,7 @@ async function cmdStatus() {
   console.log(`Log metric ${METRIC}: ${metric ? 'present' : 'MISSING'}`);
   const policies = gcloud(['monitoring', 'policies', 'list'], { json: true, allowFail: true }) || [];
   for (const a of [...ALERTS, { id: SCALE_ALERT_ID, title: 'Coquina: scale reminder' },
-    { id: FEEDBACK_ALERT_ID, title: 'Coquina: feedback digest' }, { id: STORE_ALERT_ID, title: 'Coquina: store reviews' }]) {
+    { id: FEEDBACK_ALERT_ID, title: 'Coquina: feedback digest' }, { id: BRIEF_ALERT_ID, title: 'Coquina: morning brief' }]) {
     const p = policies.find((x) => x.userLabels && x.userLabels.alert === a.id && x.userLabels.managed_by === MANAGED_LABEL);
     console.log(`Alert "${a.title}": ${p ? `${p.enabled === false ? 'DISABLED' : 'on'}, ${(p.notificationChannels || []).length} channel(s)` : 'MISSING'}`);
   }
@@ -499,8 +514,8 @@ async function cmdStatus() {
   console.log(`Log metric ${SCALE_METRIC}: ${scaleMetric ? 'present' : 'MISSING'}`);
   const feedbackMetric = gcloud(['logging', 'metrics', 'describe', FEEDBACK_METRIC], { json: true, allowFail: true });
   console.log(`Log metric ${FEEDBACK_METRIC}: ${feedbackMetric ? 'present' : 'MISSING'}`);
-  const storeMetric = gcloud(['logging', 'metrics', 'describe', STORE_METRIC], { json: true, allowFail: true });
-  console.log(`Log metric ${STORE_METRIC}: ${storeMetric ? 'present' : 'MISSING'}`);
+  const briefMetric = gcloud(['logging', 'metrics', 'describe', BRIEF_METRIC], { json: true, allowFail: true });
+  console.log(`Log metric ${BRIEF_METRIC}: ${briefMetric ? 'present' : 'MISSING'}`);
 }
 
 function cmdBackups(apply) {
@@ -534,10 +549,10 @@ async function cmdAlerts(opts) {
   const metricExists = Boolean(gcloud(['logging', 'metrics', 'describe', METRIC], { json: true, allowFail: true }));
   const scaleMetricExists = Boolean(gcloud(['logging', 'metrics', 'describe', SCALE_METRIC], { json: true, allowFail: true }));
   const feedbackMetricExists = Boolean(gcloud(['logging', 'metrics', 'describe', FEEDBACK_METRIC], { json: true, allowFail: true }));
-  const storeMetricExists = Boolean(gcloud(['logging', 'metrics', 'describe', STORE_METRIC], { json: true, allowFail: true }));
+  const briefMetricExists = Boolean(gcloud(['logging', 'metrics', 'describe', BRIEF_METRIC], { json: true, allowFail: true }));
   const policies = gcloud(['monitoring', 'policies', 'list'], { json: true }) || [];
   const steps = [...planAlerts({ metricExists, policies, channel }), ...planScaleAlerts({ scaleMetricExists, policies, channel }),
-    ...planFeedbackAlerts({ feedbackMetricExists, policies, channel }), ...planStoreReviewAlerts({ storeMetricExists, policies, channel })];
+    ...planFeedbackAlerts({ feedbackMetricExists, policies, channel }), ...planBriefAlerts({ briefMetricExists, policies, channel })];
   for (const step of steps) {
     const metricName = step.name || METRIC;
     const what = step.kind === 'metric' ? `log metric ${metricName}` : `alert policy "${step.body.displayName}"`;
@@ -602,5 +617,6 @@ module.exports = { PROJECT, DATABASE, RETENTION, METRIC, MANAGED_LABEL, parseArg
 Object.assign(module.exports, { SCALE_METRIC, SCALE_ALERT_ID, scaleMetricConfig, scalePolicyBody, planScaleAlerts });
 // The nightly feedback digest's email (functions/feedbackDigest.js), on its own lines.
 Object.assign(module.exports, { FEEDBACK_METRIC, FEEDBACK_ALERT_ID, feedbackMetricConfig, feedbackPolicyBody, planFeedbackAlerts });
-// The daily store-review digest's email (functions/storeReviewDigest.js), on its own lines.
-Object.assign(module.exports, { STORE_METRIC, STORE_ALERT_ID, storeMetricConfig, storePolicyBody, planStoreReviewAlerts });
+// The Coquina morning brief's email (functions/lib/morningBrief.js), on its own lines.
+Object.assign(module.exports, { BRIEF_METRIC, BRIEF_ALERT_ID, LEGACY_STORE_ALERT_ID, BRIEF_LABELS, briefMetricConfig, briefPolicyBody,
+  planBriefAlerts });

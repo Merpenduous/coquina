@@ -6,7 +6,8 @@
 // it), drafts a reply for each new one on the cheapest model, books that cost on the same month counters and cost ledger
 // as every other model call, stores one digest under ops/storeReviewDigest (server only) and logs one line that the
 // alert policy from `node firebase/tools/ops-setup.js alerts --apply` emails to the same channel as the feedback digest.
-// NOTHING is ever posted to a store: Todd approves a draft in chat and it is posted separately.
+// A reply is posted only as autoReply below allows (off until Todd turns the Firestore switch on); everything else
+// waits for Todd's OK in chat. The daily email is the Coquina morning brief (lib/morningBrief.js).
 'use strict';
 
 const { HAIKU_MODEL } = require('./feedbackDigestConfig');
@@ -54,7 +55,7 @@ const STORE_REVIEW_DIGEST = Object.freeze({
   maxTokens: 600,
   /** HARD caps per run. Reviews past them are still listed, marked "no draft", and never drafted later. */
   maxDraftsPerRun: 25,
-  /** Worst-case estimate (every request at max_tokens, full price): about $0.0004 a draft on Haiku. */
+  /** Worst-case estimate (every request at max_tokens, full price): about $0.001 a draft on Haiku (the style guide rides along as examples). */
   maxDollarsPerRun: 0.25,
   /** Longest review text sent to the model (Apple's longest review is about 6,000 characters). */
   maxReviewChars: 6000,
@@ -65,14 +66,44 @@ const STORE_REVIEW_DIGEST = Object.freeze({
   /** The one address a draft may name (the support address on the website and in the privacy policy). */
   supportEmail: 'app.support@coquina.cooking',
 
+  /**
+   * Automatic replies (Todd 2026-12-04, the morning brief). A draft is posted to the store ONLY when ALL hold: the
+   * Firestore switch config/reviewAutoReply has enabled == true (missing or anything else = off; server only, Todd flips
+   * it in the Firebase console), the review is not escalated (lib/storeReviews.js escalationReasons), the draft passes
+   * validateReply, and fewer than maxPerDay replies were posted today (America/New_York). Everything else waits for
+   * Todd's OK in chat.
+   */
+  autoReply: Object.freeze({
+    switchDoc: 'config/reviewAutoReply',
+    maxPerDay: 25,
+    allowedDomains: Object.freeze(['coquina.cooking']),
+    allowedEmails: Object.freeze(['app.support@coquina.cooking']),
+    /** Exact phrases a reply may use that look like a price, date or version but are the app's own words (a button
+     *  label): removed before the checks. "Add this week to the list" is the Plan tab's button (style guide R09). */
+    allowedTerms: Object.freeze(['Add this week to the list']),
+    maxCopiedWords: 5,
+    /** Vendors behind the app, never named in a public reply. */
+    vendorRx: /\b(?:anthropic|claude|openai|open ai|chat ?gpt|gpt-?\d*|gemini|llms?|large language model|firebase|google cloud|gcp|cloudflare|revenue ?cat|haiku|sonnet|opus|codemagic|azure|aws|amazon web services|sentry)\b/i,
+  }),
+
   /** Firestore, server only (no rule matches either path, so no client can read or write them). */
   collection: 'storeReviews',
   stateDoc: 'ops/storeReviewDigest',
   digests: 'ops/storeReviewDigest/digests',
   keepDays: 60,
 
-  /** The log line the alert policy emails (tools/ops-setup.js): the headline and counts, never review text. */
-  alertMarker: 'coquina.store.reviews',
+  /**
+   * The Coquina morning brief (Todd 2026-12-04): ONE log line a day, even on a quiet day, that the alert policy from
+   * tools/ops-setup.js emails (subject = the headline). Each field is a log-metric label: at most labelBytes bytes
+   * (Cloud Logging allows 1,024), and it must start with a letter or digit or Monitoring leaves it out.
+   */
+  brief: Object.freeze({
+    alertMarker: 'coquina.morning.brief',
+    labelBytes: 1000,
+    excerptChars: 90,
+    /** A NEEDS YOU line once the month's AI spend passes this share of the AI spend ceiling. */
+    spendWarnShare: 0.8,
+  }),
   /** The cost ledger's kind and source for these calls (lib/costLog.js). */
   ledgerKind: 'storereviews',
   ledgerSource: 'ops',
