@@ -3,6 +3,10 @@
 // (coquina-app apps/mobile/src/ui/screens/IdeasScreen.tsx), over its core (packages/core/src/ideas/ideas.ts).
 import { IDEA_STATUS_LABELS, IDEA_STATUSES, IdeaLimits, Ideas } from '@coquina/core-src/ideas/ideas';
 
+/** The name a new idea from [user] (the Firebase user) is posted with: the app's IdeaLimits.firstName, the first word
+ * of the account's name from its Google or Apple sign-in, or "A Coquina cook". Never anything from the email address. */
+export const posterName = (user) => IdeaLimits.firstName(user?.displayName);
+
 /**
  * The ideas on the board, in order. [list] = the watched ideas (null while loading), [waiting] = my own ideas waiting
  * for review (not on the board yet), [blocked] = a Set of uids I blocked. Unshipped ideas by default; Filters show only

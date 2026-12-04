@@ -1,9 +1,10 @@
 // The ideas board inside the Feedback dialog's "Ideas and votes" tab: the app's IdeasScreen.tsx embedded in its
 // Feedback sheet (coquina-app apps/mobile/src/ui/screens/IdeasScreen.tsx, onBack null). Top (score) and Newest; one
-// vote each, up or down (the same arrow again clears it, the other switches it); Filters (Mine, Shipped); names as the
-// app masks them. New ideas come from Send feedback, so there is no "Share an idea" here (as the app). Todd (the app's
-// isIdeaAdmin, which the rules check too) gets Review ideas and Manage: approve or reject, status, hide. Report or Block
-// is on someone else's idea, and a blocked person's ideas are hidden. Ideas are other people's text: only ever text.
+// vote each, up or down (the same arrow again clears it, the other switches it); Filters (Mine, Shipped); first names
+// only, as the app (core Ideas.fromFields shows a stored email-derived label as "A Coquina cook"). New ideas come from
+// Send feedback, so there is no "Share an idea" here (as the app). Todd (the app's isIdeaAdmin, which the rules check
+// too) gets Review ideas and Manage: approve or reject, status, hide. Report or Block is on someone else's idea, and a
+// blocked person's ideas are hidden. Ideas are other people's text: only ever text.
 import { h, clear, toast } from '../dom.js';
 import { IDEA_STATUS_LABELS, IDEA_WAITING_FOR_REVIEW, IdeaProblem, Ideas, IdeaVote, isIdeaAdmin } from '@coquina/core-src/ideas/ideas';
 import { ContentReports } from '@coquina/core-src/safety/safety';
