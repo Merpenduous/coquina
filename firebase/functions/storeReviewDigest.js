@@ -1,12 +1,16 @@
 // The daily store-review digest (Todd 2026-12-04): the scheduled job (storeReviewDigest) around lib/storeReviews.js,
 // which has the design and the safety rules. Its own file, so the busy index.js only gains one line.
 //
-//   storeReviewDigest   every day at 07:13 America/New_York. Reads Google Play and App Store reviews, keeps each in
+//   storeReviewDigest   every day at 07:13 America/Chicago. Reads Google Play and App Store reviews, keeps each in
 //                       storeReviews/{store}_{reviewId} (server only), drafts a reply for each NEW or EDITED review
 //                       without a developer reply (Haiku, at most STORE_REVIEW_DIGEST.maxDraftsPerRun a run), stores one
 //                       digest under ops/storeReviewDigest/digests and logs the `coquina.store.reviews` line the alert
 //                       policy emails. No new or edited reviews: nothing is stored or sent. Manual run: Cloud Scheduler
 //                       > Force run (project owners only; firebase/README.md). It posts NOTHING to either store.
+//                       The first run for a store records its older reviews as seen without drafting or emailing them
+//                       (only the last STORE_REVIEW_DIGEST.firstRunDays days go in that first digest).
+//                       Runs as STORE_REVIEW_DIGEST.serviceAccount when set (a dedicated account, so only this job holds
+//                       the Play Console access), else as the functions' default runtime account.
 //
 // Before Todd's one-time setup it deploys and runs safely: Play answering 403 (the API is off or the service account is
 // not invited in Play Console) or missing App Store secrets only skip that store, with a warning that says what to do.
@@ -303,13 +307,32 @@ function makeStoreReviewDigest(d) {
     const s = await lease(now);
     if (!s) return { step: 'busy' };
     try {
-      return await runLeased(now);
+      return await runLeased(now, s);
     } finally {
       await stateRef().set({ leaseUntil: null }, { merge: true }).catch(() => {});
     }
   }
 
-  async function runLeased(now) {
+  /**
+   * The first run for a store (no seeded mark for it yet): [fresh] splits into the reviews to draft and email (written
+   * or edited in the last firstRunDays days) and the backlog, which is recorded as seen and never drafted or emailed.
+   * Answers {firstRun: Set of stores, backlog, recent}.
+   */
+  function splitFirstRun(fresh, sources, state, now) {
+    const seeded = (state && state.seeded) || {};
+    const firstRun = new Set(sources.filter((src) => src.ok && !seeded[src.store]).map((src) => src.store));
+    const since = now.getTime() - (Number(C.firstRunDays) || 7) * 24 * 3600 * 1000;
+    const backlog = [];
+    const recent = [];
+    for (const it of fresh) {
+      const at = Date.parse(it.createdAt || '');
+      if (firstRun.has(it.store) && !(Number.isFinite(at) && at >= since)) backlog.push(it);
+      else recent.push(it);
+    }
+    return { firstRun, backlog, recent };
+  }
+
+  async function runLeased(now, state = {}) {
     const sources = await Promise.all([readPlay().catch((e) => skip('play', 'reading failed', errorInfo(e))),
       readAppStore(now).catch((e) => skip('appstore', 'reading failed', errorInfo(e)))]);
     const seen = new Map();
@@ -322,26 +345,41 @@ function makeStoreReviewDigest(d) {
       snaps.forEach((x) => { if (x.exists) before.set(x.id, x.data()); });
     }
 
-    const fresh = [];
+    const found = [];
     const replyOnly = [];
     for (const [id, r] of seen) {
       const hash = lib.contentHash(r);
       const old = before.get(id);
       if (!old || old.contentHash !== hash) {
-        fresh.push({ ...r, id, hash, edited: Boolean(old), category: null, draftReply: null, draftNote: null,
+        found.push({ ...r, id, hash, edited: Boolean(old), category: null, draftReply: null, draftNote: null,
           flags: lib.flagsOf(`${r.title || ''}\n${r.text || ''}`) });
       } else if (Boolean(old.hasReply) !== r.hasReply || (old.replyText || null) !== (r.replyText || null)) {
         replyOnly.push({ id, hasReply: r.hasReply, replyText: r.replyText || null });
       }
     }
+    const { firstRun, backlog, recent: fresh } = splitFirstRun(found, sources, state, now);
     const storesLine = Object.fromEntries(sources.map((src) => [src.store, src.ok ? `${src.reviews.length} read` : 'skipped']));
-    const runFields = { play: storesLine.play, appstore: storesLine.appstore, fresh: fresh.length };
+    const runFields = { play: storesLine.play, appstore: storesLine.appstore, fresh: fresh.length,
+      ...(backlog.length ? { backlog: backlog.length } : {}) };
 
     await commitChunks(replyOnly.map((x) => (b) => b.set(reviews().doc(x.id), { hasReply: x.hasReply, replyText: x.replyText,
       lastSeenAt: now }, { merge: true })));
+    // The first run's older reviews: seen, so tomorrow does not find them new; never drafted, never in a digest.
+    const backlogNote = `there before the first run (older than ${Number(C.firstRunDays) || 7} days): recorded, not drafted`;
+    await commitChunks(backlog.map((it) => (b) => b.set(reviews().doc(it.id), {
+      store: it.store, reviewId: it.reviewId, rating: it.rating, title: it.title, text: it.text, author: it.author,
+      territory: it.territory, language: it.language, appVersion: it.appVersion,
+      createdAt: it.createdAt ? new Date(it.createdAt) : null, hasReply: it.hasReply, replyText: it.replyText || null,
+      link: it.link, contentHash: it.hash, category: null, draftReply: null, draftNote: backlogNote,
+      flags: it.flags, lastSeenAt: now, digestId: null, firstSeenAt: now, backlog: true,
+    }, { merge: true })));
+    const seeded = firstRun.size ? { seeded: Object.fromEntries([...firstRun].map((st) => [st, now])) } : {};
+    const firstRunNotes = [...firstRun].map((st) => [st, backlog.filter((it) => it.store === st).length]).filter(([, n]) => n > 0)
+      .map(([st, n]) => `First run for ${lib.STORES[st]}: ${n} older review${n === 1 ? '' : 's'} recorded as seen, not drafted or listed.`);
+    if (firstRun.size) log.info('store review digest: first run for a store; older reviews recorded without drafting', { stores: [...firstRun], backlog: backlog.length });
     if (!fresh.length) {
       log.info('store review digest: no new or edited reviews; nothing sent', runFields);
-      await stateRef().set({ lastRunAt: now }, { merge: true });
+      await stateRef().set({ lastRunAt: now, ...seeded }, { merge: true });
       return { step: 'none', ...runFields };
     }
 
@@ -350,6 +388,7 @@ function makeStoreReviewDigest(d) {
     const { spent, notes } = await draftAll(fresh.filter((it) => !it.hasReply), now);
     await book(spent, now);
     for (const src of sources) if (!src.ok) notes.push(`${lib.STORES[src.store]} skipped: ${src.reason}`);
+    notes.push(...firstRunNotes);
 
     const stamp = lib.zonedStamp(now, C.timeZone);
     const digestId = `${stamp.day}T${stamp.time.replace(':', '')}`;
@@ -364,7 +403,7 @@ function makeStoreReviewDigest(d) {
       ...(it.edited ? { editedAt: now } : { firstSeenAt: now }),
     }, { merge: true })));
     await db.collection(C.digests).doc(digestId).set({ ...digest, createdAt: FieldValue.serverTimestamp() });
-    await stateRef().set({ lastRunAt: now, lastDigest: digestId }, { merge: true });
+    await stateRef().set({ lastRunAt: now, lastDigest: digestId, ...seeded }, { merge: true });
     // Old digests go (the reviews themselves stay in storeReviews/*, which the dedup needs).
     const cutoff = new Date(now.getTime() - C.keepDays * 24 * 3600 * 1000).toISOString().slice(0, 10);
     const old = await db.collection(C.digests).where('day', '<', cutoff).limit(100).get();
@@ -377,6 +416,16 @@ function makeStoreReviewDigest(d) {
 }
 
 // ------------------------------------------------------------------------------------------- the deployed function
+
+/**
+ * The onSchedule options. A dedicated identity (serviceAccount) only when one is configured: unset keeps the functions'
+ * default runtime account, so a deploy never depends on an account that does not exist yet.
+ */
+function scheduleOptions(C = STORE_REVIEW_DIGEST, region = require('./config').REGION, secrets = null) {
+  const identity = String(C.serviceAccount || '').trim();
+  return { schedule: C.schedule, timeZone: C.timeZone, region, timeoutSeconds: 300, memory: '256MiB', retryCount: 0,
+    ...(identity ? { serviceAccount: identity } : {}), ...(secrets ? { secrets: Object.values(secrets) } : {}) };
+}
 
 /** Built only when Cloud Functions loads this file (tests use makeStoreReviewDigest). */
 function deployed() {
@@ -401,8 +450,7 @@ function deployed() {
   let job = null;
   const get = () => (job ??= makeStoreReviewDigest({ db: getFirestore(), FieldValue, ascCreds,
     clientFactory: () => require('./lib/model').defaultClientFactory() }));
-  const storeReviewDigest = onSchedule({ schedule: C.schedule, timeZone: C.timeZone, region: REGION, timeoutSeconds: 300,
-    memory: '256MiB', retryCount: 0, ...(secrets ? { secrets: Object.values(secrets) } : {}) }, async () => {
+  const storeReviewDigest = onSchedule(scheduleOptions(C, REGION, secrets), async () => {
     try {
       const r = await get().run();
       console.log(JSON.stringify({ message: 'store review digest run', step: r.step, play: r.play || null,
@@ -415,4 +463,4 @@ function deployed() {
   return { storeReviewDigest };
 }
 
-module.exports = { makeStoreReviewDigest, deployed, defaultGoogleAccess };
+module.exports = { makeStoreReviewDigest, deployed, defaultGoogleAccess, scheduleOptions };

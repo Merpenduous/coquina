@@ -315,7 +315,7 @@ function storeMetricConfig() {
         { key: 'headline', valueType: 'STRING', description: 'jsonPayload.headline: e.g. Coquina reviews: 3 new (avg 4.3★)' },
         { key: 'attention', valueType: 'STRING', description: 'jsonPayload.attention: store, stars and category of each 1-2 star or billing review' },
         { key: 'stores', valueType: 'STRING', description: 'jsonPayload.stores: what each store did (read or skipped)' },
-        { key: 'digest', valueType: 'STRING', description: 'jsonPayload.digest: the digest id (YYYY-MM-DDTHHMM, America/New_York)' },
+        { key: 'digest', valueType: 'STRING', description: 'jsonPayload.digest: the digest id (YYYY-MM-DDTHHMM, America/Chicago)' },
       ],
     },
     labelExtractors: { headline: 'EXTRACT(jsonPayload.headline)', attention: 'EXTRACT(jsonPayload.attention)',
