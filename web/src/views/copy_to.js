@@ -12,6 +12,7 @@ import { pushFields, watchGroupRecipes } from '../firebase.js';
 import { newId } from '../model.js';
 import { fingerprint, copiedFields } from '../family_box.js';
 import { groupShareFields } from '../recipe_page.js';
+import { nameForOthers } from '../person_name.js';
 import { canAddToClass, maySendToClass, TEACHER_ONLY } from '../class_share.js';
 
 /** Where a copy can go, leaving out [here] ('mine' | 'family' | {group: id} | {friends: id}). */
@@ -60,8 +61,9 @@ function groupRecipesOnce(gid) {
   });
 }
 
+/** The name the group sees (core PersonNames: first name or "A Coquina cook", never part of the email). */
 function myName() {
-  return state.user?.displayName?.split(' ')[0] || state.user?.email?.split('@')[0] || 'Me';
+  return nameForOthers(state.user);
 }
 
 /**

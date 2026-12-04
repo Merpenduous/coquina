@@ -330,13 +330,20 @@ describe('groups: rules and joinGroup', { skip }, () => {
       const g = await read(G);
       assert.ok(g.memberUids.includes('newbie'));
       assert.equal(g.members.newbie.role, 'member');
-      assert.equal(g.members.newbie.name, 'newbie');
+      assert.equal(g.members.newbie.name, 'A Coquina cook', 'no name on the sign-in: never part of the email (lib/personName.js)');
       // the new member can now read the group box
       await assertSucceeds(getDoc(doc(db('newbie'), `${G}/recipes/r1`)));
       // again = already a member, no duplicate
       const again = await callCallable('joinGroup', { code: 'ABCD2345' }, { uid: 'newbie' });
       assert.equal(again.body.result.alreadyMember, true);
       assert.equal((await read(G)).memberUids.filter((u) => u === 'newbie').length, 1);
+    });
+
+    it('a joiner with a name on the sign-in shows as the first name only', async () => {
+      await seedGroup();
+      const r = await callCallable('joinGroup', { code: 'ABCD2345' }, { uid: 'nia', email: 'nia.fakename@example.com', name: 'Nia Fakename' });
+      assert.equal(r.body.result?.alreadyMember, false);
+      assert.equal((await read(G)).members.nia.name, 'Nia');
     });
 
     it('refuses an expired code', async () => {

@@ -43,6 +43,7 @@ const { onCall } = require('./lib/appCheck'); // App Check monitor in front of e
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { REGION, AI_ENFORCE_APP_CHECK, PATHS, WEB_ORIGINS, FAMILY_SYNC } = require('./config');
 const familySync = require('./lib/familySync');
+const { nameOfToken } = require('./lib/personName');
 const { normalizeCode, INVITE_ALPHABET, INVITE_LENGTH } = require('./groups');
 
 /** People in one family: config.js FAMILY_SYNC.maxMembers (20), one value a later review can retune. */
@@ -281,10 +282,9 @@ function familyEntitled(memberFlags, policy = FAMILY_SYNC_POLICY) {
 /** The member entry (never trusts names sent by the client), like groups.memberEntry without a role. */
 function memberEntry(auth) {
   const token = auth.token || {};
-  const email = typeof token.email === 'string' ? token.email : '';
-  const name = (typeof token.name === 'string' && token.name.trim()) || email.split('@')[0] || 'Member';
   return {
-    name: name.slice(0, 60),
+    // First name from the sign-in, or "A Coquina cook": never any part of the email (lib/personName.js, the app's rule).
+    name: nameOfToken(token),
     photoUrl: typeof token.picture === 'string' ? token.picture : null,
     joinedAt: FieldValue.serverTimestamp(),
   };

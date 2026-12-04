@@ -339,7 +339,7 @@ describe('family: rules and callables', { skip }, () => {
       const fam = await read(`families/${fid}`);
       assert.equal(fam.name, 'Our kitchen');
       assert.deepEqual(fam.memberUids, ['cat']);
-      assert.equal(fam.members.cat.name, 'cat');
+      assert.equal(fam.members.cat.name, 'A Coquina cook', 'no name on the sign-in: never part of the email (lib/personName.js)');
       assert.equal(fam.members.cat.role, undefined, 'no roles');
       assert.equal((await read('familyMembers/cat')).familyId, fid);
       const again = await callCallable('createFamily', { name: 'Two' }, { uid: 'cat' });

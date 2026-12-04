@@ -27,6 +27,7 @@ import { memberTable } from './members.js';
 import { renderBoxFinder } from './box_finder.js';
 import { isBlocked } from '../safety.js';
 import { designateOwnerButton } from './owner_transfer.js';
+import { nameForOthers } from '../person_name.js';
 
 const ui = { groupId: null, recipes: new Map(), recipesFor: null, recipesLoaded: false, unsub: null };
 
@@ -52,8 +53,9 @@ export function groupRecipesNow(gid) {
   return { loaded: ui.recipesLoaded, recipes: visibleRecipes() };
 }
 
+/** The name the group sees (core PersonNames: first name or "A Coquina cook", never part of the email). */
 function myName() {
-  return state.user?.displayName?.split(' ')[0] || state.user?.email?.split('@')[0] || 'Me';
+  return nameForOthers(state.user);
 }
 
 const plainMessage = (e) => String(e?.message || '').replace(/^.*?:\s*/, '');
