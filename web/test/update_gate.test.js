@@ -114,6 +114,8 @@ test('every callable goes through runCallable (the build goes along); the site k
     const s = readFileSync(f, 'utf8');
     const calls = (s.match(/httpsCallable\(/g) || []).length;
     if (f.endsWith('firebase.js')) assert.equal(calls, 1, 'firebase.js: only runCallable calls httpsCallable');
+    // The morning brief page is its own small bundle (no firebase.js); its one call sends the build the same way.
+    else if (f.endsWith('admin_brief.js')) assert.ok(calls === 1 && /httpsCallable\([^)]*\)\(withClient\(data, webBuild\)\)/.test(s), f);
     else assert.equal(calls, 0, `${f} calls httpsCallable itself; use call / callWithin from firebase.js`);
   }
   const cfg = JSON.parse(readFileSync(join(web, 'config', 'firebase-web.json'), 'utf8'));

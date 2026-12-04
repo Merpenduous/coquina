@@ -147,7 +147,8 @@ not escalated (1 star; billing, refunds or a pack not received; privacy, data de
 safety; legal or press; abuse, AI instructions or anything odd; a classification that is not sure) AND the draft passes
 every check (350 characters, the signature, no link but coquina.cooking, no address but the support address, no
 price, date or version number, no refund, credit or free offer, no promise to ship, fix or add, no more than 5 words
-copied from the review, no vendor names), at most 25 a day. Everything else waits for Todd's OK in chat.
+copied from the review, no vendor names), at most 25 a day. Everything else waits for Todd on the morning brief page
+(below).
 
 1. **Google Play API.** Google Cloud console, project `recipe-14bb2` > APIs & Services > Library > "Google Play Android
    Developer API" > Enable.
@@ -220,7 +221,32 @@ copied from the review, no vendor names), at most 25 a day. Everything else wait
    Add document, ID `reviewAutoReply`, field `enabled` (type boolean) = `true`; Save. The next morning's run posts the
    replies that qualify. To stop: set `enabled` to `false` or delete the document (missing = off; it is read on every
    run, no deploy). No client can read or write it (no rule matches it). Posting needs the Play "Reply to reviews"
-   permission (step 3) and, for the App Store, the Customer Support key (step 4).
+   permission (step 3) and, for the App Store, the Customer Support key (step 4). The morning brief page's
+   **Auto-reply: On/Off** switch (below) writes this same document.
+
+### The morning brief page (https://coquina.cooking/admin/brief)
+Todd signs in on coquina.cooking with his usual account, then opens **coquina.cooking/admin** (it goes to
+`/admin/brief`; the email's subject ends with the link: "Coquina morning brief: N need you, M auto-replied — ..."). Top
+to bottom: Needs you (escalated reviews with the reason, drafts waiting for an OK, failed posts, urgent feedback bugs,
+the AI spend warning), replies posted in the last 24 hours, new reviews by stars, the feedback digest's headline, AI
+spend against its ceiling, and the Auto-reply switch (asks first). Each review shows its full text, stars, store,
+version, date, link, category and why it is there, with the draft in an editable box (live 350 counter) and **Post**,
+**Redraft**, **Skip**.
+
+- Server: three owner-only callables in `functions/reviewAdmin.js` (`adminMorningBrief`, `adminReviewAction`,
+  `adminSetAutoReply`). The owner check is the shared one (`lib/feedbackDigest.js isAdmin`,
+  `FEEDBACK_DIGEST.adminEmails`, a verified address). All reads and writes go through the Admin SDK: no rules change,
+  and no client can read `storeReviews/*`, `ops/storeReviewDigest*` or `config/reviewAutoReply`.
+- Post goes through the same posting code as the automatic replies and must pass the same validator, edited or not.
+  It is claimed in a transaction first, so it never posts twice; who posted and when is kept on the review
+  (`admin`, `repliedBy`, `repliedAt`). Skip marks it handled with no reply. Redraft asks the model again through the
+  daily run's drafting, counted on the same month AI spend ceiling, at most 30 a day. A review edited since is open
+  again. While the morning run is working, Post waits ("try again in a minute").
+- Website: `web/public/admin/brief.html` + `web/src/admin_brief.js` (its own small bundle) + `admin_brief_view.js`.
+  Anyone signed out or not the owner sees a plain "Not available" page. `noindex` (meta and `X-Robots-Tag`), not in the
+  site nav, the sitemap or robots.txt.
+- The email's body gains the link and a `summary` label once `node firebase/tools/ops-setup.js alerts --apply` is re-run;
+  the subject (the `headline` label) changes with the deploy alone.
 
 Costs and caps: about $0.001 a draft (the style guide rides along as examples), booked on the month's AI spend counter and the cost ledger (`aiCosts`, kind
 `storereviews`), so the monthly ceiling covers it; nothing is drafted while `config/ai` is off or the ceiling is reached

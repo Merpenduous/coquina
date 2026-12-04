@@ -256,9 +256,14 @@ export default {
       return withHeaders(await env.ASSETS.fetch(new Request(new URL('/', url), request)), url, env);
     }
     if (url.pathname === '/app' || url.pathname === '/app/') return Response.redirect(new URL('/#/', url).toString(), 302);
+    // The morning brief page (public/admin/brief.html, owner only: the server's callables decide). /admin is its door.
+    if (ADMIN_HOME.test(url.pathname)) return Response.redirect(new URL('/admin/brief', url).toString(), 302);
     return withHeaders(await env.ASSETS.fetch(request), url, env);
   },
 };
+
+/** /admin and /admin/: the morning brief page. */
+export const ADMIN_HOME = /^\/admin\/?$/;
 
 /** The app's paths that are not files: /share (manifest share_target), /family/CODE and /join/CODE (invite links). */
 export const APP_PATH = /^\/(share\/?|(family|join)\/[A-Za-z0-9-]{8,9}\/?)$/;
@@ -277,6 +282,11 @@ function withHeaders(res, url, env) {
   if ((h.get('Content-Type') || '').includes('text/html')) {
     h.set('Content-Security-Policy', csp(env.LOCAL_DEV === '1', projectOf(env)));
     h.set('Cache-Control', 'no-cache');
+  }
+  // The owner's pages: never indexed, never kept by a shared cache (the page itself holds no data either way).
+  if (url.pathname.startsWith('/admin/')) {
+    h.set('X-Robots-Tag', 'noindex, nofollow');
+    h.set('Cache-Control', 'no-store');
   } else if (/\.(ttf|svg)$/.test(url.pathname)) {
     h.set('Cache-Control', 'public, max-age=604800');
   } else {

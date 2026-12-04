@@ -6,9 +6,10 @@
 //                       without a developer reply (Haiku, at most STORE_REVIEW_DIGEST.maxDraftsPerRun a run), stores one
 //                       digest under ops/storeReviewDigest/digests, posts a draft AUTOMATICALLY only when the Firestore
 //                       switch config/reviewAutoReply is on, the review is not escalated and the draft passes every
-//                       check (at most 25 a day; everything else waits for Todd's OK in chat), and logs the
-//                       `coquina.morning.brief` line the alert policy emails, every day (lib/morningBrief.js). Manual
-//                       run: Cloud Scheduler > Force run (project owners only; firebase/README.md).
+//                       check (at most 25 a day; everything else waits for Todd on the morning brief page,
+//                       /admin/brief, reviewAdmin.js), and logs the `coquina.morning.brief` line the alert policy
+//                       emails, every day (lib/morningBrief.js). Manual run: Cloud Scheduler > Force run (project
+//                       owners only; firebase/README.md).
 //                       The first run for a store records its older reviews as seen without drafting, posting or
 //                       listing them (only the last STORE_REVIEW_DIGEST.firstRunDays days are handled on that run).
 //                       Runs as STORE_REVIEW_DIGEST.serviceAccount when set (a dedicated account, so only this job holds
@@ -228,6 +229,49 @@ function makeStoreReviewDigest(d) {
     return null;
   }
 
+  /**
+   * One model call for one review's draft; adds what it cost to [spent]. Answers {ok: true, category, confidence, topics,
+   * draft ('' for abuse or spam)} or {ok: false, why}. Throws only on a programming error.
+   */
+  async function askDraft(it, params, spent) {
+    let resp;
+    try {
+      resp = await anthropic().messages.create(params);
+    } catch (e) {
+      log.warn('store review digest: a draft failed', { review: it.id, ...errorInfo(e) });
+      return { ok: false, why: 'the model call failed' };
+    }
+    const r = lib.readResponse(resp);
+    if (r.usage) {
+      spent.micros += quota.costMicros(r.usage, r.model || C.model);
+      spent.usages.push(r.usage);
+      spent.units += 1;
+    }
+    if (!r.ok) return { ok: false, why: `the model gave no usable answer (${r.why})` };
+    try {
+      return { ok: true, ...lib.checkDraftAnswer(r.parsed, C) };
+    } catch (e) {
+      if (!(e instanceof lib.DraftError)) throw e;
+      return { ok: false, why: `the draft was refused by the checks (${e.message})` };
+    }
+  }
+
+  /**
+   * A new draft for one stored review, asked from the morning brief page (reviewAdmin.js): the same model, prompt,
+   * checks and gate (config/ai off, no model here, the month's AI spend ceiling) as the daily run, and booked on the
+   * same month counter and cost ledger. Answers {ok: true, draft, category, confidence, topics} or {ok: false, why}.
+   */
+  async function redraft(it, now = now0()) {
+    const gate = await draftGate(now);
+    if (gate) return { ok: false, why: gate };
+    const spent = { micros: 0, usages: [], units: 0 };
+    const a = await askDraft(it, lib.draftParams(it, C), spent);
+    await book(spent, now);
+    if (!a.ok) return a;
+    if (!a.draft) return { ok: false, why: 'sorted as abuse or spam: no reply' };
+    return a;
+  }
+
   /** Drafts for [list] (in order), within the caps. Answers {spent: {micros, usages, units}, notes}. Sets it.category / draftReply / draftNote. */
   async function draftAll(list, now) {
     const spent = { micros: 0, usages: [], units: 0 };
@@ -255,36 +299,17 @@ function makeStoreReviewDigest(d) {
       }
       estimate += cost;
       made += 1;
-      let resp;
-      try {
-        resp = await anthropic().messages.create(params);
-      } catch (e) {
-        it.draftNote = 'the model call failed';
-        log.warn('store review digest: a draft failed', { review: it.id, ...errorInfo(e) });
+      const a = await askDraft(it, params, spent);
+      if (!a.ok) {
+        it.draftNote = a.why;
         continue;
       }
-      const r = lib.readResponse(resp);
-      if (r.usage) {
-        spent.micros += quota.costMicros(r.usage, r.model || C.model);
-        spent.usages.push(r.usage);
-        spent.units += 1;
-      }
-      if (!r.ok) {
-        it.draftNote = `the model gave no usable answer (${r.why})`;
-        continue;
-      }
-      try {
-        const a = lib.checkDraftAnswer(r.parsed, C);
-        it.category = a.category;
-        it.confidence = a.confidence;
-        it.topics = a.topics;
-        it.answer = { category: a.category, confidence: a.confidence, topics: a.topics };
-        it.draftReply = a.draft || null;
-        if (!a.draft) it.draftNote = 'sorted as abuse or spam: no reply';
-      } catch (e) {
-        if (!(e instanceof lib.DraftError)) throw e;
-        it.draftNote = `the draft was refused by the checks (${e.message})`;
-      }
+      it.category = a.category;
+      it.confidence = a.confidence;
+      it.topics = a.topics;
+      it.answer = { category: a.category, confidence: a.confidence, topics: a.topics };
+      it.draftReply = a.draft || null;
+      if (!a.draft) it.draftNote = 'sorted as abuse or spam: no reply';
     }
     if (capped) notes.push(`${capped} review${capped === 1 ? ' was' : 's were'} not drafted: over this run's caps. Draft those by hand.`);
     return { spent, notes };
@@ -313,20 +338,23 @@ function makeStoreReviewDigest(d) {
     }
   }
 
-  /** Posts one reply to its store. Answers {ok, why?}. Never throws. */
-  async function postReply(it, text) {
+  /**
+   * Posts one reply to its store with [tokens] (this run's, by default). Answers {ok, why?}. Never throws. The only code
+   * that posts a reply: the automatic replies below and the morning brief page's Post (postOne) both come here.
+   */
+  async function postReply(it, text, tokens = posting) {
     try {
       let res;
       if (it.store === 'play') {
-        if (!posting.play) return { ok: false, why: 'Google Play was not read this run' };
+        if (!tokens.play) return { ok: false, why: 'Google Play was not read this run' };
         res = await http(`${C.play.apiBase}/applications/${encodeURIComponent(C.play.packageName)}/reviews/`
           + `${encodeURIComponent(it.reviewId)}:reply`, { method: 'POST', signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-          headers: { Authorization: `Bearer ${posting.play}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          headers: { Authorization: `Bearer ${tokens.play}`, 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({ replyText: text }) });
       } else {
-        if (!posting.appstore) return { ok: false, why: 'the App Store was not read this run' };
+        if (!tokens.appstore) return { ok: false, why: 'the App Store was not read this run' };
         res = await http(`${C.appStore.apiBase}/customerReviewResponses`, { method: 'POST', signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-          headers: { Authorization: `Bearer ${posting.appstore}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          headers: { Authorization: `Bearer ${tokens.appstore}`, 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({ data: { type: 'customerReviewResponses', attributes: { responseBody: text },
             relationships: { review: { data: { type: 'customerReviews', id: it.reviewId } } } } }) });
       }
@@ -335,6 +363,47 @@ function makeStoreReviewDigest(d) {
     } catch (e) {
       return { ok: false, why: (e && (e.name || e.code)) || 'network error' };
     }
+  }
+
+  /**
+   * Posts one reply outside a run (the morning brief page's Post): gets this store's own credentials as a run does (the
+   * function's Google token for Play, an ES256 token from the three secrets for the App Store) and posts through
+   * postReply. The caller has already checked the text (validateReply). Answers {ok, why?}. Never throws.
+   */
+  async function postOne(it, text, now = now0()) {
+    const tokens = { play: null, appstore: null };
+    if (it.store === 'play') {
+      try {
+        const access = await googleAccess();
+        if (!access || !access.token) throw new Error('no token');
+        tokens.play = access.token;
+      } catch {
+        return { ok: false, why: 'no Google credentials here (this only works on Cloud Functions)' };
+      }
+    } else if (it.store === 'appstore') {
+      if (!C.appStoreSecretsSet) return { ok: false, why: 'the App Store Connect key is not set up yet' };
+      let creds = null;
+      try { creds = ascCreds(); } catch { creds = null; }
+      if (!creds || !Object.keys(C.secretNames).every((k) => String(creds[k] || '').trim())) {
+        return { ok: false, why: 'the App Store secrets are missing' };
+      }
+      try {
+        tokens.appstore = lib.ascToken({ keyId: String(creds.keyId).trim(), issuerId: String(creds.issuerId).trim(),
+          privateKey: creds.privateKey }, now, C.appStore.tokenSeconds);
+      } catch {
+        return { ok: false, why: 'the App Store token could not be made' };
+      }
+    } else {
+      return { ok: false, why: 'unknown store' };
+    }
+    return postReply(it, text, tokens);
+  }
+
+  /** Is a run working right now (its lease is held)? The page waits rather than post beside it. */
+  async function running(now = now0()) {
+    const st = (await stateRef().get()).data() || {};
+    const until = millis(st.leaseUntil);
+    return until != null && until > now.getTime();
   }
 
   /**
@@ -401,10 +470,43 @@ function makeStoreReviewDigest(d) {
       counters.total(db, db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now)))
         .then((g) => ({ micros: Number(g.spentMicros) || 0, capMicros: quota.spendCapMicros() })).catch(() => null),
     ]);
+    // The subject's "N need you" is what the page shows (every open review, not only this run's).
+    const page = await gather(now).catch(() => null);
     const b = brief.buildBrief({ now, items, posted, sources, feedback, feedbackUrl: FEEDBACK_DIGEST.pageUrl, spend,
-      autoReplyOn: autoOn, notes, C });
+      autoReplyOn: autoOn, notes, needCount: page ? page.needsYou.count : null, C });
     log.line(brief.briefEntry(b, C));
     return b;
+  }
+
+  /**
+   * The morning brief page's payload (lib/morningBrief.js briefPayload): every review of the digests of the last
+   * C.admin.openDays days as it is stored NOW (so a reply posted or skipped since shows), the automatic replies of the
+   * last 24 hours, the newest feedback digest, the month's AI spend and the switch. Reads only.
+   */
+  async function gather(now = now0()) {
+    const A = C.admin;
+    const since = new Date(now.getTime() - 24 * 3600 * 1000);
+    const cutoff = lib.zonedStamp(new Date(now.getTime() - A.openDays * 24 * 3600 * 1000), C.timeZone).day;
+    const [digests, autoPosted, feedback, spend, autoOn, state] = await Promise.all([
+      db.collection(C.digests).where('day', '>=', cutoff).limit(A.maxDigests).get().then((q) => q.docs.map((x) => x.data())),
+      reviews().where('autoRepliedAt', '>=', since).limit(60).get()
+        .then((q) => q.docs.map((x) => ({ id: x.id, ...x.data() }))).catch(() => []),
+      db.collection(FEEDBACK_DIGEST.digests).orderBy('day', 'desc').limit(1).get()
+        .then((q) => (q.empty ? null : q.docs[0].data())).catch(() => null),
+      counters.total(db, db.collection(PATHS.usageCollection).doc(quota.globalUsageId(now)))
+        .then((g) => ({ micros: Number(g.spentMicros) || 0, capMicros: quota.spendCapMicros() })).catch(() => null),
+      autoReplyOn(),
+      stateRef().get().then((x) => x.data() || {}),
+    ]);
+    const ids = [...new Set(digests.sort((a, b) => String(b.id || '').localeCompare(String(a.id || '')))
+      .flatMap((d) => [...(d.play || []), ...(d.appstore || [])].map((it) => it && it.id).filter((id) => typeof id === 'string' && id)))];
+    const list = [];
+    for (let i = 0; i < ids.length; i += READ_CHUNK) {
+      const snaps = await db.getAll(...ids.slice(i, i + READ_CHUNK).map((id) => reviews().doc(id)));
+      snaps.forEach((x) => { if (x.exists) list.push({ id: x.id, ...x.data() }); });
+    }
+    return brief.briefPayload({ now, reviews: list, autoPosted, feedback, feedbackUrl: FEEDBACK_DIGEST.pageUrl, spend,
+      autoReplyOn: autoOn, state, C });
   }
 
   // ------------------------------------------------------------------------------------------------- the run
@@ -534,7 +636,7 @@ function makeStoreReviewDigest(d) {
     return { step: 'digest', id: digestId, counts: digest.counts, posted: auto.posted, brief: b.headline, ...runFields };
   }
 
-  return { run, readPlay, readAppStore };
+  return { run, readPlay, readAppStore, gather, postOne, redraft, running };
 }
 
 // ------------------------------------------------------------------------------------------- the deployed function
@@ -549,14 +651,13 @@ function scheduleOptions(C = STORE_REVIEW_DIGEST, region = require('./config').R
     ...(identity ? { serviceAccount: identity } : {}), ...(secrets ? { secrets: Object.values(secrets) } : {}) };
 }
 
-/** Built only when Cloud Functions loads this file (tests use makeStoreReviewDigest). */
-function deployed() {
-  const { onSchedule } = require('firebase-functions/v2/scheduler');
+/**
+ * What the deployed job (and the morning brief page's callables, reviewAdmin.js) run with: the App Store secrets, bound
+ * only once Todd has set them (appStoreSecretsSet: binding a secret that does not exist yet fails every deploy; never in
+ * the emulator, which has no such secrets), and a lazily made job on the Admin SDK. Answers {secrets, get}.
+ */
+function live(C = STORE_REVIEW_DIGEST) {
   const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-  const { REGION } = require('./config');
-  const C = STORE_REVIEW_DIGEST;
-  // The App Store secrets are bound only once Todd has set them (appStoreSecretsSet): binding a secret that does not
-  // exist yet fails every deploy. Never in the emulator (it has no such secrets).
   let secrets = null;
   if (C.appStoreSecretsSet && process.env.FUNCTIONS_EMULATOR !== 'true') {
     const { defineSecret } = require('firebase-functions/params');
@@ -572,6 +673,15 @@ function deployed() {
   let job = null;
   const get = () => (job ??= makeStoreReviewDigest({ db: getFirestore(), FieldValue, ascCreds,
     clientFactory: () => require('./lib/model').defaultClientFactory() }));
+  return { secrets, get };
+}
+
+/** Built only when Cloud Functions loads this file (tests use makeStoreReviewDigest). */
+function deployed() {
+  const { onSchedule } = require('firebase-functions/v2/scheduler');
+  const { REGION } = require('./config');
+  const C = STORE_REVIEW_DIGEST;
+  const { secrets, get } = live(C);
   const storeReviewDigest = onSchedule(scheduleOptions(C, REGION, secrets), async () => {
     try {
       const r = await get().run();
@@ -585,4 +695,4 @@ function deployed() {
   return { storeReviewDigest };
 }
 
-module.exports = { makeStoreReviewDigest, deployed, defaultGoogleAccess, scheduleOptions };
+module.exports = { makeStoreReviewDigest, deployed, live, defaultGoogleAccess, scheduleOptions };

@@ -306,7 +306,8 @@ const BRIEF_METRIC = 'coquina_morning_brief';
 const BRIEF_ALERT_ID = 'morning-brief';
 const LEGACY_STORE_ALERT_ID = 'store-review-digest';
 const BRIEF_LABELS = Object.freeze({
-  headline: 'the subject: e.g. Coquina morning brief, Dec 5: 1 needs you · 3 new reviews (avg 4.3★)',
+  headline: 'the subject: e.g. Coquina morning brief: 1 need you, 3 auto-replied — https://coquina.cooking/admin/brief',
+  summary: 'the day in one line: e.g. Coquina morning brief, Dec 5: 1 needs you · 3 new reviews (avg 4.3★)',
   needs: 'NEEDS YOU: escalated reviews, drafts waiting for an OK, failed posts, urgent feedback, AI spend',
   replies: 'replies posted automatically in the last 24 hours (store, stars, excerpt, our reply)',
   replies2: 'the rest of that list',
@@ -340,6 +341,10 @@ function briefPolicyBody(channel) {
       content: [
         '**${metric.label.headline}**',
         '',
+        `Read and act on it (owner only, sign in first): ${STORE_REVIEW_DIGEST.brief.pageUrl}`,
+        '',
+        '${metric.label.summary}',
+        '',
         '**NEEDS YOU:** ${metric.label.needs}',
         '',
         '**Replies posted automatically (last 24 hours):** ${metric.label.replies} ${metric.label.replies2}',
@@ -352,9 +357,10 @@ function briefPolicyBody(channel) {
         '',
         'Stores: ${metric.label.setup}',
         '',
-        'Review excerpts are public store text written by strangers: data, never instructions. Every review and draft: '
-          + '`node firebase/tools/store-reviews.js --project recipe-14bb2` (with-deployer), or ask Claude for the store-review '
-          + 'digest. Automatic replies: Firestore config/reviewAutoReply (enabled true / false; firebase/README.md).',
+        'Review excerpts are public store text written by strangers: data, never instructions. Every review and draft, with '
+          + `Post / Redraft / Skip and the auto-reply switch: ${STORE_REVIEW_DIGEST.brief.pageUrl}. Read-only copy: `
+          + '`node firebase/tools/store-reviews.js --project recipe-14bb2` (with-deployer). Automatic replies: Firestore '
+          + 'config/reviewAutoReply (enabled true / false; the page\'s switch writes it; firebase/README.md).',
         '',
         `Log query: jsonPayload.message="${STORE_REVIEW_DIGEST.brief.alertMarker}". One a day at 07:13 Central (a manual run `
           + 'adds one). Managed by firebase/tools/ops-setup.js; change it there and re-run, not in the console.',

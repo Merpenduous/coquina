@@ -25,7 +25,8 @@
 // <untrusted_review> block it cannot close (moderation.inert), with instructions to treat it as data; the answer must
 // match a closed schema, its text is made plain (no links, markup or email addresses except the support address), and
 // a draft that offers money back, credit or free actions, or promises a date, is refused. The reviewer's name is never
-// sent to the model. Nothing is posted unless step 5 allows it; everything else waits for Todd's OK in chat.
+// sent to the model. Nothing is posted unless step 5 allows it; everything else waits for Todd on the
+// morning brief page (reviewAdmin.js).
 'use strict';
 
 const crypto = require('node:crypto');
