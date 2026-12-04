@@ -355,3 +355,14 @@ test('buildSite refuses hosting pages without the expected shape', () => {
   const bad = mkdtempSync(join(tmpdir(), 'coquina-hosting-'));
   assert.throws(() => buildSite({ out, hostingPublic: bad, appIndex: readFileSync(join(web, 'public', 'index.html'), 'utf8') }), /ENOENT|no <header>/);
 });
+
+// 2026-12-04: Feedback is a button at the top of every screen in the app (not in Settings), and signed-in feedback
+// may be posted on the public Ideas board unless "Keep this private" is ticked; the contact page says both.
+test('contact page: where Feedback is, and that it may go on the Ideas board', async () => {
+  const { contactBody } = await import('../site/content/pages.js');
+  const body = contactBody();
+  assert.doesNotMatch(body, /phone app’s Settings/);
+  assert.match(body, /top right of every screen in the phone app/);
+  assert.match(body, /public Ideas board/);
+  assert.match(body, /Keep this private/);
+});
