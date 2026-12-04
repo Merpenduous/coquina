@@ -13,6 +13,7 @@ import { FeedbackLimits, FeedbackMessages, FeedbackPrivacy, FeedbackValidator } 
 import { IdeaLimits, IdeaProblem } from '@coquina/core-src/ideas/ideas';
 import { FEEDBACK_IMAGES_MAX, sendFeedbackDoc, shrinkImage, uploadFeedbackImages } from '../feedback_remote.js';
 import { ideasRemote } from '../ideas_remote.js';
+import { posterName } from '../ideas_board.js';
 import { ideasBoard } from './ideas.js';
 import { ensureTermsAccepted } from './safety.js';
 import { forgetMyFeedback } from './your_feedback.js';
@@ -38,7 +39,7 @@ async function postAsIdea(user, message) {
   if (problem !== null) return `${notPosted}. ${problem}`;
   if (!(await ensureTermsAccepted(user.uid))) return `${notPosted}.`;
   try {
-    await ideasRemote.post(user.uid, IdeaLimits.maskedName(user.email), title, detail);
+    await ideasRemote.post(user.uid, posterName(user), title, detail);
     return 'Also posted to the Ideas board. Others see it there once it has been reviewed.';
   } catch (e) {
     return e instanceof IdeaProblem ? `${notPosted}. ${e.message}` : `${notPosted}. Couldn't post that just now.`;
