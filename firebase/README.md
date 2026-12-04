@@ -12,6 +12,7 @@ Nothing in this folder has been deployed. Deploying rules or functions needs Tod
 | `functions/config.js` | **All AI limits in one place**: free 30, Plus 300, app-wide 2000 a month (UTC months); soft daily caps free 15, Plus 60 (UTC days) |
 | `test/` | `unit.test.js` (no emulator), `rules.test.js`, `functions.test.js`, `deleteAccount.test.js` (emulator; they skip without it) |
 | `tools/seed-allowlist.js` | Writes `config/familyAllowlist` from the git-ignored `tools/family-allowlist.local.json` |
+| `tools/store-reviews.js` | READ-ONLY (2026-12-04): the newest store-review digest (`ops/storeReviewDigest/digests/*`, written by the daily `storeReviewDigest` job) -> `Recipe/Outputs/store-reviews/store-reviews.md`: needs attention first, then each new or edited Google Play / App Store review with stars, version, link and draft reply. Real: `with-deployer.ps1 node tools/store-reviews.js --project recipe-14bb2 [--digest YYYY-MM-DDTHHMM]`. Emulator: `--project demo-coquina --emulator [host:port]`. Tests: `functions/test/storeReviewDigest.test.js`, `test/storeReviewDigest.test.js` |
 | `tools/feedback-digest.js` | READ-ONLY: `feedback/*` -> `Recipe/Outputs/feedback/feedback.md` (by status, then type, newest first, with ids). Real: `with-deployer.ps1 node tools/feedback-digest.js --project recipe-14bb2` (only that id). Emulator: `--project demo-coquina --emulator [host:port]`. Tests: `test/feedbackDigest.test.js` |
 | `tools/migrate-brand-field.js` | ONE-TIME (Todd 2026-12-01, after coquina-app#150): moves brands and package sizes out of `users/*/pantry` notes into `brand` / `quantity` (the phone's rule, `tools/lib/pantry-note-split.js`). Dry run by default (counts only): `with-deployer.ps1 node tools/migrate-brand-field.js --project recipe-14bb2`; write with `--apply --confirm recipe-14bb2`. Idempotent. Emulator: `--project demo-coquina --emulator [host:port]`. Tests: `test/migrateBrandField.test.js` |
 | `tools/ai-costs.js` | READ-ONLY (2026-12-01): the AI cost ledger `aiCosts/{YYYY-MM}` (+ `/people/{uid}`, written by `functions/lib/costLog.js` on every model call and Cook mode voice read) and the spend limit's counter -> `Recipe/Outputs/costs/ai-costs-<month>.md`: limit used, month-end pace, by feature with cost per recipe, by payer, by day, top accounts with email. Real: `with-deployer.ps1 node tools/ai-costs.js --project recipe-14bb2 [--month YYYY-MM] [--top N]`. Emulator: `--project demo-coquina --emulator [host:port]`. Tests: `test/aiCosts.test.js` |
@@ -121,3 +122,43 @@ Any other project id is refused, the real one is refused without `--confirm`, an
 - `publicSummaries/{token}`: anyone can `get` by token, nobody can list. Only the train's organizer writes it (still
   a member of the group, still the train's organizer on every update; `groupId`/`trainId` never change), and
   only these keys: `organizerUid, groupId, trainId, title, recipientName, startEpochDay, endEpochDay, days, updatedAt`.
+
+## Store review digest - one-time setup
+`storeReviewDigest` (functions/storeReviewDigest.js, settings in functions/storeReviewDigestConfig.js) runs every day at
+07:13 America/New_York. It reads new and edited Google Play and App Store reviews, keeps each in `storeReviews/*`
+(server only: no rule matches it), drafts a reply for each one without a developer reply (Haiku, at most 25 a run, at
+most 350 characters, signed "— Todd, Coquina") and emails one line ("Coquina reviews: 3 new (avg 4.3★) · 1 needs
+attention") to the same alert channel as the feedback digest. **It posts nothing to either store**: Todd approves a
+draft in chat and it is posted separately. No new reviews: no email. It deploys and runs safely before this setup: a
+store that is not set up is skipped with a log warning that says what is missing (Logs Explorer:
+`jsonPayload.message:"store review digest"`).
+
+1. **Google Play API.** Google Cloud console, project `recipe-14bb2` > APIs & Services > Library > "Google Play Android
+   Developer API" > Enable.
+2. **Invite the functions' service account in Play Console.** The functions run as the default compute service
+   account named in `functions/config.js` (`ANTHROPIC`, the same identity the AI calls use):
+   `<project-number>-compute@developer.gserviceaccount.com` for project `recipe-14bb2`. Play Console > Users and
+   permissions > Invite new users: that address; App permissions: add Coquina, with **View app information
+   (read-only)** and **Reply to reviews**; Invite. (Until then the log says "Google Play skipped: ... answered 403", and
+   names the address it ran as.)
+3. **App Store Connect key.** App Store Connect > Users and Access > Integrations > App Store Connect API > Team Keys >
+   Generate API Key, role **Customer Support**. Download the `AuthKey_XXXX.p8` (it can be downloaded only once) and
+   note the Key ID and the Issuer ID shown above the keys. Then, from this folder, with the Firebase CLI signed in:
+   ```powershell
+   firebase functions:secrets:set ASC_KEY_ID --project recipe-14bb2        # paste the Key ID
+   firebase functions:secrets:set ASC_ISSUER_ID --project recipe-14bb2     # paste the Issuer ID
+   firebase functions:secrets:set ASC_PRIVATE_KEY --project recipe-14bb2 --data-file path\to\AuthKey_XXXX.p8
+   ```
+   Then set `appStoreSecretsSet: true` in `functions/storeReviewDigestConfig.js` (a one-line PR). It is false until the
+   secrets exist because a function that binds a missing secret fails every deploy of this codebase. Keep the .p8 out of
+   the repo; delete the downloaded copy once it is stored.
+4. **Deploy and check.** Merging that PR deploys (deploy.yml); a Play-only setup needs no deploy at all (the next run
+   picks it up). Email: re-run `node firebase/tools/ops-setup.js alerts --apply` (with `OPS_ALERT_EMAIL` or `--channel`, as
+   for the feedback digest) once, to add the "Coquina: store reviews" metric and policy. Manual run (project owners
+   only): Google Cloud console > Cloud Scheduler > `firebase-schedule-storeReviewDigest-us-central1` > Force run, or
+   `gcloud scheduler jobs run firebase-schedule-storeReviewDigest-us-central1 --location us-central1 --project recipe-14bb2`.
+   Read the drafts: `with-deployer.ps1 node tools/store-reviews.js --project recipe-14bb2`.
+
+Costs and caps: about $0.0004 a draft, booked on the month's AI spend counter and the cost ledger (`aiCosts`, kind
+`storereviews`), so the monthly ceiling covers it; nothing is drafted while `config/ai` is off or the ceiling is reached
+(the reviews are still listed). The $100 Cloud Billing stop is unchanged.

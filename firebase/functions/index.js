@@ -1321,3 +1321,5 @@ module.exports.scaleWatch = require('./scaleWatch').scaleWatch;
 Object.assign(module.exports, require('./feedbackDigest').deployed());
 // The mockup gallery (2026-12-03): owner + named reviewers only, server-only storage (mockups.js, lib/mockups.js).
 Object.assign(module.exports, require('./mockups').deployed());
+// The daily store-review digest (Todd 2026-12-04): reads Play + App Store reviews, drafts replies, posts nothing.
+Object.assign(module.exports, require('./storeReviewDigest').deployed());

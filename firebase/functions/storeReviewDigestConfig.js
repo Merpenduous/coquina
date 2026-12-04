@@ -1,0 +1,81 @@
+// The daily store-review digest (Todd 2026-12-04): every number and name it uses, in its own file so it never collides
+// with config.js or the feedback digest's. The design is in lib/storeReviews.js (pure) and storeReviewDigest.js (the
+// scheduled job).
+//
+// It reads the public Google Play and App Store reviews, keeps a copy in storeReviews/* (server only: no rule matches
+// it), drafts a reply for each new one on the cheapest model, books that cost on the same month counters and cost ledger
+// as every other model call, stores one digest under ops/storeReviewDigest (server only) and logs one line that the
+// alert policy from `node firebase/tools/ops-setup.js alerts --apply` emails to the same channel as the feedback digest.
+// NOTHING is ever posted to a store: Todd approves a draft in chat and it is posted separately.
+'use strict';
+
+const { HAIKU_MODEL } = require('./feedbackDigestConfig');
+
+const STORE_REVIEW_DIGEST = Object.freeze({
+  /** Once a day, 07:13 Eastern (Cloud Scheduler). A manual run: Cloud Scheduler > Force run (firebase/README.md). */
+  schedule: '13 7 * * *',
+  timeZone: 'America/New_York',
+
+  /** Google Play: Android Publisher API reviews.list with the function's own credentials (no key file). Play only
+   *  returns reviews written or edited in about the last week. */
+  play: Object.freeze({
+    packageName: 'digital.bluegrass.coquina',
+    scope: 'https://www.googleapis.com/auth/androidpublisher',
+    apiBase: 'https://androidpublisher.googleapis.com/androidpublisher/v3',
+    pageSize: 100,
+    maxPages: 3,
+    /** Where Todd opens one review (the public listing, scrolled to it). */
+    link: (id) => `https://play.google.com/store/apps/details?id=digital.bluegrass.coquina&reviewId=${encodeURIComponent(id)}`,
+  }),
+
+  /** App Store Connect API customerReviews, newest first, with any developer response. */
+  appStore: Object.freeze({
+    appId: '6839231428',
+    apiBase: 'https://api.appstoreconnect.apple.com/v1',
+    pageSize: 100,
+    maxPages: 2,
+    /** The ES256 token's lifetime (Apple allows at most 20 minutes). */
+    tokenSeconds: 15 * 60,
+    link: () => 'https://appstoreconnect.apple.com/apps/6839231428/distribution/activity/ios/ratingsResponses',
+  }),
+
+  /**
+   * The three Secret Manager secrets the App Store side reads (firebase/README.md "Store review digest - one-time
+   * setup"). false until Todd has set all three: a function that binds a secret which does not exist yet fails EVERY
+   * deploy of this codebase (the same reason as config.js REVENUECAT_WEBHOOK_ENABLED), so until then the secrets are not
+   * bound and the App Store is skipped with a log line saying what to do. Flip to true (a one-line PR) once
+   * `firebase functions:secrets:set` has stored all three.
+   */
+  appStoreSecretsSet: false,
+  secretNames: Object.freeze({ keyId: 'ASC_KEY_ID', issuerId: 'ASC_ISSUER_ID', privateKey: 'ASC_PRIVATE_KEY' }),
+
+  /** The model that drafts the replies (the cheapest one the functions use) and its answer size. */
+  model: HAIKU_MODEL,
+  maxTokens: 600,
+  /** HARD caps per run. Reviews past them are still listed, marked "no draft", and never drafted later. */
+  maxDraftsPerRun: 25,
+  /** Worst-case estimate (every request at max_tokens, full price): about $0.0004 a draft on Haiku. */
+  maxDollarsPerRun: 0.25,
+  /** Longest review text sent to the model (Apple's longest review is about 6,000 characters). */
+  maxReviewChars: 6000,
+
+  /** Every draft fits Google Play's reply limit (350 characters; Apple allows about 5,970), signature included. */
+  draftMaxChars: 350,
+  signature: '— Todd, Coquina',
+  /** The one address a draft may name (the support address on the website and in the privacy policy). */
+  supportEmail: 'app.support@coquina.cooking',
+
+  /** Firestore, server only (no rule matches either path, so no client can read or write them). */
+  collection: 'storeReviews',
+  stateDoc: 'ops/storeReviewDigest',
+  digests: 'ops/storeReviewDigest/digests',
+  keepDays: 60,
+
+  /** The log line the alert policy emails (tools/ops-setup.js): the headline and counts, never review text. */
+  alertMarker: 'coquina.store.reviews',
+  /** The cost ledger's kind and source for these calls (lib/costLog.js). */
+  ledgerKind: 'storereviews',
+  ledgerSource: 'ops',
+});
+
+module.exports = { STORE_REVIEW_DIGEST };
