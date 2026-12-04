@@ -11,7 +11,7 @@ const lib = require('../lib/storeReviews');
 const aiConfig = require('../lib/aiConfig');
 const quota = require('../lib/quota');
 const { STORE_REVIEW_DIGEST } = require('../storeReviewDigestConfig');
-const { makeStoreReviewDigest } = require('../storeReviewDigest');
+const { makeStoreReviewDigest, scheduleOptions } = require('../storeReviewDigest');
 const ops = require('../../tools/ops-setup');
 
 const C0 = STORE_REVIEW_DIGEST;
@@ -81,7 +81,7 @@ class Coll {
 
 // ------------------------------------------------------------------------------------------------ fake stores
 
-const T0 = new Date('2026-12-04T12:13:00Z'); // 07:13 in New York
+const T0 = new Date('2026-12-04T13:13:00Z'); // 07:13 in Chicago
 
 function playReview(id, { stars = 5, text = 'Great app', version = '1.6.1', code = 1061, reply = null, at = T0, author = 'Pat Example' } = {}) {
   const comments = [{ userComment: { text, starRating: stars, reviewerLanguage: 'en_US', appVersionName: version,
@@ -480,10 +480,91 @@ describe('store reviews: the daily job', () => {
     assert.ok(h.review('play', 'p2').draftReply);
   });
 
+  it('first run for a store: older reviews are recorded as seen, not drafted, posted or listed; only the last 7 days are', async () => {
+    const old = Array.from({ length: 40 }, (_, i) => ascReview(`old${i}`, { stars: 5, body: 'Lovely app for our family', at: days(-30 - i) }));
+    const appstore = [ascReview('new1', { stars: 2, body: 'It crashes on start', at: days(-2) }), ...old];
+    const h = harness({ appstore, play: [playReview('p1', { at: days(-1) })] });
+    h.db.docs.set(C0.autoReply.switchDoc, { enabled: true });
+    const r = await h.job.run();
+    assert.equal(r.step, 'digest');
+    assert.equal(r.backlog, 40);
+    assert.equal(h.fake.calls.length, 2, 'only the two recent reviews are drafted');
+    const [d] = h.digests();
+    assert.deepEqual(d.appstore.map((it) => it.id), ['appstore_new1']);
+    assert.equal(d.counts.items, 2);
+    assert.ok(d.notes.some((n) => /First run for App Store: 40 older reviews recorded as seen/.test(n)));
+    const seen = h.review('appstore', 'old0');
+    assert.ok(seen && seen.contentHash && seen.firstSeenAt, 'the backlog is recorded');
+    assert.equal(seen.draftReply, null);
+    assert.equal(seen.backlog, true);
+    assert.equal(seen.digestId, null);
+    assert.match(seen.draftNote, /before the first run/);
+    assert.equal(seen.autoReply ?? null, null);
+    assert.ok(!h.http.posts.some((x) => /old\d/.test(JSON.stringify(x.body)) || /old\d/.test(x.url)), 'no backlog review is ever replied to');
+    const [b] = h.briefs();
+    assert.match(b.headline, /: .*2 new reviews/, 'the brief counts only the recent ones');
+    assert.match(b.setup, /First run for App Store: 40 older reviews recorded as seen/);
+    const state = h.db.docs.get(C0.stateDoc);
+    assert.ok(state.seeded.appstore && state.seeded.play, 'both stores are marked seeded');
+
+    // The next day: the backlog is already seen (nothing new), and an OLD review that is new to us is no longer held
+    // back: after the first run every new review is drafted, whatever its date.
+    h.setClock(days(1));
+    appstore.push(ascReview('late', { stars: 3, body: 'Fine', at: days(-20) }));
+    const r2 = await h.job.run();
+    assert.equal(r2.step, 'digest');
+    assert.equal(r2.backlog, undefined);
+    assert.deepEqual(h.digests().find((x) => x.day === '2026-12-05').appstore.map((it) => it.id), ['appstore_late']);
+  });
+
+  it('first run with nothing recent: the backlog is recorded, no digest, an all-quiet brief, no model call; a skipped store is not seeded', async () => {
+    const h = harness({ appstore: [ascReview('o1', { at: days(-10) }), ascReview('o2', { at: days(-12) })],
+      play: { status: 403, body: { error: { code: 403, message: 'The caller does not have permission' } } } });
+    const r = await h.job.run();
+    assert.equal(r.step, 'none');
+    assert.equal(r.backlog, 2);
+    assert.equal(h.digests().length, 0);
+    assert.equal(h.briefs().length, 1, 'the daily brief still goes out');
+    assert.match(h.briefs()[0].headline, /all quiet/);
+    assert.match(h.briefs()[0].setup, /First run for App Store: 2 older reviews/);
+    assert.equal(h.fake.calls.length, 0);
+    assert.ok(h.review('appstore', 'o1').contentHash);
+    const state = h.db.docs.get(C0.stateDoc);
+    assert.ok(state.seeded.appstore);
+    assert.equal(state.seeded.play, undefined, 'Play was skipped (403), so its first real run is still a first run');
+  });
+
+  it('a store seeded before: an old review that is new to us is drafted as usual', async () => {
+    const h = harness({ appstore: [ascReview('o1', { at: days(-30) })] });
+    h.db.docs.set(C0.stateDoc, { seeded: { appstore: days(-60), play: days(-60) } });
+    const r = await h.job.run();
+    assert.equal(r.step, 'digest');
+    assert.equal(h.fake.calls.length, 1);
+  });
+
   it('a run holding the lease makes a second one wait', async () => {
     const h = harness();
     h.db.docs.set(C0.stateDoc, { leaseUntil: new Date(T0.getTime() + 60000) });
     assert.equal((await h.job.run()).step, 'busy');
+  });
+});
+
+describe('store reviews: the schedule and the identity it runs as', () => {
+  it('07:13 every day, Central time (America/Chicago)', () => {
+    const o = scheduleOptions(C0, 'us-central1');
+    assert.equal(o.schedule, '13 7 * * *');
+    assert.equal(o.timeZone, 'America/Chicago');
+    assert.equal(o.region, 'us-central1');
+  });
+
+  it('runs as the default runtime account unless a dedicated one is configured', () => {
+    assert.equal(C0.serviceAccount, '', 'unset by default, so a deploy never depends on an account that may not exist');
+    assert.equal('serviceAccount' in scheduleOptions(C0, 'us-central1'), false);
+    assert.equal('serviceAccount' in scheduleOptions({ ...C0, serviceAccount: '   ' }, 'us-central1'), false);
+    const sa = 'store-reviews@recipe-14bb2.iam.gserviceaccount.com';
+    assert.equal(scheduleOptions({ ...C0, serviceAccount: ` ${sa} ` }, 'us-central1').serviceAccount, sa);
+    const secrets = { keyId: { name: 'A' }, issuerId: { name: 'B' }, privateKey: { name: 'C' } };
+    assert.equal(scheduleOptions({ ...C0, serviceAccount: sa }, 'us-central1', secrets).secrets.length, 3);
   });
 });
 

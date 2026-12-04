@@ -314,7 +314,7 @@ const BRIEF_LABELS = Object.freeze({
   feedback: 'the newest feedback digest headline and where to read it',
   spend: "this month's AI spend against its ceiling",
   setup: 'what each store did (read or skipped, and why)',
-  day: 'the brief date (YYYY-MM-DD, America/New_York)',
+  day: 'the brief date (YYYY-MM-DD, America/Chicago)',
 });
 
 /** The logs-based metric for the morning brief: one counter, one label per section of the email. */
@@ -356,7 +356,7 @@ function briefPolicyBody(channel) {
           + '`node firebase/tools/store-reviews.js --project recipe-14bb2` (with-deployer), or ask Claude for the store-review '
           + 'digest. Automatic replies: Firestore config/reviewAutoReply (enabled true / false; firebase/README.md).',
         '',
-        `Log query: jsonPayload.message="${STORE_REVIEW_DIGEST.brief.alertMarker}". One a day at 07:13 Eastern (a manual run `
+        `Log query: jsonPayload.message="${STORE_REVIEW_DIGEST.brief.alertMarker}". One a day at 07:13 Central (a manual run `
           + 'adds one). Managed by firebase/tools/ops-setup.js; change it there and re-run, not in the console.',
       ].join('\n'),
       mimeType: 'text/markdown',

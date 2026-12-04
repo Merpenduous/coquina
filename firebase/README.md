@@ -126,17 +126,23 @@ Any other project id is refused, the real one is refused without `--confirm`, an
 
 ## Store review digest - one-time setup
 `storeReviewDigest` (functions/storeReviewDigest.js, settings in functions/storeReviewDigestConfig.js) runs every day at
-07:13 America/New_York. It reads new and edited Google Play and App Store reviews, keeps each in `storeReviews/*`
+07:13 America/Chicago. It reads new and edited Google Play and App Store reviews, keeps each in `storeReviews/*`
 (server only: no rule matches it) and drafts a reply for each one without a developer reply (Haiku, at most 25 a run,
 at most 350 characters, signed "— Todd, Coquina", in the voice of the style guide `functions/reviewTemplates.json`).
 Then it emails the **Coquina morning brief** (functions/lib/morningBrief.js) to the same alert channel as the feedback
 digest, every day ("all quiet" on a quiet day): NEEDS YOU (escalated reviews, drafts waiting for an OK, failed posts,
 urgent feedback, AI spend past 80%), replies posted automatically in the last 24 hours, new reviews by stars, the
-feedback digest's headline, and the month's AI spend against its ceiling. It deploys and runs safely before this
+feedback digest's headline, and the month's AI spend against its ceiling. **First run for a store** (no `seeded` mark
+for it in `ops/storeReviewDigest`): every review read is recorded as seen, but only those written or edited in the last
+7 days (`firstRunDays`) are drafted, listed or replied to; the older ones are kept with `backlog: true` and never
+drafted or posted, so the first brief is not every old App Store review at once. It deploys and runs safely before this
 setup: a store that is not set up is skipped with a log warning that says what is missing (Logs Explorer:
 `jsonPayload.message:"store review digest"`).
 
-**Automatic replies are OFF** until Todd turns them on (step 5). Even then a draft is posted only when the review is
+Every Google Cloud, IAM, Play Console and Firestore-console step below is done by hand by a project owner; nothing here
+does them.
+
+**Automatic replies are OFF** until Todd turns them on (step 6). Even then a draft is posted only when the review is
 not escalated (1 star; billing, refunds or a pack not received; privacy, data deletion or personal details; health or
 safety; legal or press; abuse, AI instructions or anything odd; a classification that is not sure) AND the draft passes
 every check (350 characters, the signature, no link but coquina.cooking, no address but the support address, no
@@ -145,13 +151,53 @@ copied from the review, no vendor names), at most 25 a day. Everything else wait
 
 1. **Google Play API.** Google Cloud console, project `recipe-14bb2` > APIs & Services > Library > "Google Play Android
    Developer API" > Enable.
-2. **Invite the functions' service account in Play Console.** The functions run as the default compute service
-   account named in `functions/config.js` (`ANTHROPIC`, the same identity the AI calls use):
-   `<project-number>-compute@developer.gserviceaccount.com` for project `recipe-14bb2`. Play Console > Users and
-   permissions > Invite new users: that address; App permissions: add Coquina, with **View app information
+2. **A dedicated identity for the job (recommended).** Without it the job runs as the default compute service account
+   `235618445593-compute@developer.gserviceaccount.com`, which EVERY function runs as, so inviting that account in Play
+   Console would hand the Play access to all of them. Instead (Cloud Shell, or gcloud signed in as a project owner):
+   ```powershell
+   gcloud iam service-accounts create store-reviews --display-name "Coquina store-review digest" --project recipe-14bb2
+   $SA = "store-reviews@recipe-14bb2.iam.gserviceaccount.com"
+   # What the job itself uses: Firestore (storeReviews/*, ops/*, usage/*, aiCosts/*) and its log lines.
+   gcloud projects add-iam-policy-binding recipe-14bb2 --member "serviceAccount:$SA" --role roles/datastore.user
+   gcloud projects add-iam-policy-binding recipe-14bb2 --member "serviceAccount:$SA" --role roles/logging.logWriter
+   # The deploy (deploy.yml) must be allowed to run a function as it, or every deploy of this codebase fails.
+   gcloud iam service-accounts add-iam-policy-binding $SA --project recipe-14bb2 `
+     --member "serviceAccount:coquina-deployer@recipe-14bb2.iam.gserviceaccount.com" --role roles/iam.serviceAccountUser
+   ```
+   - **Drafts (Anthropic).** The model calls use Workload Identity Federation for the runtime identity
+     (`functions/config.js` `ANTHROPIC`, rule `fdrl_015tCcbpXoGkuqA5b4zFKCoU`), which today names the default compute
+     account. In the Anthropic Console, let that rule (or a second rule for the same Anthropic service account) accept
+     `store-reviews@recipe-14bb2.iam.gserviceaccount.com` too. Until then the reviews are read and emailed, but every
+     draft says "the model call failed".
+   - **App Store secrets** (step 4), once they exist: let the account read them:
+     `gcloud secrets add-iam-policy-binding <name> --project recipe-14bb2 --member "serviceAccount:$SA" --role roles/secretmanager.secretAccessor`
+     for `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY`.
+   - Then set `serviceAccount: 'store-reviews@recipe-14bb2.iam.gserviceaccount.com'` in
+     `functions/storeReviewDigestConfig.js` (a one-line PR; merging it deploys). Left `''` (the default), the job runs
+     as the default compute account, as before; nothing else changes.
+   - After that deploy, Force run it once (step 5). Cloud Scheduler calls the function as this account; if the run
+     never starts and Cloud Run logs a 403, grant it `roles/run.invoker` on the `storereviewdigest` service
+     (Cloud Run > storereviewdigest > Security, or `gcloud run services add-iam-policy-binding storereviewdigest
+     --region us-central1 --project recipe-14bb2 --member "serviceAccount:$SA" --role roles/run.invoker`).
+3. **Invite THAT account in Play Console.** Play Console > Users and permissions > Invite new users:
+   `store-reviews@recipe-14bb2.iam.gserviceaccount.com`; App permissions: add Coquina, with **View app information
    (read-only)** and **Reply to reviews**; Invite. (Until then the log says "Google Play skipped: ... answered 403", and
-   names the address it ran as.)
-3. **App Store Connect key.** App Store Connect > Users and Access > Integrations > App Store Connect API > Team Keys >
+   names the address it ran as.) Then **remove the default compute account**
+   (`235618445593-compute@developer.gserviceaccount.com`) from Play Console > Users and permissions if it was ever
+   invited: every function runs as it. Not recommended, but possible: skip step 2 and invite the compute account
+   instead; then every function in this codebase can read (and reply to) the app's reviews.
+
+   *Which permission does reading need?* Google's documentation does not settle it. The Reply to Reviews API guide,
+   which covers both `reviews.list` and `reviews.reply`, says under "Gaining Access": "If you're using a service
+   account, enable the "Reply to reviews" permission within this account"
+   (https://developers.google.com/android-publisher/reply-to-reviews). The Play Console permission list says of "Reply
+   to reviews": "Users without this permission can view ratings and reviews but cannot reply to them"
+   (https://support.google.com/googleplay/android-developer/answer/9844686), and "View app information (read-only)"
+   gives "Read-only access to all app information". So the API guide asks for "Reply to reviews" and nothing promises
+   that `reviews.list` works with View app information alone. Grant both, as above: the automatic replies (step 6) call
+   `reviews.reply`, which needs "Reply to reviews" in any case. While automatic replies stay off, View app information
+   alone can be tried first; add Reply to reviews if the next run logs the Play 403.
+4. **App Store Connect key.** App Store Connect > Users and Access > Integrations > App Store Connect API > Team Keys >
    Generate API Key, role **Customer Support**. Download the `AuthKey_XXXX.p8` (it can be downloaded only once) and
    note the Key ID and the Issuer ID shown above the keys. Then, from this folder, with the Firebase CLI signed in:
    ```powershell
@@ -161,18 +207,20 @@ copied from the review, no vendor names), at most 25 a day. Everything else wait
    ```
    Then set `appStoreSecretsSet: true` in `functions/storeReviewDigestConfig.js` (a one-line PR). It is false until the
    secrets exist because a function that binds a missing secret fails every deploy of this codebase. Keep the .p8 out of
-   the repo; delete the downloaded copy once it is stored.
-4. **Deploy and check.** Merging that PR deploys (deploy.yml); a Play-only setup needs no deploy at all (the next run
-   picks it up). Email: re-run `node firebase/tools/ops-setup.js alerts --apply` (with `OPS_ALERT_EMAIL` or `--channel`, as
-   for the feedback digest) once, to add the "Coquina: morning brief" metric and policy. Manual run (project owners
-   only): Google Cloud console > Cloud Scheduler > `firebase-schedule-storeReviewDigest-us-central1` > Force run, or
+   the repo; delete the downloaded copy once it is stored. With the dedicated account (step 2), grant it access to the
+   three secrets as shown there.
+5. **Deploy and check.** Merging those PRs deploys (deploy.yml); a Play-only setup with the default account needs no
+   deploy at all (the next run picks it up). Email: re-run `node firebase/tools/ops-setup.js alerts --apply` (with
+   `OPS_ALERT_EMAIL` or `--channel`, as for the feedback digest) once, to add the "Coquina: morning brief" metric and
+   policy. Manual run (project owners only): Google Cloud console > Cloud Scheduler >
+   `firebase-schedule-storeReviewDigest-us-central1` > Force run, or
    `gcloud scheduler jobs run firebase-schedule-storeReviewDigest-us-central1 --location us-central1 --project recipe-14bb2`.
    Read every review and draft: `with-deployer.ps1 node tools/store-reviews.js --project recipe-14bb2`.
-5. **Automatic replies (optional, any time).** Firebase console > Firestore Database > Data > collection `config` >
+6. **Automatic replies (optional, any time).** Firebase console > Firestore Database > Data > collection `config` >
    Add document, ID `reviewAutoReply`, field `enabled` (type boolean) = `true`; Save. The next morning's run posts the
    replies that qualify. To stop: set `enabled` to `false` or delete the document (missing = off; it is read on every
    run, no deploy). No client can read or write it (no rule matches it). Posting needs the Play "Reply to reviews"
-   permission (step 2) and, for the App Store, the Customer Support key (step 3).
+   permission (step 3) and, for the App Store, the Customer Support key (step 4).
 
 Costs and caps: about $0.001 a draft (the style guide rides along as examples), booked on the month's AI spend counter and the cost ledger (`aiCosts`, kind
 `storereviews`), so the monthly ceiling covers it; nothing is drafted while `config/ai` is off or the ceiling is reached

@@ -13,9 +13,26 @@
 const { HAIKU_MODEL } = require('./feedbackDigestConfig');
 
 const STORE_REVIEW_DIGEST = Object.freeze({
-  /** Once a day, 07:13 Eastern (Cloud Scheduler). A manual run: Cloud Scheduler > Force run (firebase/README.md). */
+  /** Once a day, 07:13 Central (Cloud Scheduler). A manual run: Cloud Scheduler > Force run
+   *  (firebase/README.md). */
   schedule: '13 7 * * *',
-  timeZone: 'America/New_York',
+  timeZone: 'America/Chicago',
+
+  /**
+   * The identity the job runs as (Cloud Functions v2 `serviceAccount`). '' = the functions' default runtime account, as
+   * every other function (the behavior before this setting existed, so a deploy never depends on it). Recommended:
+   * 'store-reviews@recipe-14bb2.iam.gserviceaccount.com', a dedicated account that ONLY this job runs as, so only this
+   * job can use its Play Console access (firebase/README.md, "Store review digest - one-time setup", step 2). Set it
+   * only after that account exists and the deployer may act as it, or the deploy fails.
+   */
+  serviceAccount: '',
+
+  /**
+   * The first run for a store (no `seeded` mark for it in ops/storeReviewDigest) records every review it reads as seen
+   * but drafts and emails only those written or edited in the last firstRunDays days, so the first digest is not every
+   * old App Store review at once.
+   */
+  firstRunDays: 7,
 
   /** Google Play: Android Publisher API reviews.list with the function's own credentials (no key file). Play only
    *  returns reviews written or edited in about the last week. */
@@ -70,7 +87,7 @@ const STORE_REVIEW_DIGEST = Object.freeze({
    * Automatic replies (Todd 2026-12-04, the morning brief). A draft is posted to the store ONLY when ALL hold: the
    * Firestore switch config/reviewAutoReply has enabled == true (missing or anything else = off; server only, Todd flips
    * it in the Firebase console), the review is not escalated (lib/storeReviews.js escalationReasons), the draft passes
-   * validateReply, and fewer than maxPerDay replies were posted today (America/New_York). Everything else waits for
+   * validateReply, and fewer than maxPerDay replies were posted today (timeZone above, America/Chicago). Everything else waits for
    * Todd's OK in chat.
    */
   autoReply: Object.freeze({

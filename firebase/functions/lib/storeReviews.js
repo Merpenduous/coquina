@@ -1,7 +1,7 @@
 // The daily store-review digest (Todd 2026-12-04): the pure half (no Firestore, no network). storeReviewDigest.js is
 // the scheduled job around it; storeReviewDigestConfig.js holds every number and name.
 //
-// What a run does, once a day at 07:13 Eastern:
+// What a run does, once a day at 07:13 Central (America/Chicago):
 //   1. read      the Google Play reviews (Android Publisher API reviews.list, the function's own credentials; Play only
 //                returns about the last week) and the App Store reviews (App Store Connect API customerReviews, an ES256
 //                token made from three Secret Manager secrets). A store that is not set up yet (Play answers 403, the

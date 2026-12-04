@@ -1,5 +1,5 @@
 // The Coquina morning brief (Todd 2026-12-04): the pure half. storeReviewDigest.js gathers the inputs after each daily
-// run (07:13 America/New_York) and logs ONE line, `coquina.morning.brief`, which the alert policy from
+// run (07:13 America/Chicago) and logs ONE line, `coquina.morning.brief`, which the alert policy from
 // `node firebase/tools/ops-setup.js alerts --apply` emails (subject = the headline). It goes out every day; a quiet day
 // is a one-line "all quiet" brief, so Todd knows it ran. About 15 minutes of reading, top to bottom:
 //
