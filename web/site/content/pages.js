@@ -195,7 +195,7 @@ export function contactBody() {
 </div>
 <div class="wrap prose">
   <h2>From the app</h2>
-  <p>The quickest way to reach us is the <strong>Feedback</strong> button: at the top right of the website once you are signed in, or in the phone app’s Settings. It tells us which screen you were on and which version you use, so we can help faster.</p>
+  <p>The quickest way to reach us is the <strong>Feedback</strong> button: at the top right of every screen in the phone app, or at the top right of the website once you are signed in. It tells us which screen you were on and which version you use, so we can help faster. When you are signed in, what you send may also be posted on the public Ideas board after we review it; tick <strong>Keep this private</strong> for anything that should stay between you and us.</p>
 
   <h2>By email</h2>
   <p>Write to <a href="mailto:${SITE.supportEmail}">${SITE.supportEmail}</a> for questions, privacy requests, or to report something on Coquina. Please never send a password.</p>
