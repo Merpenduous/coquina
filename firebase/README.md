@@ -126,12 +126,21 @@ Any other project id is refused, the real one is refused without `--confirm`, an
 ## Store review digest - one-time setup
 `storeReviewDigest` (functions/storeReviewDigest.js, settings in functions/storeReviewDigestConfig.js) runs every day at
 07:13 America/New_York. It reads new and edited Google Play and App Store reviews, keeps each in `storeReviews/*`
-(server only: no rule matches it), drafts a reply for each one without a developer reply (Haiku, at most 25 a run, at
-most 350 characters, signed "— Todd, Coquina") and emails one line ("Coquina reviews: 3 new (avg 4.3★) · 1 needs
-attention") to the same alert channel as the feedback digest. **It posts nothing to either store**: Todd approves a
-draft in chat and it is posted separately. No new reviews: no email. It deploys and runs safely before this setup: a
-store that is not set up is skipped with a log warning that says what is missing (Logs Explorer:
+(server only: no rule matches it) and drafts a reply for each one without a developer reply (Haiku, at most 25 a run,
+at most 350 characters, signed "— Todd, Coquina", in the voice of the style guide `functions/reviewTemplates.json`).
+Then it emails the **Coquina morning brief** (functions/lib/morningBrief.js) to the same alert channel as the feedback
+digest, every day ("all quiet" on a quiet day): NEEDS YOU (escalated reviews, drafts waiting for an OK, failed posts,
+urgent feedback, AI spend past 80%), replies posted automatically in the last 24 hours, new reviews by stars, the
+feedback digest's headline, and the month's AI spend against its ceiling. It deploys and runs safely before this
+setup: a store that is not set up is skipped with a log warning that says what is missing (Logs Explorer:
 `jsonPayload.message:"store review digest"`).
+
+**Automatic replies are OFF** until Todd turns them on (step 5). Even then a draft is posted only when the review is
+not escalated (1 star; billing, refunds or a pack not received; privacy, data deletion or personal details; health or
+safety; legal or press; abuse, AI instructions or anything odd; a classification that is not sure) AND the draft passes
+every check (350 characters, the signature, no link but coquina.cooking, no address but the support address, no
+price, date or version number, no refund, credit or free offer, no promise to ship, fix or add, no more than 5 words
+copied from the review, no vendor names), at most 25 a day. Everything else waits for Todd's OK in chat.
 
 1. **Google Play API.** Google Cloud console, project `recipe-14bb2` > APIs & Services > Library > "Google Play Android
    Developer API" > Enable.
@@ -154,11 +163,16 @@ store that is not set up is skipped with a log warning that says what is missing
    the repo; delete the downloaded copy once it is stored.
 4. **Deploy and check.** Merging that PR deploys (deploy.yml); a Play-only setup needs no deploy at all (the next run
    picks it up). Email: re-run `node firebase/tools/ops-setup.js alerts --apply` (with `OPS_ALERT_EMAIL` or `--channel`, as
-   for the feedback digest) once, to add the "Coquina: store reviews" metric and policy. Manual run (project owners
+   for the feedback digest) once, to add the "Coquina: morning brief" metric and policy. Manual run (project owners
    only): Google Cloud console > Cloud Scheduler > `firebase-schedule-storeReviewDigest-us-central1` > Force run, or
    `gcloud scheduler jobs run firebase-schedule-storeReviewDigest-us-central1 --location us-central1 --project recipe-14bb2`.
-   Read the drafts: `with-deployer.ps1 node tools/store-reviews.js --project recipe-14bb2`.
+   Read every review and draft: `with-deployer.ps1 node tools/store-reviews.js --project recipe-14bb2`.
+5. **Automatic replies (optional, any time).** Firebase console > Firestore Database > Data > collection `config` >
+   Add document, ID `reviewAutoReply`, field `enabled` (type boolean) = `true`; Save. The next morning's run posts the
+   replies that qualify. To stop: set `enabled` to `false` or delete the document (missing = off; it is read on every
+   run, no deploy). No client can read or write it (no rule matches it). Posting needs the Play "Reply to reviews"
+   permission (step 2) and, for the App Store, the Customer Support key (step 3).
 
-Costs and caps: about $0.0004 a draft, booked on the month's AI spend counter and the cost ledger (`aiCosts`, kind
+Costs and caps: about $0.001 a draft (the style guide rides along as examples), booked on the month's AI spend counter and the cost ledger (`aiCosts`, kind
 `storereviews`), so the monthly ceiling covers it; nothing is drafted while `config/ai` is off or the ceiling is reached
 (the reviews are still listed). The $100 Cloud Billing stop is unchanged.

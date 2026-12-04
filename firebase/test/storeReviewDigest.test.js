@@ -3,7 +3,7 @@
 // The job runs in this process with the Admin SDK, a FAKE HTTP client for Google Play and the App Store and a FAKE
 // Anthropic client (the emulator never calls a store or the model). Then: storeReviews/* and ops/storeReviewDigest/*
 // stay server-only (no rule matches them; this suite adds none): no client reads or writes them, not even the owner,
-// and the job's own run is unaffected by that. Skips without the emulators.
+// and the job's own run is unaffected by that. Neither is the auto-reply switch config/reviewAutoReply. Skips without the emulators.
 'use strict';
 
 const { describe, it, before, after } = require('node:test');
@@ -56,7 +56,7 @@ describe('store-review digest (emulator): stored server-only', { skip }, () => {
       : { status: 500, ok: false, json: async () => ({}), text: async () => '' });
     const client = { messages: { create: async () => ({ model: 'claude-haiku-5-5', stop_reason: 'end_turn',
       usage: { input_tokens: 500, output_tokens: 60 }, content: [{ type: 'text',
-        text: JSON.stringify({ category: 'bug', draft: 'Sorry about the crash! Please tap Feedback in the app so we can look into it.' }) }] }) } };
+        text: JSON.stringify({ category: 'bug', confidence: 'high', topics: [], draft: 'Sorry about the crash! Please tap Feedback in the app so we can look into it.' }) }] }) } };
     const lines = [];
     const job = makeStoreReviewDigest({ db: admin.db, FieldValue: admin.FieldValue, clientFactory: () => client, fetch: http,
       googleAccess: async () => ({ token: 'test', email: null }), ascCreds: () => null, realModel: () => true,
@@ -67,6 +67,8 @@ describe('store-review digest (emulator): stored server-only', { skip }, () => {
     const stored = await admin.db.doc(`${C.collection}/play_emu1`).get();
     assert.equal(stored.get('rating'), 1);
     assert.match(stored.get('draftReply'), /— Todd, Coquina$/);
+    assert.equal(stored.get('autoReply').status, 'escalated', '1 star: never automatic');
+    assert.ok(lines.some((l) => l && l.message === C.brief.alertMarker), 'the morning brief line');
     const digestId = (await admin.db.doc(C.stateDoc).get()).get('lastDigest');
     assert.ok((await admin.db.doc(`${C.digests}/${digestId}`).get()).exists);
 
@@ -80,6 +82,9 @@ describe('store-review digest (emulator): stored server-only', { skip }, () => {
       await assertFails(getDoc(doc(db, C.stateDoc)));
       await assertFails(getDoc(doc(db, `${C.digests}/${digestId}`)));
       await assertFails(setDoc(doc(db, `${C.digests}/x`), { headline: 'x' }));
+      // The automatic-reply switch: only Todd, through the console (Admin), ever changes it.
+      await assertFails(getDoc(doc(db, C.autoReply.switchDoc)));
+      await assertFails(setDoc(doc(db, C.autoReply.switchDoc), { enabled: true }));
     }
 
     // The next run finds nothing new and sends nothing.
