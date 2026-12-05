@@ -12,6 +12,7 @@ import { importToBox } from './family_box.js';
 import { copyToGroup } from './copy_to.js';
 import { boxesNow, boxHref, resolveBox, startBox, targetsOf } from '../box_choice.js';
 import { handedLink } from '../share_in.js';
+import { searchOrLink } from '../recipe_search.js';
 import { photoRow } from './add_photo.js';
 import { snapPanel, setSnapMode } from './add_snap.js';
 
@@ -214,9 +215,12 @@ export function renderAdd(main, params = null) {
   if (ui.to !== start.key) { ui.to = start.key; ui.dest = start.key; ui.destLabel = start.label; }
   const from = params?.get('from') || null;
   if (from === 'snap-cookbook' || from === 'snap-handwritten') setSnapMode(from.slice(5));
-  const link = h('input', { type: 'url', placeholder: 'https://… a recipe page', value: ui.url, 'aria-label': 'Recipe link', 'data-keep': 'add-url' });
+  // Search for recipes (Todd, 2026-12-05): words search Google in a new tab, a link is read (recipe_search.js).
+  const link = h('input', { type: 'text', placeholder: 'Waffles, or paste a recipe link', value: ui.url, 'aria-label': 'What do you want to make, or a recipe link', 'data-keep': 'add-url',
+    autocomplete: 'off', spellcheck: 'false', oninput: () => { go.textContent = goLabel(); } });
   const status = h('p.muted', { role: 'status' });
-  const go = h('button.btn', { type: 'submit' }, 'Get recipe');
+  const goLabel = () => (searchOrLink(link.value)?.kind === 'link' ? 'Get recipe' : 'Search');
+  const go = h('button.btn', { type: 'submit' }, goLabel());
   const holder = h('div', { id: 'add-type' });
   destHolder = h('div', destRow());
 
@@ -246,8 +250,18 @@ export function renderAdd(main, params = null) {
   const linkForm = h('form.addbar', {
         onsubmit: async (e) => {
           e.preventDefault();
-          const v = link.value.trim();
-          if (!v) return;
+          const what = searchOrLink(link.value);
+          if (!what) { link.focus(); return; }
+          if (what.kind === 'search') {
+            window.open(what.url, '_blank', 'noopener');
+            status.textContent = `Google is open in a new tab. Found a recipe? Copy its address, come back to this tab and paste it above.`;
+            // Back on this tab: the box is ready for the pasted address.
+            window.addEventListener('focus', () => { if (link.isConnected) { link.focus(); link.select(); } }, { once: true });
+            return;
+          }
+          const v = what.url;
+          link.value = v;
+          go.textContent = goLabel();
           ui.url = v;
           go.disabled = true;
           status.textContent = 'Reading the page…';
@@ -264,8 +278,8 @@ export function renderAdd(main, params = null) {
         },
       }, link, go);
   const linkPanel = h('section.panel.wide', { id: 'add-link' },
-      h('h2', 'From a website'),
-      h('p.muted', 'Paste the link to a recipe page. Coquina reads the recipe from the page and lets you check it before saving.'),
+      h('h2', 'Search for recipes'),
+      h('p.muted', 'Type what you want to make to search Google, or paste the link to a recipe page. Coquina reads the recipe and lets you check it before saving.'),
       linkForm,
       status);
   const typePanel = h('section.panel.wide',
