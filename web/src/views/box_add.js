@@ -8,15 +8,15 @@ import { boxesNow, resolveBox } from '../box_choice.js';
 import { snapOn } from './add_snap.js';
 
 /** The ways in, as the app's Add a recipe lists them (Browse is the app's in-app browser: a website can't show
- *  another site inside it, so on the web it is "Import from a recipe site"). */
+ *  another site inside it, so on the web it is "Search for recipes": Google in a new tab, then paste the link). */
 export const ADD_WAYS = [
-  ['link', 'Import from a recipe site', 'Paste a link to a recipe page'],
+  ['link', 'Search for recipes', 'Search Google, or paste a link to a recipe page'],
   ['paste', 'Paste the whole recipe', "Title, ingredients and steps: we'll split it up"],
   ['type', 'Type it in', 'Write your own, field by field'],
   ['file', 'Import from another app', 'Any file with recipes in it'],
 ];
 
-/** The app's Snap rows (EditRecipeScreen Choose), after Import from a recipe site. "Scan a handwritten card" needs
+/** The app's Snap rows (EditRecipeScreen Choose), after Search for recipes. "Scan a handwritten card" needs
  *  Advanced features; on the website reading any photo does (add_snap.js), so off, the cookbook row says so on the page. */
 export function snapWays(on) {
   return [
