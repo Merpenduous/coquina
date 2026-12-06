@@ -24,7 +24,7 @@ import { countLine, sortSelect } from './list_controls.js';
 import { PastedLines, pastedLinesOf } from '../pasted_lines.js';
 import { boughtPantryWrite, listPantryDocs } from '../list_pantry.js';
 import { StoreChoiceWords, storeChoices as storeChoiceList } from '@coquina/core-src/misc/listControls';
-import { shoppingOn, startShopping, endShopping, icon, ICON } from '../shopping_live.js';
+import { shoppingOn, startShopping, endShopping, icon, ICON, addedByText } from '../shopping_live.js';
 import { ShoppingWords } from '../shopping_mode.js';
 
 const ui = { list: '', sel: new Set(), showAtHome: false, stores: false, adding: '' };
@@ -169,7 +169,9 @@ function itemRow(g, stores, chain = 'other', move = null) {
       }),
       h('span.gname', g.name, amt ? h('span.gamt', ` ${amt}`) : null,
         // Todd (2026-12-01): the brand (and the person's note) small under the name.
-        groceryDetailLine(g) ? h('span.gbrand', groceryDetailLine(g)) : null)),
+        groceryDetailLine(g) ? h('span.gbrand', groceryDetailLine(g)) : null,
+        // Todd (feedback 2026-12-06): who put it on the family's list, as on the phone.
+        !g.checked && addedByText(g) ? h('span.gbrand', addedByText(g)) : null)),
     // As the phone: the pantry's note first ("From your pantry: out"), else the recipes it came from.
     g.pantryNote ? h('span.gfrom', /^From your pantry/.test(g.pantryNote) ? g.pantryNote : `Pantry: ${g.pantryNote}`)
       : (g.fromRecipes || []).length ? h('span.gfrom', g.fromRecipes.join(', ')) : null,

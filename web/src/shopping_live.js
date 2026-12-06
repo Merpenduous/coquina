@@ -9,7 +9,7 @@
 import { state, onStateChange, uid } from './store.js';
 import { ownListAdds } from './firebase.js';
 import { h, toast } from './dom.js';
-import { AddPopup, AddWatch, Shopping, SHOPPING_SETTLE_MS, ShoppingWords } from './shopping_mode.js';
+import { AddPopup, AddWatch, firstName, Shopping, SHOPPING_SETTLE_MS, ShoppingWords } from './shopping_mode.js';
 
 let shopping = null;
 let popupAdds = null;
@@ -69,6 +69,17 @@ export function endShopping(why = null) {
 
 /** The family member's display name by uid (families/{fid}.members). */
 const nameOf = (id) => state.family?.members?.[id]?.name ?? null;
+
+/** "Added by Sarah" / "Added by you" under a line of the family's list (Todd, feedback 2026-12-06: "In family, put who
+ * added it to the list"); null on your own list, without addedBy, or for someone no longer in the family. The app's
+ * core addedByLine, until coquina-core.ref reaches it. */
+export function addedByText(d) {
+  const by = d?.addedBy;
+  if (!shoppingShared() || typeof by !== 'string' || by === '') return null;
+  if (by === uid()) return 'Added by you';
+  const n = firstName(nameOf(by));
+  return n === null ? null : `Added by ${n}`;
+}
 
 /** What the watch reads of a list document. */
 const lineOf = (d) => ({
