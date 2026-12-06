@@ -164,28 +164,14 @@ function ownFields(d) {
   return out;
 }
 
-/** An empty family pantry: start from a copy of yours (with a confirm), or add with + Add. */
+/** An empty family pantry: start from yours (moved, with a confirm and Undo: Todd's feedback 2026-12-02, "Move to family
+ * pantry not copy"), or add with + Add. */
 function familyEmpty() {
-  const mine = [...state.pantry.values()].filter((d) => d.name);
+  const mine = [...pantryDocs('me').values()].filter((d) => d.name).map(core.asPantryItem);
   return h('section.panel.wide.starter',
     h('h2', "Your family's pantry is empty"),
     h('p.muted', 'Everyone in the family sees and changes this pantry. Add what is in the kitchen with + Add, or start from yours.'),
-    mine.length ? h('button.btn', { type: 'button', onclick: () => copyMine(mine) }, 'Copy my pantry to Family') : null);
-}
-
-async function copyMine(mine) {
-  const have = [...state.familyPantry.values()];
-  const fresh = [];
-  for (const d of mine) if (![...have, ...fresh].some((x) => sameName(x.name, d.name))) fresh.push(d);
-  const ok = await dialog('Copy my pantry to Family', (close) => h('div',
-    h('p', `Copy ${fresh.length === 1 ? 'the 1 item' : `all ${fresh.length} items`} in your pantry into the family pantry? Yours stays as it is.`),
-    h('div.row.end', h('button.btn.ghost', { onclick: () => close(false) }, 'Cancel'), h('button.btn', { onclick: () => close(true) }, 'Copy'))));
-  if (!ok) return;
-  const to = pantryOwner('family');
-  try {
-    for (const d of fresh) await pushFields(to, 'pantry', newId(), { ...ownFields(d), updatedAt: Date.now() });
-    toast(fresh.length ? `Copied ${fresh.length === 1 ? '1 item' : `${fresh.length} items`} to the family pantry.` : 'The family pantry already had everything in yours.');
-  } catch { toast("Couldn't copy them all. Check your connection."); }
+    mine.length ? h('button.btn', { type: 'button', onclick: () => moveToFamily(mine, true) }, core.PANTRY_MOVE_WORDS.moveAllMenu) : null);
 }
 
 /** "Move to Family pantry" / "Move to my pantry": a new document there with the same fields, then a soft delete here.
