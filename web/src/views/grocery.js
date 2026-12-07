@@ -59,7 +59,8 @@ function allListNote(n) {
 }
 const MAX_STORES = 20;
 // Ctrl/Shift-click rows to pick several, then drag them onto an aisle or a store, or use the bar's menus (Todd,
-// 2026-12-01; multiselect.js). The row checkboxes pick too, as before.
+// 2026-12-01; multiselect.js), or Select all on the bar. Todd (2026-12-07, "simplify" #7, as the app): each row has
+// one checkbox and it means bought; the second "Select" box beside it is gone.
 const sel = makeSelection('grocery', ui.sel, () => dispatchEvent(new HashChangeEvent('hashchange')));
 
 // "At home" is checked against the pantry of the list's own place (bug hunt p4; list_pantry.js).
@@ -158,10 +159,6 @@ function itemRow(g, stores, chain = 'other', move = null) {
   last ? h('option', { value: last }, `${last} (where it went last time)`) : null,
   storeChoices(stores).filter((s) => s !== last).map((s) => h('option', { value: s, selected: onList(g, s) ? true : null }, s)));
   return selectable(h('li.gitem', { class: g.checked ? 'done' : '' },
-    h('input.gsel', {
-      type: 'checkbox', checked: ui.sel.has(g.id), 'aria-label': `Select ${g.name}`, title: 'Select',
-      onchange: (e) => { if (e.target.checked) ui.sel.add(g.id); else ui.sel.delete(g.id); dispatchEvent(new HashChangeEvent('hashchange')); },
-    }),
     h('label.gcheck',
       h('input', {
         type: 'checkbox', checked: !!g.checked, 'aria-label': `${g.name} bought`,
@@ -601,6 +598,7 @@ function selectionBar(here, picked, stores) {
       type: 'checkbox', checked: all && here.length > 0, 'aria-label': 'Select all',
       onchange: (e) => { if (e.target.checked) here.forEach((g) => ui.sel.add(g.id)); else ui.sel.clear(); redraw(); },
     }), all ? 'All selected' : picked.length ? `${picked.length} selected` : 'Select all'),
+    picked.length === 0 ? h('span.muted.small', 'or Ctrl-click (Cmd on a Mac) items to pick some') : null,
     picked.length ? null : h('span.muted.small', selectionHint('items')),
     picked.length ? h('span.selbar-actions',
       h('button.btn.ghost.small', { onclick: () => { ui.sel.clear(); redraw(); } }, 'Clear'),

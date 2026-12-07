@@ -547,10 +547,10 @@ a.group-card:hover { border-color: var(--accent); }
 .selbar-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .gitem { display: flex; flex-wrap: wrap; }
 .gitem .gcheck { flex: 1; min-width: 160px; }
-.gsel { width: 18px; height: 18px; accent-color: var(--ink); }
+
 .gitem.selected { background: var(--accent-soft); }
 
-@media print { .selbar, .gsel { display: none !important; } }
+@media print { .selbar { display: none !important; } }
 
 .banner.pack { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--breakfast); color: var(--ink); }
 .banner.pack > span:first-child { flex: 1 1 480px; }
