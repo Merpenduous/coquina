@@ -9,6 +9,7 @@ import { GroceryLists, GroceryMerger, AisleCategorizer } from '@coquina/core-src
 import { itemFromText, restockFromGrocery, StoreBookFile, atHomeLeftovers as coreAtHomeLeftovers } from '@coquina/core-src/grocery/groceryList';
 import { StoreBook } from '@coquina/core-src/grocery/storeBook';
 import { StoreSync } from '@coquina/core-src/grocery/storeSync';
+import { isOn } from './optional_ingredients.js';
 import { groceryItem, groceryItemFromJson, pantryItem, pantryItemFromJson } from '@coquina/core-src/model/models';
 import { isMeasureUnit } from '@coquina/core-src/model/units';
 import { pantryGroceryItem } from '@coquina/core-src/pantry/pantryScreen';
@@ -114,7 +115,8 @@ export function recipeOf(r) {
     id: String(r?.id ?? ''),
     title: String(r?.title ?? ''),
     servings: Number.isInteger(r?.servings) ? r.servings : null,
-    ingredients: ings.filter((i) => i && typeof i === 'object').map((i) => {
+    // An optional ingredient switched off (2026-12-07) stays off the list, as the app's GroceryLists.fromRecipe.
+    ingredients: ings.filter((i) => i && typeof i === 'object' && isOn(i)).map((i) => {
       const raw = String(i.raw ?? '');
       return { raw, name: typeof i.name === 'string' ? i.name : raw, amount: amountOf(i.amount), unit: unitOf(i.unit), unitText: str(i.unitText), note: null, section: null };
     }),
