@@ -436,7 +436,7 @@ test('Tidy up\'s order: Tidy pantry directly below Clean up recipes; under "In t
   assert.deepEqual(order({ mine: false, advanced: true, boxReady: false }), []);
   assert.deepEqual(order({ mine: false, advanced: false, boxReady: true }), []);
   const titles = tidyUpSections(T.TidyUpWords, { mine: true, advanced: true, boxReady: true }).flatMap((s) => s.items.map((i) => i.title));
-  assert.deepEqual(titles, ['Tidy everything', 'Organize recipes', 'Clean up recipes', 'Tidy pantry', 'Find duplicates']);
+  assert.deepEqual(titles, ['Tidy up everything', 'Courses and tags', 'Fix the text', 'Tidy pantry', 'Find duplicates']);
 });
 
 test("Tidy everything's pantry step: only with changes, once the recipe steps are over, never on a family or group box", { skip }, async () => {

@@ -658,11 +658,11 @@ export function webLink(url) {
 
 /** The features that switch off one by one: the app's ADVANCED_FEATURES (packages/core/src/cloud/advancedFeature.ts). */
 export const ADVANCED_FEATURES = [
-  { name: 'cleanUp', label: 'Clean up', note: 'Fixes spelling and messy lines.' },
-  { name: 'organize', label: 'Organize', note: 'Suggests courses, tags and cuisine.' },
-  { name: 'simplify', label: 'Simplify and standardize', note: 'Fewer, shorter steps on a recipe.' },
+  { name: 'cleanUp', label: 'Tidy up: fix the text', note: 'Fixes spelling and messy lines.' },
+  { name: 'organize', label: 'Tidy up: courses and tags', note: 'Suggests courses, tags and cuisine.' },
+  { name: 'simplify', label: 'Make it simpler', note: 'Fewer, shorter steps on a recipe.' },
   { name: 'adapt', label: 'Adapt to my preferences', note: 'Swaps ingredients for what you eat, as a new copy.' },
-  { name: 'snap', label: 'Snap a recipe', note: 'Reads a handwritten card or a cookbook page from a photo.' },
+  { name: 'snap', label: 'Read a photo', note: 'Reads a handwritten card or a cookbook page from a photo.' },
   { name: 'voice', label: 'Natural reading voice', note: "Cook mode reads in a natural voice instead of the phone's." },
 ];
 
@@ -714,9 +714,9 @@ export function actionsLine(quota, failed = false) {
 export const STARTER_ACTIONS = 10;
 export const STARTER_OFFER = `Every person gets ${STARTER_ACTIONS} free actions to try, once, after signing in.`;
 const STARTER_FEATURES = [
-  [['tidy', 'tidybatch'], 'Clean up'], [['organize'], 'Organize'], [['filecollections'], 'File for me'],
-  [['simplify'], 'Simplify'], [['standardize'], 'Standardize'], [['compare'], 'Compare'], [['adapt'], 'Adapt'],
-  [['scan'], 'Snap'],
+  // Simplify #10 (2026-12-07, as the app): fewer names.
+  [['tidy', 'tidybatch', 'organize', 'filecollections'], 'Tidy up'], [['simplify', 'standardize'], 'Make it simpler'],
+  [['compare'], 'Compare'], [['adapt'], 'Adapt'], [['scan'], 'Read a photo'],
 ];
 const andList = (xs) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 

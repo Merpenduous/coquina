@@ -40,12 +40,12 @@ test('starter: the same words as the app (never unlimited)', () => {
   const kinds = ['simplify', 'organize', 'tidy', 'tidybatch', 'standardize', 'filecollections', 'compare'];
   assert.equal(STARTER_ACTIONS, 10);
   assert.equal(STARTER_OFFER, 'Every person gets 10 free actions to try, once, after signing in.');
-  assert.deepEqual(starterFeatures(kinds), ['Clean up', 'Organize', 'File for me', 'Simplify', 'Standardize', 'Compare']);
+  assert.deepEqual(starterFeatures(kinds), ['Tidy up', 'Make it simpler', 'Compare']);
   assert.equal(starterLine({ balance: 10, starterBalance: 10, starterKinds: kinds }),
-    'These are free actions to try, for Clean up, Organize, File for me, Simplify, Standardize and Compare. Other features need a pack.');
+    'These are free actions to try, for Tidy up, Make it simpler and Compare. Other features need a pack.');
   assert.equal(starterLine({ balance: 80, starterBalance: 3, starterKinds: ['simplify', 'adapt'] }),
-    'Of these, 3 are free actions to try, for Simplify and Adapt. Other features need a pack.');
-  assert.equal(starterLine({ balance: 1, starterBalance: 1, starterKinds: ['tidy'] }), 'This is a free action to try, for Clean up. Other features need a pack.');
+    'Of these, 3 are free actions to try, for Make it simpler and Adapt. Other features need a pack.');
+  assert.equal(starterLine({ balance: 1, starterBalance: 1, starterKinds: ['tidy'] }), 'This is a free action to try, for Tidy up. Other features need a pack.');
   assert.equal(starterLine({ balance: 5, starterBalance: 0 }), null);
   assert.equal(starterLine({ balance: 5 }), null);
   assert.equal(starterLine(null), null);
