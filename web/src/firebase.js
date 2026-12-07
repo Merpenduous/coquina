@@ -781,10 +781,13 @@ export async function readSharedMark(uid, key) {
 
 /** Writes them as the app does (null = nothing left to keep: the doc goes). Merged (2026-12-02): only these five keys,
  *  so the cook history a move into the box brought (written by the server) stays. */
-export function saveSharedMark(uid, key, m) {
+export function saveSharedMark(uid, key, m, withTime = false) {
   const ref = doc(db, `users/${uid}/sharedMarks/${key}`);
   if (!m) return deleteDocHard(ref);
-  return setDoc(ref, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, at: Date.now() }, { merge: true });
+  // Todd (2026-12-06): your time to make it too, only when it changed (firestore.rules sharedMarkOk; 0 and 0 clear it).
+  const time = withTime ? { makeSecondsTotal: Math.max(0, Math.trunc(Number(m.makeSecondsTotal) || 0)),
+    makeTimedCount: Math.max(0, Math.trunc(Number(m.makeTimedCount) || 0)) } : {};
+  return setDoc(ref, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes, ...time, at: Date.now() }, { merge: true });
 }
 
 // ------------------------------------------------------------------ Rate's answers (2026-12-02)

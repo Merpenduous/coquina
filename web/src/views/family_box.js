@@ -522,7 +522,7 @@ function setMarks(id, key, patch, done) {
   const next = { ...mine.marks, ...patch };
   mine.marks = next;
   changed();
-  saveSharedMark(uid(), key, marksEmpty(next) ? null : next)
+  saveSharedMark(uid(), key, marksEmpty(next) ? null : next, 'makeSecondsTotal' in patch || 'makeTimedCount' in patch)
     .then(() => { if (done) toast(done); })
     .catch(() => toast("Couldn't save. Check your connection and try again."));
   if ('rating' in patch || 'easeRating' in patch || 'favorite' in patch) {

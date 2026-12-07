@@ -75,7 +75,9 @@ export function renderGroupRecipe(main, g, id, recipes, recipesLoaded, copyTo) {
   const rows = shared.get(`${g.id}/${id}`);
   const others = rows == null || !votes.loaded ? null : groupOthers(rows, votes.map, names, me);
   const r = { ...r0, id, rating: myVote, easeRating: own.easeRating, favorite: own.favorite, notes: own.notes, cookedCount: 0,
-    photoRef: isMine ? r0.photoRef : null };
+    photoRef: isMine ? r0.photoRef : null,
+    // Your own time to make it here (Todd, 2026-12-06), as the app's SharedMarkKeys.apply.
+    makeSecondsTotal: own.makeSecondsTotal || 0, makeTimedCount: own.makeTimedCount || 0 };
 
   const setMarks = (patch, done) => {
     const { rating, ...rest } = patch;
@@ -90,7 +92,7 @@ export function renderGroupRecipe(main, g, id, recipes, recipesLoaded, copyTo) {
     if (Object.keys(rest).length) {
       next = { ...own, ...rest, rating: null };
       mine.marks = next;
-      saveSharedMark(me, key, marksEmpty(next) ? null : next)
+      saveSharedMark(me, key, marksEmpty(next) ? null : next, 'makeSecondsTotal' in rest || 'makeTimedCount' in rest)
         .then(() => { if (done) toast(done); })
         .catch(() => toast("Couldn't save. Check your connection and try again."));
     }
