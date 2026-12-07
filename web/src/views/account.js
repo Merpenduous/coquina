@@ -1,5 +1,6 @@
 // Account: who is signed in, sign out, Experience (what shows on screen), advanced features (actions left and the
 // switches), privacy and terms, and deleting the account.
+import { RATE_ON } from '../features.js';
 import { h, add, toast, dialog } from '../dom.js';
 import { state, changed, hiddenFeatures } from '../store.js';
 import { signOutNow, deleteAccountNow, providerOf, call, saveAdvanced, saveExperience, webBuild } from '../firebase.js';
@@ -110,7 +111,7 @@ function experiencePanel(u) {
     })),
     preset === null ? h('p.muted.small', h('strong', 'Custom: '), 'your own mix below.') : null,
     h('h3', 'Show on screen'),
-    h('div.switch-list.flush', EXPERIENCE_FEATURES.map((f) =>
+    h('div.switch-list.flush', EXPERIENCE_FEATURES.filter((f) => RATE_ON || f.name !== 'rate').map((f) =>
       switchRow(f.label, f.note, !hidden.has(f.name), (v) => toggle(f.name, v)))));
 }
 

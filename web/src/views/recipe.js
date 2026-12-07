@@ -6,6 +6,7 @@
 // 2026-12-02 (Todd: "AI features should come to the website"): Simplify and standardize, Standardize ingredients and
 // Adapt to my preferences, where the app has them (views/recipe_ai.js, views/adapt.js).
 import { h, add, letterTile, toast, dialog, confirmDialog } from '../dom.js';
+import { EASE_FACES_ON, SOUNDS_GOOD_ON } from '../features.js';
 import { state, uid, inFamilyShare, hiddenFeatures, recipeList, pantryDocs, pantryOwner } from '../store.js';
 import { photoUrlOf, photoSourcesOf, pushFields, deleteDoc, uploadRecipePhoto } from '../firebase.js';
 import {
@@ -292,11 +293,11 @@ export function recipePage(main, r, host) {
           h('div.marks',
             h('div.mark-row', h('span.mark-label', 'Taste'), starRow(r.rating, (n) => mark({ rating: n }))),
             host?.ratingNote ? h('p.muted.small', host.ratingNote) : null,
-            h('div.mark-row', h('span.mark-label', 'Ease of Cooking'), easeRow(r.easeRating, (e) => mark({ easeRating: e })))),
+            EASE_FACES_ON ? h('div.mark-row', h('span.mark-label', 'Ease of Cooking'), easeRow(r.easeRating, (e) => mark({ easeRating: e }))) : null),
           h('div.row.wrap',
             h('button.btn', { class: r.favorite ? 'on' : 'ghost', 'aria-pressed': r.favorite ? 'true' : 'false',
               onclick: () => mark({ favorite: !r.favorite }) }, r.favorite ? '♥ Favorite' : '♡ Favorite'),
-            inFamily ? h('button.btn.ghost', { onclick: () => soundsGood(r) }, '👍 Sounds good') : null,
+            SOUNDS_GOOD_ON && inFamily ? h('button.btn.ghost', { onclick: () => soundsGood(r) }, '👍 Sounds good') : null,
             // A family recipe isn't in your box, so it goes on the family's plan (with its snapshot), as in the app.
             mayPlan ? h('button.btn', { onclick: () => planRecipeDialog(r) }, 'Add to meal plan') : null,
             ...(host?.actions || []),
@@ -372,7 +373,7 @@ function othersSection(others) {
     h('ul.plain.others-list', others.map((p) => h('li.mark-row',
       h('span.others-name', p.name),
       p.rating ? h('span.stars', { 'aria-label': `${p.rating} of 5 stars` }, '★'.repeat(p.rating), h('span.dim', '★'.repeat(5 - p.rating))) : null,
-      p.easeRating ? easeFace(p.easeRating) : null,
+      EASE_FACES_ON && p.easeRating ? easeFace(p.easeRating) : null,
       p.favorite ? h('span.fav', { title: 'A favorite', 'aria-label': 'A favorite' }, '♥') : null))));
 }
 
