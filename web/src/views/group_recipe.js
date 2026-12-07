@@ -122,6 +122,8 @@ export function renderGroupRecipe(main, g, id, recipes, recipesLoaded, copyTo) {
     edit: () => editShared(g.id, id, ownCopy),
     // Simplify on this page (the app's saveSimplified): your own recipe and the group's copy of it.
     saveSimplified: (steps) => saveSimplifiedShared(g.id, id, steps),
+    // Optional ingredients' switches (2026-12-07): your own recipe and the group's copy, as Simplify.
+    saveIngredients: (ingredients) => saveIngredientsShared(g.id, id, ingredients),
     remove: () => takeOut(g, id, isMine),
     removeLabel: 'Take out of the group',
     actions: [copyBtn],
@@ -152,6 +154,17 @@ async function saveSimplifiedShared(gid, id, steps) {
     return 'Simplified steps saved to your recipe and the group.';
   } catch {
     return 'Simplified here.';
+  }
+}
+
+async function saveIngredientsShared(gid, id, ingredients) {
+  if (!state.recipes.get(id)) return 'Switched here only.';
+  try {
+    await pushFields(uid(), 'recipes', id, { ingredients, updatedAt: Date.now() });
+    await pushFields(`groups/${gid}`, 'recipes', id, { ingredients });
+    return null;
+  } catch {
+    return 'Switched here only.';
   }
 }
 

@@ -574,6 +574,8 @@ function renderOne(main, id) {
     edit: () => editFamily(id, base),
     // Simplify on this page (the app's saveSimplified): to the box, the owner's straight in, a member's for approval.
     saveSimplified: (steps) => saveSimplified(id, base, steps),
+    // Optional ingredients' switches (2026-12-07, the app's saveIngredients): to the box like an edit.
+    saveIngredients: (ingredients) => saveIngredients(id, base, ingredients),
     remove: () => remove(id),
     removeLabel: cur.friends ? 'Remove from the group box' : 'Remove from family recipes',
     actions: [btn],
@@ -666,6 +668,24 @@ async function saveSimplified(id, base, steps) {
     return simplifiedToBoxMessage(d?.outcome, boxName);
   } catch {
     return simplifiedToBoxFailed(boxName);
+  }
+}
+
+/** The switched ingredients to the box (updateFamilyBoxRecipe, as an edit); what to tell the person, or null. */
+async function saveIngredients(id, base, ingredients) {
+  const fid = cur.fid;
+  const boxName = cur.friends ? (cur.doc?.name || 'the group box') : 'the family box';
+  try {
+    const d = await call('updateFamilyBoxRecipe', { familyId: fid, id, fields: { ...recipeForFamily(base).fields, ingredients } });
+    if (d?.outcome === 'updated') {
+      const got = opened.get(id);
+      if (got?.fields && cur.fid === fid) got.fields = { ...got.fields, ingredients };
+      return null;
+    }
+    if (cur.fid === fid) refreshPending();
+    return "Sent to the family's owner for approval.";
+  } catch {
+    return `Switched here, but it couldn't be saved to ${boxName}.`;
   }
 }
 

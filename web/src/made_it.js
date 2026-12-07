@@ -4,11 +4,12 @@
 import { PantryDraw } from '@coquina/core-src/pantry/draw';
 import { ingredientFromJson } from '@coquina/core-src/model/models';
 import { asPantryItem } from './pantry_core.js';
+import { usedIngredients } from './optional_ingredients.js';
 
 /** The recipe's ingredients as the core reads them; a line it can't read is left out (it draws nothing). */
 function ingredientsOf(r) {
   const out = [];
-  for (const i of Array.isArray(r?.ingredients) ? r.ingredients : []) {
+  for (const i of usedIngredients(r?.ingredients)) { // an optional one switched off draws nothing (2026-12-07)
     try {
       out.push(ingredientFromJson(i));
     } catch {

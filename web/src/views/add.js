@@ -8,6 +8,7 @@ import { state, uid } from '../store.js';
 import { auth, pushFields, uploadRecipePhoto } from '../firebase.js';
 import { newId, newRecipeFields, ingredientsFromText, stepsFromText, ingredientsToText, stepsToText } from '../model.js';
 import { filePanel } from './add_file.js';
+import { splitLines, withOptional } from '../optional_ingredients.js';
 import { importToBox } from './family_box.js';
 import { copyToGroup } from './copy_to.js';
 import { boxesNow, boxHref, resolveBox, startBox, targetsOf } from '../box_choice.js';
@@ -124,7 +125,11 @@ function draftForm(main, src) {
   const d = {
     title: src.title || '', description: src.description || '', servings: src.servings ?? '',
     prep: src.prepMinutes ?? '', cook: src.cookMinutes ?? '', courses: src.courses || [],
-    ingredients: Array.isArray(src.ingredients) ? src.ingredients.join('\n') : '',
+    // Todd (2026-12-07): lines that say they are optional start in the Optional box (the app's Check screen).
+    ...(() => {
+      const split = splitLines(Array.isArray(src.ingredients) ? src.ingredients : []);
+      return { ingredients: split.main.join('\n'), optional: split.optional.join('\n') };
+    })(),
     steps: Array.isArray(src.steps) ? stepsToText(src.steps.map((s) => (typeof s === 'string' ? { text: s } : s))) : '',
     notes: src.notes || '', tags: (src.tags || []).join(', '),
   };
@@ -135,6 +140,7 @@ function draftForm(main, src) {
   const prep = h('input', { type: 'number', min: 0, max: 10000, value: d.prep, placeholder: 'min', 'data-keep': 'add-prep' });
   const cook = h('input', { type: 'number', min: 0, max: 10000, value: d.cook, placeholder: 'min', 'data-keep': 'add-cook' });
   const ings = h('textarea', { rows: 10, value: d.ingredients, placeholder: '2 cups flour\n1 tsp salt\n\nFor the glaze:\n1 cup powdered sugar', 'data-keep': 'add-ings' });
+  const opts = h('textarea', { rows: 3, value: d.optional, placeholder: 'Fresh cilantro, for garnish', 'data-keep': 'add-opts' });
   const steps = h('textarea', { rows: 10, value: d.steps, placeholder: 'One step per line', 'data-keep': 'add-steps' });
   const notes = h('textarea', { rows: d.notes ? 4 : 2, value: d.notes, 'data-keep': 'add-notes' });
   const tags = h('input', { value: d.tags, placeholder: 'comma, separated', 'data-keep': 'add-tags' });
@@ -154,7 +160,7 @@ function draftForm(main, src) {
   const fieldsNow = () => newRecipeFields({
     title: title.value, description: desc.value.trim(), servings: n(servings), prepMinutes: n(prep), cookMinutes: n(cook),
     yieldText: src.yieldText || null, photo: src._photo === 'remove' ? null : src.photo || null, sourceUrl: src.sourceUrl || null,
-    sourceName: src.sourceName || null, ingredients: ingredientsFromText(ings.value), steps: stepsFromText(steps.value),
+    sourceName: src.sourceName || null, ingredients: [...ingredientsFromText(ings.value), ...ingredientsFromText(opts.value).map((i) => withOptional(i, true))], steps: stepsFromText(steps.value),
     notes: notes.value.trim(), tags: tags.value.split(',').map((t) => t.trim()).filter(Boolean),
     courses: courses.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => i.value),
     totalMinutes: src.totalMinutes || null,
@@ -199,7 +205,7 @@ function draftForm(main, src) {
   field('Title', title), field('Short description', desc),
   h('div.row.wrap', field('Servings', servings), field('Prep minutes', prep), field('Cook minutes', cook)),
   h('fieldset', h('legend', 'Meals'), h('div.row.wrap', courses)),
-  h('div.two-col', field('Ingredients, one per line', ings), field('Steps, one per line', steps)),
+  h('div.two-col', h('div.col', field('Ingredients, one per line', ings), field('Optional ingredients', opts)), field('Steps, one per line', steps)),
   h('p.muted.small', 'A line ending in ":" starts a section, like "For the sauce:".'),
   field('Your notes', notes), field('Tags', tags),
   src.sourceUrl ? h('p.muted.small', 'From ', h('a', { href: src.sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, src.sourceName || src.sourceUrl)) : null,

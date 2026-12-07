@@ -1,6 +1,8 @@
 // The recipe page's own rules that need no Firebase and no app core (unit-tested in test/recipe_page.test.js), each the
 // twin of the app's (coquina-app apps/mobile RecipeScreen.tsx, RecipeTags.tsx, CopyTo.tsx; packages/core GroupDocs).
 
+import { isOptional, OPTIONAL_HEADING } from './optional_ingredients.js';
+
 /** The app's shareTextOf (RecipeScreen.tsx): the title and the link when the recipe came from a web page, else the
  *  title, the description, the ingredients ("- " + each line as written) and the numbered steps. */
 export function shareTextOf(r) {
@@ -11,7 +13,10 @@ export function shareTextOf(r) {
   const desc = typeof r?.description === 'string' ? r.description : '';
   if (desc.trim() !== '') out.push('', desc);
   const ings = Array.isArray(r?.ingredients) ? r.ingredients : [];
-  if (ings.length > 0) out.push('', 'Ingredients', ...ings.map((i) => `- ${typeof i === 'string' ? i : (i?.raw ?? i?.name ?? '')}`));
+  const line = (i) => `- ${typeof i === 'string' ? i : (i?.raw ?? i?.name ?? '')}`;
+  if (ings.length > 0) out.push('', 'Ingredients', ...ings.filter((i) => !isOptional(i)).map(line));
+  // Todd (2026-12-07): optional ingredients under their own heading, as the app's shareTextOf.
+  if (ings.some(isOptional)) out.push('', OPTIONAL_HEADING, ...ings.filter(isOptional).map(line));
   const steps = Array.isArray(r?.steps) ? r.steps : [];
   if (steps.length > 0) out.push('', 'Steps', ...steps.map((s, k) => `${k + 1}. ${typeof s === 'string' ? s : (s?.text ?? '')}`));
   return out.join('\n');

@@ -2,6 +2,7 @@
 // packages/core/src/importer/file/importModel.ts) into the fields of a new recipe in the person's box (model.js
 // newRecipeFields, the app's Recipe shape), and spots recipes already in the box.
 import { newRecipeFields, parseIngredient } from './model.js';
+import { markFound } from './optional_ingredients.js';
 
 const clean = (s) => String(s || '').trim();
 
@@ -15,7 +16,8 @@ export function fieldsFromImported(r, now) {
     photo: /^https?:\/\//i.test(r.photoLink || '') ? r.photoLink : null,
     sourceUrl: /^https?:\/\//i.test(r.sourceUrl || '') ? r.sourceUrl : null,
     sourceName: r.sourceName || null,
-    ingredients: (r.ingredients || []).filter((l) => clean(l.text)).map((l) => parseIngredient(clean(l.text), l.section || null)),
+    // Lines that say they are optional go to the Optional section (2026-12-07, the app's file import).
+    ingredients: markFound((r.ingredients || []).filter((l) => clean(l.text)).map((l) => parseIngredient(clean(l.text), l.section || null))),
     steps: (r.steps || []).filter((l) => clean(l.text)).map((l) => ({
       text: clean(l.text), section: l.section || null, ingredientRefs: [], detail: null, highlights: [],
     })),

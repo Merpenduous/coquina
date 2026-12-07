@@ -5,6 +5,7 @@
 // one hundredth of the page width, exactly as the CSS uses cqw. The contents page links to every recipe and shows the
 // page each one starts on.
 import pdfMake from 'pdfmake/build/pdfmake.js';
+import { splitIngredients, OPTIONAL_HEADING } from './optional_ingredients.js';
 
 const FONT_FILES = {
   'Anton-Regular.ttf': '/fonts/anton_regular.ttf',
@@ -194,8 +195,11 @@ function recipeNodes(b, i, single, opts, photo) {
 
   const ings = [];
   let sec;
-  for (const ing of r.ingredients || []) {
-    if (ing.section && ing.section !== sec) { sec = ing.section; ings.push(sectionHead(sec)); }
+  // Todd (2026-12-07): optional ingredients print under their own heading, on or off.
+  const { main: mainIngs, optional: optIngs } = splitIngredients(r.ingredients);
+  for (const [k, { ingredient: ing }] of [...mainIngs, ...optIngs].entries()) {
+    if (k === mainIngs.length) { sec = OPTIONAL_HEADING; ings.push(sectionHead(OPTIONAL_HEADING)); }
+    else if (k < mainIngs.length && ing.section && ing.section !== sec) { sec = ing.section; ings.push(sectionHead(sec)); }
     ings.push({ table: { widths: ['*'], body: [[{ text: b.ingredientLine(ing), margin: [0, 3, 0, 3] }]] },
       layout: { hLineWidth: (k) => (k === 1 ? 0.6 : 0), vLineWidth: () => 0, hLineColor: () => RULE, paddingLeft: () => 0, paddingRight: () => 0 },
       unbreakable: true });

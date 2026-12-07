@@ -18,6 +18,7 @@ import {
 import { IngredientFormatter } from '@coquina/core-src/units/units';
 import { displayFull } from '@coquina/core-src/model/units';
 import { ingredientFromJson } from '@coquina/core-src/model/models';
+import { splitIngredients, isOn, isOptional, setOn, withOptional, OPTIONAL_HEADING } from '../optional_ingredients.js';
 import { planRecipeDialog } from './plan.js';
 import { soundsGood, showMenu } from './recipe_menu.js';
 import { copyDestinations, pickDestination, shareOwnToGroup } from './copy_to.js';
@@ -49,15 +50,24 @@ export function ingredientLine(i, factor = 1, system = unitSystem()) {
 export function recipeBody(r, factor = 1, servingsControl = null, page = null) {
   const ings = [];
   let sec;
-  (r.ingredients || []).forEach((i, k) => {
-    if (i.section && i.section !== sec) { sec = i.section; ings.push(h('li.section', sec)); }
+  // Todd (2026-12-07): optional ingredients under their own heading, each with an on/off switch on the recipe page
+  // (the app's RecipeScreen); the stored list keeps its order.
+  const { main, optional } = splitIngredients(r.ingredients);
+  const row = ({ ingredient: i, index: k }) => {
+    const off = !isOn(i);
+    const sw = page && isOptional(i) ? h('input.switch.opt-switch', {
+      type: 'checkbox', role: 'switch', checked: !off, disabled: !page.canSwitch, 'aria-label': `Use ${i.name || i.raw}`,
+      title: page.canSwitch ? '' : 'Only the person who added this recipe can switch these.',
+      onclick: (e) => e.stopPropagation(),
+      onchange: (e) => { li.classList.toggle('opt-off', !e.currentTarget.checked); page.setOn(k, e.currentTarget.checked); },
+    }) : null;
     if (!page) { ings.push(h('li', ingredientLine(i, factor))); return; }
     const on = page.ticked.has(k);
     const li = h('li.ing-tick', {
-      class: on ? 'ticked' : '', role: 'checkbox', tabindex: '0', 'aria-checked': on ? 'true' : 'false',
+      class: [on ? 'ticked' : '', off ? 'opt-off' : ''].filter(Boolean).join(' '), role: 'checkbox', tabindex: '0', 'aria-checked': on ? 'true' : 'false',
       onclick: () => toggle(),
-      onkeydown: (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } },
-    }, h('span.tick-box', { 'aria-hidden': 'true' }), h('span.tick-text', ingredientLine(i, factor)));
+      onkeydown: (e) => { if (e.target === li && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); toggle(); } },
+    }, h('span.tick-box', { 'aria-hidden': 'true' }), h('span.tick-text', ingredientLine(i, factor)), sw);
     const toggle = () => {
       const now = !page.ticked.has(k);
       if (now) page.ticked.add(k); else page.ticked.delete(k);
@@ -65,7 +75,16 @@ export function recipeBody(r, factor = 1, servingsControl = null, page = null) {
       li.setAttribute('aria-checked', now ? 'true' : 'false');
     };
     ings.push(li);
-  });
+  };
+  for (const x of main) {
+    if (x.ingredient.section && x.ingredient.section !== sec) { sec = x.ingredient.section; ings.push(h('li.section', sec)); }
+    row(x);
+  }
+  if (optional.length) {
+    ings.push(h('li.section', OPTIONAL_HEADING));
+    if (page) ings.push(h('li.opt-hint.muted.small', page.canSwitch ? "Switch off what you'll skip. It stays off the grocery list." : 'Only the person who added this recipe can switch these.'));
+    optional.forEach(row);
+  }
   const steps = [];
   sec = undefined;
   let n = 0;
@@ -147,7 +166,7 @@ export function renderRecipe(main, id) {
  *  Show simplified, for the recipe on screen; another recipe starts afresh. With them the advanced features' own
  *  (views/recipe_ai.js): a Simplify or Standardize under way, their Keep / Undo, and a shared recipe's simplified steps
  *  shown here only ([localSteps], undefined = none). */
-const FRESH = () => ({ ticked: new Set(), simplified: false, simplifying: false, undo: null, standardizing: false, stdUndo: null, localSteps: undefined });
+const FRESH = () => ({ ticked: new Set(), simplified: false, simplifying: false, undo: null, standardizing: false, stdUndo: null, localSteps: undefined, localIngs: undefined });
 const view = { key: null, ...FRESH() };
 function viewFor(key) {
   if (view.key !== key) Object.assign(view, { key, ...FRESH() });
@@ -168,6 +187,7 @@ export function recipePage(main, r, host) {
   const v = viewFor(`${back[0]}|${r.id}`);
   // A shared recipe simplified on this page (views/recipe_ai.js): shown here until the box has it.
   if (host && v.localSteps !== undefined) r = { ...r, simplifiedSteps: v.localSteps };
+  if (host && v.localIngs !== undefined) r = { ...r, ingredients: v.localIngs };
   let photo = host?.photo || null;
   if (!photo) {
     const box = h('div.hero-photo', letterTile(r.title));
@@ -204,6 +224,15 @@ export function recipePage(main, r, host) {
   const page = {
     ticked: v.ticked, simplified: v.simplified, advanced: ai.advanced, simplifyOn: ai.simplifyOn, ingsExtra: ai.ings, stepsExtra: ai.steps,
     toggleSimplified: () => { v.simplified = !v.simplified; dispatchEvent(new HashChangeEvent('hashchange')); },
+    // Optional ingredients' switches (2026-12-07): saved on the recipe, like its heart; a shared box recipe only by whoever
+    // may edit it (the app's saveIngredients), shown here at once.
+    canSwitch: !host || (!!host.canChange && typeof host.saveIngredients === 'function'),
+    setOn: (k, on) => {
+      const next = setOn(Array.isArray(r.ingredients) ? r.ingredients : [], k, on);
+      if (!host) { save(r, { ingredients: next }, null); return; }
+      v.localIngs = next;
+      host.saveIngredients(next).then((m) => m && toast(m));
+    },
   };
   // Todd (2026-11-30, app): "Your Avg 30 min" under the recipe's own times, nothing before the first timed cook.
   const avg = averageMakeMinutes(r);
@@ -509,7 +538,12 @@ export function editRecipeDialog(r, { own = false } = {}) {
     const cook = num(r.cookMinutes);
     const total = num(r.totalMinutes);
     const servings = num(r.servings);
-    const ings = h('textarea', { rows: 9, value: ingredientsToText(r.ingredients) });
+    // Todd (2026-12-07): the Optional section has its own box; move a line between the boxes to change it.
+    const split = splitIngredients(r.ingredients);
+    const mainText = ingredientsToText(split.main.map((x) => x.ingredient));
+    const optText = ingredientsToText(split.optional.map((x) => x.ingredient));
+    const ings = h('textarea', { rows: 9, value: mainText });
+    const opts = h('textarea', { rows: 3, value: optText });
     const steps = h('textarea', { rows: 9, value: stepsToText(r.steps) });
     const notes = own ? h('textarea', { rows: 3, value: r.notes || '' }) : null;
     const courses = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'].map((c) =>
@@ -518,7 +552,9 @@ export function editRecipeDialog(r, { own = false } = {}) {
     const lines = (el) => el.value.split('\n').filter((l) => l.trim()).length;
     const ingsLabel = h('span', `Ingredients (${lines(ings)})`);
     const stepsLabel = h('span', `Steps (${lines(steps)})`);
+    const optsLabel = h('span', `Optional ingredients (${lines(opts)})`);
     ings.addEventListener('input', () => { ingsLabel.textContent = `Ingredients (${lines(ings)})`; });
+    opts.addEventListener('input', () => { optsLabel.textContent = `Optional ingredients (${lines(opts)})`; });
     steps.addEventListener('input', () => { stepsLabel.textContent = `Steps (${lines(steps)})`; });
     const error = h('p.error-text', { role: 'alert' });
 
@@ -538,7 +574,7 @@ export function editRecipeDialog(r, { own = false } = {}) {
         e.preventDefault();
         const t = title.value.trim();
         if (!t) { error.textContent = 'Give it a title.'; return; }
-        if (!ings.value.trim() && !steps.value.trim()) { error.textContent = 'Add an ingredient or a step.'; return; }
+        if (!ings.value.trim() && !opts.value.trim() && !steps.value.trim()) { error.textContent = 'Add an ingredient or a step.'; return; }
         const src = source.value.trim();
         const out = {
           title: t,
@@ -550,7 +586,13 @@ export function editRecipeDialog(r, { own = false } = {}) {
         };
         if (notes) out.notes = notes.value.trim();
         // Only send the lists when their text really changed, so the app's own parsing is never disturbed.
-        if (ings.value.trim() !== ingredientsToText(r.ingredients).trim()) out.ingredients = mergeIngredients(r.ingredients, ings.value);
+        if (ings.value.trim() !== mainText.trim() || opts.value.trim() !== optText.trim()) {
+          // Unchanged lines keep their objects (and an optional one its on/off); a moved line changes section.
+          out.ingredients = [
+            ...mergeIngredients(r.ingredients, ings.value).map((i) => withOptional(i, false)),
+            ...mergeIngredients(r.ingredients, opts.value).map((i) => withOptional(i, true)),
+          ];
+        }
         if (steps.value.trim() !== stepsToText(r.steps).trim()) {
           out.steps = mergeSteps(r.steps, steps.value);
           out.simplifiedSteps = null; // a simplified version of the old steps would no longer match
@@ -567,6 +609,7 @@ export function editRecipeDialog(r, { own = false } = {}) {
     h('p.muted.small', 'Times are in minutes.'),
     h('fieldset', h('legend', 'Meals'), h('div.row.wrap', courses)),
     h('label', ingsLabel, ings),
+    h('label', optsLabel, opts),
     h('label', stepsLabel, steps),
     h('p.muted.small', 'A line ending in ":" starts an ingredient section; "## Name" starts a step section.'),
     notes ? h('label', 'Notes', notes) : null,

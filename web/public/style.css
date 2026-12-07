@@ -849,6 +849,13 @@ main.rate-page { flex: 1 1 auto; min-height: 0; width: 100%; padding-top: 12px; 
 .ing-list li.ing-tick.ticked .tick-box { background: var(--accent); border-color: var(--accent); }
 .ing-list li.ing-tick.ticked .tick-box::after { content: '✓'; color: var(--on-accent); font-size: 12px; font-weight: 800; line-height: 1; }
 .ing-list li.ing-tick.ticked .tick-text { color: var(--muted); text-decoration: line-through; }
+/* Optional ingredients (2026-12-07): a switch at the end of the row; an ingredient switched off reads muted. */
+.ing-list li.ing-tick .tick-text { flex: 1; }
+.ing-list li.ing-tick .opt-switch { margin-left: auto; align-self: center; }
+.ing-list li.ing-tick.opt-off .tick-text { color: var(--muted); }
+.ing-list li.opt-hint { border: 0; padding: 0 0 4px; }
+.add-form .two-col > .col { display: flex; flex-direction: column; gap: 14px; }
+@media print { .opt-switch, .ing-list li.opt-hint { display: none !important; } }
 .steps-head { margin: 0; align-items: center; }
 .steps-head h2 { margin: 0; }
 .avg-line { margin-top: -4px; }

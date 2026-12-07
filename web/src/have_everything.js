@@ -3,6 +3,14 @@
 // make" Ready to cook list; pantry_core.js, a chunk loaded the first time the filter is turned on). This file is the
 // part with no core in it.
 
+import { isOptional } from './optional_ingredients.js';
+
+/** [r] for matching: an optional ingredient (2026-12-07), on or off, never makes a recipe short of something. */
+export function withoutOptional(r) {
+  const ings = Array.isArray(r?.ingredients) ? r.ingredients : [];
+  return ings.some(isOptional) ? { ...r, ingredients: ings.filter((i) => !isOptional(i)) } : r;
+}
+
 /** The pantry items worth matching against: documents with a name. */
 export function pantryDocs(pantryMap) {
   return [...pantryMap.values()].filter((d) => d && d.name);
@@ -33,7 +41,7 @@ export function readyRunner(loadCore) {
         setTimeout(() => {
           if (mine !== run) return;
           const items = pantryDocs(pantryMap).map(core.asPantryItem);
-          const ids = new Set(core.WhatCanIMake.of(recipes, items, 0).map((m) => m.recipe.id));
+          const ids = new Set(core.WhatCanIMake.of(recipes.map(withoutOptional), items, 0).map((m) => m.recipe.id));
           if (mine === run) onReady(ids);
         }, 0);
       }).catch(() => { if (mine === run) onReady(new Set()); });
