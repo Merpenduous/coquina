@@ -9,20 +9,18 @@ import { snapOn } from './add_snap.js';
 
 /** The ways in, as the app's Add a recipe lists them (Browse is the app's in-app browser: a website can't show
  *  another site inside it, so on the web it is "Search for recipes": Google in a new tab, then paste the link). */
+// Todd (2026-12-07, "simplify" #2, as the app): From the web, From a photo, Write my own (one box, typed or pasted,
+// split into the form below it), Import from another app.
 export const ADD_WAYS = [
-  ['link', 'Search for recipes', 'Search Google, or paste a link to a recipe page'],
-  ['paste', 'Paste the whole recipe', "Title, ingredients and steps: we'll split it up"],
-  ['type', 'Type it in', 'Write your own, field by field'],
+  ['link', 'From the web', 'Search for a recipe, or paste a link'],
+  ['paste', 'Write my own', 'Type it or paste it in one box'],
   ['file', 'Import from another app', 'Any file with recipes in it'],
 ];
 
 /** The app's Snap rows (EditRecipeScreen Choose), after Search for recipes. "Scan a handwritten card" needs
  *  Advanced features; on the website reading any photo does (add_snap.js), so off, the cookbook row says so on the page. */
 export function snapWays(on) {
-  return [
-    ['snap-cookbook', 'Snap a cookbook page', on ? 'Claude reads the page; keeps the photo' : 'Needs Advanced features on the website'],
-    ...(on ? [['snap-handwritten', 'Scan a handwritten card', 'Advanced features read it; keeps the original']] : []),
-  ];
+  return [['snap-cookbook', 'From a photo', on ? 'A cookbook page or a handwritten card; keeps the photo' : 'Needs Advanced features on the website']];
 }
 
 /** #/add for box [key], opened on [way]. */

@@ -8,7 +8,7 @@ import { ingredientsToText } from './model.js';
  *  {error} in plain words. */
 export function splitPasted(text) {
   const r = splitPaste(String(text || ''));
-  if (!r || r.error || !r.recipe) return { error: r?.error || "We couldn't split that up. Try Type it in instead." };
+  if (!r || r.error || !r.recipe) return { error: r?.error || "We couldn't split that up. Fill in the form below instead." };
   const x = r.recipe;
   return {
     title: x.title || '', description: x.description || '', servings: x.servings ?? null,
