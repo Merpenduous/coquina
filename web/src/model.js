@@ -658,7 +658,7 @@ export function webLink(url) {
 
 /** The features that switch off one by one: the app's ADVANCED_FEATURES (packages/core/src/cloud/advancedFeature.ts). */
 export const ADVANCED_FEATURES = [
-  { name: 'cleanUp', label: 'Clean up', note: 'Fixes spelling, capitals and messy lines.' },
+  { name: 'cleanUp', label: 'Clean up', note: 'Fixes spelling and messy lines.' },
   { name: 'organize', label: 'Organize', note: 'Suggests courses, tags and cuisine.' },
   { name: 'simplify', label: 'Simplify and standardize', note: 'Fewer, shorter steps on a recipe.' },
   { name: 'adapt', label: 'Adapt to my preferences', note: 'Swaps ingredients for what you eat, as a new copy.' },

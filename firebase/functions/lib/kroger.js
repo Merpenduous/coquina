@@ -124,11 +124,19 @@ function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError, c
   };
   const answer = (t) => ({ ok: true, accessToken: t.accessToken, expiresAt: now() + t.expiresIn * 1000 });
 
+  // One request at a time (2026-12-07 audit): a shopping page opening asks for every item at once, and each of those
+  // used to ask Kroger for its own token while the first was still on its way.
+  let appTokenWaiting = null;
   async function appToken() {
     if (appCache && appCache.expiresAt - now() > KROGER.marginMs) return appCache;
-    const t = await tokenRequest(fetchFn, credsOrFail(), { grant_type: 'client_credentials', scope: KROGER.appScope });
-    appCache = { accessToken: t.accessToken, expiresAt: now() + t.expiresIn * 1000 };
-    return appCache;
+    if (!appTokenWaiting) {
+      appTokenWaiting = (async () => {
+        const t = await tokenRequest(fetchFn, credsOrFail(), { grant_type: 'client_credentials', scope: KROGER.appScope });
+        appCache = { accessToken: t.accessToken, expiresAt: now() + t.expiresIn * 1000 };
+        return appCache;
+      })().finally(() => { appTokenWaiting = null; });
+    }
+    return appTokenWaiting;
   }
 
   /** A fresh customer token from the stored refresh token, or a KrogerFailure that asks to connect (again). */
@@ -220,7 +228,8 @@ function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError, c
           if (locationId) q['filter.locationId'] = locationId;
           const rows = await krogerGet('/products', q);
           if (searchCache.size > 500) searchCache.clear();
-          searchCache.set(key, { at: now(), data: rows });
+          // An empty answer is not kept (2026-12-07 audit): one bad moment at Kroger stayed "no matches" for ten minutes.
+          if (rows.length) searchCache.set(key, { at: now(), data: rows });
           return { ok: true, data: rows };
         }
         case 'locations': {
