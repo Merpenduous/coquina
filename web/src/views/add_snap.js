@@ -58,7 +58,7 @@ export function snapPanel(onDraft) {
     const read = h('button.btn', { type: 'button', disabled: snap.photos.length === 0 || snap.busy ? true : null, onclick: () => readIt() },
       snap.busy ? 'Reading…' : 'Read it');
     return [
-      h('h2', 'Snap a recipe'),
+      h('h2', 'From a photo'),
       modes,
       price,
       snap.photos.length ? tiles : null,
