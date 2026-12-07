@@ -233,6 +233,31 @@ export function averageMakeMinutes(r) {
   return Math.max(1, Math.round(total / count / 60));
 }
 
+/** Minutes typed in a box, whole and up to 12 hours, or null for blank or not a number (the app's MakeTime.parseMinutes). */
+export function parseMakeMinutes(s) {
+  const n = Number.parseInt(String(s ?? '').trim(), 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(720, n) : null;
+}
+
+/**
+ * Todd (2026-12-06): "edit the part where it tells how long". The fields that set your time by hand (the app's
+ * MakeTime.setAverage): the average becomes [minutes], kept with as many cooks behind it as before (at least one), so
+ * later timed cooks blend in at the same weight. null clears it.
+ */
+export function makeAverageFields(r, minutes) {
+  if (minutes == null || !(minutes > 0)) return { makeSecondsTotal: 0, makeTimedCount: 0 };
+  const count = Math.max(1, Math.trunc(Number(r.makeTimedCount) || 0));
+  return { makeSecondsTotal: Math.min(720, Math.round(minutes)) * 60 * count, makeTimedCount: count };
+}
+
+/** One more timed cook of [minutes] (after "I made this", the app's MakeTime.add). */
+export function addMakeFields(r, minutes) {
+  return {
+    makeSecondsTotal: Math.max(0, Number(r.makeSecondsTotal) || 0) + Math.min(720, Math.round(minutes)) * 60,
+    makeTimedCount: Math.max(0, Math.trunc(Number(r.makeTimedCount) || 0)) + 1,
+  };
+}
+
 export function totalMinutes(r) {
   if (r.totalMinutes != null) return r.totalMinutes;
   if (r.prepMinutes == null && r.cookMinutes == null) return null;

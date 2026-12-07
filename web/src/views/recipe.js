@@ -10,7 +10,7 @@ import { state, uid, inFamilyShare, hiddenFeatures, recipeList, pantryDocs, pant
 import { photoUrlOf, photoSourcesOf, pushFields, deleteDoc, uploadRecipePhoto } from '../firebase.js';
 import {
   amountText, minutesText, totalMinutes, scaleAmount, mergeIngredients, mergeSteps, ingredientsToText, stepsToText,
-  webLink, averageMakeMinutes,
+  webLink, averageMakeMinutes, parseMakeMinutes, makeAverageFields, addMakeFields,
 } from '../model.js';
 import {
   shareTextOf, hasTag, withTag, boxTagsOf, shownSteps, hasSimplified, madeItMessage, drawFields, sourceLinkOf, unitSystem,
@@ -207,6 +207,10 @@ export function recipePage(main, r, host) {
   };
   // Todd (2026-11-30, app): "Your Avg 30 min" under the recipe's own times, nothing before the first timed cook.
   const avg = averageMakeMinutes(r);
+  // Todd (2026-12-06): "edit the part where it tells how long": your own recipe's time is a button (the app's tap on
+  // Your Avg); before any timed cook, "Set your time". A shared recipe's time is kept by the server, as in the app.
+  const ownTime = !host && state.recipes.has(r.id);
+  const edit = mayChange ? (now = r) => (host ? host.edit() : editDialog(now)) : null;
   const sourceName = typeof r.sourceName === 'string' ? r.sourceName.trim() : '';
   const link = sourceLinkOf(r);
   // Security review (1.0.38): only an http(s) address becomes a link (a shared or family recipe's sourceUrl is someone
@@ -243,7 +247,10 @@ export function recipePage(main, r, host) {
           r.description ? h('p.lede', r.description) : null,
           h('p.meta', metaLine(r).join(' · ')),
           avg ? h('p.meta.avg-line', { 'aria-label': `Your average time to make it: ${minutesText(avg)}` },
-            h('span', { 'aria-hidden': 'true' }, '⏱ '), 'Your Avg ', h('strong', minutesText(avg))) : null,
+            h('span', { 'aria-hidden': 'true' }, '⏱ '), 'Your Avg ', h('strong', minutesText(avg)),
+            ownTime ? h('button.link.small', { type: 'button', 'aria-label': 'Change your time', onclick: () => makeTimeDialog(r) }, 'Change') : null)
+            : ownTime && !hidden.has('madeIt') ? h('p.meta.avg-line', h('span', { 'aria-hidden': 'true' }, '⏱ '),
+              h('button.link.small.inline', { type: 'button', onclick: () => makeTimeDialog(r) }, 'Set your time')) : null,
           (r.courses || []).length ? h('p.tags', r.courses.map((c) => h('span.tag', c[0] + c.slice(1).toLowerCase()))) : null,
           (r.tags || []).length ? h('p.tags', r.tags.map((t) => h('span.tag.soft', t))) : null,
           sourceLine,
@@ -272,7 +279,7 @@ export function recipePage(main, r, host) {
       host ? othersSection(host.others) : null,
       // The app's actions under the recipe: "I made this" (Experience can hide it), and how many times.
       h('section.made-it',
-        hidden.has('madeIt') ? null : h('button.btn.ghost', { type: 'button', onclick: (e) => madeIt(r, e.currentTarget) }, 'I made this'),
+        hidden.has('madeIt') ? null : h('button.btn.ghost', { type: 'button', onclick: (e) => madeIt(r, e.currentTarget, edit) }, 'I made this'),
         r.cookedCount ? h('p.muted', `Made ${r.cookedCount} time${r.cookedCount > 1 ? 's' : ''}.`) : null)));
 }
 
@@ -350,7 +357,7 @@ function setServings(r, n) {
  * phone, and a users/{uid}/cooks doc only for a cook with a photo), and the pantry the Pantry page shows (yours, or
  * the family's) drawn down by the core's PantryDraw. On a shared recipe only the pantry moves, as in the app.
  */
-async function madeIt(r, btn) {
+async function madeIt(r, btn, edit) {
   if (btn) btn.disabled = true;
   try {
     const own = state.recipes.get(r.id);
@@ -366,12 +373,51 @@ async function madeIt(r, btn) {
     } catch {
       // the pantry stays as it was; the cook is still logged
     }
-    toast(madeItMessage(drawn));
+    afterMadeIt(r, madeItMessage(drawn), !!own, edit);
   } catch (e) {
     if (!e?.handled) toast("Couldn't save. Check your connection and try again.");
   } finally {
     if (btn?.isConnected) btn.disabled = false;
   }
+}
+
+/**
+ * Todd (2026-12-06): "prompts you to edit the recipe when you click ... I made it". The app's after-cook sheet: how long
+ * it took (your own recipe; one more timed cook in Your Avg, MakeTime.add) and Edit recipe. Esc or a click outside
+ * leaves it without saving a time.
+ */
+async function afterMadeIt(r, message, own, edit) {
+  if (!own && !edit) return toast(message);
+  const input = own ? h('input.min-input', { type: 'number', min: '1', max: '720', step: '1', inputmode: 'numeric',
+    placeholder: '—', 'aria-label': 'How long it took, in minutes' }) : null;
+  const res = await dialog(message, (close) => h('div',
+    own ? h('div.row', h('label', { for: 'made-min' }, 'How long it took'), Object.assign(input, { id: 'made-min' }), h('span', 'min')) : null,
+    edit ? h('p.muted', 'Anything to change in the recipe for next time?') : null,
+    h('div.row.end',
+      h('button.btn.ghost', { type: 'button', onclick: () => close('done') }, edit ? 'Not now' : 'Done'),
+      edit ? h('button.btn', { type: 'button', onclick: () => close('edit') }, 'Edit recipe') : null)));
+  if (!res) return;
+  const minutes = own ? parseMakeMinutes(input.value) : null;
+  const now = state.recipes.get(r.id);
+  if (minutes != null && now) await save(now, addMakeFields(now, minutes), 'Time saved');
+  if (res === 'edit') edit(state.recipes.get(r.id) || r);
+}
+
+/** Todd (2026-12-06): your time to make it, set by hand (the app's Your Avg sheet, MakeTime.setAverage). */
+async function makeTimeDialog(r) {
+  const avg = averageMakeMinutes(r);
+  const input = h('input.min-input#make-min', { type: 'number', min: '1', max: '720', step: '1', inputmode: 'numeric',
+    value: avg ?? '', placeholder: '—', 'aria-label': 'Your time, in minutes' });
+  const res = await dialog('Your time to make it', (close) => h('div',
+    h('div.row', h('label', { for: 'make-min' }, 'Your time'), input, h('span', 'min')),
+    h('p.muted', 'Cooks you time in the app still count toward it.'),
+    h('div.row.end',
+      avg ? h('button.btn.ghost', { type: 'button', onclick: () => close({ minutes: null }) }, 'Clear') : null,
+      h('button.btn.ghost', { type: 'button', onclick: () => close(null) }, 'Cancel'),
+      h('button.btn', { type: 'button', onclick: () => close({ minutes: parseMakeMinutes(input.value) }) }, 'Save'))));
+  if (!res) return;
+  const now = state.recipes.get(r.id) || r;
+  save(now, makeAverageFields(now, res.minutes), res.minutes == null ? 'Time cleared' : 'Time saved');
 }
 
 // ------------------------------------------------------------------------------------------------ Share

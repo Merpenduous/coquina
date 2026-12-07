@@ -151,6 +151,20 @@ test('averageMakeMinutes matches the app MakeTime average', async () => {
   assert.equal(averageMakeMinutes({ makeSecondsTotal: 20, makeTimedCount: 1 }), 1);
 });
 
+test('your time by hand and a timed "I made this" match the app (MakeTime.setAverage / add)', async () => {
+  const { averageMakeMinutes, makeAverageFields, addMakeFields, parseMakeMinutes } = await import('../src/model.js');
+  const r = { makeSecondsTotal: 1800, makeTimedCount: 3 };
+  const set = makeAverageFields(r, 30);
+  assert.deepEqual(set, { makeSecondsTotal: 5400, makeTimedCount: 3 });
+  assert.equal(averageMakeMinutes({ ...set, ...addMakeFields(set, 60) }), 38);
+  assert.deepEqual(makeAverageFields({}, 45), { makeSecondsTotal: 2700, makeTimedCount: 1 });
+  assert.deepEqual(makeAverageFields(r, null), { makeSecondsTotal: 0, makeTimedCount: 0 });
+  assert.deepEqual(addMakeFields({}, 25), { makeSecondsTotal: 1500, makeTimedCount: 1 });
+  assert.equal(parseMakeMinutes(' 45 '), 45);
+  assert.equal(parseMakeMinutes(''), null);
+  assert.equal(parseMakeMinutes('99999'), 720);
+});
+
 test('a group cookbook: the whole box or one tag, in title order', () => {
   const rs = [
     { id: 'b', title: 'banana bread', tags: ['Baking', 'Breakfast'] },

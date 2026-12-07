@@ -853,6 +853,8 @@ main.rate-page { flex: 1 1 auto; min-height: 0; width: 100%; padding-top: 12px; 
 .steps-head h2 { margin: 0; }
 .avg-line { margin-top: -4px; }
 .avg-line strong { color: var(--ink); }
+.avg-line .link { margin-left: 4px; }
+.min-input { width: 5.5em; }
 .made-it { margin-top: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .made-it p { margin: 0; }
 .tag-chips { margin: 4px 0 8px; }
