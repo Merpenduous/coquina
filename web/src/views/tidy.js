@@ -285,7 +285,7 @@ function organizeView(main, c, sess, back, home) {
   let footer = null;
   if (s.stage === 'PICK') {
     body = pick(c, vm, s, [
-      oneTapRun(c, vm, s, 'Organize'),
+      oneTapRun(c, vm, s, 'Fill in courses and tags for'),
       h('p', c.TidyCostWords.organizeIntro(c.ActionCosts.perGroup(s.readiness && s.readiness.kind === 'Ready' ? s.readiness.quota : null, 'organize'), c.TidyCostWords.family(s.readiness))),
       h('div.chips',
         h(`button.chip${sameSet(s.selected, missing) ? '.on' : ''}`, { type: 'button', onclick: () => vm.selectOnly(missing) }, `Missing details (${missing.length})`),
@@ -311,7 +311,7 @@ function organizeView(main, c, sess, back, home) {
   } else {
     body = doneView(vm, s, home);
   }
-  page(main, 'Organize', back, body, footer);
+  page(main, c.TidyUpWords.organize.title, back, body, footer);
 }
 
 function cleanUpView(main, c, sess, back, home) {
@@ -321,11 +321,11 @@ function cleanUpView(main, c, sess, back, home) {
   let footer = null;
   if (s.stage === 'PICK') {
     body = pick(c, vm, s, [
-      oneTapRun(c, vm, s, 'Clean up'),
+      oneTapRun(c, vm, s, 'Fix the text of'),
       h('p', c.TidyCostWords.cleanUpIntro(c.TidyCostWords.family(s.readiness))),
       link(s.selected.size === 0 ? 'Select all' : 'Select none', () => vm.selectOnly(s.selected.size === 0 ? s.recipes : [])),
     ]);
-    footer = pickFooter(c, vm, s, `Clean up ${recipeCount(s.selected.size)}`);
+    footer = pickFooter(c, vm, s, `Fix ${recipeCount(s.selected.size)}`);
   } else if (s.stage === 'RUNNING') {
     body = running(c, vm, s);
   } else if (s.stage === 'WAITING') {
@@ -342,7 +342,7 @@ function cleanUpView(main, c, sess, back, home) {
   } else {
     body = doneView(vm, s, home);
   }
-  page(main, 'Clean up', back, body, footer);
+  page(main, c.TidyUpWords.cleanUp.title, back, body, footer);
 }
 
 // ------------------------------------------------------------------------------------------------ Tidy everything
@@ -388,8 +388,8 @@ function everythingView(main, c, sess, back, home) {
       !s.loaded ? muted('Counting your recipes…')
         : c.EverythingPlans.recipes(p) === 0 ? h('p.tidy-big', 'Every recipe is already tidy.')
           : [
-            h('p', line('Clean up', p.cleanUp.length, c.EverythingPlans.cleanUpUses(p))),
-            h('p', line('Organize', p.organize.length, c.EverythingPlans.organizeUses(p, perGroup))),
+            h('p', line(c.TidyUpWords.cleanUp.title, p.cleanUp.length, c.EverythingPlans.cleanUpUses(p))),
+            h('p', line(c.TidyUpWords.organize.title, p.organize.length, c.EverythingPlans.organizeUses(p, perGroup))),
             p.level !== 'off' ? h('p', line('Simplify', p.simplifyNew.length + p.simplifyHave.length, c.EverythingPlans.simplifyUses(p))) : null,
             h('p', h('strong', c.runSizeLabel(c.EverythingPlans.recipes(p), needed, family).replace('about', 'at most'))),
             muted("Answers that change nothing don't count, so it usually takes fewer."),
@@ -407,7 +407,7 @@ function everythingView(main, c, sess, back, home) {
     footer = null;
   } else if (s.stage === 'RUNNING') {
     const [done, total] = s.progress;
-    const step = s.phase === 'cleanUp' ? 'Step 1 of 3: Clean up' : s.phase === 'organize' ? 'Step 2 of 3: Organize' : 'Step 3 of 3: Simplify';
+    const step = s.phase === 'cleanUp' ? 'Step 1 of 3: ' + c.TidyUpWords.cleanUp.title : s.phase === 'organize' ? 'Step 2 of 3: ' + c.TidyUpWords.organize.title : 'Step 3 of 3: Simpler steps';
     const perCall = s.phase === 'organize' ? 20 : s.phase === 'cleanUp' ? vm.cleanUpPerCall : 1;
     const inPhase = s.phase === 'cleanUp' ? c.EverythingPlans.cleanUpUses(p) : s.phase === 'organize' ? p.organize.length : c.EverythingPlans.simplifyUses(p);
     const range = c.batchProgressLabel(done, total, perCall, inPhase);
@@ -439,11 +439,11 @@ function everythingView(main, c, sess, back, home) {
       !c.EverythingStates.hasRows(s) && s.stopped === null ? h('p', 'Nothing to change.') : null,
       s.error !== null ? h('p.error', s.error) : null,
       c.EverythingStates.hasRows(s) ? link('Throw these suggestions away', () => vm.reset()) : null,
-      part('cleanUp', 'Clean up', s.cleanRows, (id, on) => vm.setClean(id, on), (row) => [
+      part('cleanUp', c.TidyUpWords.cleanUp.title, s.cleanRows, (id, on) => vm.setClean(id, on), (row) => [
         row.value.changes.map((x) => muted(x)),
         c.CleanUpLogic.diff(row.recipe, row.value).map((d) => beforeAfter(d.before, d.after)),
       ]),
-      part('organize', 'Organize', s.organizeRows, (id, on) => vm.setOrganize(id, on), (row) =>
+      part('organize', c.TidyUpWords.organize.title, s.organizeRows, (id, on) => vm.setOrganize(id, on), (row) =>
         beforeAfter(labels(c, row.recipe), labels(c, c.TidyFilters.applyOrganize(row.recipe, row.value, false)))),
       part('simplify', 'Simplify', s.simplifyRows, (id, on) => vm.setSimplify(id, on), (row) => [
         muted(`${stepsLabel(row.recipe.steps.length)} become ${stepsLabel(row.value.length)}.`),

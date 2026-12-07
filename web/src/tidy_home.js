@@ -70,7 +70,7 @@ export function everythingPantry(c, s, items, applied = null) {
 
 /** Tidy everything's first line, with the app's pantry sentence when there is a pantry step ([mine]). */
 export const everythingIntro = (mine) => ({
-  bold: 'Clean up, Organize and Simplify in one go.',
+  bold: 'Fix the text, courses and tags, and simpler steps in one go.',
   text: " It runs all three on every recipe not tidied yet (an edit doesn't make a recipe new again), in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it."
     + (mine ? ' Last, it offers the same clean-up for your pantry, free.' : ''),
 });

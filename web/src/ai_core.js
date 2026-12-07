@@ -42,7 +42,7 @@ export const AI_CONSENT = {
 
 /** The app's words around the three tools (RecipeScreen.tsx, SimplifyMenu.tsx, AdaptScreen.tsx AdaptWords). */
 export const AiWords = {
-  card: 'Simplify and standardize',
+  card: 'Make it simpler',
   cardIdle: 'Fewest steps, same result',
   compare: 'Compare with original',
   menuNote: 'Pick how hard to cut. Each uses 1 AI help. Your original steps are kept.',
@@ -52,7 +52,7 @@ export const AiWords = {
   failed: "Couldn't simplify this recipe right now. No AI help was used.",
   keepFirst: 'Keep the simplified steps?',
   keepAgain: 'Keep the new steps, or go back to the last ones?',
-  standardize: 'Standardize · 1 use',
+  standardize: 'Even out the amounts · 1 use',
   standardizeHint: 'Uses 1 AI help; you see the new list before it is saved',
   undoStandardize: 'Undo standardize',
   getActions: 'Get more advanced feature actions',

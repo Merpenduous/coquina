@@ -102,7 +102,7 @@ function dashboard(list, log) {
       h('div.bar-row', { 'aria-label': `${b.name}: ${countNoun(b.count, 'recipe')}, ${pct(b.share)}` },
         h('div.bar-label', h('span', b.name), h('span.muted', `${n(b.count)} · ${pct(b.share)}`)),
         h('div.bar-track', h('div.bar-fill', { class: b.name === 'Not sorted yet' ? 'unsorted' : null, style: { width: `${Math.max(1, Math.round(b.share * 100))}%` } }))))),
-    s.noCuisine > 0 ? h('p.muted.small', 'Cuisines come from your tags. Organize in the app (an advanced feature) can fill in the rest.') : null,
+    s.noCuisine > 0 ? h('p.muted.small', 'Cuisines come from your tags. Tidy up (an advanced feature) can fill in the rest.') : null,
     h('h2', 'Insights'),
     h('ul', insights.map((line) => h('li', line))));
 }
