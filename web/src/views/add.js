@@ -6,7 +6,7 @@
 import { h, add, toast } from '../dom.js';
 import { state, uid } from '../store.js';
 import { auth, pushFields, uploadRecipePhoto } from '../firebase.js';
-import { newId, newRecipeFields, ingredientsFromText, stepsFromText, ingredientsToText, stepsToText } from '../model.js';
+import { newId, newRecipeFields, ingredientsFromText, stepsFromText, ingredientsToText, stepsToText, webLink } from '../model.js';
 import { filePanel } from './add_file.js';
 import { splitLines, withOptional } from '../optional_ingredients.js';
 import { importToBox } from './family_box.js';
@@ -208,7 +208,9 @@ function draftForm(main, src) {
   h('div.two-col', h('div.col', field('Ingredients, one per line', ings), field('Optional ingredients', opts)), field('Steps, one per line', steps)),
   h('p.muted.small', 'A line ending in ":" starts a section, like "For the sauce:".'),
   field('Your notes', notes), field('Tags', tags),
-  src.sourceUrl ? h('p.muted.small', 'From ', h('a', { href: src.sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, src.sourceName || src.sourceUrl)) : null,
+  // Only a web address becomes a link (2026-12-07 audit): the address can come from an imported file.
+  webLink(src.sourceUrl) ? h('p.muted.small', 'From ', h('a', { href: webLink(src.sourceUrl).href, target: '_blank', rel: 'noopener noreferrer' }, src.sourceName || src.sourceUrl))
+    : src.sourceUrl ? h('p.muted.small', `From ${src.sourceName || src.sourceUrl}`) : null,
   h('div.row.end', h('a.btn.ghost', { href: '#/box' }, 'Cancel'), save));
 }
 
