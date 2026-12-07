@@ -6,6 +6,7 @@
 // card looks, and what only it can do (select and delete in My box, the approval list in the family box).
 import { boxPills } from './box_pills.js';
 import { h, add } from '../dom.js';
+import { RATE_ON, SOUNDS_GOOD_ON } from '../features.js';
 import { pantryDocs, hiddenFeatures, uid, refreshSpace } from '../store.js';
 import { rememberPick } from '../places.js';
 import { finderState, finderControls, finderResults } from './recipe_filters.js';
@@ -89,8 +90,8 @@ export function renderBoxFinder(main, o) {
   sg?.touch(fs.open, fs.q.people?.size > 0);
   const whoNow = () => (sg ? sg.who() : null);
   // Rate (the app's, beside the sort): the recipes as shown, in their order.
-  const rate = rateButton(o.boxKey, () => narrow(finderResults(fs, all, whoNow())));
-  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow, afterSort: rate ? [rate] : [], soundsGood: sg, recent: true });
+  const rate = RATE_ON ? rateButton(o.boxKey, () => narrow(finderResults(fs, all, whoNow()))) : null;
+  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow, afterSort: rate ? [rate] : [], soundsGood: SOUNDS_GOOD_ON ? sg : null, recent: true });
 
   function draw() {
     const list = narrow(finderResults(fs, all, whoNow()));

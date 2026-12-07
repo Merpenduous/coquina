@@ -1,6 +1,7 @@
 // Meal plan: a month calendar. Drag a meal to another day to move it, drag a recipe from the side list onto a day
 // to plan it, or use a day's + and a meal's menu (which also work by touch and keyboard).
 import { h, add, clear, toast, dialog, confirmDialog, letterTile } from '../dom.js';
+import { SOUNDS_GOOD_ON } from '../features.js';
 import { state, uid, recipeList, space, inFamilySpace, familySpaceId, familyShare, hiddenFeatures } from '../store.js';
 import { pushFields, createDoc, deleteDoc, photoUrlOf, shareRecipe, watchFoodCourt, readLastCooked } from '../firebase.js';
 import {
@@ -281,7 +282,8 @@ const fillPrefs = () => ({
   slots: (localStorage.getItem('coquina.fillSlots') || 'DINNER').split(',').filter((s) => FILL_SLOTS.some(([w]) => w === s)),
   mixed: localStorage.getItem('coquina.fillMixed') === '1',
   // Todd (2026-12-02): "Include Sounds good recipes", on unless turned off in this browser (the app's default too).
-  soundsGood: localStorage.getItem('coquina.fillSoundsGood') !== '0',
+  // Simplify #4 (2026-12-07): with Sounds good hidden, the planner picks as if it were off.
+  soundsGood: SOUNDS_GOOD_ON && localStorage.getItem('coquina.fillSoundsGood') !== '0',
 });
 
 /**
@@ -408,11 +410,11 @@ async function planMeals(weekEnd) {
           type: 'checkbox', checked: prefs.mixed,
           onchange: (e) => { prefs.mixed = e.target.checked; localStorage.setItem('coquina.fillMixed', prefs.mixed ? '1' : '0'); fresh(); draw(); },
         }), 'Mixed (spread cuisines and proteins)'),
-        h('label.check.fill-sounds-good', h('input', {
+        !SOUNDS_GOOD_ON ? null : h('label.check.fill-sounds-good', h('input', {
           type: 'checkbox', checked: prefs.soundsGood,
           onchange: (e) => { prefs.soundsGood = e.target.checked; localStorage.setItem('coquina.fillSoundsGood', prefs.soundsGood ? '1' : '0'); fresh(); draw(); },
         }), 'Include Sounds good recipes'),
-        h('p.muted.small', soundsGood.length === 0
+        !SOUNDS_GOOD_ON ? null : h('p.muted.small', soundsGood.length === 0
           ? (marks.length === 0 ? 'Nothing on your Sounds good list yet. Give recipes a thumbs up in Rate (Recipes tab).'
             : 'Nothing on the Sounds good list from the people picked.')
           : prefs.soundsGood ? `${soundsGood.length} on the Sounds good list. They go in first, the ones not planned lately before the rest.`
@@ -821,7 +823,7 @@ export function renderPlan(main) {
   };
   const controls = finderControls(finder, all, drawSide);
   drawSide();
-  if (inFamilySpace()) side.append(wishPanel());
+  if (SOUNDS_GOOD_ON && inFamilySpace()) side.append(wishPanel());
   side.append(h('h2', 'Recipes'), h('p.muted.small', 'Drag one onto a day. Hold Ctrl (Option on a Mac) while dragging a meal to copy it.'), controls, list);
 
   add(main,
