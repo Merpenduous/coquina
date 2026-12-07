@@ -232,11 +232,11 @@ export function renderAdd(main, params = null) {
 
   const showDraft = (src) => { holder.replaceChildren(draftForm(main, src)); };
 
-  const pasteBox = h('textarea', { rows: 8, value: ui.paste, 'aria-label': 'The whole recipe', 'data-keep': 'add-paste',
-    placeholder: "Paste the whole recipe: title, ingredients and steps. We'll split it up.", oninput: (e) => { ui.paste = e.target.value; } });
+  const pasteBox = h('textarea', { rows: 8, value: ui.paste, 'aria-label': 'The recipe: title on the first line, then ingredients and steps', 'data-keep': 'add-paste',
+    placeholder: 'Title on the first line, then the ingredients and steps. Type it, or paste a whole recipe and we split it up.', oninput: (e) => { ui.paste = e.target.value; } });
   const pasteStatus = h('p.muted', { role: 'status' });
   const pastePanel = h('section.panel.wide', { id: 'add-paste' },
-    h('h2', 'Paste the whole recipe'),
+    h('h2', 'Write my own'),
     pasteBox, pasteStatus,
     h('div.row.end', h('button.btn', { type: 'button', onclick: async () => {
       if (!pasteBox.value.trim()) { pasteBox.focus(); return; }
@@ -249,9 +249,9 @@ export function renderAdd(main, params = null) {
         showDraft(r);
         holder.scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch {
-        pasteStatus.textContent = "We couldn't split that up. Type it in below instead.";
+        pasteStatus.textContent = "We couldn't split that up. Fill in the form below instead.";
       }
-    } }, 'Split it up')));
+    } }, 'Next: check it')));
 
   const linkForm = h('form.addbar', {
         onsubmit: async (e) => {
@@ -284,12 +284,12 @@ export function renderAdd(main, params = null) {
         },
       }, link, go);
   const linkPanel = h('section.panel.wide', { id: 'add-link' },
-      h('h2', 'Search for recipes'),
+      h('h2', 'From the web'),
       h('p.muted', 'Type what you want to make to search Google, or paste the link to a recipe page. Coquina reads the recipe and lets you check it before saving.'),
       linkForm,
       status);
   const typePanel = h('section.panel.wide',
-    h('h2', ui.draft ? 'Check and save' : 'Or type it in'),
+    h('h2', ui.draft ? 'Check and save' : 'Or fill in the form'),
     holder);
   const filePart = filePanel(() => destination(), settledDestination);
   // Snap a cookbook page / Scan a handwritten card (add_snap.js): the answer opens in the form below to check.
@@ -301,7 +301,7 @@ export function renderAdd(main, params = null) {
   // The + menu's choice comes first, right under "Adding to" (the rest stay below, in the app's order).
   const parts = { link: linkPanel, snap: snapPart, paste: pastePanel, file: filePart, type: typePanel };
   const order = ['link', 'snap', 'paste', 'file', 'type'];
-  const want = from?.startsWith('snap-') ? 'snap' : from;
+  const want = from?.startsWith('snap-') ? 'snap' : from === 'type' ? 'paste' : from;
   const first = parts[want] ? want : 'link';
   add(main,
     h('p.crumb', h('a', { href: boxHref(destination().target) }, '← Recipes')),

@@ -31,7 +31,7 @@ export function setSnapMode(mode) {
 export function snapPanel(onDraft) {
   const panel = h('section.panel.wide.snap-panel', { id: 'add-snap' });
   // (null parts are left out: replaceChildren would show them as the text "null")
-  const draw = () => panel.replaceChildren(...(snapOn() ? body().filter((x) => x != null) : [h('h2', 'Snap a recipe'), h('p.muted', 'Snap a cookbook page or scan a handwritten card. On the website, Claude reads the photo, so Snap needs Advanced features. Turn them on in Settings > Advanced features (Account).')]));
+  const draw = () => panel.replaceChildren(...(snapOn() ? body().filter((x) => x != null) : [h('h2', 'From a photo'), h('p.muted', 'Snap a cookbook page or a handwritten card. On the website, Claude reads the photo, so Snap needs Advanced features. Turn them on in Settings > Advanced features (Account).')]));
 
   const body = () => {
     const modes = h('div.chips.snap-modes', { role: 'radiogroup', 'aria-label': 'What are you snapping?' },
