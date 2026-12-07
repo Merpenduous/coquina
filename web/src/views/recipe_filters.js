@@ -4,6 +4,8 @@
 // Lifestyle, Ingredient, Tags, the last two folded until opened. The matching itself is in ../filters.js. The control's
 // parts are the ones Pantry and the List use too (list_controls.js, 2026-12-02).
 import { h } from '../dom.js';
+import { uid } from '../store.js';
+import { recentSearches, noteRecentSearch, clearRecentSearches } from '../recent_searches.js';
 import { chip, controlRow, countLine, filterPanel, filterSection, filtersButton, sortSelect } from './list_controls.js';
 import {
   emptyQuery, filterCount, clearFilters, filterRecipes, offers, sortBy, SORTS, EASE, TIME, COURSES, ingredientLabel,
@@ -26,7 +28,7 @@ export function finderState(key) {
 /** The search, the filter row, the count line and the panel; onChange runs after every change. */
 /** [opts.extra]: more nodes in the filter row (Have everything); [opts.narrow]: a further cut of the results, for the count;
  *  [opts.afterSort]: nodes beside the sort (Rate); [opts.soundsGood]: the Sounds good section ({touch(open, picked),
- *  who(), people(), loading()}), none while signed out. */
+ *  who(), people(), loading()}), none while signed out; [opts.recent]: Recent searches under the box (Recipes). */
 export function finderControls(fs, recipes, onChange, opts = {}) {
   const wrap = h('div.finder');
   const draw = () => {
@@ -66,10 +68,16 @@ function controls(fs, recipes, changed, opts = {}) {
   const results = finderResults(fs, recipes, who);
   const shown = (opts.narrow ? opts.narrow(results) : results).length;
 
+  // Todd (2026-12-07): "recently searched". A search is remembered on Enter and on leaving the box (a click on a recipe
+  // leaves it). Typing redraws the block and drops the old box, so a blur from a box no longer on the page is not one.
+  const remember = opts.recent ? (text) => noteRecentSearch(uid(), text) : null;
   const search = h('input.search', {
     type: 'search', placeholder: 'Search recipes', value: q.text, 'aria-label': 'Search recipes', 'data-keep': 'finder-q',
     oninput: (e) => { fs.q = { ...fs.q, text: e.target.value }; changed(); },
+    onkeydown: remember ? (e) => { if (e.key === 'Enter') remember(e.target.value); } : null,
+    onblur: remember ? (e) => { if (e.target.isConnected) remember(e.target.value); } : null,
   });
+  const recent = remember && !q.text.trim() ? recentStrip(fs, changed) : null;
   const tick = (field, label) => h('label.tick', h('input', {
     type: 'checkbox', checked: q.fields.includes(field),
     onchange: () => set({ fields: q.fields.includes(field) ? q.fields.filter((f) => f !== field) : [...q.fields, field] }),
@@ -91,7 +99,32 @@ function controls(fs, recipes, changed, opts = {}) {
     sortSelect({ options: SORTS, value: fs.sort, onChange: (v) => { fs.sort = v; localStorage.setItem(fs.sortKey, fs.sort); changed(); } }),
     ...(opts.afterSort || []));
 
-  return [search, row, fs.open ? panel(fs, recipes, set, toggleIn, changed, sg) : null, counted];
+  return [search, recent, row, fs.open ? panel(fs, recipes, set, toggleIn, changed, sg) : null, counted];
+}
+
+/** The empty box's recent searches, one pill line under it; shown only while the box (or the line) has focus (CSS).
+ *  A pill runs that search again; Clear forgets them all. mousedown keeps the focus in the box, so the line stays. */
+function recentStrip(fs, changed) {
+  const list = recentSearches(uid());
+  if (!list.length) return null;
+  const keep = (e) => e.preventDefault();
+  return h('div.recent-searches', { role: 'group', 'aria-label': 'Recent searches' },
+    h('span.muted.small', 'Recent'),
+    ...list.map((term) => h('button.chip', {
+      type: 'button', title: `Search for ${term}`, onmousedown: keep,
+      onclick: () => {
+        // The caret goes after the words (the redraw keeps the focused box's caret).
+        const box = document.activeElement;
+        if (box?.dataset?.keep === 'finder-q') { box.value = term; box.setSelectionRange?.(term.length, term.length); }
+        fs.q = { ...fs.q, text: term };
+        noteRecentSearch(uid(), term);
+        changed();
+      },
+    }, term)),
+    h('button.btn.ghost.small', {
+      type: 'button', onmousedown: keep, 'aria-label': 'Clear recent searches',
+      onclick: () => { clearRecentSearches(uid()); changed(); },
+    }, 'Clear'));
 }
 
 function panel(fs, recipes, set, toggleIn, changed, sg = null) {

@@ -588,6 +588,10 @@ a.group-card:hover { border-color: var(--accent); }
 
 /* Recipe finder (the phone's Recipes screen filters, 2026-11-30): search, one row of Filters / ticks / heart, panel. */
 .finder { display: flex; flex-direction: column; gap: 6px; }
+/* Recent searches (2026-12-07): one pill line under the empty search box, only while it (or the line) has focus. */
+.recent-searches { display: none; align-items: center; flex-wrap: wrap; gap: 4px; }
+.finder .search:focus + .recent-searches, .recent-searches:focus-within { display: flex; }
+.recent-searches .chip { padding: 4px 10px; font-size: 13px; font-weight: 600; }
 .finder-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .finder-row .filters-btn { padding: 4px 12px; font-size: 13px; }
 .finder-row .badge { background: var(--on-accent); color: var(--accent); border-radius: 999px; font-size: 11px; padding: 0 6px; min-width: 18px; text-align: center; }

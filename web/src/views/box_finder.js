@@ -90,7 +90,7 @@ export function renderBoxFinder(main, o) {
   const whoNow = () => (sg ? sg.who() : null);
   // Rate (the app's, beside the sort): the recipes as shown, in their order.
   const rate = rateButton(o.boxKey, () => narrow(finderResults(fs, all, whoNow())));
-  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow, afterSort: rate ? [rate] : [], soundsGood: sg });
+  const wrap = finderControls(fs, all, () => draw(), { extra: readyChip ? [readyChip] : [], narrow, afterSort: rate ? [rate] : [], soundsGood: sg, recent: true });
 
   function draw() {
     const list = narrow(finderResults(fs, all, whoNow()));
