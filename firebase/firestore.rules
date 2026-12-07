@@ -352,6 +352,9 @@ service cloud.firestore {
 
     // Your own marks on a family or group recipe: users/{uid}/sharedMarks/{f_<fid>_<id> | g_<gid>_<id>}
     // {rating, easeRating, favorite, notes, at} (core family/sharedMarks.ts; website saveSharedMarks).
+    // Todd (2026-12-06, "yes" to cook time editing on family and group recipes): also your own time to make it,
+    // makeSecondsTotal + makeTimedCount, whole numbers, at most 12 hours a cook on average. Only in your own folder (no
+    // one else reads it; boxMarks never copies it), and cookedCount stays server-only (moveCarry.js).
     match /users/{uid}/sharedMarks/{key} {
       allow create, update: if isUser(uid) && key.size() <= 400 && sharedMarkOk();
       allow delete: if isUser(uid);
@@ -360,12 +363,17 @@ service cloud.firestore {
     function sharedMarkOk() {
       let d = request.resource.data;
       let w = writtenKeys();
-      return w.hasOnly(['rating', 'easeRating', 'favorite', 'notes', 'at'])
+      return w.hasOnly(['rating', 'easeRating', 'favorite', 'notes', 'at', 'makeSecondsTotal', 'makeTimedCount'])
         && (!('rating' in w) || d.get('rating', null) == null || d.rating is number)
         && (!('easeRating' in w) || d.get('easeRating', null) == null || d.easeRating is number)
         && (!('favorite' in w) || d.get('favorite', null) == null || d.favorite is bool)
         && (!('notes' in w) || d.get('notes', null) == null || (d.notes is string && d.notes.size() <= 100000))
-        && (!('at' in w) || d.get('at', null) == null || d.at is number);
+        && (!('at' in w) || d.get('at', null) == null || d.at is number)
+        && (!('makeTimedCount' in w) || d.get('makeTimedCount', null) == null
+          || (d.makeTimedCount is int && d.makeTimedCount >= 0 && d.makeTimedCount <= 100000))
+        && (!('makeSecondsTotal' in w) || d.get('makeSecondsTotal', null) == null
+          || (d.makeSecondsTotal is int && d.makeSecondsTotal >= 0
+            && d.makeSecondsTotal <= d.get('makeTimedCount', 0) * 43200));
     }
 
     // People this person blocked: users/{uid}/blocked/{other} {name, at: serverTimestamp()} (safetyRemote.ts).

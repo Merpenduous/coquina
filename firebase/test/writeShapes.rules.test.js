@@ -257,8 +257,18 @@ describe('write shapes: the app and website still write, everything else is refu
     await seed((f) => setDoc(doc(f, `users/${ME}/sharedMarks/f_fam1_r9`), { rating: 5, easeRating: null, favorite: false, notes: 'moved', cookedCount: 3, makeSecondsTotal: 600, makeTimedCount: 1, at: 1 }));
     await assertSucceeds(setDoc(doc(db(), `users/${ME}/sharedMarks/f_fam1_r9`), { rating: 4, easeRating: 2, favorite: true, notes: 'moved', at: Date.now() }, { merge: true }));
     assert.equal((await read(`users/${ME}/sharedMarks/f_fam1_r9`)).cookedCount, 3);
-    // a client still never writes the cook history itself
+    // a client still never writes how often it was cooked
     await assertFails(setDoc(doc(db(), `users/${ME}/sharedMarks/f_fam1_r9`), { cookedCount: 4, at: Date.now() }, { merge: true }));
+    // Todd (2026-12-06): your own time to make it on a family or group recipe (Your Avg, the after-cook sheet)
+    await assertSucceeds(setDoc(doc(db(), `users/${ME}/sharedMarks/f_fam1_r9`), { makeSecondsTotal: 2700, makeTimedCount: 1, at: Date.now() }, { merge: true }));
+    await assertSucceeds(setDoc(doc(db(), `users/${ME}/sharedMarks/g_grp1_r2`), { makeSecondsTotal: 5400, makeTimedCount: 2, at: Date.now() }, { merge: true }));
+    await assertSucceeds(setDoc(doc(db(), `users/${ME}/sharedMarks/f_fam1_r9`), { makeSecondsTotal: 0, makeTimedCount: 0, at: Date.now() }, { merge: true }));
+    // whole numbers, never negative, at most 12 hours a cook, and never in someone else's folder
+    await assertFails(setDoc(doc(db(), `users/${ME}/sharedMarks/f_fam1_r9`), { makeSecondsTotal: 90.5, makeTimedCount: 1, at: Date.now() }, { merge: true }));
+    await assertFails(setDoc(doc(db(), `users/${ME}/sharedMarks/f_fam1_r9`), { makeSecondsTotal: -60, makeTimedCount: 1, at: Date.now() }, { merge: true }));
+    await assertFails(setDoc(doc(db(), `users/${ME}/sharedMarks/f_fam1_r9`), { makeSecondsTotal: 50000, makeTimedCount: 1, at: Date.now() }, { merge: true }));
+    await assertFails(setDoc(doc(db(), `users/${ME}/sharedMarks/f_fam1_r9`), { makeSecondsTotal: 600, makeTimedCount: 0, at: Date.now() }, { merge: true }));
+    await assertFails(setDoc(doc(db(), 'users/someoneelse/sharedMarks/f_fam1_r9'), { makeSecondsTotal: 600, makeTimedCount: 1, at: Date.now() }, { merge: true }));
     // probeCloudSync: deleting a doc that doesn't exist answers "may this account sync?"
     await assertSucceeds(deleteDoc(doc(db(), `users/${ME}/grocery/_coquinaSyncProbe`)));
     await assertFails(deleteDoc(doc(db('freeuser'), 'users/freeuser/grocery/_coquinaSyncProbe')));
