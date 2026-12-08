@@ -310,11 +310,15 @@ function numbersIn(texts) {
 }
 
 // Todd 2026-12-07: the size of a pan or dish, which Ruthless may drop: "9x13 baking dish", "9 by 13 inch pan",
-// "9-inch pie dish", "2-quart casserole". Only a size written right before the vessel on the same line: at most 2
-// words between, each 3+ letters (so not "g", "ml", "oz" or "to") and none of into/onto/from/with/and/then/or. A bare
-// "sheet" (of dough, of nori) and "pan fry" / "pot roast" are not vessels, and a tin or pot needs a length unit
-// ("2 x 400 tin tomatoes" is an amount). When in doubt it is NOT a dish size, so the number stays required.
-const vesselAfter = (nouns) => String.raw`[ \t]+(?:(?!(?:into|onto|from|with|and|then|or)\b)[a-z]{3,}[ \t]+){0,2}(?:${nouns})\b(?![ \t-]*(?:fry|fried|frying|roast))`;
+// "9-inch pie dish", "2-quart casserole". Only a size written right before the vessel on the same line, with nothing
+// between them but up to 3 words from a fixed list of vessel descriptors (DESCRIPTORS), so "1 cm slabs for pan
+// searing", "2 cm ginger over bowl" and "2 x 400 g cans" stay amounts. A bare "sheet" (of dough, of nori) and "pan
+// fry" / "pan searing" / "pot roast" are not vessels, and a tin or pot needs a length unit ("2 x 400 tin tomatoes" is
+// an amount). When in doubt it is NOT a dish size, so the number stays required.
+const DESCRIPTORS = 'large|small|medium|deep|shallow|heavy|round|square|rectangular|oval|glass|ceramic|metal|nonstick|'
+  + 'non-stick|ovenproof|oven-safe|cast|iron|baking|roasting|pie|cake|loaf|tart|muffin|bundt|springform|casserole|'
+  + 'gratin|mixing|greased|lined|buttered';
+const vesselAfter = (nouns) => String.raw`[ \t]+(?:(?:${DESCRIPTORS})[ \t-]+){0,3}(?:${nouns})\b(?![ \t-]*(?:fry|fried|roast|sear))`;
 const VESSELS = 'pan|saucepan|bowl|dish|skillet|casserole|baking sheet|cookie sheet|sheet pan|sheet tray';
 const LENGTH = String.raw`(?:inch(?:es)?|in\.|"|cm)`;
 const DISH_SIZES = [

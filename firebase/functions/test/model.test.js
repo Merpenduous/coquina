@@ -1072,8 +1072,23 @@ test('simplify number check: a lost number is asked once more by name, then refu
     ['Empty 2 x 150 yoghurt pot into bowl', ['2', '150']],
     ['Add 2 cm ginger\npot of water', ['2']],
     ['Brown a 2 inch piece in the pot roast', ['2']],
+    // Todd 2026-12-07 (final review): only vessel descriptors may sit between a size and its vessel.
+    ['Slice the tofu into 1 cm slabs for pan searing', ['1']],
+    ['Slice the tofu into 1 cm slabs for pan-searing', ['1']],
+    ['Cut the fish into 5 cm pieces for pan searing', ['5']],
+    ['Cut the steak 2 cm thick for pan searing', ['2']],
+    ['Grate 2 cm ginger over bowl', ['2']],
+    ['Add 1 inch ginger per bowl', ['1']],
+    ['Slice potatoes 1 cm thick for casserole', ['1']],
+    ['Cut bread into 1 inch cubes for casserole', ['1']],
+    ['Roll into 3 cm balls using bowl scraper', ['3']],
+    ['Add 1 inch oil to the pan', ['1']],
+    ['Slice the leek into 1 cm rings for the pan', ['1']],
+    ['Space cookies 2 inches apart on baking sheet', ['2']],
+    ['Mix 1.5 cups sugar in a 2 quart bowl', ['1.5', '2']],
+    ['Sear 2 cm pan seared scallops', ['2']],
   ]) assert.deepEqual(left(t), want, t);
-  for (const t of ['a 9x13 baking sheet', 'a 12 inch sheet pan', 'a 20 cm cake tin']) assert.deepEqual(left(t), [], t);
+  for (const t of ['a 9x13 baking sheet', 'a 12 inch sheet pan', 'a 20 cm cake tin', 'a large 10-inch non-stick cast-iron skillet']) assert.deepEqual(left(t), [], t);
 });
 // Todd 2026-12-01 (item 4): one house style for every recipe, without changing any number.
 test('simplify prompt: one house style for temperatures, times, amounts and units', () => {
