@@ -1059,6 +1059,21 @@ test('simplify number check: a lost number is asked once more by name, then refu
   assert.deepEqual(left('Add 1 inch ginger into pan'), ['1']);
   assert.deepEqual(left('Put 2 in the pan and 4 in a bowl'), ['2', '4']);
   assert.deepEqual(left('Roll 1/4 inch thick and place in pan'), ['0.25']);
+  // Todd 2026-12-07 (review): amounts that looked like dish sizes stay required.
+  for (const [t, want] of [
+    ['Cut the pork into 2 cm cubes and pan fry', ['2']],
+    ['Add 5 cm ginger and pan-fry for 2 minutes', ['5', '2']],
+    ['Grate 2 inch ginger then pan fry', ['2']],
+    ['Roll the dough into a 10 by 14 inch sheet', ['10', '14']],
+    ['Roll out to a 12 inch round sheet', ['12']],
+    ['Add a 10 cm kombu sheet to the water', ['10']],
+    ['Lay 1 20 cm nori sheet on the mat', ['1', '20']],
+    ['Add 2 x 400 tin tomatoes', ['2', '400']],
+    ['Empty 2 x 150 yoghurt pot into bowl', ['2', '150']],
+    ['Add 2 cm ginger\npot of water', ['2']],
+    ['Brown a 2 inch piece in the pot roast', ['2']],
+  ]) assert.deepEqual(left(t), want, t);
+  for (const t of ['a 9x13 baking sheet', 'a 12 inch sheet pan', 'a 20 cm cake tin']) assert.deepEqual(left(t), [], t);
 });
 // Todd 2026-12-01 (item 4): one house style for every recipe, without changing any number.
 test('simplify prompt: one house style for temperatures, times, amounts and units', () => {

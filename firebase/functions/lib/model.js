@@ -310,12 +310,16 @@ function numbersIn(texts) {
 }
 
 // Todd 2026-12-07: the size of a pan or dish, which Ruthless may drop: "9x13 baking dish", "9 by 13 inch pan",
-// "9-inch pie dish", "2-quart casserole". Only a size written right before the vessel (at most 2 words between, none
-// of them a unit or into/onto/from/with), so "2 x 400 g cans", "1-inch pieces" and "1 quart milk into pan" stay amounts.
-const VESSEL = String.raw`\s+(?:(?!(?:into|onto|from|with)\b)[a-z]{3,}\s+){0,2}(?:pan|saucepan|pot|bowl|dish|tin|skillet|sheet|casserole)\b`;
+// "9-inch pie dish", "2-quart casserole". Only a size written right before the vessel on the same line: at most 2
+// words between, each 3+ letters (so not "g", "ml", "oz" or "to") and none of into/onto/from/with/and/then/or. A bare
+// "sheet" (of dough, of nori) and "pan fry" / "pot roast" are not vessels, and a tin or pot needs a length unit
+// ("2 x 400 tin tomatoes" is an amount). When in doubt it is NOT a dish size, so the number stays required.
+const vesselAfter = (nouns) => String.raw`[ \t]+(?:(?!(?:into|onto|from|with|and|then|or)\b)[a-z]{3,}[ \t]+){0,2}(?:${nouns})\b(?![ \t-]*(?:fry|fried|frying|roast))`;
+const VESSELS = 'pan|saucepan|bowl|dish|skillet|casserole|baking sheet|cookie sheet|sheet pan|sheet tray';
+const LENGTH = String.raw`(?:inch(?:es)?|in\.|"|cm)`;
 const DISH_SIZES = [
-  new RegExp(String.raw`(?<![\d./])\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+(?:\.\d+)?[\s-]*(?:inch(?:es)?|in\.?|"|cm)?${VESSEL}`, 'gi'),
-  new RegExp(String.raw`(?<![\d./])\d+(?:\.\d+)?(?:[\s-]*(?:inch(?:es)?|"|cm)|-(?:quart|qt|lit(?:re|er)))${VESSEL}`, 'gi'),
+  new RegExp(String.raw`(?<![\d./])\d+(?:\.\d+)?[ \t]*(?:x|×|by)[ \t]*\d+(?:\.\d+)?(?:[ \t-]*${LENGTH}${vesselAfter(`${VESSELS}|tin|pot`)}|${vesselAfter(VESSELS)})`, 'gi'),
+  new RegExp(String.raw`(?<![\d./])\d+(?:\.\d+)?(?:[ \t-]*(?:inch(?:es)?|"|cm)|-(?:quart|qt|lit(?:re|er)))${vesselAfter(`${VESSELS}|tin|pot`)}`, 'gi'),
 ];
 const withoutDishSizes = (text) => DISH_SIZES.reduce((t, rx) => t.replace(rx, ' '), String(text || ''));
 
