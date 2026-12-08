@@ -309,13 +309,23 @@ function numbersIn(texts) {
   return out;
 }
 
+// Todd 2026-12-07: the size of a pan or dish, which Ruthless may drop: "9x13 baking dish", "9 by 13 inch pan",
+// "9-inch pie dish", "2-quart casserole". Only a size written right before the vessel (at most 2 words between, none
+// of them a unit or into/onto/from/with), so "2 x 400 g cans", "1-inch pieces" and "1 quart milk into pan" stay amounts.
+const VESSEL = String.raw`\s+(?:(?!(?:into|onto|from|with)\b)[a-z]{3,}\s+){0,2}(?:pan|saucepan|pot|bowl|dish|tin|skillet|sheet|casserole)\b`;
+const DISH_SIZES = [
+  new RegExp(String.raw`(?<![\d./])\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+(?:\.\d+)?[\s-]*(?:inch(?:es)?|in\.?|"|cm)?${VESSEL}`, 'gi'),
+  new RegExp(String.raw`(?<![\d./])\d+(?:\.\d+)?(?:[\s-]*(?:inch(?:es)?|"|cm)|-(?:quart|qt|lit(?:re|er)))${VESSEL}`, 'gi'),
+];
+const withoutDishSizes = (text) => DISH_SIZES.reduce((t, rx) => t.replace(rx, ' '), String(text || ''));
+
 /**
  * The numbers in the payload's steps that a Simplify answer lost. Every temperature, time, amount and other number
  * must survive at every strength.
  * Todd 2026-12-07 ("Ruthless simplify should keep quantities and amounts"): Ruthless ("pass": 3) used to be let off
  * every number that is not a temperature or a time, so "add the dry ingredients" could stand for "2 cups flour and
- * 1 tsp salt". numbersIn cannot tell a pan size ("9x13") from an amount ("2 x 400 g cans", "1-inch pieces"), so
- * numeric pan sizes are kept at Ruthless too, rather than guessing.
+ * 1 tsp salt". Now it is let off only the size of a pan or dish (withoutDishSizes), which its prompt still drops;
+ * keeping one is never an error.
  */
 function lostNumbers(payload, parsed) {
   let p;
@@ -324,7 +334,7 @@ function lostNumbers(payload, parsed) {
   const answer = new Set(numbersIn(parsed.steps.flatMap((st) => (st && typeof st === 'object' ? [st.text, st.detail] : [st])))
     .map((n) => n.value));
   const lost = [];
-  for (const n of numbersIn(p.steps)) {
+  for (const n of numbersIn(p.pass === 3 ? p.steps.map(withoutDishSizes) : p.steps)) {
     if (!answer.has(n.value) && !lost.includes(n.text)) lost.push(n.text);
   }
   return lost;
@@ -552,7 +562,7 @@ function callModel(kind, payload, onUsage, callOpts) {
 }
 
 module.exports = {
-  modelFor, numbersIn, lostNumbers,
+  modelFor, numbersIn, lostNumbers, withoutDishSizes,
   callModel, createModel, buildRequest, makeIdentityTokenProvider, realModelAllowed, matchesSchema,
   ModelAnswerError, CANNED, METADATA_IDENTITY_URL, withTimeout, errorInfo, defaultClientFactory, userContent, scanPayloadProblem,
   unchangedFurtherPass, stepRange, sectionNames, keepSections, checkAnswer, recheckCached, retryNoteFor, stubAnswer,

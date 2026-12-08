@@ -926,7 +926,8 @@ test('simplify prompt: bolder, standardizes, keeps every number; explains Go fur
 test('simplify prompt (1.0.29): the final Go further pass is ruthless, assumes the basics, keeps every number', () => {
   const { KINDS: K } = require('../lib/aiKinds');
   assert.match(K.simplify.prompt, /"pass": 3 is RUTHLESS SIMPLIFY, for a cook who knows the basics/);
-  assert.match(K.simplify.prompt, /every size word for a bowl, pan\s+or dish/);
+  assert.match(K.simplify.prompt, /the size of every bowl, pan or\s+dish/);
+  assert.match(K.simplify.prompt, /keep that number in the shortest form \("Keeps 3 days\."\)/);
   // Todd 2026-12-07: Ruthless keeps quantities and amounts; a group name only where the step gave no amounts.
   assert.match(K.simplify.prompt, /keep every quantity and amount the steps give, each with its ingredient/);
   assert.match(K.simplify.prompt, /never "add the dry ingredients"/);
@@ -1000,7 +1001,7 @@ test('simplify number check: values match across forms; temperatures and times a
   assert.deepEqual(v('Cook 2,000 grams for 45 sec'), ['2000:other', '45:time']);
 });
 
-test('simplify number check: a lost number is asked once more by name, then refused; Ruthless keeps amounts too', async () => {
+test('simplify number check: a lost number is asked once more by name, then refused; Ruthless keeps amounts, may drop pan sizes', async () => {
   const payload = (pass) => JSON.stringify({ title: 'Cake', ingredients: ['2 cups flour'],
     steps: ['Heat the oven to 350°F.', 'Grease a 9x13 pan.', 'Stir in 1 1/2 cups of the milk.', 'Add the rest of the milk.', 'Bake 30 minutes.'],
     ...(pass ? { pass } : {}) });
@@ -1019,19 +1020,45 @@ test('simplify number check: a lost number is asked once more by name, then refu
   const again = createModel({ clientFactory: () => fakeClient(() => okResponse(lost)), forceReal: true });
   await assert.rejects(again.callModel('simplify', payload(2)), /lost an amount, temperature or time/);
 
-  // Todd 2026-12-07 ("Ruthless simplify should keep quantities and amounts"): Ruthless loses no number either.
-  const { lostNumbers } = require('../lib/model');
+  // Todd 2026-12-07 ("Ruthless simplify should keep quantities and amounts"): Ruthless may drop the pan size, never
+  // an amount, a temperature or a time. Keeping the pan size is fine too.
+  const { lostNumbers, withoutDishSizes, numbersIn } = require('../lib/model');
+  const noPan = { steps: [st('Heat the oven to 350°F; grease the pan.'), st('Stir in 1 1/2 cups of the milk, then the rest.'), st('Bake 30 minutes.')] };
   const noAmounts = { steps: [st('Heat the oven to 350°F; grease the pan.'), st('Stir in some of the milk, then the rest.'), st('Bake 30 minutes.')] };
-  assert.deepEqual(lostNumbers(payload(3), noAmounts), ['9', '13', '1 1/2']);
+  assert.deepEqual(lostNumbers(payload(3), noPan), []);
   assert.deepEqual(lostNumbers(payload(3), kept), []);
-  const r = createModel({ clientFactory: () => fakeClient(() => okResponse(kept)), forceReal: true });
+  assert.deepEqual(lostNumbers(payload(3), noAmounts), ['1 1/2']);
+  assert.deepEqual(lostNumbers(payload(), noPan), ['9', '13'], 'Simplify still keeps the pan size');
+  assert.deepEqual(lostNumbers(payload(2), noPan), ['9', '13'], 'Aggressive still keeps the pan size');
+  const r = createModel({ clientFactory: () => fakeClient(() => okResponse(noPan)), forceReal: true });
   assert.equal(JSON.parse(await r.callModel('simplify', payload(3))).steps.length, 3);
   const r2 = createModel({ clientFactory: () => fakeClient(() => okResponse(noAmounts)), forceReal: true });
   await assert.rejects(r2.callModel('simplify', payload(3)), /lost an amount, temperature or time/);
-  const dry = JSON.stringify({ title: 'Cake', ingredients: ['2 cups flour', '1 tsp salt'],
-    steps: ['In a large bowl, add 2 cups flour and 1 tsp salt and whisk well.', 'Bake 30 minutes.'], pass: 3 });
-  assert.deepEqual(lostNumbers(dry, { steps: [st('Whisk the dry ingredients.'), st('Bake 30 minutes.')] }), ['2', '1']);
-  assert.deepEqual(lostNumbers(dry, { steps: [st('Whisk 2 cups flour and 1 tsp salt.'), st('Bake 30 minutes.')] }), []);
+  const r3 = createModel({ clientFactory: () => fakeClient(() => okResponse(lost)), forceReal: true });
+  await assert.rejects(r3.callModel('simplify', payload(3)), /lost an amount, temperature or time/);
+
+  const dry = (pass) => JSON.stringify({ title: 'Bake', ingredients: ['2 cups flour', '1 tsp salt'],
+    steps: ['In a large bowl, add 2 cups flour and 1 tsp salt and whisk well.', 'Add 2 x 400 g cans of tomatoes.',
+      'Pour into a large 9x13 baking dish.', 'Bake 30 minutes.'], pass });
+  const cans = 'Add 2 x 400 g cans of tomatoes.';
+  assert.deepEqual(lostNumbers(dry(3), { steps: [st('Whisk the dry ingredients.'), st(cans), st('Pour into the dish; bake 30 minutes.')] }), ['1'],
+    'the check is by value: the 2 of "2 x 400 g" stands in for "2 cups"');
+  assert.deepEqual(lostNumbers(dry(3), { steps: [st('Whisk 2 cups flour and 1 tsp salt.'), st(cans), st('Pour into the dish; bake 30 minutes.')] }), []);
+  assert.deepEqual(lostNumbers(dry(3), { steps: [st('Whisk 2 cups flour and 1 tsp salt.'), st('Add the tomatoes.'), st('Pour into the dish; bake 30 minutes.')] }), ['400']);
+  assert.deepEqual(lostNumbers(dry(3), { steps: [st('Whisk the flour and salt.'), st('Add the tomatoes.'), st('Pour into the dish; bake 30 minutes.')] }), ['2', '1', '400']);
+
+  const left = (t) => numbersIn([withoutDishSizes(t)]).map((n) => n.value);
+  for (const t of ['a large 9x13 baking dish', 'a 9 x 13-inch pan', 'a 9 by 13 inch baking dish', 'a 9-inch pie dish',
+    'a 10 inch cast iron skillet', 'a 2-quart casserole', 'an 8×8 cm tin', 'a 9" springform pan']) {
+    assert.deepEqual(left(t), [], t);
+  }
+  assert.deepEqual(left('Add 2 x 400 g cans of tomatoes'), ['2', '400']);
+  assert.deepEqual(left('Add 2 x 400 g tin tomatoes'), ['2', '400']);
+  assert.deepEqual(left('Cut into 1-inch pieces and put in the dish'), ['1']);
+  assert.deepEqual(left('Pour 1 quart milk into pan'), ['1']);
+  assert.deepEqual(left('Add 1 inch ginger into pan'), ['1']);
+  assert.deepEqual(left('Put 2 in the pan and 4 in a bowl'), ['2', '4']);
+  assert.deepEqual(left('Roll 1/4 inch thick and place in pan'), ['0.25']);
 });
 // Todd 2026-12-01 (item 4): one house style for every recipe, without changing any number.
 test('simplify prompt: one house style for temperatures, times, amounts and units', () => {

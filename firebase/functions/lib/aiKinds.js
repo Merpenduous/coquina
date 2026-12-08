@@ -66,14 +66,16 @@ const KINDS = Object.freeze({
       + 'truly cannot get simpler, return them unchanged. '
       // Todd's change (1.0.29): the ruthless strength assumes basic cooking knowledge.
       + '"pass": 3 is RUTHLESS SIMPLIFY, for a cook who knows the basics: everything Aggressive does, and cut every explanation of a basic '
-      + 'technique (how to chop, dice, preheat, grease a pan, whisk, boil or drain), every size word for a bowl, pan '
-      + 'or dish ("put in the dish", not "put in a large baking dish"), every "until" description a cook would '
+      + 'technique (how to chop, dice, preheat, grease a pan, whisk, boil or drain), the size of every bowl, pan or '
+      + 'dish ("put in the dish", not "put in a large 9x13 baking dish"), every "until" description a cook would '
       + 'know, and every tip, reason or reassurance; leave only the actions, in as few short steps as possible. '
       // Todd 2026-12-07: "Ruthless simplify should keep quantities and amounts". It used to name ingredients by group
-      // and drop their amounts (and pan sizes); now every number in the steps survives, as at the other strengths.
+      // and drop their amounts; now every amount in the steps survives, as at the other strengths. Only the size of a
+      // bowl, pan or dish may still go (model.js withoutDishSizes), and a number in a cut tip stays, in a few words.
       + 'Even then keep every quantity and amount the steps give, each with its ingredient ("add 2 cups flour and '
-      + '1 tsp salt", never "add the dry ingredients"), and every size given as a number (a 9x13-inch pan); name '
-      + 'ingredients by group ("whisk the dry ingredients") only where the original step gave no amounts for them. '
+      + '1 tsp salt", never "add the dry ingredients"); name ingredients by group ("whisk the dry ingredients") only '
+      + 'where the original step gave no amounts for them. When a tip, note or serving line you cut holds a number, '
+      + 'keep that number in the shortest form ("Keeps 3 days."). '
       + 'Keep every temperature, time and food-safety instruction (for example cooking meat through), and leave no '
       + 'ingredient out of the method. '
       // Todd 2026-12-01 (item 2): a recipe with parts ("For the sauce", "For the crust") lost them, so the parts
