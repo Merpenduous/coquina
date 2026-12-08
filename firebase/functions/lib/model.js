@@ -309,21 +309,40 @@ function numbersIn(texts) {
   return out;
 }
 
+// Todd 2026-12-07: the size of a pan or dish, which Ruthless may drop: "9x13 baking dish", "9 by 13 inch pan",
+// "9-inch pie dish", "2-quart casserole". Only a size written right before the vessel on the same line, with nothing
+// between them but up to 3 words from a fixed list of vessel descriptors (DESCRIPTORS), so "1 cm slabs for pan
+// searing", "2 cm ginger over bowl" and "2 x 400 g cans" stay amounts. A bare "sheet" (of dough, of nori) and "pan
+// fry" / "pan searing" / "pot roast" are not vessels, and a tin or pot needs a length unit ("2 x 400 tin tomatoes" is
+// an amount). When in doubt it is NOT a dish size, so the number stays required.
+const DESCRIPTORS = 'large|small|medium|deep|shallow|heavy|round|square|rectangular|oval|glass|ceramic|metal|nonstick|'
+  + 'non-stick|ovenproof|oven-safe|cast|iron|baking|roasting|pie|cake|loaf|tart|muffin|bundt|springform|casserole|'
+  + 'gratin|mixing|greased|lined|buttered';
+const vesselAfter = (nouns) => String.raw`[ \t]+(?:(?:${DESCRIPTORS})[ \t-]+){0,3}(?:${nouns})\b(?![ \t-]*(?:fry|fried|roast|sear))`;
+const VESSELS = 'pan|saucepan|bowl|dish|skillet|casserole|baking sheet|cookie sheet|sheet pan|sheet tray';
+const LENGTH = String.raw`(?:inch(?:es)?|in\.|"|cm)`;
+const DISH_SIZES = [
+  new RegExp(String.raw`(?<![\d./])\d+(?:\.\d+)?[ \t]*(?:x|×|by)[ \t]*\d+(?:\.\d+)?(?:[ \t-]*${LENGTH}${vesselAfter(`${VESSELS}|tin|pot`)}|${vesselAfter(VESSELS)})`, 'gi'),
+  new RegExp(String.raw`(?<![\d./])\d+(?:\.\d+)?(?:[ \t-]*(?:inch(?:es)?|"|cm)|-(?:quart|qt|lit(?:re|er)))${vesselAfter(`${VESSELS}|tin|pot`)}`, 'gi'),
+];
+const withoutDishSizes = (text) => DISH_SIZES.reduce((t, rx) => t.replace(rx, ' '), String(text || ''));
+
 /**
- * The numbers in the payload's steps that a Simplify answer lost. Every temperature and time must survive at every
- * strength. Amounts and other numbers must survive too, except at Ruthless ("pass": 3), whose prompt drops pan sizes
- * and lets "whisk the dry ingredients" stand for amounts the ingredient list already gives.
+ * The numbers in the payload's steps that a Simplify answer lost. Every temperature, time, amount and other number
+ * must survive at every strength.
+ * Todd 2026-12-07 ("Ruthless simplify should keep quantities and amounts"): Ruthless ("pass": 3) used to be let off
+ * every number that is not a temperature or a time, so "add the dry ingredients" could stand for "2 cups flour and
+ * 1 tsp salt". Now it is let off only the size of a pan or dish (withoutDishSizes), which its prompt still drops;
+ * keeping one is never an error.
  */
 function lostNumbers(payload, parsed) {
   let p;
   try { p = JSON.parse(payload); } catch (e) { return []; }
   if (!p || !Array.isArray(p.steps) || !Array.isArray(parsed.steps)) return [];
-  const ruthless = p.pass === 3;
   const answer = new Set(numbersIn(parsed.steps.flatMap((st) => (st && typeof st === 'object' ? [st.text, st.detail] : [st])))
     .map((n) => n.value));
   const lost = [];
-  for (const n of numbersIn(p.steps)) {
-    if (ruthless && n.type === 'other') continue;
+  for (const n of numbersIn(p.pass === 3 ? p.steps.map(withoutDishSizes) : p.steps)) {
     if (!answer.has(n.value) && !lost.includes(n.text)) lost.push(n.text);
   }
   return lost;
@@ -551,7 +570,7 @@ function callModel(kind, payload, onUsage, callOpts) {
 }
 
 module.exports = {
-  modelFor, numbersIn, lostNumbers,
+  modelFor, numbersIn, lostNumbers, withoutDishSizes,
   callModel, createModel, buildRequest, makeIdentityTokenProvider, realModelAllowed, matchesSchema,
   ModelAnswerError, CANNED, METADATA_IDENTITY_URL, withTimeout, errorInfo, defaultClientFactory, userContent, scanPayloadProblem,
   unchangedFurtherPass, stepRange, sectionNames, keepSections, checkAnswer, recheckCached, retryNoteFor, stubAnswer,
