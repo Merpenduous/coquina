@@ -310,20 +310,21 @@ function numbersIn(texts) {
 }
 
 /**
- * The numbers in the payload's steps that a Simplify answer lost. Every temperature and time must survive at every
- * strength. Amounts and other numbers must survive too, except at Ruthless ("pass": 3), whose prompt drops pan sizes
- * and lets "whisk the dry ingredients" stand for amounts the ingredient list already gives.
+ * The numbers in the payload's steps that a Simplify answer lost. Every temperature, time, amount and other number
+ * must survive at every strength.
+ * Todd 2026-12-07 ("Ruthless simplify should keep quantities and amounts"): Ruthless ("pass": 3) used to be let off
+ * every number that is not a temperature or a time, so "add the dry ingredients" could stand for "2 cups flour and
+ * 1 tsp salt". numbersIn cannot tell a pan size ("9x13") from an amount ("2 x 400 g cans", "1-inch pieces"), so
+ * numeric pan sizes are kept at Ruthless too, rather than guessing.
  */
 function lostNumbers(payload, parsed) {
   let p;
   try { p = JSON.parse(payload); } catch (e) { return []; }
   if (!p || !Array.isArray(p.steps) || !Array.isArray(parsed.steps)) return [];
-  const ruthless = p.pass === 3;
   const answer = new Set(numbersIn(parsed.steps.flatMap((st) => (st && typeof st === 'object' ? [st.text, st.detail] : [st])))
     .map((n) => n.value));
   const lost = [];
   for (const n of numbersIn(p.steps)) {
-    if (ruthless && n.type === 'other') continue;
     if (!answer.has(n.value) && !lost.includes(n.text)) lost.push(n.text);
   }
   return lost;

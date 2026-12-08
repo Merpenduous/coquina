@@ -926,9 +926,13 @@ test('simplify prompt: bolder, standardizes, keeps every number; explains Go fur
 test('simplify prompt (1.0.29): the final Go further pass is ruthless, assumes the basics, keeps every number', () => {
   const { KINDS: K } = require('../lib/aiKinds');
   assert.match(K.simplify.prompt, /"pass": 3 is RUTHLESS SIMPLIFY, for a cook who knows the basics/);
-  assert.match(K.simplify.prompt, /the size of every bowl, pan or\s+dish/);
-  assert.match(K.simplify.prompt, /whisk the dry\s+ingredients/);
-  assert.match(K.simplify.prompt, /keep every temperature, time and food-safety instruction/);
+  assert.match(K.simplify.prompt, /every size word for a bowl, pan\s+or dish/);
+  // Todd 2026-12-07: Ruthless keeps quantities and amounts; a group name only where the step gave no amounts.
+  assert.match(K.simplify.prompt, /keep every quantity and amount the steps give, each with its ingredient/);
+  assert.match(K.simplify.prompt, /never "add the dry ingredients"/);
+  assert.match(K.simplify.prompt, /only where the original step gave no amounts for them/);
+  assert.doesNotMatch(K.simplify.prompt, /any amount that is split between steps/);
+  assert.match(K.simplify.prompt, /Keep every temperature, time and food-safety instruction/);
   assert.match(K.simplify.prompt, /leave no ingredient out of the method/);
 });
 
@@ -996,7 +1000,7 @@ test('simplify number check: values match across forms; temperatures and times a
   assert.deepEqual(v('Cook 2,000 grams for 45 sec'), ['2000:other', '45:time']);
 });
 
-test('simplify number check: a lost number is asked once more by name, then refused; Ruthless may drop pan sizes', async () => {
+test('simplify number check: a lost number is asked once more by name, then refused; Ruthless keeps amounts too', async () => {
   const payload = (pass) => JSON.stringify({ title: 'Cake', ingredients: ['2 cups flour'],
     steps: ['Heat the oven to 350°F.', 'Grease a 9x13 pan.', 'Stir in 1 1/2 cups of the milk.', 'Add the rest of the milk.', 'Bake 30 minutes.'],
     ...(pass ? { pass } : {}) });
@@ -1015,12 +1019,19 @@ test('simplify number check: a lost number is asked once more by name, then refu
   const again = createModel({ clientFactory: () => fakeClient(() => okResponse(lost)), forceReal: true });
   await assert.rejects(again.callModel('simplify', payload(2)), /lost an amount, temperature or time/);
 
-  // Ruthless may drop the pan size, never the temperature or a time.
-  const noPan = { steps: [st('Heat the oven to 350°F; grease the pan.'), st('Stir in some of the milk, then the rest.'), st('Bake 30 minutes.')] };
-  const r = createModel({ clientFactory: () => fakeClient(() => okResponse(noPan)), forceReal: true });
+  // Todd 2026-12-07 ("Ruthless simplify should keep quantities and amounts"): Ruthless loses no number either.
+  const { lostNumbers } = require('../lib/model');
+  const noAmounts = { steps: [st('Heat the oven to 350°F; grease the pan.'), st('Stir in some of the milk, then the rest.'), st('Bake 30 minutes.')] };
+  assert.deepEqual(lostNumbers(payload(3), noAmounts), ['9', '13', '1 1/2']);
+  assert.deepEqual(lostNumbers(payload(3), kept), []);
+  const r = createModel({ clientFactory: () => fakeClient(() => okResponse(kept)), forceReal: true });
   assert.equal(JSON.parse(await r.callModel('simplify', payload(3))).steps.length, 3);
-  const r2 = createModel({ clientFactory: () => fakeClient(() => okResponse(lost)), forceReal: true });
+  const r2 = createModel({ clientFactory: () => fakeClient(() => okResponse(noAmounts)), forceReal: true });
   await assert.rejects(r2.callModel('simplify', payload(3)), /lost an amount, temperature or time/);
+  const dry = JSON.stringify({ title: 'Cake', ingredients: ['2 cups flour', '1 tsp salt'],
+    steps: ['In a large bowl, add 2 cups flour and 1 tsp salt and whisk well.', 'Bake 30 minutes.'], pass: 3 });
+  assert.deepEqual(lostNumbers(dry, { steps: [st('Whisk the dry ingredients.'), st('Bake 30 minutes.')] }), ['2', '1']);
+  assert.deepEqual(lostNumbers(dry, { steps: [st('Whisk 2 cups flour and 1 tsp salt.'), st('Bake 30 minutes.')] }), []);
 });
 // Todd 2026-12-01 (item 4): one house style for every recipe, without changing any number.
 test('simplify prompt: one house style for temperatures, times, amounts and units', () => {
