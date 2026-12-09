@@ -18,5 +18,8 @@
   },
   "devDependencies": {
     "esbuild": "^0.25.0"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "~1.13.6"
   }
 }
