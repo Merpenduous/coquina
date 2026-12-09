@@ -814,6 +814,16 @@ export function familyBoxTitles() {
   return familyBoxItems(watching.parts, cur.doc).map((x) => ({ id: x.key, title: x.entry?.t || '' }));
 }
 
+/** The current family's box as finder recipes (tileRecipe, your own marks laid over), for the meal plan's Recipes list
+ *  (Todd, 2026-12-08: "meal plan search didn't know I was in family recipes"); [] until it has loaded. */
+export function familyBoxTiles() {
+  useBox(null);
+  watch(cur.fid);
+  if (!cur.fid || watching.fid !== cur.fid) return [];
+  const marks = sharedMarksNow();
+  return familyBoxItems(watching.parts, cur.doc).map((x) => tileRecipe(x, marks.get(familyMarkKey(cur.fid, x.key))));
+}
+
 /** Whether recipe [id] is in the current family's box (the plan opens it there). */
 export function inFamilyBox(id) {
   return familyBoxTitles().some((x) => x.id === id);

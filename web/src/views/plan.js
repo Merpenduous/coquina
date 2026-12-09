@@ -10,7 +10,8 @@ import {
 } from '../model.js';
 import { addPlanToGrocery } from './grocery.js';
 import { placePills, placeNote } from './box_pills.js';
-import { familyBoxTitles, familyBoxRecipe, inFamilyBox } from './family_box.js';
+import { familyBoxTitles, familyBoxTiles, familyBoxRecipe, inFamilyBox } from './family_box.js';
+import { planSideRecipes, isBoxTile, quickAddPool } from '../plan_recipes.js';
 import { copiedFields } from '../family_box.js';
 import { recipeBody, metaLine } from './recipe.js';
 import { QUICK_ADD_SLOTS, quickAddRows, quickAddSlot, quickAddLabel, nameEntryBase } from '../quick_add.js';
@@ -154,8 +155,25 @@ export function planOnHold(el, load, { touchOnly = false } = {}) {
   }, { touchOnly });
 }
 
-/** "Add to meal plan" from a recipe page. */
-export async function planRecipeDialog(r) {
+/**
+ * A family-box recipe onto the family's plan, by its box id: its snapshot goes up too (planFields), so every member and
+ * older apps can open it; if it can't be read now, the entry names it by its box id (the plan opens it in the family box).
+ */
+async function planBoxRecipe(id, title, day, slot) {
+  const whole = await familyBoxRecipe(id).catch(() => null);
+  if (whole) return planRecipe(whole, day, slot);
+  return createDoc(space(), 'plan', newPlanFields({ epochDay: day, kind: 'RECIPE', title, recipeId: id, course: slot }))
+    .then(() => toast(`${title} planned for ${dayLabel(day)}`))
+    .catch(() => toast("Couldn't add it. Check your connection."));
+}
+
+/** Plans recipe [r] from the plan's Recipes list: one of My box, or (on the family's plan) a family box tile. */
+function planListed(r, day, slot) {
+  return isBoxTile(r) ? planBoxRecipe(r.id, r.title, day, slot) : planRecipe(r, day, slot);
+}
+
+/** "Add to meal plan" from a recipe page (and the + beside a recipe in the plan's Recipes list: [plan] plans it). */
+export async function planRecipeDialog(r, plan = planRecipe) {
   const res = await dialog(`Plan ${r.title}`, (close) => {
     const date = h('input', { type: 'date', value: isoOfEpochDay(todayEpochDay()), required: true });
     const slot = slotSelect(defaultSlot(r));
@@ -164,7 +182,7 @@ export async function planRecipeDialog(r) {
     }, h('label', 'Day', date), h('label', 'Meal', slot),
     h('div.row.end', h('button.btn', { type: 'submit' }, 'Add')));
   });
-  if (res && res.day != null) planRecipe(r, res.day, res.slot);
+  if (res && res.day != null) plan(r, res.day, res.slot);
 }
 
 /**
@@ -175,10 +193,8 @@ export async function planRecipeDialog(r) {
  */
 async function quickAdd(day, clicked = null) {
   const familyPlan = inFamilySpace();
-  const recipes = [
-    ...recipeList().map((r) => ({ id: r.id, title: r.title || '', from: 'mine' })),
-    ...(familyPlan ? familyBoxTitles().map((x) => ({ ...x, from: 'family' })) : []),
-  ];
+  // Asked for on every keystroke, so family box titles that arrive after the dialog opened are found (plan_recipes.js).
+  const recipes = () => quickAddPool(recipeList(), familyPlan ? familyBoxTitles() : [], familyPlan);
   const dayName = dayLabel(day, true).split(',')[0];
   const res = await dialog(`Add to ${dayLabel(day, true)}`, (close) => {
     let slot = quickAddSlot(clicked);
@@ -190,7 +206,7 @@ async function quickAdd(day, clicked = null) {
     const q = h('input.search', { type: 'search', placeholder: 'Search recipes, or type a meal', 'aria-label': 'Search recipes, or type a meal', autofocus: true });
     const list = h('div.pick-list.quick-list', { role: 'listbox', 'aria-label': 'Add to the day' });
     const draw = () => {
-      const rows = quickAddRows(q.value, recipes);
+      const rows = quickAddRows(q.value, recipes());
       list.replaceChildren(...rows.map((row) => (row.kind === 'name'
         ? h('button.pick.quick-name', { type: 'button', onclick: () => close({ kind: 'NOTE', title: row.title, slot }) }, quickAddLabel(row.title, dayName))
         : h('button.pick', { type: 'button', onclick: () => close({ kind: 'RECIPE', recipe: row.recipe, slot }) },
@@ -214,13 +230,7 @@ async function quickAdd(day, clicked = null) {
       const r = state.recipes.get(res.recipe.id);
       if (r) return planRecipe(r, day, res.slot);
     }
-    // A family-box recipe on the family's plan: its snapshot goes up too (planFields), so every member and older apps
-    // can open it; if it can't be read now, the entry names it by its box id (the plan opens it in the family box).
-    const whole = await familyBoxRecipe(res.recipe.id).catch(() => null);
-    if (whole) return planRecipe(whole, day, res.slot);
-    return createDoc(space(), 'plan', newPlanFields({ epochDay: day, kind: 'RECIPE', title: res.recipe.title, recipeId: res.recipe.id, course: res.slot }))
-      .then(() => toast(`${res.recipe.title} planned for ${dayLabel(day)}`))
-      .catch(() => toast("Couldn't add it. Check your connection."));
+    return planBoxRecipe(res.recipe.id, res.recipe.title, day, res.slot);
   }
   const base = res.kind === 'NOTE' ? nameEntryBase(day, res.title, res.slot) : { epochDay: day, kind: res.kind, title: res.title, course: res.slot };
   createDoc(space(), 'plan', await planFields(base, null))
@@ -657,8 +667,9 @@ function dropTarget(cell, day) {
       if (e && (ev.ctrlKey || ev.altKey || ev.metaKey)) copyEntry(e, day);
       else if (e) moveEntry(e, day, null);
     } else if (rid) {
-      const r = state.recipes.get(rid);
-      if (r) planRecipe(r, day, defaultSlot(r));
+      // My box's recipe, else (on the family's plan) a family box tile from the Recipes list.
+      const r = state.recipes.get(rid) || (inFamilySpace() ? familyBoxTiles().find((x) => x.id === rid) : null);
+      if (r) planListed(r, day, defaultSlot(r));
     }
   });
 }
@@ -810,15 +821,24 @@ export function renderPlan(main) {
 
   const side = h('aside.side');
   const list = h('div.side-list');
-  const all = recipeList();
+  // The family's plan lists the family box's recipes too (Todd, 2026-12-08: "meal plan search didn't know I was in family
+  // recipes"); they come with the box's titles, and the page redraws when those arrive.
+  const familyPlan = inFamilySpace();
+  const all = planSideRecipes(recipeList(), familyPlan ? familyBoxTiles() : [], familyPlan);
   const drawSide = () => {
     const rs = finderResults(finder, all);
-    list.replaceChildren(...rs.map((r) => withRecipeMenu(h('div.side-item', {
-      draggable: 'true', title: 'Drag onto a day',
-      ondragstart: (ev) => { ev.dataTransfer.setData('application/x-coquina-recipe', r.id); ev.dataTransfer.effectAllowed = 'copy'; },
-    }, h('span.grip', '⋮⋮'), h('span', r.title), h('span.side-btns', h('button.icon.small', {
-      'aria-label': `Plan ${r.title}`, onclick: () => planRecipeDialog(r),
-    }, '+'), recipeMoreButton(r))), r)));
+    list.replaceChildren(...rs.map((r) => {
+      const tile = isBoxTile(r);
+      const item = h('div.side-item', {
+        draggable: 'true', title: 'Drag onto a day',
+        ondragstart: (ev) => { ev.dataTransfer.setData('application/x-coquina-recipe', r.id); ev.dataTransfer.effectAllowed = 'copy'; },
+      }, h('span.grip', '⋮⋮'), h('span', r.title, tile ? h('span.muted.small.quick-from', ' Family') : null),
+      h('span.side-btns', h('button.icon.small', {
+        'aria-label': `Plan ${r.title}`, onclick: () => planRecipeDialog(r, planListed),
+      }, '+'), tile ? null : recipeMoreButton(r)));
+      // The recipe menu (edit, delete, copy) is My box's; a family box recipe has its own page in the family box.
+      return tile ? item : withRecipeMenu(item, r);
+    }));
     if (!rs.length) list.append(h('p.muted', all.length ? 'No recipes match. Try another word or filter.' : 'No recipes yet.'));
   };
   const controls = finderControls(finder, all, drawSide);
