@@ -4,7 +4,7 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth, connectAuthEmulator, onAuthStateChanged, GoogleAuthProvider, OAuthProvider, signInWithPopup,
-  signInWithRedirect, signOut, browserLocalPersistence, setPersistence,
+  signOut, browserLocalPersistence, setPersistence,
 } from 'firebase/auth';
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
@@ -129,31 +129,31 @@ export function watchUser(cb) {
   return onAuthStateChanged(auth, cb);
 }
 
-const small = () => matchMedia('(max-width: 700px)').matches;
-
-async function signInWith(provider) {
-  try {
-    return await signInWithPopup(auth, provider);
-  } catch (e) {
-    // A blocked popup (some phones and in-app browsers): go round by redirect instead.
-    if (e?.code === 'auth/popup-blocked' || e?.code === 'auth/operation-not-supported-in-this-environment') {
-      return signInWithRedirect(auth, provider);
-    }
-    throw e;
-  }
+/**
+ * Sign-in always opens the provider in its own window (a new tab on a phone) and comes back to this page signed in.
+ *
+ * Never signInWithRedirect here (2026-12-12): phones used to go that way, and it sent people straight back to the
+ * sign-in page. The redirect comes back through recipe-14bb2.firebaseapp.com (the authDomain), which hands the result
+ * to this page from storage that Safari, Chrome and Firefox now keep apart for a different site, so the page never saw
+ * it. The window flow does not use that storage. Redirect is only safe once authDomain is this site's own address
+ * (README, "Live setup" step 5), which needs https://coquina.cooking/__/auth/handler added to the Google web client.
+ * A blocked window is reported as auth/popup-blocked; app.js says what to do.
+ */
+function signInWith(provider) {
+  return signInWithPopup(auth, provider);
 }
 
 export function signInGoogle() {
   const p = new GoogleAuthProvider();
   p.setCustomParameters({ prompt: 'select_account' });
-  return small() && !isEmulator ? signInWithRedirect(auth, p) : signInWith(p);
+  return signInWith(p);
 }
 
 export function signInApple() {
   const p = new OAuthProvider('apple.com');
   p.addScope('email');
   p.addScope('name');
-  return small() && !isEmulator ? signInWithRedirect(auth, p) : signInWith(p);
+  return signInWith(p);
 }
 
 export async function signOutNow() {

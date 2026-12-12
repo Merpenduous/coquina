@@ -171,9 +171,12 @@ wrangler deploy                            # OAuth login todd@bluegrass.digital,
    `LEGACY_SERVE_HOME = "1"` in `legacy/wrangler.toml` serves the old home page with a 200 instead).
 4. Apple on the web: a Services ID with return URL `https://recipe-14bb2.firebaseapp.com/__/auth/handler` at
    developer.apple.com, filled into Firebase Auth > Apple; then `"appleEnabled": true` in the config file.
-5. Optional, for Safari / blocked third-party storage: set `authDomain` to `coquina.cooking` (the Worker
-   proxies `/__/auth/*`) and add `https://coquina.cooking/__/auth/handler` to the Google OAuth web client's
-   redirect URIs (and the Apple Services ID's return URLs).
+5. Sign-in opens the provider in its own window on every screen size (`src/firebase.js`), never by redirect: with
+   `authDomain` on recipe-14bb2.firebaseapp.com a redirect comes back to the sign-in page in Safari, Chrome and Firefox
+   (2026-12-12, a person on an iPhone could not get in; `test/signin_flow.test.js` guards it). Redirect is only safe
+   after `authDomain` is set to `coquina.cooking` (the Worker proxies `/__/auth/*`), which first needs
+   `https://coquina.cooking/__/auth/handler` in the Google OAuth web client's redirect URIs (checked 2026-12-12: Google
+   refuses it today with redirect_uri_mismatch; Apple already accepts it).
 6. Web account deletion needs `deleteAccount` deployed without App Check enforcement (owned by the app thread).
 
 ## Added 2026-12-02: the public website

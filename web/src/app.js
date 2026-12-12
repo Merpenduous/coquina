@@ -85,6 +85,8 @@ function signInScreen() {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
       err.textContent = code === 'auth/unauthorized-domain'
         ? 'Sign-in is not switched on for this web address yet.'
+        : code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment' || code === 'auth/web-storage-unsupported'
+          ? "Your browser stopped the sign-in window from opening. Open coquina.cooking in Safari or Chrome itself (not inside another app), allow pop-ups if it asks, and tap sign in again."
         : code === 'auth/account-exists-with-different-credential'
           ? 'That email already has a Coquina account with the other sign-in. Use the button you use in the app.'
           : "Couldn't sign you in. Please try again.";
