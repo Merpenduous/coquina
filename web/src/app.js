@@ -28,6 +28,7 @@ import { renderMockups } from './views/mockups.js';
 import { boxHome } from './views/box_pills.js';
 import { openFeedback } from './views/feedback.js';
 import { shareHref } from './share_in.js';
+import { signInProblem, wrongPlace, WRONG_PLACE_HINT } from './signin_words.js';
 import { startMealtime } from './mealtime_live.js';
 import { startShoppingLive } from './shopping_live.js';
 
@@ -76,20 +77,14 @@ function route() {
 
 function signInScreen() {
   const err = h('p.error', { role: 'alert' });
+  // Inside another app's browser, or opened from the iPhone Home Screen, the sign-in window does not come back.
+  const wrong = wrongPlace({ userAgent: navigator.userAgent, standalone: navigator.standalone === true });
   const go = (fn) => async () => {
     err.textContent = '';
     try {
       await fn();
     } catch (e) {
-      const code = e?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
-      err.textContent = code === 'auth/unauthorized-domain'
-        ? 'Sign-in is not switched on for this web address yet.'
-        : code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment' || code === 'auth/web-storage-unsupported'
-          ? "Your browser stopped the sign-in window from opening. Open coquina.cooking in Safari or Chrome itself (not inside another app), allow pop-ups if it asks, and tap sign in again."
-        : code === 'auth/account-exists-with-different-credential'
-          ? 'That email already has a Coquina account with the other sign-in. Use the button you use in the app.'
-          : "Couldn't sign you in. Please try again.";
+      err.textContent = signInProblem(e?.code, { wrongPlace: wrong }) ?? '';
     }
   };
   return h('main.signin',
@@ -100,6 +95,7 @@ function signInScreen() {
       h('div.stack',
         h('button.btn.provider.google', { onclick: go(signInGoogle) }, h('span.g', 'G'), 'Sign in with Google'),
         appleEnabled ? h('button.btn.provider.apple', { onclick: go(signInApple) }, h('span.a', ''), 'Sign in with Apple') : null),
+      wrong ? h('p.muted.small', WRONG_PLACE_HINT) : null,
       err,
       isEmulator ? h('p.muted.small', 'Local test mode: signing in uses the Firebase emulator, not real accounts.') : null,
       h('p.small.links',
