@@ -4,6 +4,7 @@
 // (families/{fid}.entitled), the plan, grocery list and meal wishes are the family's (families/{fid}/...); otherwise
 // the personal users/{uid}/plan|grocery. The recipe box is always personal.
 import { Experience } from '@coquina/core-src/settings/experience';
+import { runUserResets } from './user_resets.js';
 import {
   watchCollection, watchDoc, familyEnabled, call, watchGroups, onSyncRefused, watchEntitlement, setLocalMode, onLocalMode,
   probeCloudSync, moveLocalToCloud, localModeUid, watchAdvanced, watchStores, watchInvites,
@@ -207,6 +208,7 @@ export function switchFamily(familyId) {
 }
 
 export function setUser(user) {
+  runUserResets(); // pages forget what they held for the person before (user_resets.js)
   for (const u of unsubs) u();
   unsubs = [];
   familyDocUnsub?.();
