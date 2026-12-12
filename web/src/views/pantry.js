@@ -11,6 +11,7 @@ import { state, changed, uid, space, hiddenFeatures, pantrySide, pantryOwner, pa
 import { placePills, placeNote } from './box_pills.js';
 import { pushFields, createDoc, deleteDoc } from '../firebase.js';
 import { newId } from '../model.js';
+import { loadOnce } from '../load_once.js';
 import { addItems, itemFields, itemFromPantry, pantryItemsToList } from '../grocery_core.js';
 import { makeSelection, selectable, dropTarget, moveMenu, moveItems, selectionHint } from '../multiselect.js';
 import { chip, controlRow, countLine, filterPanel, filterSection, filtersButton, sortSelect } from './list_controls.js';
@@ -26,14 +27,12 @@ const ui = { q: '', starterOpen: false, more: false, sel: new Set(), side: null,
 // Ctrl/Shift-click to pick several items, then move them to another category (Todd, 2026-12-01; multiselect.js).
 const sel = makeSelection('pantry', ui.sel, () => rerender());
 
-let coreLoading = null;
+// One try: a load that failed is not started again by the redraw it causes (load_once.js). The Pantry page has its
+// own load, and says so when that fails.
+const coreOnce = loadOnce(() => import('../pantry_core.js').then((m) => { core = m; return m; }), () => changed());
 /** pantry_core.js for another page (Tidy up): null until it is loaded; loading it redraws the page. */
 export function pantryCore() {
-  if (core || coreLoading) return core;
-  coreLoading = import('../pantry_core.js').then((m) => { core = m; })
-    .catch(() => { /* the Pantry page says so when it opens */ })
-    .finally(() => { coreLoading = null; changed(); });
-  return null;
+  return core || coreOnce.get();
 }
 
 /** The pantry this page shows (yours, or the family's with Me | Family) as the app's PantryItems; null until

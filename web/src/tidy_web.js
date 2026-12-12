@@ -2,31 +2,23 @@
 // page's state when Tidy up is opened and kept while a run is going or waiting in its review (as the app keeps its
 // tidyRuns and openBoxTidy). The logic is the app's core (tidy_core.js, loaded only on the Tidy page).
 import { state, changed, uid, space } from './store.js';
+import { loadOnce } from './load_once.js';
 import { call, callWithin, pushFields, watchFamilyBoxIndex, watchGroupRecipes } from './firebase.js';
 import { webAi, webAiEverything, advancedNow } from './views/recipe_ai.js';
 
 let core = null;
-let coreFailed = false;
-let coreLoading = null;
+// One try: a load that failed is not started again by the redraw it causes (load_once.js). The page says to reload.
+const coreOnce = loadOnce(async () => {
+  const m = await import('./tidy_core.js');
+  const SQL = await m.loadSql();
+  core = { ...m, SQL };
+  return core;
+}, () => changed());
 /** tidy_core.js and sql.js, once. Null until loaded. */
 export function tidyCore() {
-  if (core || coreLoading) return core;
-  coreLoading = import('./tidy_core.js')
-    .then(async (m) => {
-      const SQL = await m.loadSql();
-      core = { ...m, SQL };
-    })
-    .catch((e) => {
-      console.error(e);
-      coreFailed = true;
-    })
-    .finally(() => {
-      coreLoading = null;
-      changed();
-    });
-  return null;
+  return core || coreOnce.get();
 }
-export const tidyCoreFailed = () => coreFailed;
+export const tidyCoreFailed = () => coreOnce.failed();
 
 // ------------------------------------------------------------------------------------------------ the AI door
 
