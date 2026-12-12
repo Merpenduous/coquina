@@ -66,11 +66,15 @@ test('the home page is also the app shell: the app loads from a template only bo
   assert.match(home, /html\.app-mode #site\{display:none!important\}/);
   // Readable without JavaScript: the home page's words are in the HTML itself.
   assert.match(home, /What’s for dinner this week\?/);
-  assert.match(home, /Coming soon to iPhone and Android\./);
+  // Android is live on Google Play, so the home page links to its listing; iPhone is still in Apple's review.
+  assert.match(home, /<a href="https:\/\/play\.google\.com\/store\/apps\/details\?id=digital\.bluegrass\.coquina">Get Coquina for Android on Google Play<\/a>\. Coming soon to iPhone\./);
   assert.match(home, /href="\/#\/">Open Coquina on the web</);
-  // No store badges while the apps are only in testing.
-  assert.equal(SITE.appsListed, false);
-  assert.doesNotMatch(home, /play\.google\.com|apps\.apple\.com/);
+  assert.equal(SITE.playHref, 'https://play.google.com/store/apps/details?id=digital.bluegrass.coquina');
+  // No App Store link until the iPhone app is listed, and no page still says Android is to come.
+  assert.doesNotMatch(home, /apps\.apple\.com/);
+  for (const f of ['features.html', 'about.html']) {
+    assert.match(read(f), /The Android app is on <a href="https:\/\/play\.google\.com\/store\/apps\/details\?id=digital\.bluegrass\.coquina">Google Play<\/a>, and the iPhone app is coming soon to the App Store\./, f);
+  }
   // Every app asset in public/index.html is carried over, so a later addition there is not lost.
   const appIndex = readFileSync(join(web, 'public', 'index.html'), 'utf8');
   for (const m of appIndex.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>|<script\b[^>]*src="[^"]+"[^>]*><\/script>/g)) assert.ok(home.includes(m[0]), m[0]);

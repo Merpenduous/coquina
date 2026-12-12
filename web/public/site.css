@@ -102,6 +102,7 @@ main:focus { outline: none; }
 .hero .lede { font-size: clamp(19px, 2vw, 22px); font-weight: 700; line-height: 1.45; max-width: 36ch; margin: 0 0 28px; }
 .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; }
 .soon { margin: 18px 0 0; font-weight: 700; font-size: 17px; }
+.soon a { color: inherit; }
 .phone { margin: 0; justify-self: end; width: 100%; max-width: 300px; border: 10px solid #1E1E1E; border-radius: 38px; overflow: hidden; background: #1E1E1E; box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .55); }
 .phone img { display: block; width: 100%; border-radius: 28px; }
 .hero-phone { border-bottom: 0; border-radius: 38px 38px 0 0; max-width: 340px; max-height: 560px; box-shadow: none; justify-self: center; }

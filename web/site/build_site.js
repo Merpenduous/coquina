@@ -207,7 +207,7 @@ export function buildSite({ out, hostingPublic, appIndex, indexable = true }) {
     extraHead: '<style>html.app-mode #site{display:none!important}html:not(.app-mode) #app,html:not(.app-mode) #toasts{display:none}</style>\n' + shell.head,
     tail: shell.body,
     ld: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'Coquina', url: abs('/') },
-      { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Coquina', applicationCategory: 'LifestyleApplication', operatingSystem: 'Web', url: abs('/'), publisher: ORG }],
+      { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Coquina', applicationCategory: 'LifestyleApplication', operatingSystem: 'Web, Android', installUrl: SITE.playHref, url: abs('/'), publisher: ORG }],
   });
 
   emit('features.html', '/features', { title: 'Features', description: 'Recipe box, meal planner, pantry, grocery lists for every store, family sharing, step-by-step cook mode and optional AI tidy-up tools.', body: featuresBody() });
