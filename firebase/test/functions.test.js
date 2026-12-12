@@ -407,15 +407,24 @@ describe('callables aiRequest / getQuota', { skip }, () => {
     const buyer = newUser();
     await giveActions(buyer, 2);
     await seed((f) => setDoc(doc(f, 'config/ai'), { off: true }));
+    let paused = false;
     try {
       // the server caches config/ai for a minute per instance: a fresh emulator instance may still hold "on"
       const r = (await callCallable('aiRequest', { kind: 'compare', payload: '{}' }, buyer)).body.result;
-      if (r.reason === 'paused') {
+      paused = r.reason === 'paused';
+      if (paused) {
         assert.equal(r.counted, false);
         assert.equal((await read(`users/${buyer.uid}/entitlements/actions`)).balance, 2);
       }
     } finally {
       await seed((f) => deleteDoc(doc(f, 'config/ai')));
+      // The same minute-long cache now holds "off" when the call above was paused, and every AI test after this one
+      // would be refused (CI failed this way on 2026-12-12). Wait here until the server has read "on" again.
+      for (let i = 0; paused && i < 30; i++) {
+        await new Promise((res) => setTimeout(res, 3000));
+        paused = (await callCallable('aiRequest', { kind: 'compare', payload: '{}' }, buyer)).body.result.reason === 'paused';
+      }
+      assert.equal(paused, false, 'the server still says AI is paused after the switch was removed');
     }
   });
 
