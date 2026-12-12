@@ -717,7 +717,13 @@ async function remove(r) {
   const ok = await confirmDialog('Delete this recipe?', `"${r.title}" goes from your recipe box on every device.`,
     'Delete', true);
   if (!ok) return;
-  await deleteDoc(uid(), 'recipes', r.id).catch(() => toast("Couldn't delete. Try again."));
+  // A delete that failed stays on the recipe and says so: it used to go on to "Recipe deleted" as well.
+  try {
+    await deleteDoc(uid(), 'recipes', r.id);
+  } catch {
+    toast("Couldn't delete. Try again.");
+    return;
+  }
   location.hash = '#/box';
   toast('Recipe deleted', {
     action: 'Undo',
