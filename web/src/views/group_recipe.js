@@ -5,6 +5,7 @@
 // faces and hearts sit at the bottom (ratings + boxMarks). Stars, face and heart also go to setBoxMarks (never notes).
 import { h, add, toast, confirmDialog } from '../dom.js';
 import { state, uid, changed } from '../store.js';
+import { onUserChange } from '../user_resets.js';
 import { call, pushFields, watchSharedMark, saveSharedMark, watchGroupRatings, setGroupVote } from '../firebase.js';
 import { groupMarkKey, NO_MARKS, marksFrom, marksEmpty, othersFrom, groupOthers, groupAverage } from '../family_box.js';
 import { recipePage, editRecipeDialog } from './recipe.js';
@@ -27,6 +28,15 @@ function watchMine(key) {
     changed();
   });
 }
+
+// Someone else signing in on this browser starts clean: not the last person's private marks (2026-12-12).
+onUserChange(() => {
+  mine.unsub?.();
+  Object.assign(mine, { key: null, unsub: null, marks: NO_MARKS });
+  votes.unsub?.();
+  Object.assign(votes, { at: null, unsub: null, map: new Map(), loaded: false });
+  shared.clear();
+});
 
 function watchVotes(gid, id) {
   const at = `${gid}/${id}`;

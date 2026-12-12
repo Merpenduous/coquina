@@ -6,6 +6,7 @@
 import { renderBoxFinder } from './box_finder.js';
 import { h, add, letterTile, toast, confirmDialog } from '../dom.js';
 import { state, uid, changed, space, inFamilyShare } from '../store.js';
+import { onUserChange } from '../user_resets.js';
 import { call, createDoc, deleteDoc, pushFields, watchFamilyBoxIndex, backUpPulledPhoto, watchSharedMark, saveSharedMark, watchSharedMarks, readSharedMarks, ownPlanIdsOn, shareRecipe, photoUrlOf } from '../firebase.js';
 import { minutesText, familyOwner, recipeSnapshot } from '../model.js';
 import { followMoves, followCopies } from '../plan_follow.js';
@@ -508,6 +509,18 @@ function watchMine(key) {
     changed();
   });
 }
+
+// Someone else signing in on this browser starts clean: not the last person's private marks, approval list or
+// opened recipes (2026-12-12: they carried over when both were in the same family).
+onUserChange(() => {
+  watch(null);
+  watchMine(null);
+  Object.assign(queue, { fid: null, owner: false, pending: [], loaded: false, busy: false });
+  opened.clear();
+  openedWaiting.clear();
+  waitingSide.clear();
+  others.clear();
+});
 
 function loadOthers(id) {
   if (others.has(id)) return;
