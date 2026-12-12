@@ -140,6 +140,9 @@ function decideFamilyJoin({ invite, family, membership, uid, now, keep = false }
   if (!family) return { ok: false, code: 'not-found', message: "That invite code isn't valid." };
   const members = family.members || {};
   if (Object.prototype.hasOwnProperty.call(members, uid)) return { ok: true, alreadyMember: true };
+  if (!mayComeBack({ invite, family, uid })) {
+    return { ok: false, code: 'permission-denied', message: REMOVED_MESSAGE };
+  }
   if (isFriends(family)) {
     // A friend group sits beside your family and any other friend groups: nothing to leave first.
     if (friendGroupsOf(membership).filter((id) => id !== invite.familyId).length >= MAX_FRIEND_GROUPS) {
@@ -180,6 +183,28 @@ function decideLeave({ family, uid, target }) {
     return { ok: false, code: 'permission-denied', message: "Only the family's owner can remove someone." };
   }
   return { ok: true, lastOne: Object.keys(members).length <= 1 };
+}
+
+const REMOVED_MESSAGE = 'The owner removed you. Ask them for a new invite.';
+
+/** Pure: when the owner removed [uid] from [family] (families/{fid}.removedAt.{uid}), epoch ms, or null if never. */
+function removedAtOf(family, uid) {
+  const map = family && family.removedAt;
+  if (!map || typeof map !== 'object' || !Object.prototype.hasOwnProperty.call(map, uid)) return null;
+  return toMillis(map[uid]);
+}
+
+/**
+ * Pure (2026-12-12): may [uid] join [family] with [invite]? Someone the owner removed used to get straight back in
+ * with any code still good (codes last 14 days, work many times and any member can make one), reading the family's
+ * plan, list, pantry and box again. Now only an invite the OWNER made AFTER the removal lets them back; a person who
+ * left by themselves was never barred. Older families have no removedAt: nobody is barred.
+ */
+function mayComeBack({ invite, family, uid }) {
+  const removedAt = removedAtOf(family, uid);
+  if (removedAt == null) return true;
+  const made = toMillis(invite && invite.createdAt);
+  return invite.createdBy === familyOwner(family) && made != null && made > removedAt;
 }
 
 /**
@@ -487,7 +512,9 @@ const joinFamily = onCall(callOpts, async (request) => {
     if (!decision.ok) return decision;
     const friends = isFriends(famSnap.data());
     if (!decision.alreadyMember) {
-      tx.update(ref, { [`members.${uid}`]: memberEntry(request.auth), memberUids: FieldValue.arrayUnion(uid) });
+      tx.update(ref, { [`members.${uid}`]: memberEntry(request.auth), memberUids: FieldValue.arrayUnion(uid),
+        // back in on the owner's new invite: no longer barred
+        ...(removedAtOf(famSnap.data(), uid) != null ? { [`removedAt.${uid}`]: FieldValue.delete() } : {}) });
       const membership = mineSnap.exists ? mineSnap.data() : null;
       if (friends) {
         // Only the friend list changes: the person's family and current family stay as they are.
@@ -534,7 +561,9 @@ const leaveFamily = onCall(callOpts, async (request) => {
       tx.delete(familyRef(fid));
     } else {
       tx.update(familyRef(fid), { [`members.${target}`]: FieldValue.delete(), memberUids: FieldValue.arrayRemove(target),
-        advancedOffUids: FieldValue.arrayRemove(target), ownerUid: ownerAfterLeaving(famSnap.data(), target) });
+        advancedOffUids: FieldValue.arrayRemove(target), ownerUid: ownerAfterLeaving(famSnap.data(), target),
+        // Removed by the owner (not leaving by themselves): joinFamily keeps them out until the owner invites again.
+        ...(target !== uid && /^[A-Za-z0-9_-]{1,128}$/.test(target) ? { [`removedAt.${target}`]: FieldValue.serverTimestamp() } : {}) });
     }
     // app 1.0.41: the target keeps their other families; their current one moves on if it was this one.
     const next = afterLeaving(targetSnap.exists ? targetSnap.data() : null, fid);
@@ -686,7 +715,7 @@ module.exports = {
   refreshFamilySync, refreshFamiliesOf,
   createFamily, familyInvite, joinFamily, leaveFamily, familyStatus, switchFamily, setMemberAdvanced, advancedOffByOwner,
   familyInviteTo, decideFamilyInviteTo, deliverFamilyInvite, MAX_INVITES_PER_FAMILY,
-  familyOwner, ownerAfterLeaving, advancedOffUids, decideMemberAdvanced, ownerSwitchedOff,
+  familyOwner, ownerAfterLeaving, removedAtOf, mayComeBack, advancedOffUids, decideMemberAdvanced, ownerSwitchedOff,
   cleanName, makeCode, decideFamilyJoin, decideLeave, memberEntitled, familyEntitled,
   familiesOf, afterLeaving, pickFamily, decideSwitch, isFriends, askedKind, friendGroupsOf, deleteFamilyData, DATA_COLLECTIONS,
   FRIENDS, MAX_FRIEND_GROUPS, MAX_FAMILY, MAX_FAMILIES_PER_PERSON, INVITE_DAYS, FAMILY_SYNC_POLICY, LINK_BASE, NEEDS_PACK_TO_START,

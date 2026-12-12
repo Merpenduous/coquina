@@ -838,6 +838,19 @@ describe('family: rules and callables', { skip }, () => {
       assert.deepEqual((await read(F)).memberUids, ['ann', 'bob']);
       assert.equal(await read('familyMembers/cat'), null);
       await assertFails(getDoc(doc(db('cat'), `${F}/plan/p1`)));
+      // 2026-12-12: removed means out. A code from before, or a new one from another member, no longer lets cat
+      // back in; the owner's new invite does. bob, who leaves by himself below, is never held back.
+      assert.ok((await read(F)).removedAt.cat);
+      const bobs = (await callCallable('familyInvite', {}, { uid: 'bob' })).body.result.code;
+      const back = await callCallable('joinFamily', { code: bobs }, { uid: 'cat' });
+      assert.equal(back.body.error?.status, 'PERMISSION_DENIED');
+      assert.equal(back.body.error?.message, 'The owner removed you. Ask them for a new invite.');
+      assert.deepEqual((await read(F)).memberUids, ['ann', 'bob']);
+      const anns = (await callCallable('familyInvite', {}, { uid: 'ann' })).body.result.code;
+      assert.equal((await callCallable('joinFamily', { code: anns }, { uid: 'cat' })).body.result.alreadyMember, false);
+      assert.deepEqual((await read(F)).memberUids, ['ann', 'bob', 'cat']);
+      assert.equal((await read(F)).removedAt.cat, undefined);
+      assert.deepEqual((await callCallable('leaveFamily', { uid: 'cat' }, { uid: 'ann' })).body.result, { left: true, familyDeleted: false });
       // a non-member cannot remove anyone
       assert.equal((await callCallable('leaveFamily', { uid: 'ann' }, { uid: 'cat' })).body.error?.status, 'NOT_FOUND');
       // Todd (2026-12-01): when the owner (ann) leaves, the next longest standing member (bob) owns it
