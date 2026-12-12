@@ -2,7 +2,7 @@
 import { h, clear, toast } from './dom.js';
 import './places.js'; // the place picked for Recipes, Plan and Pantry, read by the store (before anything renders)
 import { state, setUser, onStateChange, hiddenFeatures } from './store.js';
-import { dialog } from './dom.js';
+import { dialog, onDialogClosed } from './dom.js';
 import { browserBanner, maybeFirstNotice } from './views/browser_saving.js';
 import { watchUser, signInGoogle, signInApple, appleEnabled, isEmulator, familyEnabled, webBuild, readAppConfig, setUpdateRequiredHandler } from './firebase.js';
 import { startUpdateGate } from './update_gate.js';
@@ -162,6 +162,7 @@ function packInfo() {
 let lastRoute = '';
 
 /** [fromData]: a Firestore change, not a navigation. Forms that hold typing (add, cookbook designer) are not rebuilt. */
+let heldBack = false; // a redraw was skipped while a dialog was open
 function render(fromData = false) {
   if (!authKnown) {
     clear(root, h('div.loading', 'Coquina'));
@@ -172,8 +173,9 @@ function render(fromData = false) {
     document.title = 'Coquina';
     return;
   }
-  // A dialog is open: let it be (it re-reads state when it closes).
-  if (document.querySelector('dialog[open]')) return;
+  // A dialog is open: let it be. The page is redrawn when the dialog closes (onDialogClosed, below).
+  if (document.querySelector('dialog[open]')) { heldBack = true; return; }
+  heldBack = false;
   // Landing with no page named: the family box for someone in a family (Todd, 2026-12-01). Wait for the family to load
   // so the page doesn't open on My box and then jump.
   if (!location.hash.replace(/^#\/?/, '')) {
@@ -265,4 +267,6 @@ addEventListener('keydown', (e) => {
   const s = root.querySelector('input.search');
   if (s) { e.preventDefault(); s.focus(); }
 });
-document.addEventListener('close', () => setTimeout(render), true);
+// A redraw skipped while a dialog was open happens once it has closed. (This used to listen for the browser's "close"
+// event, which never arrives: the page stayed as it was, or on "Loading", until something else changed.)
+onDialogClosed(() => setTimeout(() => { if (heldBack) render(true); }));

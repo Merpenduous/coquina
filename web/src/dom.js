@@ -93,11 +93,19 @@ export function toast(text, { action, onAction, ms = action ? 8000 : 4000 } = {}
   for (const end of ['pointerup', 'pointercancel']) t.addEventListener(end, () => { down = false; update(); });
 }
 
+const dialogClosed = [];
+/** Runs [fn] each time a dialog() has closed and left the page (app.js redraws what it held back meanwhile). */
+export function onDialogClosed(fn) {
+  dialogClosed.push(fn);
+}
+
 /** A modal dialog; resolves with what [build] passes to close(), or null when dismissed. */
 export function dialog(title, build, { wide = false } = {}) {
   return new Promise((resolve) => {
     const d = h('dialog.sheet', { class: wide ? 'wide' : '' });
-    const close = (v = null) => { d.close(); d.remove(); resolve(v); };
+    // The browser's own "close" event is no use for this: it fires after the dialog has left the page, so nothing
+    // listening on the page ever hears it.
+    const close = (v = null) => { d.close(); d.remove(); resolve(v); for (const fn of dialogClosed) fn(); };
     d.addEventListener('cancel', (e) => { e.preventDefault(); close(null); });
     d.addEventListener('click', (e) => { if (e.target === d) close(null); });
     d.append(h('div.sheet-body',
