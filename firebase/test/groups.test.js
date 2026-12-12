@@ -234,6 +234,8 @@ describe('groups: rules and joinGroup', { skip }, () => {
     // owner can't hand the group away or drop their own entry
     await assertFails(updateDoc(doc(db('own'), G), { ownerUid: 'mem' }));
     await assertFails(updateDoc(doc(db('own'), G), { 'members.own': deleteField(), memberUids: arrayRemove('own') }));
+    // a leaver can't write the list back with repeats (the owner could never manage or delete the group again)
+    await assertFails(updateDoc(doc(db('mem'), G), { 'members.mem': deleteField(), memberUids: ['own', 'own', 'own'] }));
     // mem leaves (only themselves)
     await assertSucceeds(updateDoc(doc(db('mem'), G), { 'members.mem': deleteField(), memberUids: arrayRemove('mem') }));
     assert.deepEqual((await read(G)).memberUids, ['own']);
