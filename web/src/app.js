@@ -1,4 +1,5 @@
 // Coquina on the web: shell, sign-in and routing.
+import './storage_guard.js'; // first: a browser that blocks site storage must not stop the page loading
 import { h, clear, toast } from './dom.js';
 import './places.js'; // the place picked for Recipes, Plan and Pantry, read by the store (before anything renders)
 import { state, setUser, onStateChange, hiddenFeatures } from './store.js';
