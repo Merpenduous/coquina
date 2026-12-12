@@ -33,5 +33,6 @@ test('both buttons open the sign-in window, whatever the screen size', () => {
 });
 
 test('a blocked sign-in window gets its own words, not "try again"', () => {
-  assert.match(code('src/app.js'), /auth\/popup-blocked'[^\n]*\n\s*\? "Your browser stopped the sign-in window/);
+  assert.match(code('src/app.js'), /err\.textContent = signInProblem\(e\?\.code, \{ wrongPlace: wrong \}\)/);
+  assert.match(code('src/signin_words.js'), /Your browser stopped the sign-in window/);
 });
