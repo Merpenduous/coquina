@@ -56,6 +56,28 @@ function setup(reply = () => ({ body: { access_token: 'AT', expires_in: 1800, re
   return { db, fetchFn, handler, tick: (ms) => { t += ms; } };
 }
 
+test('customer: two requests at once keep the account connected (the second uses the token the first was given)', async () => {
+  let rt1Uses = 0;
+  const { handler, db } = setup((form) => {
+    if (form.grant_type === 'authorization_code') return { body: { access_token: 'AT', expires_in: 1800, refresh_token: 'RT1' } };
+    if (form.refresh_token === 'RT1') {
+      rt1Uses += 1;
+      if (rt1Uses === 1) return { body: { access_token: 'AT2', expires_in: 1800, refresh_token: 'RT2' } };
+      return { status: 400, body: { error: 'invalid_grant' } };
+    }
+    if (form.refresh_token === 'RT2') return { body: { access_token: 'AT3', expires_in: 1800, refresh_token: 'RT2' } };
+    return { status: 400, body: { error: 'invalid_grant' } };
+  });
+  await handler({ auth: todd, data: { action: 'exchange', code: 'C', redirectUri: 'coquina://kroger/callback' } });
+  const [a, b] = await Promise.all([
+    handler({ auth: todd, data: { action: 'customer' } }),
+    handler({ auth: todd, data: { action: 'customer' } }),
+  ]);
+  assert.equal(rt1Uses, 2, 'both requests sent the old token');
+  assert.deepEqual([a.accessToken, b.accessToken].sort(), ['AT2', 'AT3']);
+  assert.equal(db.docs.get('krogerTokens/u1').refreshToken, 'RT2', 'still connected');
+});
+
 test('live setting: on for every signed-in account (Todd, 2026-11-30: "turn on for everyone")', async () => {
   assert.equal(k.KROGER.everyone, true);
   assert.equal(k.allowed(other), true);

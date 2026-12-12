@@ -140,7 +140,7 @@ function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError, c
   }
 
   /** A fresh customer token from the stored refresh token, or a KrogerFailure that asks to connect (again). */
-  async function customerToken(ref) {
+  async function customerToken(ref, again = false) {
     const snap = await ref.get();
     const rt = snap.exists ? snap.get('refreshToken') : null;
     if (typeof rt !== 'string' || !rt) throw new KrogerFailure('Connect your Kroger account first.', { needsSignIn: true });
@@ -148,8 +148,16 @@ function makeHandler({ db, creds, fetchFn, now = () => Date.now(), HttpsError, c
     try {
       t = await tokenRequest(fetchFn, credsOrFail(), { grant_type: 'refresh_token', refresh_token: rt });
     } catch (e) {
-      // A refresh token Kroger no longer accepts is useless: forget it so the app shows Connect.
-      if (e instanceof KrogerFailure && e.needsSignIn) await ref.set({ refreshToken: null, updatedAt: now() }, { merge: true });
+      if (e instanceof KrogerFailure && e.needsSignIn) {
+        // Kroger gives a new refresh token with each use. Two requests at once both send the old one: the first is
+        // given the new one, the second is refused. Forgetting the token then threw the NEW one away and the person
+        // had to connect again (2026-12-12). So look again: when the stored token has changed meanwhile, use that one.
+        const latest = await ref.get();
+        const stored = latest.exists ? latest.get('refreshToken') : null;
+        if (!again && typeof stored === 'string' && stored && stored !== rt) return customerToken(ref, true);
+        // A refresh token Kroger no longer accepts is useless: forget it so the app shows Connect.
+        if (stored === rt) await ref.set({ refreshToken: null, updatedAt: now() }, { merge: true });
+      }
       throw e;
     }
     if (t.refreshToken && t.refreshToken !== rt) await ref.set({ refreshToken: t.refreshToken, updatedAt: now() }, { merge: true });
