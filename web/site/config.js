@@ -17,8 +17,9 @@ export const SITE = Object.freeze({
   makerPlace: 'Bowling Green, Kentucky',
   // The address the privacy policy, terms and delete-account page already give for questions and requests.
   supportEmail: 'app.support@coquina.cooking',
-  // The phone apps are in testing (closed tracks), not publicly listed: no store badges until they are.
-  appsListed: false,
+  // The Android app is live on Google Play (2026-12-11). The iPhone app is still in Apple's review: no App Store
+  // link until it is listed; the pages say "coming soon" for iPhone.
+  playHref: 'https://play.google.com/store/apps/details?id=digital.bluegrass.coquina',
   // Open the web app at its home (its own router picks the box; the boot script starts it for any "#/" address).
   appHref: '/#/',
   // Impact.com (affiliate network) site verification, 2026-12-02: a public token, not a secret. Impact asks for its meta

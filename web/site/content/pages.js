@@ -108,7 +108,7 @@ export function homeBody(recipes, notes) {
       <h1>What’s for dinner this week?</h1>
       <p class="lede">Coquina keeps your family’s recipes, the week’s meal plan, the pantry and the grocery list in one place, on your phone and on the web.</p>
       <p class="cta-row"><a class="btn btn-cream" href="${SITE.appHref}">Open Coquina on the web</a> <a class="btn btn-line" href="/features">See what it does</a></p>
-      <p class="soon">Coming soon to iPhone and Android.</p>
+      <p class="soon"><a href="${SITE.playHref}">Get Coquina for Android on Google Play</a>. Coming soon to iPhone.</p>
     </div>
     ${shot('plan', 'The Coquina meal plan on a phone: a week of dinners, one recipe per day', { cls: 'hero-phone' })}
   </div>
@@ -153,7 +153,7 @@ export function featuresBody() {
 </div>
 <section class="wrap band" aria-labelledby="where-h">
   <h2 id="where-h">Where to use it</h2>
-  <p>Coquina works in any modern web browser at <a href="${SITE.appHref}">${SITE.host}</a>: sign in with Google or Apple to start. The iPhone and Android apps are in testing and coming soon to the App Store and Google Play. You sign in with the same account on each. Keeping your recipes, plans, pantry and grocery list in step between your phone and the web needs an Advanced features pack; without one, each phone or browser keeps its own.</p>
+  <p>Coquina works in any modern web browser at <a href="${SITE.appHref}">${SITE.host}</a>: sign in with Google or Apple to start. The Android app is on <a href="${SITE.playHref}">Google Play</a>, and the iPhone app is coming soon to the App Store. You sign in with the same account on each. Keeping your recipes, plans, pantry and grocery list in step between your phone and the web needs an Advanced features pack; without one, each phone or browser keeps its own.</p>
   <p class="cta-row"><a class="btn btn-solid" href="${SITE.appHref}">Open Coquina on the web</a></p>
 </section>`;
 }
@@ -181,7 +181,7 @@ export function aboutBody() {
   <p>The <a href="/recipes/">recipes</a> and <a href="/kitchen-notes/">kitchen notes</a> on this site are written by the Coquina team for home cooks. Food-safety temperatures and storage times follow guidance from the U.S. Department of Agriculture.</p>
 
   <h2>Where to find Coquina</h2>
-  <p>Use Coquina on the web today at <a href="${SITE.appHref}">${SITE.host}</a>. The iPhone and Android apps are in testing and coming soon to the App Store and Google Play.</p>
+  <p>Use Coquina on the web today at <a href="${SITE.appHref}">${SITE.host}</a>. The Android app is on <a href="${SITE.playHref}">Google Play</a>, and the iPhone app is coming soon to the App Store.</p>
 
   <h2>Get in touch</h2>
   <p>Questions, ideas or problems: see <a href="/contact">contact and support</a>.</p>
