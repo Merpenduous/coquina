@@ -39,6 +39,26 @@ test('decideFamilyJoin: valid, already a member, expired, unknown, in another fa
   assert.equal(F.decideFamilyJoin({ invite, family: full, uid: 'b', now }).code, 'resource-exhausted');
 });
 
+// 2026-12-12: someone the owner removed got straight back in with any code still good.
+test('decideFamilyJoin: a removed person needs an invite the owner made after the removal', () => {
+  const now = 1000 * DAY;
+  const family = { ...fam('a', 'c'), removedAt: { b: now - DAY } };
+  const old = { familyId: 'f1', expiresAt: now + DAY, createdBy: 'a', createdAt: now - 2 * DAY };
+  const refused = F.decideFamilyJoin({ invite: old, family, membership: null, uid: 'b', now });
+  assert.equal(refused.code, 'permission-denied');
+  assert.equal(refused.message, 'The owner removed you. Ask them for a new invite.');
+  // a new code from another member, or one with no record of who made it and when, does not let them back
+  assert.equal(F.decideFamilyJoin({ invite: { ...old, createdBy: 'c', createdAt: now }, family, uid: 'b', now }).ok, false);
+  assert.equal(F.decideFamilyJoin({ invite: { familyId: 'f1', expiresAt: now + DAY }, family, uid: 'b', now }).ok, false);
+  // the owner's new invite does
+  assert.deepEqual(F.decideFamilyJoin({ invite: { ...old, createdAt: now }, family, membership: null, uid: 'b', now }), { ok: true, alreadyMember: false });
+  // nobody else is held back, and a family from before this has no list at all
+  assert.equal(F.decideFamilyJoin({ invite: old, family, membership: null, uid: 'd', now }).ok, true);
+  assert.equal(F.removedAtOf(fam('a'), 'b'), null);
+  assert.equal(F.removedAtOf(family, 'b'), now - DAY);
+  assert.equal(F.mayComeBack({ invite: old, family: fam('a'), uid: 'b' }), true);
+});
+
 // Todd (2026-12-01, server #63): only the family's owner removes people; anyone may leave; nobody removes the owner.
 test('decideLeave: only the owner removes a member; anyone leaves; the owner is never removed; the last one out', () => {
   const refused = F.decideLeave({ family: fam('a', 'b', 'c'), uid: 'b', target: 'c' });
