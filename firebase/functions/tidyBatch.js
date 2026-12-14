@@ -35,6 +35,7 @@ const { buildRequest, checkAnswer, retryNoteFor, stubAnswer, ModelAnswerError, r
 
 const CHUNK = 400; // writes per Firestore batch (the limit is 500)
 const POLL_BUDGET_MS = 420 * 1000; // the poller stops taking new jobs after this (its timeout is 540 s)
+const START_CLAIM_MS = 330 * 1000; // a start claim older than this is from an instance that died (the callable's timeout is 300 s)
 
 /**
  * Everything the callable and the poller need from index.js, passed in so the busy file only wires them:
@@ -117,6 +118,9 @@ function makeTidyBatch(d) {
     const out = await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists || snap.get('jobId') !== data.jobId || snap.get('state') !== 'building') return gone();
+      // A start is under way (startingAt): it has already read the items it will hold and send. A request added now
+      // would be stored but never sent, and collect would give its share of the hold back for nothing.
+      if (snap.get('startingAt') != null) return gone();
       const n = Number(snap.get('requests')) || 0;
       if (n + cleaned.length > TIDY_BATCH.maxRequests) return { ok: false, reason: 'tooMany', message: tj.MESSAGES.tooMany, counted: false };
       cleaned.forEach((c, i) => {
@@ -130,10 +134,22 @@ function makeTidyBatch(d) {
   }
 
   async function start(auth, ref, data) {
-    const snap = await ref.get();
-    if (!snap.exists || snap.get('jobId') !== data.jobId) return gone();
-    const job = snap.data();
-    if (job.state !== 'building') return { ok: true, ...tj.summary(job) }; // a repeat of start: where it is now
+    // One start per job: the claim (startingAt) is taken in a transaction, so a second start at the same moment (a
+    // double tap, a retry of this slow callable) answers where the job is instead of holding and sending it all twice,
+    // and add refuses from here on. Every way out below either deletes the job or moves it to 'submitted'. A claim
+    // older than the callable's own time limit belonged to an instance that died, and may be taken again.
+    const claim = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists || snap.get('jobId') !== data.jobId) return { gone: true };
+      const job = snap.data();
+      const at = tj.millis(job.startingAt);
+      if (job.state !== 'building' || (at != null && now0().getTime() - at < START_CLAIM_MS)) return { job, repeat: true };
+      tx.update(ref, { startingAt: now0() });
+      return { job };
+    });
+    if (claim.gone) return gone();
+    const job = claim.job;
+    if (claim.repeat) return { ok: true, ...tj.summary(job) }; // a repeat of start: where it is now
     const no = await blocked(auth.uid);
     if (no) {
       await db.recursiveDelete(ref);
@@ -205,7 +221,7 @@ function makeTidyBatch(d) {
     const holdsDoc = {};
     for (const t of taken) holdsDoc[t.kind] = { model: t.model, cost: t.cost, uses: t.uses, requests: t.requests, held: t.held };
     const total = taken.reduce((a, t) => a + (t.held.branch === 'paid' ? t.cost : t.uses), 0);
-    const body = { state: 'submitted', recipes, holds: holdsDoc, given: {}, charged: total, givenBack: 0, unit: plus ? 'uses' : 'actions',
+    const body = { state: 'submitted', startingAt: FieldValue.delete(), recipes, holds: holdsDoc, given: {}, charged: total, givenBack: 0, unit: plus ? 'uses' : 'actions',
       plus, source: String(source), batches: [{ id: batchId, round: 1 }], round: 1, counts: { done: 0, ok: 0, notDone: 0 },
       startedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), expiresAt: null,
       pollAfter: new Date(now.getTime() + (batchId.startsWith(tj.STUB_PREFIX) ? 0 : 2 * 60 * 1000)), lastPolledAt: null };
