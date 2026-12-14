@@ -119,9 +119,10 @@ export function renderFamily(main, codeFromLink) {
       h('p.muted', 'Anyone in the family can invite. Each person signs in with their own Google or Apple account.'),
       h('button.btn', {
         onclick: async (e) => {
-          e.currentTarget.disabled = true;
+          const b = e.currentTarget; // null once the handler has awaited
+          b.disabled = true;
           try { ui.invite = await call('familyInvite', {}); drawInvite(); } catch (err) { toast(errText(err, "Couldn't make an invite. Try again.")); }
-          e.currentTarget.disabled = false;
+          b.disabled = false;
         },
       }, ui.invite ? 'Make a new invite' : 'Make an invite'),
       inviteBox,

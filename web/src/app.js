@@ -244,12 +244,13 @@ startMealtime();
 // Shopping mode on the List: the family's adds pop up while shopping (shopping_live.js).
 startShoppingLive();
 
-// Offline: the page keeps working from Firestore's local copy and catches up when the connection is back.
+// Offline: the page keeps showing Firestore's local copy. Saves go through a transaction (firebase.js pushFields),
+// which needs the server, so a change made offline is refused with "Couldn't save" and is not queued.
 function netBanner() {
   document.body.classList.toggle('offline', !navigator.onLine);
 }
-addEventListener('online', () => { netBanner(); toast('Back online. Your changes are syncing.'); });
-addEventListener('offline', () => { netBanner(); toast("You're offline. Changes are kept and sent when you're back online.", { ms: 6000 }); });
+addEventListener('online', () => { netBanner(); toast('Back online.'); });
+addEventListener('offline', () => { netBanner(); toast("You're offline. You can still read everything; saving a change needs a connection.", { ms: 6000 }); });
 netBanner();
 
 // Anything unexpected: say so plainly instead of failing silently.

@@ -5,7 +5,8 @@
 // the existing rules; joining one uses the joinGroup callable). Meal Train arrives with app 1.0.33.
 import { h, add, toast, dialog, confirmDialog } from '../dom.js';
 import { pickPlace } from '../places.js';
-import { state, uid, friendGroupList, recipeList, inFamilyShare } from '../store.js';
+import { state, uid, friendGroupList, recipeList, inFamilyShare, changed } from '../store.js';
+import { onUserChange } from '../user_resets.js';
 import { canAddToClass, classTile, notYetShared, TEACHER_ONLY } from '../class_share.js';
 import { myClassVotes, removeClassMember, shareToClass } from '../group_writes.js';
 import {
@@ -38,8 +39,15 @@ function watchRecipes(gid) {
   ui.recipes = new Map();
   ui.recipesLoaded = false;
   ui.recipesFor = gid;
-  ui.unsub = watchGroupRecipes(gid, (docs) => { ui.recipes = docs; ui.recipesLoaded = true; dispatchEvent(new HashChangeEvent('hashchange')); }, () => {});
+  ui.unsub = watchGroupRecipes(gid, (docs) => { ui.recipes = docs; ui.recipesLoaded = true; changed(); }, () => {});
 }
+
+// Sign-out ends the listener (the rules refuse it), so the next sign-in on this tab must start a new one, and must not
+// be shown the last person's list.
+onUserChange(() => {
+  ui.unsub?.();
+  Object.assign(ui, { recipes: new Map(), recipesFor: null, recipesLoaded: false, unsub: null });
+});
 
 /** The group's recipes without those of anyone you blocked (the app's GroupsRepository.setBlocked hides them). */
 function visibleRecipes() {

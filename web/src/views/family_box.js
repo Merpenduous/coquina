@@ -513,6 +513,8 @@ function watchMine(key) {
 // Someone else signing in on this browser starts clean: not the last person's private marks, approval list or
 // opened recipes (2026-12-12: they carried over when both were in the same family).
 onUserChange(() => {
+  allMarks.unsub?.();
+  Object.assign(allMarks, { uid: null, unsub: null, map: new Map() }); // the same person signing in again watches afresh
   watch(null);
   watchMine(null);
   Object.assign(queue, { fid: null, owner: false, pending: [], loaded: false, busy: false });

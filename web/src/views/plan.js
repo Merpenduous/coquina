@@ -761,7 +761,8 @@ export function renderPlan(main) {
     rerender(main);
   };
   const toToday = () => {
-    ui.y = t.y; ui.m = t.m;
+    const now = dateOfEpochDay(today); // today's month, not the month the page was opened in
+    ui.y = now.y; ui.m = now.m;
     ui.weekAnchor = today - ((weekdayOf(today) - ui.weekStart + 7) % 7);
     rerender(main);
   };
@@ -770,7 +771,8 @@ export function renderPlan(main) {
     localStorage.setItem('coquina.planView', v);
     // Keep the same stretch of time in view.
     if (v === 'week') {
-      const inMonth = today >= epochDayOf(ui.y, ui.m, 1) && dateOfEpochDay(today).m === ui.m;
+      const now = dateOfEpochDay(today);
+      const inMonth = now.y === ui.y && now.m === ui.m; // the year too: the same month of another year is not this month
       ui.weekAnchor = inMonth ? today : epochDayOf(ui.y, ui.m, 1);
     } else {
       const d = dateOfEpochDay(ui.weekAnchor + 3);

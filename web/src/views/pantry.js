@@ -51,9 +51,10 @@ export function openPantryCleanUp({ onApplied = null } = {}) {
 
 export function renderPantry(main) {
   if (!core) {
+    // One try (load_once.js): every redraw used to start the load again, and toast again, for as long as it failed.
+    if (coreOnce.failed()) { add(main, h('div.empty', "Couldn't open the pantry. Reload the page and try again.")); return; }
     add(main, h('div.empty', 'Opening your pantry…'));
-    import('../pantry_core.js').then((m) => { core = m; dispatchEvent(new HashChangeEvent('hashchange')); })
-      .catch(() => toast("Couldn't open the pantry. Reload the page and try again."));
+    coreOnce.get();
     return;
   }
   const items = [...pantryDocs().values()].filter((d) => d.name).map(core.asPantryItem);
