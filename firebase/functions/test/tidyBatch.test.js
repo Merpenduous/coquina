@@ -67,7 +67,10 @@ class FakeDb {
   }
   async runTransaction(fn) {
     const tx = { get: (r) => r.get(), set: (r, d, o) => r.set(d, o), update: (r, d) => r.update(d) };
-    return fn(tx);
+    // One at a time, as Firestore makes transactions on the same document behave.
+    const run = (this.txQueue || Promise.resolve()).then(() => fn(tx));
+    this.txQueue = run.catch(() => {});
+    return run;
   }
   async recursiveDelete(ref) {
     const p = ref.path;
@@ -565,6 +568,33 @@ describe('tidyBatch flow (fake Firestore, fake Anthropic client)', () => {
     const c = await h.call({ step: 'cancel', box: 'mine', jobId: b.jobId });
     assert.equal(c.state, 'none');
     assert.equal(h.holds.length, 0);
+  });
+
+  it('two starts at once: held and sent once, and nothing can be added once a start is under way', async () => {
+    const h = harness({ balance: 500 });
+    const b = await h.call({ step: 'begin', box: 'mine', tool: 'everything', meta: { level: 'simplify' } });
+    const items = everythingItems(54);
+    for (let i = 0; i < items.length; i += TIDY_BATCH.maxPerAdd) {
+      await h.call({ step: 'add', box: 'mine', jobId: b.jobId, items: items.slice(i, i + TIDY_BATCH.maxPerAdd) });
+    }
+    let created = 0;
+    const batches = h.fake.client.messages.batches;
+    const create = batches.create;
+    h.fake.client.messages.batches.create = async (...a) => { created += 1; return create.apply(batches, a); };
+    const [one, two, late] = await Promise.all([
+      h.call({ step: 'start', box: 'mine', jobId: b.jobId }),
+      h.call({ step: 'start', box: 'mine', jobId: b.jobId }),
+      h.call({ step: 'add', box: 'mine', jobId: b.jobId, items: [cleanItem(60, 6)] }),
+    ]);
+    assert.equal(one.ok, true, JSON.stringify(one));
+    assert.equal(two.ok, true, JSON.stringify(two));
+    assert.equal(late.ok, false, 'a request added after start began was never going to be sent');
+    assert.ok(created <= 1, 'one batch');
+    const charged = 500 - h.balanceNow();
+    const sent = [one, two].find((x) => x.state === 'submitted');
+    assert.ok(sent, 'one of the two starts sent it');
+    assert.equal(sent.charged, charged, 'what the job says it holds is all that was taken');
+    assert.equal(sent.requests, items.length);
   });
 
   it('a batch that cannot be sent gives everything back', async () => {

@@ -5,11 +5,18 @@
 // mealWishes, or a Cooking Class's vote copy (groups/{g}/recipeVotes). The family's wishes are already in the store.
 // Each change redraws the page (store.changed), which draws the box again with the new who-map.
 import { state, uid, familyShareId, changed } from './store.js';
+import { onUserChange } from './user_resets.js';
 import { watchFoodCourt, watchCollection, watchGroupSoundsGood } from './firebase.js';
 import { whoInBox, withoutBlocked, people, RATE_ALL } from './sounds_good.js';
 import { blockedNow } from './safety.js';
 
 let live = { key: null, days: [], daysIn: false, friend: [], groupMarks: new Map(), stops: [] };
+
+// Sign-out ended these listeners; the same person signing in again has the same key, so forget it and start afresh.
+onUserChange(() => {
+  stopAll();
+  live = { key: null, days: [], daysIn: false, friend: [], groupMarks: new Map(), stops: [] };
+});
 
 function stopAll() {
   for (const s of live.stops) { try { s?.(); } catch { /* already gone */ } }

@@ -167,7 +167,7 @@ export function renderRecipe(main, id) {
  *  Show simplified, for the recipe on screen; another recipe starts afresh. With them the advanced features' own
  *  (views/recipe_ai.js): a Simplify or Standardize under way, their Keep / Undo, and a shared recipe's simplified steps
  *  shown here only ([localSteps], undefined = none). */
-const FRESH = () => ({ ticked: new Set(), simplified: false, simplifying: false, undo: null, standardizing: false, stdUndo: null, localSteps: undefined, localIngs: undefined });
+const FRESH = () => ({ ticked: new Set(), simplified: false, simplifying: false, undo: null, standardizing: false, stdUndo: null, localSteps: undefined, localIngs: undefined, notesDraft: undefined });
 const view = { key: null, ...FRESH() };
 function viewFor(key) {
   if (view.key !== key) Object.assign(view, { key, ...FRESH() });
@@ -211,8 +211,12 @@ export function recipePage(main, r, host) {
     want !== r.servings ? h('button.link.small', { onclick: () => setServings(r, r.servings) }, 'Reset') : null) : null;
 
   // A family recipe's notes are your own (only you see them); Edit changes the family's copy.
+  // Typed notes are kept in the page's state until they are saved: a redraw (a star, a switch, a change from another
+  // device) rebuilds this box, and only the focused field's text is carried over, so a tap elsewhere lost them.
+  if (v.notesDraft !== undefined && v.notesDraft.trim() === (r.notes || '').trim()) v.notesDraft = undefined;
   const notes = h('textarea.notes', { rows: 4, placeholder: host ? 'Your notes (only you see these)' : 'Your notes',
-    value: r.notes || '', 'data-keep': host ? 'shared-notes' : 'notes' });
+    value: v.notesDraft ?? (r.notes || ''), oninput: (e) => { v.notesDraft = e.target.value; },
+    'data-keep': host ? 'shared-notes' : 'notes' });
   const notesBtn = h('button.btn.small', { onclick: () => mark({ notes: host ? notes.value.trim() : notes.value }, 'Notes saved') }, 'Save notes');
   const inFamily = inFamilyShare();
   const mayChange = !host || host.canChange;

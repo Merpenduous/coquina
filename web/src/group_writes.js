@@ -9,6 +9,7 @@
 import { doc, onSnapshot, updateDoc, writeBatch, arrayRemove, arrayUnion, deleteField, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db, newInviteCode, pushFields } from './firebase.js';
 import { changed, state } from './store.js';
+import { onUserChange } from './user_resets.js';
 import { canAddToClass, classShareFields, TEACHER_ONLY } from './class_share.js';
 
 const INVITE_MS = 30 * 24 * 60 * 60 * 1000; // core InviteCodes.EXPIRY_MILLIS
@@ -45,6 +46,8 @@ export function myClassVotes(gid, me, ids) {
   }
   return votes.map;
 }
+
+onUserChange(() => myClassVotes(null, null, [])); // sign-out ended the listeners: the next sign-in starts new ones
 
 // ------------------------------------------------------------------------------------------------ owner: remove
 

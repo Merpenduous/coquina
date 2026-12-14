@@ -12,7 +12,8 @@
 // Rules: only the organizer creates days; anyone in the group takes an open day or gives their own back; the receiver
 // edits the private details and each day's deliveryNote.
 import { h, add, toast, dialog, confirmDialog } from '../dom.js';
-import { state, uid } from '../store.js';
+import { state, uid, changed } from '../store.js';
+import { onUserChange } from '../user_resets.js';
 import { watchCollection, watchDoc, pushFields, createDoc, deleteDoc } from '../firebase.js';
 import {
   newTrainFields, newSlotFields, slotId, trainDays, todayEpochDay, isoOfEpochDay, epochDayOfIso, dateOfEpochDay,
@@ -23,7 +24,9 @@ import { nameForOthers } from '../person_name.js';
 const subs = new Map(); // path -> {unsub, data}
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const rerender = () => dispatchEvent(new HashChangeEvent('hashchange'));
+// A data change, not a navigation: store.changed leaves a half-filled Add a recipe or Cookbook form alone (a pretend
+// hashchange rebuilt it, and the typed fields were lost whenever a class recipe or a train changed in the background).
+const rerender = () => changed();
 
 /** Live data at [path] (collection or doc), shared between renders; returns what is known so far. */
 function live(path, kind) {
@@ -44,6 +47,9 @@ function live(path, kind) {
 export function dropMealTrainSubs(keep = '') {
   for (const [p, e] of subs) if (!keep || !p.startsWith(keep)) { e.unsub?.(); subs.delete(p); }
 }
+
+// Sign-out ends every listener with an error, which left an empty list here for good: start again at the next sign-in.
+onUserChange(() => dropMealTrainSubs());
 
 const dayLong = (d) => {
   const { y, m, d: dd } = dateOfEpochDay(d);
