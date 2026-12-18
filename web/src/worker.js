@@ -256,6 +256,9 @@ export default {
       return withHeaders(await env.ASSETS.fetch(new Request(new URL('/', url), request)), url, env);
     }
     if (url.pathname === '/app' || url.pathname === '/app/') return Response.redirect(new URL('/#/', url).toString(), 302);
+    // /support is the address the store listings give as the Support URL (2026-12-18): it lands on the contact and
+    // support page.
+    if (url.pathname === '/support' || url.pathname === '/support/') return Response.redirect(new URL('/contact', url).toString(), 301);
     // The morning brief page (public/admin/brief.html, owner only: the server's callables decide). /admin is its door.
     if (ADMIN_HOME.test(url.pathname)) return Response.redirect(new URL('/admin/brief', url).toString(), 302);
     return withHeaders(await env.ASSETS.fetch(request), url, env);

@@ -370,3 +370,13 @@ test('contact page: where Feedback is, and that it may go on the Ideas board', a
   assert.match(body, /public Ideas board/);
   assert.match(body, /Keep this private/);
 });
+
+// The store listings give coquina.cooking/support as the Support URL (2026-12-18): it lands on the contact page.
+test('/support goes to the contact and support page', async () => {
+  const ASSETS = { fetch: async () => { throw new Error('a redirect reads no file'); } };
+  for (const p of ['/support', '/support/']) {
+    const res = await worker.fetch(new Request(`https://coquina.cooking${p}`), { ASSETS });
+    assert.equal(res.status, 301, p);
+    assert.equal(res.headers.get('Location'), 'https://coquina.cooking/contact');
+  }
+});
