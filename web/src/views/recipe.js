@@ -628,7 +628,9 @@ export function editRecipeDialog(r, { own = false } = {}) {
         e.preventDefault();
         const t = title.value.trim();
         if (!t) { error.textContent = 'Give it a title.'; return; }
-        if (!ings.value.trim() && !opts.value.trim() && !steps.value.trim()) { error.textContent = 'Add an ingredient or a step.'; return; }
+        // A meal from memory (2026-12-24) never had any: it can be edited and stay just a name.
+        const nameOnly = !(r.ingredients || []).length && !(r.steps || []).length;
+        if (!nameOnly && !ings.value.trim() && !opts.value.trim() && !steps.value.trim()) { error.textContent = 'Add an ingredient or a step.'; return; }
         const src = source.value.trim();
         const out = {
           title: t,

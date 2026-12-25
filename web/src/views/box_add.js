@@ -14,6 +14,8 @@ import { snapOn } from './add_snap.js';
 export const ADD_WAYS = [
   ['link', 'From the web', 'Search for a recipe, or paste a link'],
   ['paste', 'Write my own', 'Type it or paste it in one box'],
+  // Todd (2026-12-24): "type the name of the recipe and don't do ingredients or anything".
+  ['memory', 'Meals from memory', 'Just the name, for a meal you know by heart'],
   ['file', 'Import from another app', 'Any file with recipes in it'],
 ];
 
