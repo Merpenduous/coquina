@@ -1,6 +1,6 @@
 // The public site's own pages (home, features, about, contact, affiliate disclosure, not found), written for Coquina
 // (2026-12-02). Feature descriptions follow what the app and website actually do today; keep them that way.
-import { SITE, AFFILIATES } from '../config.js';
+import { SITE, AFFILIATES, PACKS, FREE_ACTIONS } from '../config.js';
 import { esc } from '../layout.js';
 
 const minutes = (m) => (m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`);
@@ -10,6 +10,9 @@ export const recipeTime = (r) => minutes(totalMinutes(r));
 /** A real screenshot of the Coquina website at phone width (made by the Playwright harness with sample data). */
 const shot = (name, alt, { w = 390, h = 844, cls = '' } = {}) =>
   `<figure class="phone${cls ? ` ${cls}` : ''}"><img src="/site/shots/${name}.webp" width="${w}" height="${h}" alt="${esc(alt)}" loading="lazy" decoding="async"></figure>`;
+
+/** A real screenshot of the phone app (the Android app with its sample recipes, 2026-12-18; Recipe/Outputs/store/launch-kit). */
+const appShot = (name, alt, cls = '') => shot(`app-${name}`, alt, { w: 600, h: 1272, cls });
 
 const DAY = { Monday: 'Mon', Tuesday: 'Tue', Wednesday: 'Wed', Thursday: 'Thu', Friday: 'Fri', Saturday: 'Sat', Sunday: 'Sun' };
 
@@ -99,26 +102,75 @@ const FEATURES = [
   },
 ];
 
+/** The home page's three screens. Each links to that part of the features page. */
+const SCREENS = [
+  ['recipes', 'recipe', 'Your recipes, kept clean', 'Save them from a website, a photo or your own typing. Scale the servings, rate them, and cook one step at a time.',
+    'A banana nut bread recipe in the Coquina app, with its photo, star rating, times, servings and ingredients'],
+  ['pantry', 'pantry', 'A pantry that keeps count', 'See what you have and how much is left. Cooking a meal takes what it used out of the pantry.',
+    'The pantry in the Coquina app: spices and baking items, each with bars showing how much is left'],
+  ['grocery', 'list', 'A grocery list that writes itself', 'Add a week of meals in one tap. It is sorted by aisle and leaves out what you already have.',
+    'The grocery list in the Coquina app, grouped by aisle, with 17 things skipped because they are already at home'],
+];
+
+/** What is free and what is paid, with the packs' prices. */
+function priceSection() {
+  const packs = PACKS.map((p) => `<tr><th scope="row">${esc(p.name)}</th><td>${p.actions} actions</td><td>${esc(p.price)}</td></tr>`).join('');
+  return `<section class="wrap band price" id="price" aria-labelledby="price-h">
+  <h2 id="price-h">Free to cook with</h2>
+  <p class="band-sub">No subscription and no ads. You pay only for the extras that cost us money to run.</p>
+  <div class="price-in">
+    <div class="price-col">
+      <h3>Free</h3>
+      <ul>
+        <li>Your recipe box, with saving from websites and moving in from other recipe apps</li>
+        <li>Meal plan, pantry and grocery list</li>
+        <li>Cook mode with timers, and serving sizes that scale</li>
+        <li>Barcode scanning</li>
+        <li>Finding duplicate recipes and tidying your pantry</li>
+        <li>${FREE_ACTIONS} free actions to try the advanced features, once, after you sign in</li>
+      </ul>
+    </div>
+    <div class="price-col">
+      <h3>Advanced features</h3>
+      <p>Any pack turns on:</p>
+      <ul>
+        <li>Backup, and keeping your phone and the web in step</li>
+        <li>Starting a family that shares one plan, pantry and grocery list, or a friend group</li>
+        <li>AI help: read a handwritten card, simplify steps, tidy messy recipes, adapt one to how you eat</li>
+      </ul>
+      <table>
+        <caption>One-time packs, bought in the phone app. Actions never expire.</caption>
+        <thead><tr><th scope="col">Pack</th><th scope="col">What you get</th><th scope="col">Price</th></tr></thead>
+        <tbody>${packs}</tbody>
+      </table>
+      <p class="price-note">Most AI help uses 1 action per recipe; a photo uses 2 or more. Family sharing lasts 12 months from the family’s latest pack. US prices; your app store shows the price where you live.</p>
+    </div>
+  </div>
+</section>`;
+}
+
 export function homeBody(recipes, notes) {
   const latest = notes.slice(0, 3).map((n) => `<li><a href="/kitchen-notes/${n.slug}"><span class="card-title">${esc(n.title)}</span><span class="card-text">${esc(n.description)}</span></a></li>`).join('');
-  const areas = FEATURES.slice(0, 4).map((f) => `<li><h3><a href="/features#${f.id}">${esc(f.title)}</a></h3><p>${esc(f.body[0])}</p></li>`).join('');
+  const screens = SCREENS.map(([id, img, title, text, alt]) => `<li>${appShot(img, alt)}<h3><a href="/features#${id}">${esc(title)}</a></h3><p>${esc(text)}</p></li>`).join('');
   return `<section class="hero">
   <div class="wrap hero-in">
     <div class="hero-copy">
       <h1>What’s for dinner this week?</h1>
       <p class="lede">Coquina keeps your family’s recipes, the week’s meal plan, the pantry and the grocery list in one place, on your phone and on the web.</p>
       <p class="cta-row"><a class="btn btn-cream" href="${SITE.appHref}">Open Coquina on the web</a> <a class="btn btn-line" href="/features">See what it does</a></p>
+      <p class="soon">Free to use, with optional packs from ${esc(PACKS[0].price)} and no subscription. <a href="#price">What’s free, what’s paid</a></p>
       <p class="soon"><a href="${SITE.playHref}">Get Coquina for Android on Google Play</a>. Coming soon to iPhone.</p>
     </div>
-    ${shot('plan', 'The Coquina meal plan on a phone: a week of dinners, one recipe per day', { cls: 'hero-phone' })}
+    ${appShot('plan', 'The meal plan in the Coquina app: a week of meals, day by day', 'hero-phone')}
   </div>
 </section>
 ${weekRail(recipes)}
 <section class="wrap band" aria-labelledby="what-h">
   <h2 id="what-h">From recipe to table</h2>
-  <ul class="areas">${areas}</ul>
+  <ul class="screens">${screens}</ul>
   <p><a class="more" href="/features">All of Coquina’s features</a></p>
 </section>
+${priceSection()}
 <section class="wrap band" aria-labelledby="notes-h">
   <h2 id="notes-h">Kitchen notes</h2>
   <p class="band-sub">Short, practical guides to planning and cooking at home.</p>
@@ -226,7 +278,7 @@ export function disclosureBody() {
     <li>An affiliate link is marked in the page as a sponsored link, and this page and the note at the bottom of every page say that such links may be present.</li>
   </ul>
   <h2>Prices and availability</h2>
-  <p>We do not show prices on this website. Prices and availability are set by each store and can change; check the store’s own site before you buy.</p>
+  <p>We do not show other companies’ prices on this website. Prices and availability are set by each store and can change; check the store’s own site before you buy.</p>
   <h2>Your privacy</h2>
   <p>When you follow a link to a store, that store’s own privacy policy applies there, and it may use cookies to know that you came from Coquina. Our <a href="/privacy">privacy policy</a> explains what Coquina itself keeps.</p>
   <h2>Questions</h2>

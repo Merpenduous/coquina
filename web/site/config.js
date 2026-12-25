@@ -29,6 +29,16 @@ export const SITE = Object.freeze({
   impactSiteVerification: 'e4f7bf3f-2882-4676-9ec5-56aff5219215',
 });
 
+// The Advanced features packs, as the app sells them: US list prices, the same on Google Play and the App Store
+// (firebase/functions/config.js ACTION_PACKS and PACK_REVENUE.listPriceUsd; test/site.test.js fails if they differ).
+export const PACKS = Object.freeze([
+  Object.freeze({ id: 'coquina_pack_75', name: 'Small pack', actions: 75, price: '$4.99' }),
+  Object.freeze({ id: 'coquina_pack_175', name: 'Medium pack', actions: 175, price: '$9.99' }),
+  Object.freeze({ id: 'coquina_pack_400', name: 'Large pack', actions: 400, price: '$19.99' }),
+]);
+// Free actions each person gets once, after signing in (functions/config.js STARTER.actions).
+export const FREE_ACTIONS = 10;
+
 // Affiliate programs (none live yet). A program's links appear only once Todd has been approved AND turned it on here;
 // until then every affiliate spot in an article renders as plain text with no link.
 //   amazon: true also shows Amazon's required sentence on /disclosure ("As an Amazon Associate I earn from qualifying
