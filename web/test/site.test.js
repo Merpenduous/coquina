@@ -10,7 +10,7 @@ import { web } from './core.js';
 import { buildSite, buildSiteFromRepo, appShell, slotHtml, slotText } from '../site/build_site.js';
 import { RECIPES } from '../site/content/recipes.js';
 import { NOTES } from '../site/content/notes.js';
-import { SITE, AFFILIATES } from '../site/config.js';
+import { SITE, AFFILIATES, PACKS, FREE_ACTIONS } from '../site/config.js';
 import worker, { APP_PATH, SITE_HOST, REDIRECT_HOSTS, legacyRedirect } from '../src/worker.js';
 
 const built = (indexable = true) => {
@@ -378,5 +378,22 @@ test('/support goes to the contact and support page', async () => {
     const res = await worker.fetch(new Request(`https://coquina.cooking${p}`), { ASSETS });
     assert.equal(res.status, 301, p);
     assert.equal(res.headers.get('Location'), 'https://coquina.cooking/contact');
+  }
+});
+
+test('the home page: the packs and prices the app sells, what is free, and screenshots that exist', () => {
+  const server = readFileSync(join(web, '../firebase/functions/config.js'), 'utf8');
+  for (const p of PACKS) {
+    assert.match(server, new RegExp(`${p.id}: ${p.actions}, // \\${p.price}`), `${p.id} does not match functions/config.js`);
+    assert.match(server, new RegExp(`${p.id}: ${p.price.slice(1).replace('.', '\\.')}[ ,]`), `${p.id} list price`);
+  }
+  assert.equal((server.match(/coquina_pack_\d+: \d+, \/\//g) || []).length, PACKS.length, 'a pack is missing here');
+  assert.match(server, new RegExp(`STARTER = Object\\.freeze\\(\\{ actions: ${FREE_ACTIONS},`));
+  const home = read('index.html');
+  for (const p of PACKS) assert.ok(home.includes(p.price) && home.includes(`${p.actions} actions`), p.id);
+  assert.ok(home.includes('id="price"') && home.includes('href="#price"'));
+  for (const n of ['plan', 'recipe', 'pantry', 'list']) {
+    assert.ok(home.includes(`/site/shots/app-${n}.webp`), n);
+    assert.ok(statSync(join(web, `public/site/shots/app-${n}.webp`)).size < 120000, n);
   }
 });

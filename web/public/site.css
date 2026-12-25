@@ -153,13 +153,26 @@ main:focus { outline: none; }
 .band { padding-top: clamp(40px, 6vw, 72px); padding-bottom: clamp(16px, 3vw, 32px); }
 .band h2, .page-head h1, .feature h2, .maker h2 { font: 400 clamp(32px, 4.4vw, 48px)/1 var(--head); text-transform: uppercase; letter-spacing: .3px; margin: 0 0 18px; }
 .band-sub { color: var(--muted); margin: -6px 0 24px; }
-.areas { list-style: none; padding: 0; margin: 0 0 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 48px; }
-.areas li { border-top: 3px solid var(--tomato); padding: 16px 0 8px; }
-.areas h3 { font-size: 21px; font-weight: 800; line-height: 1.25; margin: 0 0 6px; }
-.areas h3 a { color: var(--ink); text-decoration: none; }
-.areas h3 a:hover { text-decoration: underline; }
-.areas p { margin: 0; color: var(--muted); max-width: 52ch; }
-@media (max-width: 720px) { .areas { grid-template-columns: 1fr; } }
+.screens { list-style: none; padding: 0; margin: 0 0 24px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px clamp(24px, 4vw, 56px); }
+.screens .phone { justify-self: auto; max-width: 280px; margin-bottom: 22px; }
+.screens h3 { font-size: 21px; font-weight: 800; line-height: 1.25; margin: 0 0 6px; }
+.screens h3 a { color: var(--ink); text-decoration: none; }
+.screens h3 a:hover { text-decoration: underline; }
+.screens p { margin: 0; color: var(--muted); max-width: 40ch; }
+@media (max-width: 720px) { .screens { grid-template-columns: 1fr; gap: 44px; } .screens .phone { max-width: 260px; } }
+
+/* --- What it costs --------------------------------------------------------------------------------------------- */
+.price { scroll-margin-top: 0; }
+.price-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px clamp(32px, 5vw, 72px); }
+.price-col { border-top: 3px solid var(--tomato); padding-top: 18px; }
+.price-col h3 { font-size: 24px; font-weight: 800; line-height: 1.25; margin: 0 0 10px; }
+.price-col p { margin: 0 0 6px; }
+.price-col ul { margin: 0 0 22px; padding-left: 22px; }
+.price-col li { margin: 7px 0; }
+.price-col li::marker { color: var(--accent); }
+.price-col td:last-child, .price-col th:last-child { text-align: right; padding-right: 0; }
+.price-col .price-note { font-size: 15px; color: var(--muted); margin-top: 14px; }
+@media (max-width: 820px) { .price-in { grid-template-columns: 1fr; } }
 
 .cards { list-style: none; padding: 0; margin: 0 0 20px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 36px; }
 .cards a { display: flex; flex-direction: column; gap: 6px; padding: 16px 0 18px; border-top: 1px solid var(--rule); text-decoration: none; color: var(--ink); height: 100%; }
