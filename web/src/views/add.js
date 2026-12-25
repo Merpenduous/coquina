@@ -214,7 +214,7 @@ function draftForm(main, src) {
   h('div.row.end', h('a.btn.ghost', { href: '#/box' }, 'Cancel'), save));
 }
 
-/** [params]: to = the box to add to (else the box the Recipes screen showed last), from = link | paste | type | file
+/** [params]: to = the box to add to (else the box the Recipes screen showed last), from = link | paste | memory | type | file
  *  (the + menu's choice: that part of the page comes first into view). */
 export function renderAdd(main, params = null) {
   const to = params?.get('to') || null;
@@ -254,6 +254,45 @@ export function renderAdd(main, params = null) {
         pasteStatus.textContent = "We couldn't split that up. Fill in the form below instead.";
       }
     } }, 'Next: check it')));
+
+  // Meals from memory (Todd, 2026-12-24): the name alone, saved at once, as the app's. A name already in My box asks once.
+  const memoryName = h('input', { type: 'text', maxlength: 200, placeholder: "Grandma's meatloaf", 'aria-label': 'Name of the meal', 'data-keep': 'add-memory',
+    oninput: () => { memoryLike = null; memoryStatus.textContent = ''; memorySave.textContent = 'Save'; } });
+  const memorySave = h('button.btn', { type: 'submit' }, 'Save');
+  const memoryStatus = h('p.muted', { role: 'status' });
+  let memoryLike = null;
+  const memoryPanel = h('section.panel.wide', { id: 'add-memory' },
+    h('h2', 'Meals from memory'),
+    h('p.muted', 'Just the name, for a meal you know by heart. You can add ingredients and steps later with Edit.'),
+    h('form.addbar', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const title = memoryName.value.trim().replace(/\s+/g, ' ');
+        if (!title) { memoryName.focus(); return; }
+        memorySave.disabled = true;
+        try {
+          const fields = newRecipeFields({ title }, Date.now());
+          if (memoryLike === null && destination().target.kind === 'me') {
+            const dup = await duplicateIn(fields).catch(() => null);
+            if (dup) {
+              memoryLike = dup.id;
+              memoryStatus.textContent = dup.line;
+              memorySave.textContent = 'Save anyway';
+              memorySave.disabled = false;
+              return;
+            }
+          }
+          const next = await saveTo(fields);
+          memoryName.value = '';
+          location.hash = next;
+        } catch (err) {
+          memorySave.disabled = false;
+          const m = String(err?.message || '').replace(/^.*?:\s*/, '');
+          toast(m && m.length < 140 ? m : "Couldn't save it. Check your connection and try again.");
+        }
+      },
+    }, memoryName, memorySave),
+    memoryStatus);
 
   const linkForm = h('form.addbar', {
         onsubmit: async (e) => {
@@ -301,8 +340,8 @@ export function renderAdd(main, params = null) {
     holder.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   // The + menu's choice comes first, right under "Adding to" (the rest stay below, in the app's order).
-  const parts = { link: linkPanel, snap: snapPart, paste: pastePanel, file: filePart, type: typePanel };
-  const order = ['link', 'snap', 'paste', 'file', 'type'];
+  const parts = { link: linkPanel, snap: snapPart, paste: pastePanel, memory: memoryPanel, file: filePart, type: typePanel };
+  const order = ['link', 'snap', 'paste', 'memory', 'file', 'type'];
   const want = from?.startsWith('snap-') ? 'snap' : from === 'type' ? 'paste' : from;
   const first = parts[want] ? want : 'link';
   add(main,
@@ -328,7 +367,7 @@ export function renderAdd(main, params = null) {
   }
   if (from) {
     queueMicrotask(() => {
-      const el = from === 'link' ? link : from === 'paste' ? pasteBox : from === 'type' ? main.querySelector('#add-type input') : null;
+      const el = from === 'link' ? link : from === 'paste' ? pasteBox : from === 'memory' ? memoryName : from === 'type' ? main.querySelector('#add-type input') : null;
       el?.focus({ preventScroll: true });
     });
   }
